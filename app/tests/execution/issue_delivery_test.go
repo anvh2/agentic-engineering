@@ -21,7 +21,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// noRemote is a provider boundary that must never be reached by these flows.
 type noRemote struct{ t *testing.T }
 
 func (p noRemote) FindPullRequest(context.Context, remote.Repository, string) (remote.PullRequest, bool, error) {
@@ -109,7 +108,6 @@ func TestKeepIsolatedAcceptanceMarksTheIssueDoneAndRecordsTheDelivery(t *testing
 	if group.Status != "COMPLETED" || group.Policy != "KEEP_ISOLATED" || group.Attempt != 1 || len(group.Repositories) != 2 {
 		t.Fatalf("group = %+v", group)
 	}
-	// A repeated acceptance returns the first result and changes nothing.
 	again, err := f.Service.AcceptWithDelivery(context.Background(), f.IssueID, "ship it", choice)
 	if err != nil || again.Phase != workflowapi.PhaseAccepted || len(current(t, f).Events) != len(group.Events) {
 		t.Fatalf("repeat = %s, %v", again.Phase, err)
@@ -242,7 +240,6 @@ func TestDeliveryResumesAfterARestartAndHistorySurvivesAFreshAttempt(t *testing.
 		t.Fatalf("after the restart = %+v, issue %s", got, f.IssueStatus(t))
 	}
 
-	// Reopen and run a fresh attempt. The first delivery stays as history.
 	issue, err := f.DB.WorkingIssue(context.Background(), f.IssueID)
 	if err != nil {
 		t.Fatal(err)

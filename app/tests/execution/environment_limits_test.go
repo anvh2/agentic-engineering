@@ -8,9 +8,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// What the runtime knows to be missing in a worktree is told to both agents, so
-// neither spends requests on finding out. Nothing is added when nothing is
-// missing, which includes a package that declares no dependencies.
 func TestAgentsAreToldWhatTheirWorktreesLack(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{})
 	web := f.AddProject(t, "WEB", nil, map[string]string{"package.json": `{"dependencies":{"left-pad":"1.3.0"}}` + "\n"})

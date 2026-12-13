@@ -15,23 +15,17 @@ import (
 )
 
 const (
-	// DefaultTimeout bounds one provider call (GO-15).
 	DefaultTimeout = time.Minute
 	maxOutputBytes = 4 << 20
 	maxStderrBytes = 4 << 10
 )
 
-// Runner runs the GitHub command-line client with fixed arguments and no shell.
 type Runner func(ctx context.Context, args ...string) ([]byte, error)
 
-// GitHub drives the user's own `gh` login. It never reads or stores a token:
-// authorization stays with the tool the Director already signed in to.
 type GitHub struct {
 	run Runner
 }
 
-// NewGitHub returns an adapter that runs `gh` with the given per-call timeout.
-// A zero timeout selects DefaultTimeout.
 func NewGitHub(timeout time.Duration) *GitHub {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
@@ -39,7 +33,6 @@ func NewGitHub(timeout time.Duration) *GitHub {
 	return &GitHub{run: ghRunner(timeout)}
 }
 
-// NewGitHubWithRunner uses a caller-supplied runner, for tests.
 func NewGitHubWithRunner(run Runner) *GitHub { return &GitHub{run: run} }
 
 func ghRunner(timeout time.Duration) Runner {
@@ -57,7 +50,6 @@ func ghRunner(timeout time.Duration) Runner {
 	}
 }
 
-// limited keeps the first limit bytes and drops the rest without failing.
 type limited struct {
 	bytes.Buffer
 	limit int
@@ -103,8 +95,6 @@ func (p pullRequestJSON) record() PullRequest {
 	}
 }
 
-// FindPullRequest returns the newest pull request opened from head, preferring
-// an open one. It makes pull request creation safe to repeat.
 func (g *GitHub) FindPullRequest(ctx context.Context, repository Repository, head string) (PullRequest, bool, error) {
 	if err := checkBranch(head); err != nil {
 		return PullRequest{}, false, err
@@ -133,7 +123,6 @@ func (g *GitHub) FindPullRequest(ctx context.Context, repository Repository, hea
 	return *best, true, nil
 }
 
-// CreateDraft opens a draft pull request and returns its record.
 func (g *GitHub) CreateDraft(ctx context.Context, request CreateRequest) (PullRequest, error) {
 	for _, branch := range []string{request.Base, request.Head} {
 		if err := checkBranch(branch); err != nil {

@@ -19,12 +19,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// SubmitReview records the verdict of the objective's reviewer and delivers it
-// to the assignee as a message, atomically. Only a live turn of the reviewer
-// may call it, and only while submitted work exists. A verdict is never
-// acceptance: that stays with the Director.
 func (s *Service) SubmitReview(ctx context.Context, p runtimeapi.Principal, in collaborationapi.SubmitReviewInput) (collaborationapi.Review, error) {
-	// Agents and older callers wrote lower case; the canonical form is UPPER_SNAKE_CASE (DB-20).
 	in.Verdict = collmodel.Verdict(strings.ToUpper(strings.TrimSpace(string(in.Verdict))))
 	if in.Verdict != collmodel.VerdictApproved && in.Verdict != collmodel.VerdictChangesRequested {
 		return collaborationapi.Review{}, erp.Invalidf("verdict must be %q or %q", collmodel.VerdictApproved, collmodel.VerdictChangesRequested)
@@ -42,8 +37,6 @@ func (s *Service) SubmitReview(ctx context.Context, p runtimeapi.Principal, in c
 	if err != nil {
 		return collaborationapi.Review{}, s.translate(ctx, "encode review replay key", err)
 	}
-	// A turn can submit distinct verdicts. An exact replay uses the original
-	// primary key and does not create another review or notification.
 	review := collaborationapi.Review{
 		ID:           "rev_" + ident.SHA256(p.TurnID+"\x00"+string(payload)),
 		ObjectiveID:  p.ObjectiveID,
@@ -114,7 +107,6 @@ func (s *Service) SubmitReview(ctx context.Context, p runtimeapi.Principal, in c
 	return review, nil
 }
 
-// ListReviews is a trusted desktop read in submission order.
 func (s *Service) ListReviews(ctx context.Context, objectiveID string) ([]collaborationapi.Review, error) {
 	out, err := s.store.ListReviews(ctx, objectiveID)
 	return out, s.translate(ctx, "list reviews", err)

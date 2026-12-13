@@ -9,10 +9,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// efficiencyRow is one scenario's measured context against the counterfactual
-// strategy that resends the bootstrap on every turn and injects every
-// discoverable document body. Bytes are exact; tokens are (bytes+3)/4, an
-// estimate and not a provider count. It is a measurement, not a saving claim.
 type efficiencyRow struct {
 	Scenario          string `json:"scenario"`
 	Turns             int    `json:"turns"`

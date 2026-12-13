@@ -125,9 +125,6 @@ func createMockKnowledgePack(t *testing.T) string {
 	return root
 }
 
-// scriptableMockAdapter wraps agentmock.Adapter with a hook so each mock turn
-// can perform real core MCP operations (submit_review)
-// and filesystem edits in the assigned worktrees.
 type scriptableMockAdapter struct {
 	*agentmock.Adapter
 	onRun func(ctx context.Context, spec agent.TurnSpec) error
@@ -168,7 +165,6 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		}
 	}()
 
-	// Seed SQLite configuration: roles, global knowledge (DOCUMENT + DRAFT), knowledge source, project, agents.
 	if err := coord.SaveRoles(ctx, map[string]string{
 		"Developer": "ROLE_DEV_RULE: Write clean Go code and run tests.",
 		"Reviewer":  "ROLE_REV_RULE: Verify acceptance criteria independently.",
@@ -275,7 +271,6 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	claudeAdapter := &scriptableMockAdapter{
 		Adapter: claudeBase,
 		onRun: func(ctx context.Context, spec agent.TurnSpec) error {
-			// Claude must return the session identity preassigned by the runtime.
 			if spec.NewSessionID == "" {
 				return errors.New("missing preassigned Claude session ID")
 			}
@@ -293,14 +288,12 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 				},
 			})
 
-			// The first native turn starts after both context snapshots are captured.
 			if err := coord.SaveRoles(ctx, map[string]string{
 				"Developer": "MUTATED_MID_RUN_ROLE",
 				"Reviewer":  "ROLE_REV_RULE: Verify acceptance criteria independently.",
 			}); err != nil {
 				return err
 			}
-			// Modify files in both linked worktrees (spec.Workdir and spec.AddDirs[0]).
 			if err := os.WriteFile(filepath.Join(spec.Workdir, "hello.txt"), []byte("after\n"), 0o600); err != nil {
 				return err
 			}
@@ -311,7 +304,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 					}
 				}
 			}
-			return nil // the runtime submits the task and sends the handoff
+			return nil
 		},
 	}
 	codexAdapter := &scriptableMockAdapter{
@@ -379,7 +372,6 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		}
 	}()
 
-	// 1. A context preview must be read-only and match runtime ContextBuilder.
 	previews := runtime.NewPreviews(registry, coord, runtime.NewContextBuilder(coord, knowledge.BuildKnowledgeContext), logr.Discard())
 	preview, err := previews.Context(ctx, assignee.ID, project.ID)
 	if err != nil {
@@ -401,7 +393,6 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		t.Fatal("a context preview must not invoke any agent")
 	}
 
-	// 2. Start execution and wait for PhaseInReview.
 	if _, err := svc.Start(ctx, workflowapi.StartRequest{IssueID: issue.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +416,6 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		t.Fatalf("expected IN_REVIEW, got %s (error=%s); execution=%+v", view.Phase, view.Error, view)
 	}
 
-	// 3. Verify AgentMock captured instructions for BOTH Claude and Codex.
 	if claudeBase.Calls() != 1 || codexBase.Calls() != 1 {
 		t.Fatalf("expected 1 Claude + 1 Codex turn, got %d + %d", claudeBase.Calls(), codexBase.Calls())
 	}
@@ -449,7 +439,6 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		t.Error("reviewer instructions missing Reviewer role")
 	}
 
-	// 4. Director accepts -> Accepted + Issue Done.
 	accepted, err := svc.Accept(ctx, issue.ID, "Looks great")
 	if err != nil {
 		t.Fatal(err)

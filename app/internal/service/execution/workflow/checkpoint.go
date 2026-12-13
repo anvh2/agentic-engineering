@@ -40,26 +40,16 @@ type queuedComment struct {
 	ID       string   `json:"id"`
 	Body     string   `json:"body"`
 	AgentIDs []string `json:"agentIds,omitempty"`
-	// Attempt is the attempt that was current when the Director wrote the
-	// comment; zero for a comment checkpointed before attempts were recorded.
-	Attempt int  `json:"attempt,omitempty"`
-	Typed   bool `json:"typed,omitempty"`
-	// Carried marks a comment written before a fresh start. The new sessions
-	// still receive it, but with its provenance: it may refer to work (a
-	// report, findings) that exists only in a worktree the fresh start left.
-	Carried bool `json:"carried,omitempty"`
+	Attempt  int      `json:"attempt,omitempty"`
+	Typed    bool     `json:"typed,omitempty"`
+	Carried  bool     `json:"carried,omitempty"`
 }
 
-// pendingMessage is a Director message waiting for a participant's next turn.
-// Seq names its durable message so the turn that carries it can record the
-// delivery; it is zero for a message checkpointed before deliveries existed.
 type pendingMessage struct {
 	Seq  int64  `json:"seq,omitempty"`
 	Body string `json:"body"`
 }
 
-// UnmarshalJSON reads both the current form and the bare string older
-// checkpoints stored.
 func (m *pendingMessage) UnmarshalJSON(data []byte) error {
 	var body string
 	if json.Unmarshal(data, &body) == nil {
@@ -70,16 +60,12 @@ func (m *pendingMessage) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, (*plain)(m))
 }
 
-// commentReceipt is what a Director request produced. A repeat of the request
-// returns it; the same request ID for a different message is rejected.
 type commentReceipt struct {
 	Digest     string   `json:"digest"`
 	Delivery   string   `json:"delivery"`
 	Recipients []string `json:"recipients"`
 }
 
-// CheckpointDocument is the JSON stored in the data of an execution checkpoint row and
-// restored by New. It is exported so recovery tests can seed a stored execution.
 type CheckpointDocument struct {
 	View            workflowapi.Execution                  `json:"view"`
 	Request         workflowapi.StartRequest               `json:"request"`
@@ -138,10 +124,6 @@ func (s *Service) persistLocked(e *execution) error {
 	return nil
 }
 
-// persistChangedLocked saves the execution only when a running turn changed it
-// since its last checkpoint. A long conversation makes a checkpoint of hundreds
-// of kilobytes, and an agent that is thinking changes nothing for many
-// heartbeats, so an unchanged one is not even encoded.
 func (s *Service) persistChangedLocked(e *execution) error {
 	if e.persistErr == nil && !e.unsaved {
 		return nil
@@ -149,7 +131,6 @@ func (s *Service) persistChangedLocked(e *execution) error {
 	return s.persistLocked(e)
 }
 
-// checkpoint encodes the execution's durable state. Callers hold Service.mu.
 func (e *execution) checkpoint() ([]byte, error) {
 	view := e.view
 	view.Repositories = slices.Clone(view.Repositories)
@@ -210,9 +191,6 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 	return nil
 }
 
-// restoreExecution rebuilds one execution and settles what the previous process
-// left open. The record is read completely before anything is written, so an
-// unreadable one is left exactly as it was.
 func (s *Service) restoreExecution(ctx context.Context, record store.ExecutionCheckpoint) (*execution, error) {
 	var cp CheckpointDocument
 	if err := json.Unmarshal(record.Data, &cp); err != nil {
@@ -277,8 +255,6 @@ func (s *Service) restoreExecution(ctx context.Context, record store.ExecutionCh
 	if err := s.reconcileLostTurns(ctx, e); err != nil {
 		return nil, err
 	}
-	// Reconcile accepted objectives even when the previous process stopped during
-	// Accept. Keep a visible obligation if the store or cleanup is unavailable.
 	settleErr := s.reconcileSettlement(ctx, e)
 	if settleErr != nil || e.view.SettlementPending {
 		e.view.SettlementPending = settleErr != nil
@@ -352,7 +328,7 @@ func (s *Service) reconcile(ctx context.Context, e *execution) error {
 
 func cloneAttempt(e *execution) *execution {
 	out := *e
-	out.trace, out.runSpan, out.span, out.turnSeq = nil, nil, nil, 0 // a retry is a new trace
+	out.trace, out.runSpan, out.span, out.turnSeq = nil, nil, nil, 0
 	out.view.Activity = slices.Clone(e.view.Activity)
 	out.view.EscalatedAttempts = slices.Clone(e.view.EscalatedAttempts)
 	out.pending = maps.Clone(e.pending)
@@ -362,16 +338,12 @@ func cloneAttempt(e *execution) *execution {
 	return &out
 }
 
-// recoverClaudeUsage records the usage of the Claude turns the application lost,
-// read from Claude Code's own transcript. A turn that has usage is left alone,
-// so a second start changes nothing; one without a readable transcript keeps
-// its usage unknown. A failure does not fail the restart.
 func (s *Service) recoverClaudeUsage(ctx context.Context, turns []runtimeapi.TurnSummary) {
 	for _, turn := range turns {
 		if turn.Agent != string(agent.Claude) || turn.State != "INTERRUPTED" || len(turn.Usage) != 0 || turn.NativeSessionID == "" {
 			continue
 		}
-		var next time.Time // the session's following turn has its own requests
+		var next time.Time
 		for _, other := range turns {
 			if other.NativeSessionID == turn.NativeSessionID && other.StartedAt.After(turn.StartedAt) && (next.IsZero() || other.StartedAt.Before(next)) {
 				next = other.StartedAt
@@ -387,15 +359,6 @@ func (s *Service) recoverClaudeUsage(ctx context.Context, turns []runtimeapi.Tur
 	}
 }
 
-// reconcileLostTurns recovers what the harness's own record knows about the
-// turns the application lost: the tokens of a Claude turn, and the tokens and
-// commands of a Codex turn. It reads the session record of each lost Codex
-// turn, once, and adds the commands its stream never reported. The
-// turn's own process may have run on for seconds after the application died,
-// and a batched call's commands never reach the stream, so without this the
-// Evidence of an interrupted turn would silently omit them. A record that
-// cannot be found or tied to the turn leaves the turn marked unavailable; it
-// never invents a command. A failed lookup does not fail the restart.
 func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 	var lost []int
 	claude := false
@@ -469,15 +432,11 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 	return s.persistLocked(e)
 }
 
-// maxRecoveredTurns bounds the turns read back when a restart reconciles an
-// execution's lost turns.
 const maxRecoveredTurns = 200
 
-// abortLocked stops an execution whose checkpoint could not be committed.
 func (e *execution) abortLocked(err error) {
 	e.persistErr = err
 	if e.running {
-		// The first cause stays: later successful saves do not clear it.
 		e.setCauseLocked(workflowapi.CauseCheckpoint)
 	}
 	if e.cancel != nil {

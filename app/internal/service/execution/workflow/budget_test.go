@@ -57,8 +57,6 @@ func (s *heldSink) Ingest(_ context.Context, batch observability.Batch) error {
 	return nil
 }
 
-// A decision is recorded once, but when the recorder refused its snapshot the
-// next occurrence of the same decision must submit it.
 func TestRecurringBudgetDecisionResubmitsARefusedSnapshot(t *testing.T) {
 	sink := &heldSink{release: make(chan struct{})}
 	release := sync.OnceFunc(func() { close(sink.release) })
@@ -93,7 +91,7 @@ func TestRecurringBudgetDecisionResubmitsARefusedSnapshot(t *testing.T) {
 	}
 	release()
 	for range 3 {
-		_ = recorder.Flush(t.Context()) // drains the queue; the first reports the refusal
+		_ = recorder.Flush(t.Context())
 		decide()
 	}
 	_ = recorder.Flush(t.Context())

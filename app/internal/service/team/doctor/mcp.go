@@ -15,8 +15,6 @@ import (
 	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
 )
 
-// DiscoverClaudeMCP reads declarations only. It never returns command arguments,
-// environment variables, URLs, tokens or other server configuration values.
 func DiscoverClaudeMCP(home, project string) doctorapi.MCPInventory {
 	result := doctorapi.MCPInventory{Servers: []doctorapi.MCPServer{}, Warnings: []string{}}
 	read := func(path, source, scope string) {
@@ -72,16 +70,11 @@ func sortServers(servers []doctorapi.MCPServer) {
 	})
 }
 
-// Codex declares MCP servers in config.toml as [mcp_servers.<name>] tables or
-// as keys of an [mcp_servers] table. Only the name is matched.
 var (
 	codexServerTable = regexp.MustCompile(`^\[\s*mcp_servers\s*\.\s*("(?:[^"\\]|\\.)*"|'[^']*'|[A-Za-z0-9_-]+)\s*[.\]]`)
 	codexServerKey   = regexp.MustCompile(`^("(?:[^"\\]|\\.)*"|'[^']*'|[A-Za-z0-9_-]+)\s*[.=]`)
 )
 
-// DiscoverCodexMCP reads Codex declarations from codexHome/config.toml and the
-// project's .codex/config.toml. Like DiscoverClaudeMCP it returns names only:
-// never commands, arguments, environment variables, URLs, headers or tokens.
 func DiscoverCodexMCP(codexHome, project string) doctorapi.MCPInventory {
 	result := doctorapi.MCPInventory{Servers: []doctorapi.MCPServer{}, Warnings: []string{}}
 	read := func(path, source, scope string) {

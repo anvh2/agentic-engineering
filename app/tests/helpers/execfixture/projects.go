@@ -15,16 +15,12 @@ import (
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
-// Extra is a project seeded beside the fixture's own, sharing its Team.
 type Extra struct {
 	Project string
 	Repos   []string
 	IssueID string
 }
 
-// AddProject seeds a project with one repository per file set and a Todo issue
-// that uses the fixture's assignee and reviewer. tools replaces the project's
-// tool configuration.
 func (f *Fixture) AddProject(t *testing.T, key string, tools map[string]projectmodel.ProjectTool, repositories ...map[string]string) Extra {
 	t.Helper()
 	extra := Extra{Project: "project-" + uuid.NewString()}
@@ -44,7 +40,6 @@ func (f *Fixture) AddProject(t *testing.T, key string, tools map[string]projectm
 	return extra
 }
 
-// AddIssue adds a Todo issue to a project of the fixture.
 func (f *Fixture) AddIssue(t *testing.T, project, key string) string {
 	t.Helper()
 	issue := workapi.Issue{

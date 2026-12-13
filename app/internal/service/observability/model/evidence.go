@@ -28,7 +28,6 @@ const (
 	ArtifactKindPatch       ArtifactKind = "PATCH"
 )
 
-// TraceAgent captures the participant identity at execution time.
 type TraceAgent struct {
 	UID        string
 	AgentUID   string
@@ -37,7 +36,6 @@ type TraceAgent struct {
 	CapturedAt time.Time
 }
 
-// AgentTurn references a participant snapshot and operation in the same trace.
 type AgentTurn struct {
 	UID           string
 	TraceAgentUID string
@@ -49,7 +47,6 @@ type AgentTurn struct {
 	EndedAt       *time.Time
 }
 
-// KnowledgeAccess links a turn to observed context evidence, not document text.
 type KnowledgeAccess struct {
 	UID                 string
 	AgentTurnUID        string
@@ -57,7 +54,6 @@ type KnowledgeAccess struct {
 	OccurredAt          time.Time
 }
 
-// AcceptanceEvidence is an observation, not authoritative approval state.
 type AcceptanceEvidence struct {
 	UID          string
 	SpanUID      string
@@ -67,7 +63,6 @@ type AcceptanceEvidence struct {
 	ObservedAt   time.Time
 }
 
-// DeliveryArtifact stores a sanitized reference rather than source content.
 type DeliveryArtifact struct {
 	UID         string
 	SpanUID     string

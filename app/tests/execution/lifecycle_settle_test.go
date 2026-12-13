@@ -35,9 +35,6 @@ func approvedRun(t *testing.T, f *execfixture.Fixture) workflowapi.Execution {
 	return f.Wait(t, workflowapi.PhaseInReview)
 }
 
-// A resumable execution keeps its objective and native sessions: a stopped,
-// failed or approved-and-waiting execution continues them on a retry or a
-// Director comment. Only an accepted objective or a fresh start ends them.
 func TestResumableExecutionsKeepTheirSessions(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	view := approvedRun(t, f)
@@ -62,7 +59,6 @@ func TestAcceptSettlesTheObjectiveAndKeepsItsEvidence(t *testing.T) {
 	if after.Status != "DONE" || after.Sessions["ACTIVE"] != 0 || after.Sessions["CLOSED"] != 2 || after.Turns != before.Turns {
 		t.Fatalf("after Accept: %+v, was %+v", after, before)
 	}
-	// Settling again, by a repeated Accept or by recovery, changes nothing.
 	if _, err := f.Service.Accept(context.Background(), f.IssueID, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +71,6 @@ func TestAcceptSettlesTheObjectiveAndKeepsItsEvidence(t *testing.T) {
 	}
 }
 
-// An objective an earlier version left ACTIVE after Accept is settled by recovery.
 func TestRecoverySettlesAnAcceptedObjectiveLeftActive(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	view := approvedRun(t, f)
@@ -115,7 +110,6 @@ func TestFreshStartCancelsTheAbandonedObjective(t *testing.T) {
 	}
 }
 
-// An objective with a running turn is not settled: its process still holds the session.
 func TestSettleRefusesARunningTurn(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	started := make(chan agent.TurnSpec, 1)
@@ -135,8 +129,6 @@ func TestSettleRefusesARunningTurn(t *testing.T) {
 	f.Wait(t, workflowapi.PhaseStopped)
 }
 
-// Acceptance and settlement are one transaction: a separate settle path that
-// fails cannot leave an accepted objective open.
 func TestAcceptSettlesTheObjectiveInTheSameTransaction(t *testing.T) {
 	var fail atomic.Bool
 	f := execfixture.New(t, execfixture.Options{

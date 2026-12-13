@@ -1,4 +1,3 @@
-// Package doctor provides read-only environment diagnostics.
 package doctor
 
 import (
@@ -9,9 +8,6 @@ import (
 	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
 )
 
-// DiscoverSkills enumerates conventional skill directories without reading
-// skill bodies, executing commands, or modifying native settings.
-// Project roots must be supplied by the trusted workspace resolver.
 func DiscoverSkills(home, project, harness string) doctorapi.Inventory {
 	result := doctorapi.Inventory{Skills: []doctorapi.Skill{}, Warnings: []string{}}
 	type root struct {

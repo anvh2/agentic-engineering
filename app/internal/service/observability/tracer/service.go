@@ -1,7 +1,3 @@
-// Package tracer turns the storage-neutral observability read model into the
-// view the Execution Tracer screen renders. It never fabricates data: missing
-// telemetry is an unavailable view, unknown measurements stay null and local
-// orchestration is never given a price.
 package tracer
 
 import (
@@ -20,16 +16,12 @@ import (
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
-// maxAttempts bounds the attempts listed for one issue.
 const maxAttempts = 50
 
-// IssueSource supplies authoritative lifecycle state.
 type IssueSource interface {
 	IssueState(issueID string) observabilityapi.IssueState
 }
 
-// HealthSource reports process-local persistence health. known is false when
-// the process cannot vouch for the trace (loss tracking overflowed).
 type HealthSource func(traceUID string) (health tracerapi.Persistence, known bool)
 
 type Service struct {
@@ -39,20 +31,15 @@ type Service struct {
 	status func() tracerapi.Observability
 }
 
-// WithHealth attaches live persistence health. Without it completeness comes
-// from the stored trace alone.
 func (s *Service) WithHealth(health HealthSource, pipeline func() tracerapi.Observability) *Service {
 	s.health, s.status = health, pipeline
 	return s
 }
 
-// New accepts a nil reader, which yields an honest unavailable view.
 func New(reader Reader, source IssueSource) *Service {
 	return &Service{reader: reader, issues: source}
 }
 
-// GetExecutionTrace returns the issue's attempts and one attempt in full.
-// attempt 0 selects the latest.
 func (s *Service) GetExecutionTrace(ctx context.Context, issueID string, attempt int) (tracerapi.View, error) {
 	view := tracerapi.View{
 		SchemaVersion: tracerapi.SchemaVersion,
@@ -125,8 +112,6 @@ func issueInfo(id string, e observabilityapi.IssueState) tracerapi.IssueInfo {
 	}
 }
 
-// status merges the stored outcome with the authoritative live phase: an
-// attempt without an outcome is running, waiting for the Director, or open.
 func status(t observability.TraceSummary, live observabilityapi.IssueState) string {
 	if t.Finalized {
 		return string(t.Trace.Status)
@@ -142,11 +127,6 @@ func status(t observability.TraceSummary, live observabilityapi.IssueState) stri
 	return "OPEN"
 }
 
-// spanStatus is what a span reads as. A span with no stored outcome is running
-// only while its attempt is; in an attempt that waits for the Director or is
-// open without a live execution it takes the attempt's state, so nothing reads
-// as running once the autonomous work has ended. A finalized attempt's open
-// spans already read as unavailable from the store.
 func spanStatus(stored observability.SpanStatus, attempt tracerapi.AttemptSummary) string {
 	if stored == observability.SpanStatusRunning && !attempt.Finalized && attempt.Status != "RUNNING" {
 		return attempt.Status
@@ -316,12 +296,8 @@ func project(d observability.TraceDetail, live observabilityapi.IssueState) *tra
 	return out
 }
 
-// usageGranularityPartial marks a model.usage span whose usage covers only part
-// of its turn (written by workflow.trace). Such a turn is not covered.
 const usageGranularityPartial = "partial_turn"
 
-// tokenCoverage counts the turns whose span, or a span below it, carries usage
-// and none of whose usage is partial.
 func tokenCoverage(spans []tracerapi.Span, turns []tracerapi.Turn, usage []tracerapi.Usage) tracerapi.TokenCoverage {
 	parent := make(map[string]string, len(spans))
 	partial := map[string]bool{}
@@ -372,11 +348,8 @@ func nonNil(m map[string]string) map[string]string {
 	return m
 }
 
-// lossEvent mirrors tracing.LossEventName; the read model must not import the writer.
 const lossEvent = "telemetry.loss"
 
-// completeness combines three independent witnesses: loss markers persisted in
-// the trace, the live recorder's counters, and the stored trace's own shape.
 func (s *Service) completeness(d observability.TraceDetail) tracerapi.Completeness {
 	var reasons []string
 	var dropped, failed, abandoned int64
@@ -384,7 +357,6 @@ func (s *Service) completeness(d observability.TraceDetail) tracerapi.Completene
 		if e.Name != lossEvent {
 			continue
 		}
-		// Each marker holds cumulative counts; the largest is the latest.
 		dropped = max(dropped, count(e.Attributes["dropped"]))
 		failed = max(failed, count(e.Attributes["failed"]))
 		abandoned = max(abandoned, count(e.Attributes["abandoned"]))
@@ -421,7 +393,6 @@ func count(v string) int64 {
 	return n
 }
 
-// ListAttemptSummaries reads persisted summaries without loading span detail.
 func (s *Service) ListAttemptSummaries(ctx context.Context, issueID string) ([]tracerapi.AttemptSummary, error) {
 	out := []tracerapi.AttemptSummary{}
 	if s.reader == nil {
@@ -441,9 +412,6 @@ func (s *Service) ListAttemptSummaries(ctx context.Context, issueID string) ([]t
 	return out, nil
 }
 
-// budgetEnforcement reports the policy the runtime recorded for the attempt.
-// Traces from before enforcement existed carry no policy event and could only
-// ever warn, so that is the one case where WARN_ONLY is a fact and not a guess.
 func budgetEnforcement(events []observability.Event) string {
 	mode := ""
 	for _, e := range events {

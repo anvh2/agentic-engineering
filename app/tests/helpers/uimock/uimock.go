@@ -1,9 +1,3 @@
-// Package uimock is a native-agent stand-in for acceptance runs of the real
-// desktop application (build tag agentmock). It is not a unit-test double: the
-// Developer writes real code and runs the real test commands in its worktrees,
-// the Reviewer inspects the submitted snapshot and runs the commands itself,
-// and both talk to the application over the authenticated MCP endpoint. Only
-// the model is absent.
 package uimock
 
 import (
@@ -33,16 +27,12 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/healthfix"
 )
 
-// Agent implements the runner's adapter contract for one harness kind.
 type Agent struct {
 	KindValue agent.Kind
-	// Steps progress events are emitted, Pace apart, before the work starts,
-	// so the Working page has a live stream to show and a load to carry.
-	Steps int
-	Pace  time.Duration
+	Steps     int
+	Pace      time.Duration
 }
 
-// Kind reports the harness this agent stands in for.
 func (a *Agent) Kind() agent.Kind { return a.KindValue }
 
 type client struct{ session *sdk.ClientSession }
@@ -100,7 +90,6 @@ func (c *client) messages(ctx context.Context) ([]string, error) {
 
 var okContract = regexp.MustCompile(`"status":\s*"ok"`)
 
-// Run performs one turn.
 func (a *Agent) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, error) {
 	session := spec.NativeSessionID
 	if session == "" {
@@ -126,7 +115,7 @@ func (a *Agent) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Ev
 	}
 	say("Reading the objective: " + view.Title)
 	if strings.Contains(view.Title, "[slow]") {
-		<-ctx.Done() // stays running until stopped or the application ends
+		<-ctx.Done()
 		return agent.TurnResult{NativeSessionID: session, Interrupted: true}, nil
 	}
 	for i := 1; i <= a.Steps; i++ {
@@ -213,7 +202,7 @@ func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, v
 	}
 	revision := slices.ContainsFunc(bodies, func(body string) bool { return strings.Contains(body, string(collmodel.VerdictChangesRequested)) })
 	if strings.Contains(view.Title, "[defect]") && !revision {
-		status = "OK" // a self-consistent defect that its own tests do not catch
+		status = "OK"
 	}
 	if revision {
 		say("Read the reviewer's findings: " + strings.Join(bodies, " | "))
@@ -245,12 +234,12 @@ func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, v
 			return err
 		}
 	}
-	return nil // the runtime hands the final response to the reviewer
+	return nil
 }
 
 func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, view runtimeapi.ObjectiveView, say func(string), command func(string, bool)) error {
 	if strings.Contains(view.Title, "[fail]") {
-		return nil // ends the turn without a verdict, which fails the execution
+		return nil
 	}
 	verification := "Inspected the submitted snapshot against the issue description."
 	verdict, summary := collmodel.VerdictApproved, "The submitted snapshot implements the issue."

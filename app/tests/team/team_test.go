@@ -17,8 +17,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
-// registerAgents records Team agents under the given UIDs; a participant may
-// only name an agent that exists.
 func registerAgents(t *testing.T, db *sql.DB, uids ...string) {
 	t.Helper()
 	for _, uid := range uids {
@@ -29,8 +27,6 @@ func registerAgents(t *testing.T, db *sql.DB, uids ...string) {
 	}
 }
 
-// Team agent identity is independent from the native harness: multiple
-// distinct agents may run on the same native provider.
 func TestTeamAgentsShareHarnessWithDistinctIdentity(t *testing.T) {
 	ctx := context.Background()
 	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "team.db"))

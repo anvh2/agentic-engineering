@@ -7,7 +7,6 @@ import (
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
-// Issue is the Working board record and its optimistic version.
 type Issue struct {
 	ID              string                    `json:"id"`
 	IssueKey        string                    `json:"issueKey"`
@@ -24,28 +23,20 @@ type Issue struct {
 	WorkspacePolicy workmodel.WorkspacePolicy `json:"workspacePolicy"`
 	CommitPolicy    workmodel.CommitPolicy    `json:"commitPolicy"`
 	Comments        []Comment                 `json:"comments"`
-	// Completions and History are read from the activity history and never
-	// written with the record.
-	Completions []ManualCompletion `json:"completions,omitempty"`
-	History     []StatusChange     `json:"history,omitempty"`
+	Completions     []ManualCompletion        `json:"completions,omitempty"`
+	History         []StatusChange            `json:"history,omitempty"`
 }
 
-// ManualCompletion is the Director moving an issue to Done by override. It
-// records the decision, not a successful result.
 type ManualCompletion struct {
 	Reason string `json:"reason"`
 	At     string `json:"at"`
 }
 
-// Activity actors. Records written before actors were distinguished name the
-// Director for every status change.
 const (
 	ActorDirector = "Director"
 	ActorRuntime  = "Runtime"
 )
 
-// StatusChange is one entry of an issue's status history. Override marks the
-// Director's manual move to Done; Reason is the one given with it, if any.
 type StatusChange struct {
 	From     workmodel.Status `json:"from"`
 	To       workmodel.Status `json:"to"`
@@ -61,7 +52,6 @@ type Comment struct {
 	At   string `json:"at"`
 }
 
-// MergeLegacyCriteria preserves old requirements verbatim in the description.
 func MergeLegacyCriteria(description, criteria string) string {
 	if strings.TrimSpace(criteria) == "" || strings.Contains(description, criteria) {
 		return description
@@ -73,7 +63,6 @@ func MergeLegacyCriteria(description, criteria string) string {
 	return description + separator + "## Acceptance criteria\n\n" + criteria
 }
 
-// UnmarshalJSON accepts old desktop exports without exposing a criteria field.
 func (i *Issue) UnmarshalJSON(data []byte) error {
 	type plain Issue
 	var legacy struct {

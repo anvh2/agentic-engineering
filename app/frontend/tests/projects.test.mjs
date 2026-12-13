@@ -1,5 +1,3 @@
-// Project settings: the list of repositories linked one by one.
-// Run from app/frontend: node tests/projects.test.mjs
 import assert from "node:assert/strict";
 import {mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -16,8 +14,6 @@ try{
  const list=ids=>ids.length?ids.join(","):"No repositories linked.";
 
  assert.equal(linkedOutsideFolders([],{},list),"No repositories linked.");
- // Every repository came from a scanned folder: nothing is listed twice and
- // nothing claims that the project has none.
  assert.equal(linkedOutsideFolders(["a","b"],{"/work":["a","b"]},list),"");
  assert.equal(linkedOutsideFolders(["a","c"],{"/work":["a"]},list),"c");
  assert.equal(linkedOutsideFolders([],{"/empty":[]},list),"No repositories linked.");

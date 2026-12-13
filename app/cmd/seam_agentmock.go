@@ -15,24 +15,16 @@ import (
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
-// This file exists only in builds made with -tags agentmock, for acceptance
-// runs of the desktop application. It replaces the native agent processes and
-// nothing else: SQLite, MCP, worktrees, the runner and the UI stay real.
-
 var mockAdapters []execruntime.Adapter
 
-// UseMockAgents installs the adapters that stand in for the native CLIs.
 func UseMockAgents(adapters ...execruntime.Adapter) { mockAdapters = adapters }
 
 func nativeAdapters() []execruntime.Adapter { return mockAdapters }
 
 var mockChat chat.ACP
 
-// UseMockChat installs the transport that stands in for the ACP adapters.
 func UseMockChat(transport chat.ACP) { mockChat = transport }
 
-// chatRuntime never returns the production pool: without an installed stand-in,
-// direct Chat fails.
 func chatRuntime(cfg chat.Config, _ *acpclient.Pool) (chat.Config, chat.ACP) {
 	if mockChat != nil {
 		return cfg, mockChat
@@ -61,7 +53,6 @@ func harnessResolver(*nativeTeam) func(context.Context, string, string) (agent.B
 	}
 }
 
-// refusedProvider keeps acceptance runs away from any real hosting provider.
 type refusedProvider struct{}
 
 var errMockProvider = errors.New("the hosting provider is not available in agentmock builds")

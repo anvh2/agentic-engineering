@@ -34,8 +34,6 @@ func reopenTeam(t *testing.T, path string, db *Store) *Store {
 	return next
 }
 
-// Effort is stored, survives a restart, can be changed and can be cleared back
-// to the native default without touching the rest of the profile.
 func TestTeamEffortSurvivesReopenAndUpdates(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "team.sqlite")
 	db := reopenTeam(t, path, nil)
@@ -142,11 +140,6 @@ const (
 	bobUID = "00000000-0000-4000-8000-0000000000b2"
 )
 
-// Team activity counts every recorded turn of an agent's participants,
-// whatever its state and objective, as the snapshots did: one was written
-// for each turn of a participant whose agent existed, in the transaction that
-// began the turn. A turn of a participant without a Team agent counts for no
-// one, and an agent that never ran has no entry.
 func TestTeamActivityCountsEveryTurnOfAnAgentsParticipants(t *testing.T) {
 	db, s := attributionStore(t)
 	saveAgent(t, s, annUID, "ann")
@@ -177,8 +170,6 @@ func TestTeamActivityCountsEveryTurnOfAnAgentsParticipants(t *testing.T) {
 	}
 }
 
-// An agent that any participant names cannot be deleted, even one that never
-// ran; an agent nothing names can. A participant cannot name a missing agent.
 func TestAgentDeletionAndParticipantsKeepAttributionWhole(t *testing.T) {
 	_, s := attributionStore(t)
 	ctx := context.Background()
@@ -201,8 +192,6 @@ func TestAgentDeletionAndParticipantsKeepAttributionWhole(t *testing.T) {
 	}
 }
 
-// Deleting an agent while a participant naming it is written leaves one of two
-// outcomes, never a participant without its agent.
 func TestConcurrentAgentDeletionNeverOrphansAParticipant(t *testing.T) {
 	db, s := attributionStore(t)
 	ctx := context.Background()
@@ -237,8 +226,6 @@ func TestConcurrentAgentDeletionNeverOrphansAParticipant(t *testing.T) {
 	t.Logf("participant first: %d, delete first: %d", kept, deleted)
 }
 
-// A deactivated agent leaves the Team list and stays in the inactive one, also
-// after its profile is saved again.
 func TestDeactivatedAgentsStayInactiveWhenSavedAgain(t *testing.T) {
 	ctx := t.Context()
 	db := reopenTeam(t, filepath.Join(t.TempDir(), "team.sqlite"), nil)

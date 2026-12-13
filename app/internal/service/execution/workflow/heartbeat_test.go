@@ -17,11 +17,10 @@ import (
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
-// checkpointStore counts what checkpoints write.
 type checkpointStore struct {
 	Records
 	saves, bytes int
-	snapshots    []string // context snapshots written, one entry per write
+	snapshots    []string
 	err          error
 }
 
@@ -37,7 +36,6 @@ func (c *checkpointStore) SaveExecution(_ context.Context, cp store.ExecutionChe
 	return nil
 }
 
-// longExecution holds as much recorded activity as an execution keeps.
 func longExecution() *execution {
 	e := &execution{
 		uid: "execution",
@@ -82,14 +80,12 @@ func TestHeartbeatSavesOnlyProgress(t *testing.T) {
 		t.Fatalf("100 idle heartbeats made %d saves and %d notifications", durable.saves-1, notified-1)
 	}
 
-	// Progress that adds no activity, such as usage counters, is still saved.
 	e.view.Runs[0].Context.PhasePromptBytes++
 	e.unsaved = true
 	if err := s.persistChangedLocked(e); err != nil || durable.saves != 2 {
 		t.Fatalf("saves = %d, %v", durable.saves, err)
 	}
 
-	// A change whose save failed is saved by the next heartbeat.
 	e.view.Runs[0].Context.PhasePromptBytes++
 	e.unsaved = true
 	durable.err = errors.New("disk full")
@@ -102,8 +98,6 @@ func TestHeartbeatSavesOnlyProgress(t *testing.T) {
 	}
 }
 
-// The context snapshots are written when they change, not with every
-// checkpoint: a running turn checkpoints its progress many times.
 func TestContextSnapshotsAreWrittenOnlyWhenTheyChange(t *testing.T) {
 	durable := &checkpointStore{}
 	s := &Service{ctx: t.Context(), durable: durable, log: logr.Discard(), notify: func(string) {}}
@@ -124,7 +118,6 @@ func TestContextSnapshotsAreWrittenOnlyWhenTheyChange(t *testing.T) {
 		t.Fatal("the checkpoint still carries the context snapshots")
 	}
 
-	// A failed save keeps them pending, so the next save writes them.
 	e.snapshotsUnsaved, durable.err = true, errors.New("disk full")
 	if err := s.persistLocked(e); !errors.Is(err, erp.IssueExecutionFailed) {
 		t.Fatalf("err = %v", err)

@@ -33,7 +33,6 @@ import (
 
 func ptr[T any](v T) *T { return &v }
 
-// cumulativeUsage is a harness report of session totals.
 func cumulativeUsage(kind agent.Kind, input, output int64, cost *float64) agent.Usage {
 	return agent.Usage{
 		Provider:          kind,
@@ -64,7 +63,6 @@ func kindOf(harness string) agent.Kind {
 
 func verification() string { return execfixture.Passed("", "go test ./...") }
 
-// runToReview queues one successful implementation and approval.
 func runToReview(t *testing.T, f *execfixture.Fixture) workflowapi.Execution {
 	t.Helper()
 	f.AssigneeAdapter().Queue(f.Implement(change))
@@ -120,11 +118,9 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 			if !slices.Equal(purposes, []string{"implement", "review", "revise", "review"}) {
 				t.Fatalf("runs = %v", purposes)
 			}
-			// The revision resumes the assignee's own session; the reviewer keeps theirs.
 			if view.Runs[2].NativeSessionID != view.Runs[0].NativeSessionID || view.Runs[3].NativeSessionID != view.Runs[1].NativeSessionID {
 				t.Fatalf("native sessions were not resumed: %+v", view.Runs)
 			}
-			// Session totals become per-run shares, attributed to the agent that ran.
 			for i, want := range []int64{100, 40, 150, 50} {
 				usage := view.Runs[i].Usage
 				if len(usage) != 1 || usage[0].InputTokens == nil || *usage[0].InputTokens != want {
@@ -149,7 +145,6 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 				t.Fatalf("issue status = %s", f.IssueStatus(t))
 			}
 
-			// Each run keeps the configuration it launched with.
 			for _, run := range view.Runs {
 				configuration := f.RunConfiguration(t, run.TurnID)
 				if configuration["harness"] != strings.ToUpper(run.Harness) || configuration["agentId"] != run.AgentID ||
@@ -160,7 +155,6 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 					t.Fatalf("run configuration lacks group assignments: %v", configuration)
 				}
 			}
-			// The retry context is much smaller than the role bootstrap it reuses.
 			if first := f.AssigneeAdapter().Specs()[0]; first.Instructions == "" {
 				t.Fatal("a new session must receive instructions")
 			}
@@ -184,8 +178,6 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 			if f.IssueStatus(t) != workmodel.Done {
 				t.Fatalf("issue status = %s", f.IssueStatus(t))
 			}
-			// DB-05: a repeated Accept, here with another note, returns the first
-			// result and records nothing new, also across a restart.
 			for _, restart := range []bool{false, true} {
 				if restart {
 					f.Restart(t)
@@ -213,7 +205,6 @@ func TestStopKeepsPartialWorkAndRetryResumes(t *testing.T) {
 	f.Start(t)
 	first := <-started
 
-	// What the turn has done so far is durable while it still runs.
 	saved := func() bool {
 		records, err := f.DB.LoadExecutions(context.Background())
 		if err != nil || len(records) != 1 {
@@ -265,7 +256,6 @@ func TestUnavailableModelCanBeReplaced(t *testing.T) {
 			}
 			return "", nil
 		})
-		// Preflight failures start no native turn, so they never exhaust retries.
 		for attempt := 1; attempt <= 4; attempt++ {
 			f.Start(t)
 			view := f.Wait(t, workflowapi.PhaseFailed)
@@ -483,7 +473,6 @@ func TestDirectorCommentsAndStaleApproval(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewed := runToReview(t, f)
 
-	// A question answered without a code change keeps the approval.
 	f.AssigneeAdapter().Queue(f.Reply("It only changes the greeting."))
 	id := uuid.NewString()
 	result, err := f.Service.Comment(ctx, f.IssueID, id, "@dev what does this change?")
@@ -495,7 +484,6 @@ func TestDirectorCommentsAndStaleApproval(t *testing.T) {
 		t.Fatalf("approval changed: runs=%d", len(view.Runs))
 	}
 	replay, err := f.Service.Comment(ctx, f.IssueID, id, "@dev what does this change?")
-	// A repeated request answers as the first one did and starts no second turn.
 	if err != nil || replay.Delivery != "started" || !slices.Equal(replay.Recipients, []string{"dev"}) {
 		t.Fatalf("replay: %+v %v", replay, err)
 	}
@@ -504,7 +492,6 @@ func TestDirectorCommentsAndStaleApproval(t *testing.T) {
 		t.Fatalf("comments = %+v %v", issue.Comments, err)
 	}
 
-	// A code change withdraws the approval until it is handed off and reviewed.
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "again\n"}))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	if _, err := f.Service.Comment(ctx, f.IssueID, uuid.NewString(), "@dev say it again"); err != nil {
@@ -515,7 +502,6 @@ func TestDirectorCommentsAndStaleApproval(t *testing.T) {
 		t.Fatalf("the changed code needs a new review: %+v", view.Reviews)
 	}
 
-	// An edit after approval cannot be accepted.
 	if err := os.WriteFile(filepath.Join(view.Repositories[0].AssigneeDir, "hello.txt"), []byte("unreviewed\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -530,8 +516,6 @@ func TestDirectorCommentsAndStaleApproval(t *testing.T) {
 func TestChangedNativeSessionIsReplacedOnRetry(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().QueueNativeError("rate limited")
-	// QueueNativeError reports "mock-session", not the preassigned id, which is
-	// what a harness does after it silently starts another session.
 	f.Start(t)
 	f.Wait(t, workflowapi.PhaseFailed)
 	first := f.AssigneeAdapter().Specs()[0]
@@ -625,7 +609,6 @@ func TestDeliveryReportsConflicts(t *testing.T) {
 	f.Start(t)
 	f.Wait(t, workflowapi.PhaseInReview)
 
-	// The Director keeps working in the selected checkouts before accepting.
 	if err := os.WriteFile(filepath.Join(f.Repos[0], "hello.txt"), []byte("other\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -693,10 +676,6 @@ func TestEventPersistenceFailureFailsTheExecution(t *testing.T) {
 	}
 }
 
-// A Reviewer that approves but cites several commands in one field leaves a
-// criterion unestablished. The runtime sends the review back once, in the same
-// session, and accepts the completed verification; a second incomplete approval
-// still fails the issue. Found in the first native run of this product.
 func TestClaudeIncreasingInvocationUsageSurvivesResume(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
 		AssigneeHarness: teammodel.HarnessClaude,

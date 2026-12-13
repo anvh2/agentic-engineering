@@ -15,8 +15,6 @@ const (
 	issueEventInterval = 200 * time.Millisecond
 )
 
-// Emitter is the narrow event seam salvaged from m1-remaining.
-// Production defaults to Wails; tests can observe events without a webview.
 type Emitter func(context.Context, string, ...any)
 
 type IssueEvents struct {
@@ -26,7 +24,6 @@ type IssueEvents struct {
 	signal  chan struct{}
 }
 
-// StartIssueEvents owns the worker that coalesces updates for the webview.
 func StartIssueEvents(ctx context.Context, observers ...Emitter) (*IssueEvents, func()) {
 	var emit Emitter = runtime.EventsEmit
 	if len(observers) > 0 && observers[0] != nil {
@@ -42,7 +39,6 @@ func StartIssueEvents(ctx context.Context, observers ...Emitter) (*IssueEvents, 
 	}
 }
 
-// Notify queues a UI notification without blocking its caller.
 func (e *IssueEvents) Notify(issueID string) {
 	e.mu.Lock()
 	e.changed[issueID] = true
@@ -53,8 +49,6 @@ func (e *IssueEvents) Notify(issueID string) {
 	}
 }
 
-// emitChanges coalesces notifications so a busy native stream cannot flood the
-// webview.
 func (e *IssueEvents) emitChanges(ctx context.Context, done chan<- struct{}) {
 	defer close(done)
 	for {

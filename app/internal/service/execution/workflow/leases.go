@@ -13,9 +13,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
 
-// leaseWorkspaces takes the worktree leases a run works under, in a fixed
-// order. A worktree another execution or a surviving process still holds is
-// refused.
 func leaseWorkspaces(ctx context.Context, e *execution) ([]*os.File, error) {
 	checkouts := slices.Clone(e.checkouts)
 	slices.SortFunc(checkouts, func(a, b workspace.Checkout) int {
@@ -41,9 +38,6 @@ func leaseWorkspaces(ctx context.Context, e *execution) ([]*os.File, error) {
 	return leases, nil
 }
 
-// verifyIdle reports a native process that still holds one of the execution's
-// worktrees. A worktree whose metadata was removed cannot be leased and is
-// skipped: replacing it is what a fresh start is for.
 func verifyIdle(e *execution) error {
 	for _, checkout := range e.checkouts {
 		lease, err := agent.OpenLease(filepath.Join(checkout.GitDir, "agentic-engineering.lock"))

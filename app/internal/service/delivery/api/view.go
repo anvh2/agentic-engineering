@@ -1,15 +1,11 @@
 package delivery
 
-// PlanRepositoryView is one changed repository of a plan preview.
 type PlanRepositoryView struct {
 	Path           string `json:"path"`
 	TargetBranch   string `json:"targetBranch"`
 	DeliveryBranch string `json:"deliveryBranch"`
 }
 
-// PlanView is the plan the Director reviews before accepting. Blockers are the
-// reasons a delivery under the policy would fail; acceptance is refused while
-// any remain.
 type PlanView struct {
 	Revision     string               `json:"revision"`
 	Policy       string               `json:"policy"`
@@ -17,16 +13,13 @@ type PlanView struct {
 	Blockers     []string             `json:"blockers"`
 }
 
-// RecoveryView says whether a failed or blocked repository can be retried.
 type RecoveryView struct {
 	RetryAllowed bool   `json:"retryAllowed"`
 	Reason       string `json:"reason"`
 	NextAction   string `json:"nextAction"`
-	// Revision names this failure; a retry must send it back.
-	Revision string `json:"revision"`
+	Revision     string `json:"revision"`
 }
 
-// RepositoryView is one repository delivery.
 type RepositoryView struct {
 	Path         string        `json:"path"`
 	Name         string        `json:"name"`
@@ -41,7 +34,6 @@ type RepositoryView struct {
 	PRHead       string        `json:"prHead,omitempty"`
 }
 
-// EventView is one entry of the delivery activity timeline.
 type EventView struct {
 	ID         string `json:"id"`
 	Text       string `json:"text"`
@@ -51,7 +43,6 @@ type EventView struct {
 	Status     string `json:"status,omitempty"`
 }
 
-// GroupView is the delivery of one accepted attempt.
 type GroupView struct {
 	ID               string           `json:"id"`
 	IssueID          string           `json:"issueId"`

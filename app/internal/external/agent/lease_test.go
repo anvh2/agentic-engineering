@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// A native process that outlives the application must keep the workspace lease,
-// so a restarted application cannot launch a second writer.
 func TestLeaseIsHeldByASurvivingNativeProcess(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "workspace.lock")
 	lease, err := OpenLease(path)
@@ -36,7 +34,6 @@ func TestLeaseIsHeldByASurvivingNativeProcess(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("child did not start")
 	}
-	// The application's own descriptor goes away, as it would in a crash.
 	if err := lease.Close(); err != nil {
 		t.Fatal(err)
 	}

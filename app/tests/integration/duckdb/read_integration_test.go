@@ -67,7 +67,7 @@ func TestReaderMergesOutcomesAndKeepsMissingTelemetryHonest(t *testing.T) {
 		Status:  observability.TraceStatusFailed,
 		EndedAt: ended,
 	}
-	for i := 0; i < 2; i++ { // exact replay is a no-op
+	for i := 0; i < 2; i++ {
 		if err := store.Ingest(ctx, final); err != nil {
 			t.Fatalf("ingest %d: %v", i, err)
 		}

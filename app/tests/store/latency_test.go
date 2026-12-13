@@ -16,9 +16,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// BenchmarkCriticalWriteUnderStreaming measures a synchronous critical write
-// (a small transaction) while concurrent runs stream events through
-// the batching writer that shares the database writer.
 func BenchmarkCriticalWriteUnderStreaming(b *testing.B) {
 	for _, streams := range []int{0, 4} {
 		name := "idle"
@@ -60,7 +57,6 @@ func BenchmarkCriticalWriteUnderStreaming(b *testing.B) {
 						if err := writer.Enqueue(streaming, event); err != nil {
 							return
 						}
-						// About 500 events per second per run, far above a native CLI.
 						select {
 						case <-streaming.Done():
 							return
@@ -93,7 +89,6 @@ func BenchmarkCriticalWriteUnderStreaming(b *testing.B) {
 
 func streamTurn(i int) string { return fmt.Sprintf("turn-%d", i) }
 
-// seedStreams records one running turn per stream under a single execution.
 func seedStreams(b testing.TB, db *sql.DB, streams int) {
 	b.Helper()
 	const at = "'2026-12-01T00:00:00Z'"
@@ -116,8 +111,6 @@ func seedStreams(b testing.TB, db *sql.DB, streams int) {
 	}
 }
 
-// openRaw returns a second handle on the database, for seeding and for writes
-// that do not go through a store.
 func openRaw(b testing.TB, path string) *sql.DB {
 	b.Helper()
 	db, err := sqlite.Open(context.Background(), path)

@@ -24,7 +24,6 @@ type GitSource interface {
 	ListRefs(context.Context, string) ([]github.GitRef, error)
 }
 
-// Source manages the cached and imported knowledge sources.
 type Source struct {
 	cacheDir string
 	git      GitSource
@@ -59,8 +58,6 @@ func (s *Source) ListGitRefs(ctx context.Context, url string) ([]github.GitRef, 
 	return s.git.ListRefs(ctx, url)
 }
 
-// readFile checks the open descriptor and confines symlink resolution to the
-// pack directory. Nonblocking open also lets us reject a named pipe safely.
 func readFile(root *os.Root, path string, limit int64) (_ []byte, err error) {
 	clean, err := safeKnowledgeRelativePath(path)
 	if err != nil {

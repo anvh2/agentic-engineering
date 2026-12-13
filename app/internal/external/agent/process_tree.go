@@ -15,17 +15,13 @@ import (
 )
 
 const (
-	// leftoverExit is how long what an ended harness left running may take to
-	// end by itself, and leftoverTerm how long after SIGTERM, before SIGKILL.
-	leftoverExit = 500 * time.Millisecond
-	leftoverTerm = 1500 * time.Millisecond
-	leftoverPoll = 25 * time.Millisecond
-	recordSuffix = ".json"
-	// replacementSuffix ends the name of a record that is still being written.
+	leftoverExit      = 500 * time.Millisecond
+	leftoverTerm      = 1500 * time.Millisecond
+	leftoverPoll      = 25 * time.Millisecond
+	recordSuffix      = ".json"
 	replacementSuffix = ".tmp"
 )
 
-// records says where the trees of this application are recorded, if anywhere.
 var records struct {
 	sync.Mutex
 	dir   string
@@ -33,7 +29,6 @@ var records struct {
 	app   recordedProcess
 }
 
-// recordedProcess is a processIdentity on disk.
 type recordedProcess struct {
 	PID     int   `json:"pid"`
 	Started int64 `json:"startedUnixMicro"`
@@ -47,16 +42,11 @@ func (r recordedProcess) identity() processIdentity {
 	return processIdentity{pid: r.PID, started: time.UnixMicro(r.Started)}
 }
 
-// treeRecord is what a later run of the application needs to end a tree whose
-// application crashed: who owned it, and exactly which processes it had.
 type treeRecord struct {
 	App       recordedProcess   `json:"app"`
 	Processes []recordedProcess `json:"processes"`
 }
 
-// RecordProcesses records every process tree tracked from now on in dir, and
-// looks for new descendants at the given interval while its root runs. A
-// command that a crash leaves behind can be identified only if it was recorded.
 func RecordProcesses(dir string, every time.Duration) error {
 	table, err := processTable()
 	if err != nil {
@@ -75,22 +65,17 @@ func RecordProcesses(dir string, every time.Duration) error {
 	return nil
 }
 
-// ProcessTree is a process this application started, with its descendants.
 type ProcessTree struct {
 	root int
 	app  recordedProcess
-	file string // empty when trees are not recorded
+	file string
 	done chan struct{}
 	once sync.Once
 
-	mu sync.Mutex
-	// known are the processes seen while the root was alive. One that left its
-	// process group can be found no other way once the root is gone.
+	mu    sync.Mutex
 	known map[processIdentity]struct{}
 }
 
-// TrackProcess follows a process that leads its own group and has just been
-// started. The caller must call End once it has exited and was waited for.
 func TrackProcess(pid int) *ProcessTree {
 	records.Lock()
 	dir, every, app := records.dir, records.every, records.app
@@ -116,13 +101,10 @@ func TrackProcess(pid int) *ProcessTree {
 	return t
 }
 
-// Remember notes the processes the tree has now. Call it when the root reports
-// the end of its work and before it is asked to exit: once it is gone, a
-// command in its own session can no longer be traced to it.
 func (t *ProcessTree) Remember() {
 	table, err := processTable()
 	if err != nil {
-		return // the process group is still ended
+		return
 	}
 	running := identities(table)
 	t.mu.Lock()
@@ -142,8 +124,6 @@ func (t *ProcessTree) Remember() {
 	}
 }
 
-// saveLocked replaces the record. A failure is not reported: it costs only the
-// recovery after a crash, and the turn itself does not depend on it.
 func (t *ProcessTree) saveLocked() {
 	record := treeRecord{App: t.app}
 	for id := range t.known {
@@ -153,17 +133,12 @@ func (t *ProcessTree) saveLocked() {
 	if err != nil {
 		return
 	}
-	// Replaced in one step, so a crash leaves the earlier or the later record.
 	replacement := t.file + replacementSuffix
 	if err := os.WriteFile(replacement, data, 0o600); err == nil {
 		_ = os.Rename(replacement, t.file)
 	}
 }
 
-// End ends what the exited root left running. Nobody owns such a process any
-// more, and it would hold the worktree against the next turn. A tool server
-// that is closing down gets the time to do it. A process that cannot be
-// signalled stays, and the workspace lease it holds reports it.
 func (t *ProcessTree) End() {
 	t.once.Do(func() {
 		close(t.done)
@@ -177,10 +152,6 @@ func (t *ProcessTree) End() {
 	})
 }
 
-// leftovers returns the processes seen before that still run, and the members
-// of the root's process group. While the group has members its ID is not given
-// to a new process, so a process that has that ID now means the group is gone
-// and the ID belongs to somebody else.
 func (t *ProcessTree) leftovers() []processIdentity {
 	table, err := processTable()
 	if err != nil {
@@ -199,8 +170,6 @@ func (t *ProcessTree) leftovers() []processIdentity {
 	return left
 }
 
-// endProcesses waits for the listed processes to end, then asks them to, then
-// kills them. It returns how many were signalled.
 func endProcesses(list func() []processIdentity, patience time.Duration) int {
 	signalled := map[processIdentity]bool{}
 	for _, step := range []struct {
@@ -227,10 +196,6 @@ func endProcesses(list func() []processIdentity, patience time.Duration) int {
 	return len(signalled)
 }
 
-// EndOrphans ends the process trees recorded in dir whose application is gone,
-// and returns how many processes it signalled. It ends only processes whose ID
-// and start time were recorded, and their descendants; a tree whose application
-// still runs is left alone. A record that cannot be read is kept and reported.
 func EndOrphans(dir string) (int, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -309,7 +274,6 @@ func endOrphan(path string) (int, error) {
 	if left := remaining(); len(left) > 0 {
 		return ended, fmt.Errorf("%d processes could not be ended", len(left))
 	}
-	// A crash during a save leaves the replacement of the record beside it.
 	if err := os.Remove(path + replacementSuffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return ended, err
 	}

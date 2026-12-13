@@ -12,14 +12,8 @@ import (
 	"sync"
 )
 
-// ErrSchemaDrift means the database does not match the migrations it reports
-// as applied: a migration changed after it was applied, or the schema lacks
-// tables, columns or indexes the migration history creates. Opening it would
-// let executions fail later with obscure SQL errors, so it is refused.
 var ErrSchemaDrift = errors.New("database schema does not match its migration history")
 
-// repairMigration is the forward repair for databases that applied the first
-// version of migration 031 (see the migration's header).
 const (
 	repairMigration           = "034_repair_issue_conversation_messages.sql"
 	issueConversationMessages = 31
@@ -30,8 +24,6 @@ func checksum(m migration) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ensureMigrationTable creates the migration ledger, and adds the checksum
-// column to a ledger written before checksums were recorded.
 func ensureMigrationTable(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL, checksum TEXT)`); err != nil {
@@ -42,8 +34,6 @@ func ensureMigrationTable(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if present == 0 {
-		// SHA-256 of the migration text as applied; NULL for migrations applied
-		// before checksums were recorded until the schema is verified.
 		if _, err := db.ExecContext(ctx, `ALTER TABLE schema_migrations ADD COLUMN checksum TEXT`); err != nil {
 			return fmt.Errorf("add migration checksums: %w", err)
 		}
@@ -51,8 +41,6 @@ func ensureMigrationTable(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-// verifyChecksums refuses a database whose recorded migration text differs
-// from the text this build would apply for the same version.
 func verifyChecksums(ctx context.Context, db *sql.DB, ms []migration) error {
 	rows, err := db.QueryContext(ctx, `SELECT version, name, checksum FROM schema_migrations WHERE checksum IS NOT NULL ORDER BY version`)
 	if err != nil {
@@ -67,7 +55,7 @@ func verifyChecksums(ctx context.Context, db *sql.DB, ms []migration) error {
 			return err
 		}
 		if version < 1 || version > len(ms) {
-			continue // a newer schema is refused separately
+			continue
 		}
 		if recorded != checksum(ms[version-1]) {
 			changed = append(changed, name)
@@ -83,8 +71,6 @@ func verifyChecksums(ctx context.Context, db *sql.DB, ms []migration) error {
 	return nil
 }
 
-// recordChecksums stores the checksum of every applied migration that has
-// none. It runs only after the schema was verified against the history.
 func recordChecksums(ctx context.Context, db *sql.DB, ms []migration) error {
 	return withTransaction(ctx, db, func(tx *sql.Tx) error {
 		for _, m := range ms {
@@ -96,8 +82,6 @@ func recordChecksums(ctx context.Context, db *sql.DB, ms []migration) error {
 	})
 }
 
-// schemaShape is what verification compares: each table's columns and the
-// names of explicit indexes, triggers and views.
 type schemaShape struct {
 	columns map[string][]string
 	objects []string
@@ -135,8 +119,6 @@ func readShape(ctx context.Context, db querier) (schemaShape, error) {
 	return shape, errors.Join(rows.Err(), rows.Close())
 }
 
-// missing lists what the reference has and the database lacks. Extra tables
-// and columns are tolerated: they hold data no migration removed.
 func (reference schemaShape) missing(actual schemaShape) []string {
 	var out []string
 	for table, columns := range reference.columns {
@@ -160,8 +142,6 @@ func (reference schemaShape) missing(actual schemaShape) []string {
 	return out
 }
 
-// referenceShape is the schema the embedded migrations produce on an empty
-// database. It is built once per process, in memory.
 var referenceShape = sync.OnceValues(func() (schemaShape, error) {
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", "file:reference?mode=memory&_pragma=foreign_keys(1)")
@@ -169,7 +149,7 @@ var referenceShape = sync.OnceValues(func() (schemaShape, error) {
 		return schemaShape{}, err
 	}
 	defer db.Close()
-	db.SetMaxOpenConns(1) // an in-memory database lives in one connection
+	db.SetMaxOpenConns(1)
 	ms, err := loadMigrations()
 	if err != nil {
 		return schemaShape{}, err
@@ -183,8 +163,6 @@ var referenceShape = sync.OnceValues(func() (schemaShape, error) {
 	return readShape(ctx, db)
 })
 
-// verifySchema refuses a database that lacks part of the schema its migration
-// history creates.
 func verifySchema(ctx context.Context, db querier, path string) error {
 	reference, err := referenceShape()
 	if err != nil {
@@ -202,10 +180,6 @@ func verifySchema(ctx context.Context, db querier, path string) error {
 	return nil
 }
 
-// repairIssueConversationMessages applies migration 034. A database that
-// applied the first version of 031 receives the current 031, then the first
-// version's attribution is carried into messages. The first version's table is
-// dropped only when every row was carried; otherwise it is kept.
 func repairIssueConversationMessages(ctx context.Context, tx *sql.Tx, ms []migration, carry string) error {
 	var hasIssueID int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'issue_id'`).Scan(&hasIssueID); err != nil {
@@ -237,7 +211,7 @@ func repairIssueConversationMessages(ctx context.Context, tx *sql.Tx, ms []migra
 		return err
 	}
 	if uncarried > 0 {
-		return nil // kept: its rows are the only record of that attribution
+		return nil
 	}
 	_, err = tx.ExecContext(ctx, `DROP TABLE issue_conversation_messages`)
 	return err

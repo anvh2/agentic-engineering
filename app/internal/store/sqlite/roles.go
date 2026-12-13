@@ -16,7 +16,6 @@ import (
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
-// replaceInstructions makes a create overwrite the instructions of an existing role.
 var replaceInstructions = clause.OnConflict{
 	Columns:   []clause.Column{{Name: "name"}},
 	DoUpdates: clause.AssignmentColumns([]string{"instructions"}),
@@ -34,9 +33,7 @@ func (s *Store) Roles(ctx context.Context) (map[string]string, error) {
 	return roles, nil
 }
 
-// RoleRecords returns every role with its source identity.
 func (s *Store) RoleRecords(ctx context.Context) ([]team.Role, error) {
-	// Never nil: the Wails bridge would send null for an empty list.
 	records := []team.Role{}
 	if err := team.NewRoleQuerySet(ctx, s.orm).OrderAscByName().All(&records); err != nil {
 		return nil, err
@@ -44,8 +41,6 @@ func (s *Store) RoleRecords(ctx context.Context) ([]team.Role, error) {
 	return records, nil
 }
 
-// findRole returns the role of this name in any letter case, and whether there
-// is one. The unique index over the name without case allows at most one.
 func findRole(ctx context.Context, db *gorm.DB, name string) (team.Role, bool, error) {
 	var record team.Role
 	err := db.WithContext(ctx).Where("name = ? COLLATE NOCASE", name).Take(&record).Error
@@ -58,10 +53,6 @@ func findRole(ctx context.Context, db *gorm.DB, name string) (team.Role, bool, e
 	return record, true, nil
 }
 
-// SaveRoles stores Director-managed roles. A role owned by a knowledge source
-// is read-only and makes the whole batch fail with teamapi.ErrRoleReadOnly. A name
-// that differs from an existing role's, or from another name of the batch, only
-// in letter case makes it fail with teamapi.ErrRoleNameTaken.
 func (s *Store) SaveRoles(ctx context.Context, roles map[string]string) error {
 	spelled := make(map[string]string, len(roles))
 	for name := range roles {
@@ -84,7 +75,6 @@ func (s *Store) SaveRoles(ctx context.Context, roles map[string]string) error {
 			if found && current.Name != name {
 				return fmt.Errorf("%w: %s is %s", teamapi.ErrRoleNameTaken, name, current.Name)
 			}
-			// The other columns take the table's defaults.
 			record := team.Role{Name: name, Instructions: instructions}
 			if err := record.Create(db.WithContext(ctx).Clauses(replaceInstructions).Select("name", "instructions")); err != nil {
 				return err
@@ -94,14 +84,6 @@ func (s *Store) SaveRoles(ctx context.Context, roles map[string]string) error {
 	})
 }
 
-// SaveKnowledgeSourceAndRoles records the selected knowledge source and
-// reconciles the roles of its pack in one transaction. A failure leaves both
-// the previous source and the previous roles untouched.
-//
-// Roles match by manifest entry ID, so a renamed or reworded manifest entry
-// updates the stored role in place and agents keep their reference. A custom
-// role with the same name is never overwritten. A role the source no longer
-// lists is removed unless an agent uses it; then it is kept and marked retired.
 func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source knowledgemodel.Source, from teamapi.RoleSource, definitions []teamapi.RoleDefinition) (teamapi.RoleSyncResult, error) {
 	result := teamapi.RoleSyncResult{Conflicts: []string{}}
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
@@ -182,7 +164,6 @@ func updateImportedRole(ctx context.Context, db *gorm.DB, current team.Role, d t
 		result.Unchanged++
 		return nil
 	}
-	// The name is the identity agents reference, so it never changes here.
 	err := team.NewRoleQuerySet(ctx, db).NameEq(current.Name).GetUpdater().
 		SetInstructions(d.Instructions).SetVersion(from.Version).SetRevision(from.Revision).
 		SetChecksum(d.Checksum).SetRetired(false).Update()

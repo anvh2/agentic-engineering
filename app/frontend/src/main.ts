@@ -13,7 +13,6 @@ import { restoreKnowledgeSource } from "./services/knowledge-source";
 const root = document.querySelector<HTMLElement>("#root");
 if (!root) throw new Error("Missing application root");
 import { syncWorkingProjects } from "./services/working-projects";
-// SQLite is the single source of truth; the browser starts from an empty state.
 const state: AppState = { projects: [], repos: [], roles: {}, knowledge: {}, settings: { budgetCents: 0 } };
 const navigation = createNavigation();
 async function openTeam() {

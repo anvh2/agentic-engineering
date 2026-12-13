@@ -32,7 +32,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
-// Recovery must not start a turn, load knowledge or resolve a harness.
 var errUnexpected = errors.New("recovery must not run native work")
 
 type unusedTurns struct{}
@@ -51,7 +50,6 @@ func unusedHarness(context.Context, string, string) (agent.Binary, string, error
 
 var errDatabase = errors.New("database disk image is malformed")
 
-// brokenExecutions is a store in which one of the queries recovery needs fails.
 type brokenExecutions struct {
 	workflow.Records
 	query string
@@ -156,8 +154,6 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 		EvidenceDir: t.TempDir(),
 		Log:         logr.Discard(),
 	}
-	// A database that cannot be read is not one bad record: startup fails
-	// instead of setting executions aside.
 	for _, query := range []string{"load", "attempts", "events"} {
 		broken := cfg
 		broken.Durable = brokenExecutions{Records: db, query: query}
@@ -165,7 +161,6 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 			t.Fatalf("failed %s query: %v", query, err)
 		}
 	}
-	// New restores persisted executions before it returns.
 	s, err := workflow.New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)

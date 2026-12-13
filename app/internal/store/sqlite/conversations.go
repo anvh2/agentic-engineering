@@ -12,9 +12,6 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
 
-// visibleConversation lists an issue conversation's messages. Ownership and
-// attempt come from the message record, written once when it was created; a
-// message of unknown attempt reports attempt zero.
 const visibleConversation = `WITH visible AS (
 	SELECT m.seq AS seq, m.from_username AS from_username, m.to_username AS to_username, m.body AS body,
 		m.created_at AS created_at, coalesce(ea.number, 0) AS attempt,
@@ -28,7 +25,6 @@ const visibleConversation = `WITH visible AS (
 	WHERE c.ref_source = 'ISSUE' AND c.ref_id = ?
 )`
 
-// storedDelivery is one element of a message's deliveries column.
 type storedDelivery struct {
 	Recipient string  `json:"recipient"`
 	Status    string  `json:"status"`
@@ -36,8 +32,6 @@ type storedDelivery struct {
 	Error     string  `json:"error"`
 }
 
-// ConversationMessages returns one bounded page of an issue conversation,
-// oldest first within the page, and whether older messages match.
 func (s *Store) ConversationMessages(ctx context.Context, q collaborationapi.ConversationQuery) ([]collaborationapi.ConversationMessage, bool, error) {
 	rows, err := s.db.QueryContext(ctx, visibleConversation+`
 		SELECT seq, from_username, to_username, body, created_at, attempt, request_id, from_name, from_harness, from_duty, deliveries
@@ -78,11 +72,6 @@ func (s *Store) ConversationMessages(ctx context.Context, q collaborationapi.Con
 	return newestFirst, hasMore, nil
 }
 
-// SaveMessageDeliveries records, in one transaction, the delivery state of
-// Director messages to their recipients. A recipient has one state per message;
-// a later call replaces it. Only a delivery that carried a turn names one; a
-// replay that queues the message again keeps the turn that last carried it out
-// of view.
 func (s *Store) SaveMessageDeliveries(ctx context.Context, deliveries []collmodel.MessageDelivery) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		for _, d := range deliveries {
@@ -118,7 +107,6 @@ func (s *Store) SaveMessageDeliveries(ctx context.Context, deliveries []collmode
 	})
 }
 
-// ConversationAttempts counts the conversation's messages per attempt.
 func (s *Store) ConversationAttempts(ctx context.Context, issueUID string) ([]collaborationapi.ConversationAttempt, error) {
 	rows, err := s.db.QueryContext(ctx, visibleConversation+`
 		SELECT attempt, count(*), max(seq) FROM visible GROUP BY attempt ORDER BY attempt`, issueUID)

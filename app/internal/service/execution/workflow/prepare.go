@@ -22,8 +22,6 @@ import (
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
-// prepare verifies both agents can run, creates the worktree they share for
-// every linked repository and records the objective.
 func (s *Service) prepare(ctx context.Context, e *execution) error {
 	logger := s.log.WithName("Service.prepare").WithValues("issue_id", e.request.IssueID)
 	members := []*participant{&e.assignee, &e.reviewer}
@@ -146,15 +144,8 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 	return s.persistLocked(e)
 }
 
-// discardUnusedWorktrees removes the worktrees this preparation created when it
-// fails before any agent ran, so a failed environment check leaves nothing
-// behind and a retry starts from the repository. Worktrees from earlier
-// attempts, the Director's current checkout, and any worktree git reports as
-// holding changes are kept: removal is refused for those, and the refusal is
-// only logged. bound is how many checkouts the execution already held.
 func (s *Service) discardUnusedWorktrees(ctx context.Context, e *execution, bound int) {
 	logger := s.log.WithName("Service.discardUnusedWorktrees").WithValues("issue_id", e.request.IssueID)
-	// The caller's context may be the reason preparation failed.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	s.worktreeMu.Lock()
@@ -165,7 +156,7 @@ func (s *Service) discardUnusedWorktrees(ctx context.Context, e *execution, boun
 	for len(e.checkouts) > bound {
 		last := e.checkouts[len(e.checkouts)-1]
 		if last.Dir == last.Repository.Path {
-			break // the Director's own checkout is never removed
+			break
 		}
 		if err := workspace.Discard(ctx, last); err != nil {
 			logger.Error(err, "workspace.Discard", "repository", last.Repository.Name)
@@ -230,9 +221,6 @@ func (s *Service) createWorktrees(ctx context.Context, e *execution) error {
 	return nil
 }
 
-// carriedNotice introduces a Director comment that predates a fresh start. A
-// fresh start gives the Developer a new worktree, so a "changes requested"
-// comment about the abandoned attempt's report must not read as the task.
 const carriedNotice = "[Carried over: the Director wrote this before a fresh start, about earlier work that is not in this workspace. " +
 	"Apply it only where it still fits the task; it does not replace the task.]\n"
 
@@ -243,7 +231,6 @@ func carriedBody(c queuedComment) string {
 	return c.Body
 }
 
-// deliverQueued posts Director comments written before the objective existed.
 func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 	logger := s.log.WithName("Service.deliverQueued").WithValues("issue_id", e.request.IssueID)
 	for {
@@ -262,9 +249,6 @@ func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 		if len(targets) == 1 {
 			to = targets[0].profile.Username
 		}
-		// A comment belongs to the attempt in which the Director wrote it. When
-		// an earlier objective already holds the request, this returns that
-		// message and the new sessions still receive the comment below.
 		message, err := s.mailbox.PostIssueMessage(ctx, objectiveID, to, comment.Body, comment.ID,
 			store.MessageBinding{IssueUID: e.request.IssueID, Attempt: cmp.Or(comment.Attempt, attempt)})
 		if err != nil {

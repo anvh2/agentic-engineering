@@ -12,7 +12,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// current loads the issue's latest delivery group and one of its repositories.
 func (s *Service) current(ctx context.Context, issueUID, path string) (deliveryapi.Group, deliveryapi.RepositoryDelivery, error) {
 	logger := s.log.WithName("Service.current").WithValues("issue", issueUID)
 	if s.isHeld(issueUID) {
@@ -33,9 +32,6 @@ func (s *Service) current(ctx context.Context, issueUID, path string) (deliverya
 	return group, repository, nil
 }
 
-// Retry returns a failed or blocked repository to delivery. It names the
-// recovery revision the Director reviewed: a newer failure needs a new look.
-// It repeats the delivery of the same reviewed snapshot and never runs an agent.
 func (s *Service) Retry(ctx context.Context, issueUID, path, revision string) error {
 	logger := s.log.WithName("Service.Retry").WithValues("issue", issueUID, "repository", path)
 	expected, err := strconv.Atoi(revision)
@@ -77,8 +73,6 @@ func (s *Service) Retry(ctx context.Context, issueUID, path, revision string) er
 	return nil
 }
 
-// Resume starts the delivery of an issue's latest group in the background. It
-// is what acceptance calls once the attempt is recorded as accepted.
 func (s *Service) Resume(ctx context.Context, issueUID string) error {
 	logger := s.log.WithName("Service.Resume").WithValues("issue", issueUID)
 	group, err := s.store.IssueDelivery(ctx, issueUID, 0)

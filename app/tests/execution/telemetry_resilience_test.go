@@ -14,7 +14,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// brokenStore is an analytical store that rejects every write.
 type brokenStore struct{ calls atomic.Int64 }
 
 func (b *brokenStore) Ingest(context.Context, observability.Batch) error {
@@ -22,7 +21,6 @@ func (b *brokenStore) Ingest(context.Context, observability.Batch) error {
 	return errors.New("observability store unavailable")
 }
 
-// Round 7: optional observability failing must never change a business outcome.
 func TestRound7ExecutionSurvivesATelemetryStoreThatRejectsEverything(t *testing.T) {
 	store := &brokenStore{}
 	recorder, err := tracing.New(store, tracing.Config{Retries: -1, FlushInterval: time.Millisecond})

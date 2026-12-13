@@ -10,9 +10,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// D-06: one agent cannot review its own work. Saving such an issue is refused,
-// and a record that reached the store another way is refused at start, before
-// any turn runs.
 func TestAssigneeAndReviewerMustBeDifferentAgents(t *testing.T) {
 	ctx := context.Background()
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
@@ -34,7 +31,6 @@ func TestAssigneeAndReviewerMustBeDifferentAgents(t *testing.T) {
 		t.Fatalf("refused save changed the reviewer to %q (%v)", stored.Reviewer, err)
 	}
 
-	// The record is changed directly in the store, as the dev bridge could.
 	if err := f.DB.SaveWorkingIssue(ctx, same); err != nil {
 		t.Fatal(err)
 	}

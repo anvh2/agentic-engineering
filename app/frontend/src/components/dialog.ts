@@ -2,7 +2,6 @@ import type { ViewContext } from "../view-context";
 import { escapeHTML, action } from "./primitives";
 import { agentProduct, agentStatus } from "../services/agent-connection";
 import type { Agent } from "../types";
-/** Prefix of the modal that asks consent before a managed adapter with an open licence review is downloaded. */
 export const adapterConsentModal="adapter-consent:";
 function renderAdapterConsent(ctx: ViewContext, name: string) {
   const adapter=agentStatus(name as Agent).runtime?.adapter;

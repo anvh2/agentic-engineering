@@ -5,16 +5,12 @@ import {cumulative,formatFigure,inputExcludingCacheReads,nonCacheRead,output,req
 import {cumulativeNote} from "../services/usage-totals";
 import "./tracer.css";
 
-// Unknown stays unknown: null renders as an em dash, never as zero.
 const number=(n:Count)=>n===null?"—":n.toLocaleString();
 const money=(micro:Count)=>micro===null?"—":"$"+(micro/1e6).toFixed(4);
 const duration=(ms:Count)=>ms===null?"running":ms<1000?ms+"ms":(ms/1000).toFixed(ms%1000?1:0)+"s";
-// Normalized input components are disjoint. Reasoning is not added again.
 const fig=(f:Figure)=>formatFigure(f);
 const inputTitle="Input excluding cache reads: uncached input plus cache creation";
 const countAttr=(v:string|undefined):Count=>v!==undefined&&/^\d+$/.test(v)&&Number.isSafeInteger(Number(v))?Number(v):null;
-// Per-turn request evidence from the turn spans: the largest prompt one request
-// carried (a maximum, never a sum) and whether the turn's requests were observed.
 const requestCoverage=(attempt:Attempt)=>{
  const turns=attempt.turns.map(t=>attempt.spans.find(s=>s.id===t.spanId)?.attributes??{});
  const peaks=turns.map(a=>countAttr(a.max_prompt_tokens)).filter((n):n is number=>n!==null);
@@ -165,8 +161,6 @@ function TraceBody({view,attempt,select,loading}:{view:TraceView;attempt:Attempt
   return <div key={"event:"+e.id} className={"tracer-row tracer-native-row"+(panel&&selectedEvent===e.id?" selected":"")}><div className="tracer-step" style={{paddingLeft:indent}}><span className="tracer-indent"/><button className="tracer-name tracer-native-name" title={a.tool??eventName(e)} onClick={()=>{setSelectedEvent(e.id);setPanel(true);setInspect("Overview")}}>{isRequest?<Brain size={12} className="native-model-icon"/>:<Terminal size={12} className="native-tool-icon"/>}<span>{eventName(e)}</span></button></div><div className="tracer-waterfall" title={"Recorded event at +"+e.atMs+"ms; not an interval"}><b className={"tracer-event-marker "+(isRequest?"model":"tool")} style={{left:Math.max(0,Math.min(99,e.atMs/span*100))+"%"}}/></div><span>{!isRequest&&latency!==null?duration(latency):"—"}</span><span>{isRequest?fig(requestInput(a)):"—"}</span><span>{isRequest?fig(requestOutput(a)):"—"}</span><span>—</span></div>;
  };
  const details=current?usageFor(attempt,current.id):null;
- // A span's figures cover it and everything below it. An expanded parent's
- // are a muted subtotal of the rows below, so nothing reads as counted twice.
  const usageCells=(s:Span,u:Totals)=>{
   const show=rowUsage({records:u.records,hasChildren:hasChildren(s.id),expanded:!query&&!collapsed.has(s.id)});
   const props=show==="SUBTOTAL"?{className:"tracer-subtotal",title:"Total of the steps below"}:{};

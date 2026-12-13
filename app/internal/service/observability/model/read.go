@@ -1,11 +1,7 @@
 package observability
 
-// ProviderAgentMock identifies simulated usage. It is never provider billing.
 const ProviderAgentMock = "AGENTMOCK"
 
-// UsageTotals aggregates stored usage. A nil total means no record reported
-// that measurement; it is never a zero. Simulated is true when any aggregated
-// record came from AgentMock.
 type UsageTotals struct {
 	Records             int64
 	CostedRecords       int64
@@ -18,8 +14,6 @@ type UsageTotals struct {
 	Simulated           bool
 }
 
-// TraceSummary is a trace anchor with its finalization merged in. Trace.Status
-// is RUNNING until an outcome exists; Finalized says whether one does.
 type TraceSummary struct {
 	Trace     Trace
 	Finalized bool
@@ -27,8 +21,6 @@ type TraceSummary struct {
 	Usage     UsageTotals
 }
 
-// TraceDetail is the complete bounded read model for one attempt. Truncated
-// names every list that reached its bound; the UI must say so.
 type TraceDetail struct {
 	Summary        TraceSummary
 	Spans          []Span
@@ -45,10 +37,8 @@ type TraceDetail struct {
 	Truncated      []string
 }
 
-// ResumePoint is what a new process needs to continue a persisted attempt
-// without colliding with what an earlier process already wrote.
 type ResumePoint struct {
-	Trace    Trace             // the stored anchor, byte for byte
-	Agents   map[string]string // agent UID -> trace agent snapshot UID
-	Ordinals map[string]int    // snapshot UID -> highest turn ordinal
+	Trace    Trace
+	Agents   map[string]string
+	Ordinals map[string]int
 }

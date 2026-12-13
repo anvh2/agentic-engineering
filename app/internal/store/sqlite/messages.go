@@ -15,8 +15,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// directorUsername is the sender of the Director's messages; the issue-wide
-// idempotency index applies to it only.
 const directorUsername = "human"
 
 func (s *Store) RequireRecipient(ctx context.Context, objectiveID, username string) error {
@@ -30,7 +28,6 @@ func (s *Store) RequireRecipient(ctx context.Context, objectiveID, username stri
 	return nil
 }
 
-// mailOf converts a stored mail message.
 func mailOf(row collmodel.Message, objectiveID string) (collaborationapi.Message, error) {
 	message := collaborationapi.Message{Seq: row.Seq, ObjectiveID: objectiveID, From: row.FromUsername, To: row.ToUsername, Body: row.Body}
 	if row.ID != nil {
@@ -53,7 +50,6 @@ func (s *Store) FindMessageReplay(ctx context.Context, objectiveID, from, key st
 	return message, digest, err
 }
 
-// FindIssueMessageReplay implements store.Messages.
 func (s *Store) FindIssueMessageReplay(ctx context.Context, issueUID, key string) (collaborationapi.Message, error) {
 	message := collaborationapi.Message{From: directorUsername}
 	err := s.queries.QueryRowContext(ctx, `SELECT m.seq, m.id, m.generation, m.to_username, m.body, m.created_at
@@ -63,12 +59,6 @@ func (s *Store) FindIssueMessageReplay(ctx context.Context, issueUID, key string
 	return message, missing(err)
 }
 
-// InsertMessage records the conversation, type and attempt a message belongs
-// to in the same statement that creates it, so the attribution is never
-// revised. The conversation is the one of the issue that owns the generation.
-// A Director message takes the attempt it names. An agent message takes the
-// attempt of the turn that wrote it. A review's verdict is written with its
-// notice, as columns of the message.
 func (s *Store) InsertMessage(ctx context.Context, input store.MessageInsert) (int64, error) {
 	m := input.Message
 	var issueUID string
@@ -132,8 +122,6 @@ func (s *Store) ListMessages(ctx context.Context, objectiveID string, after int6
 	return s.listMail(ctx, objectiveID, after, limit, nil)
 }
 
-// listMail reads an execution's mailbox after a cursor, oldest first. The
-// narrowing, when given, restricts it further.
 func (s *Store) listMail(ctx context.Context, objectiveID string, after int64, limit int, narrow func(collmodel.MessageQuerySet) collmodel.MessageQuerySet) ([]collaborationapi.Message, error) {
 	qs := collmodel.NewMessageQuerySet(ctx, s.orm).GenerationEq(objectiveID).SeqGt(after)
 	if narrow != nil {

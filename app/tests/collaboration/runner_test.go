@@ -1,6 +1,5 @@
 //go:build integration
 
-// The real-socket test has a dedicated target for CI.
 package collaboration_test
 
 import (

@@ -1,5 +1,3 @@
-// Package mcp exposes the application's scoped collaboration service to native
-// harnesses. It does not own persistence, launch agents, or decide acceptance.
 package mcp
 
 import (
@@ -25,15 +23,11 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
 
-// Turns and Mailbox are deliberately defined by the consumer; every mutation
-// must revalidate the principal's live turn inside its transaction, not just at
-// HTTP admission.
 type Turns interface {
 	Authenticate(context.Context, string) (runtimeapi.Principal, error)
 	GetObjective(context.Context, runtimeapi.Principal) (runtimeapi.ObjectiveView, error)
 }
 
-// Mailbox is what a running turn may read and write of its conversation.
 type Mailbox interface {
 	SendMessage(context.Context, runtimeapi.Principal, collaborationapi.SendMessageInput) (collaborationapi.Message, error)
 	ReadMessages(context.Context, runtimeapi.Principal, int64, int) (collaborationapi.MessagePage, error)
@@ -43,9 +37,6 @@ type Mailbox interface {
 const MaxRequestBytes = 64 << 10
 const maxConcurrentRequests = 32
 
-// NewHandler serves only /mcp at the exact bound loopback host:port. Native CLI
-// requests have no Origin; browser-origin requests are intentionally refused.
-// No CORS, credential provisioning, or human approval interface is exposed.
 func NewHandler(turns Turns, mailbox Mailbox, host string, log logr.Logger) (http.Handler, error) {
 	ip, port, err := net.SplitHostPort(host)
 	n, portErr := strconv.Atoi(port)
@@ -117,11 +108,6 @@ func principal(req *sdk.CallToolRequest) (runtimeapi.Principal, error) {
 	return p, nil
 }
 
-// Never reflect wrapped database, path, token or provider errors to a model.
-// limitError is an agent-safe rejection of an oversized field. It carries only
-// the field name and sizes, never the content, so the agent can shorten its
-// input instead of retrying blindly (AEP-08 Attempt 2 lost a submission to a
-// bare "invalid argument").
 type limitError struct {
 	field       string
 	size, limit int
@@ -183,13 +169,8 @@ type reviewInput struct {
 	Verification string            `json:"verification" jsonschema:"Commands you ran and their observed results, at most 4 KiB"`
 }
 
-// objectiveInput takes no arguments: an agent reads only its own objective.
 type objectiveInput struct{}
 
-// Receipts are what a mutation tool returns: the identifiers, state and
-// revision the caller needs for its next decision, without echoing the content
-// it just sent, which would only grow the native context (M1). The full records
-// stay readable through read_messages and get_objective.
 type (
 	messageReceipt struct {
 		Seq       int64     `json:"seq"`
@@ -197,8 +178,6 @@ type (
 		To        string    `json:"to,omitempty"`
 		CreatedAt time.Time `json:"created_at"`
 	}
-	// inboxMessage is a message as read_messages returns it: the objective is
-	// always the caller's own, so it is not repeated on every message.
 	inboxMessage struct {
 		Seq       int64     `json:"seq"`
 		ID        string    `json:"id"`
@@ -301,7 +280,6 @@ func registerTools(s *sdk.Server, turns Turns, mailbox Mailbox, log logr.Logger)
 	})
 }
 
-// Endpoint owns only the listener it creates, never an existing Studio or CLI.
 type Endpoint struct {
 	URL       string
 	server    *http.Server

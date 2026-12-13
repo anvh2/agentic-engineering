@@ -14,7 +14,6 @@ import (
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
-// Deliveries is the part of Delivery Management that acceptance uses.
 type Deliveries interface {
 	Preview(ctx context.Context, in deliveryapi.PlanInput, policy delivery.Policy) (deliveryapi.PlanView, error)
 	Prepare(ctx context.Context, in deliveryapi.PlanInput, choice deliveryapi.Choice) error
@@ -23,9 +22,6 @@ type Deliveries interface {
 
 const isolatedOnly = "Delivery needs isolated workspaces. This issue ran in the selected checkout, so only Keep isolated applies."
 
-// deliveryInput describes the execution's changed repositories for planning.
-// Only repositories with a captured change take part; unchanged ones are
-// excluded. inPlace says the change was made in the Director's own checkout.
 func (s *Service) deliveryInput(ctx context.Context, issueID string) (in deliveryapi.PlanInput, inPlace, accepted bool, err error) {
 	if err := s.readable(issueID); err != nil {
 		return in, false, false, err
@@ -78,8 +74,6 @@ func (s *Service) deliveryInput(ctx context.Context, issueID string) (in deliver
 	return in, inPlace, false, nil
 }
 
-// PreviewDelivery returns the plan the Director reviews before accepting under
-// a policy, with every blocker that would stop the delivery. It only reads.
 func (s *Service) PreviewDelivery(ctx context.Context, issueID string, policy delivery.Policy) (deliveryapi.PlanView, error) {
 	if s.deliveries == nil {
 		return deliveryapi.PlanView{}, erp.DeliveryInvalid
@@ -101,10 +95,6 @@ func (s *Service) PreviewDelivery(ctx context.Context, issueID string, policy de
 	return view, nil
 }
 
-// AcceptWithDelivery accepts the reviewed result and delivers it under the
-// chosen policy. The plan is stored first and activated by the acceptance
-// itself, so a refused acceptance delivers nothing, and a repeated one returns
-// the first result.
 func (s *Service) AcceptWithDelivery(ctx context.Context, issueID, note string, choice workflowapi.DeliveryChoice) (workflowapi.Execution, error) {
 	if s.deliveries == nil {
 		if choice.Policy == delivery.KeepIsolated {
@@ -144,7 +134,6 @@ func (s *Service) AcceptWithDelivery(ctx context.Context, issueID, note string, 
 	}
 	logger := s.log.WithName("Service.AcceptWithDelivery")
 	if resumeErr := s.deliveries.Resume(context.WithoutCancel(ctx), in.IssueUID); resumeErr != nil {
-		// The acceptance and its plan are durable; startup recovery resumes it.
 		logger.Error(resumeErr, "Deliveries.Resume", "issue", in.IssueKey)
 	}
 	return result, err

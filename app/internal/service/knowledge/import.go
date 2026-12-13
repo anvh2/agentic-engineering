@@ -13,7 +13,6 @@ import (
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 )
 
-// ImportJSON stores a self-contained manifest and its embedded document contents.
 func (s *Source) ImportJSON(ctx context.Context, raw string) (_ knowledgeapi.KnowledgePack, err error) {
 	if err := ctx.Err(); err != nil {
 		return knowledgeapi.KnowledgePack{}, err
@@ -109,7 +108,6 @@ func (s *Source) ImportJSON(ctx context.Context, raw string) (_ knowledgeapi.Kno
 	if _, err := LoadLocal(ctx, temp); err != nil {
 		return knowledgeapi.KnowledgePack{}, err
 	}
-	// A concurrent import of the same immutable payload may win the rename.
 	renameErr := os.Rename(temp, root)
 	var statErr error
 	if renameErr != nil {

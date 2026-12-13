@@ -1,6 +1,5 @@
 package doctor
 
-// Skill describes a filesystem candidate, not a verified native capability.
 type Skill struct {
 	Name   string `json:"name"`
 	Source string `json:"source"`
@@ -8,13 +7,11 @@ type Skill struct {
 	Path   string `json:"path"`
 }
 
-// Inventory explicitly distinguishes incomplete discovery from an empty inventory.
 type Inventory struct {
 	Skills   []Skill  `json:"skills"`
 	Warnings []string `json:"warnings"`
 }
 
-// Check describes an observed condition, not an inferred application health status.
 type Check struct {
 	Name   string `json:"name"`
 	State  string `json:"state"`

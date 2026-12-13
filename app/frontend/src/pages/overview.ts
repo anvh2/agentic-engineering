@@ -14,7 +14,6 @@ const empty = (title: string, description: string, cta = "") =>
 const section = (title: string, body: string, cta = "") =>
   `<section class="home-section"><div class="between"><h2>${e(title)}</h2>${cta}</div>${body}</section>`;
 
-/** Whether each harness is installed, signed in and ready, with the next step when it is not. Hidden once both are ready. */
 function connectAgents(): string {
   const rows = agentNames.map(name => harnessReadiness(agentStatus(name)));
   if (rows.every(row => row.ready)) return "";

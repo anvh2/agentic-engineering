@@ -24,11 +24,6 @@ export function renderSessionMonitor(ctx:ViewContext):string {
  const line=(label:string,value:string)=>'<div style="display:flex;justify-content:space-between;gap:12px"><span>'+escapeHTML(label)+'</span><span>'+escapeHTML(value)+'</span></div>';
  return '<details id="agent-session-monitor" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12px"><summary style="cursor:pointer">Session monitor · '+status+' · '+(pct===undefined?"Context unavailable":pct+"% context used")+'</summary><div style="display:grid;gap:6px;padding-top:8px">'+(pct===undefined?"":'<progress style="width:100%" max="100" value="'+pct+'"></progress>')+line("Provider",a.harness)+line("Model preference",a.model)+line("Context",w?w.used.toLocaleString()+" / "+w.size.toLocaleString():"Unavailable")+line("Input / output",u?u.inputTokens.toLocaleString()+" / "+u.outputTokens.toLocaleString():"Unavailable")+line("Reported cost",w?.cost?String(w.cost.amount)+" "+w.cost.currency:"Unavailable")+line("Last session ID",c.lastResult?.sessionId??"Unavailable")+'</div></details>';
 }
-/**
- * Shows what became of a Director message for each recipient, from the durable
- * delivery record. A failed delivery is carried again when the execution is
- * retried, so the retry never duplicates the message.
- */
 export function renderDeliveries(run:IssueModels.Execution,m:CollaborationModels.ConversationMessage,archived:boolean):string {
  const name=(username:string)=>escapeHTML([run.assignee,run.reviewer].find(p=>p?.username===username)?.name||username);
  const deliveries=m.deliveries??[];
@@ -41,7 +36,6 @@ export function renderDeliveries(run:IssueModels.Execution,m:CollaborationModels
  const retry=retryable&&deliveries.some(d=>d.status==="FAILED"||d.status==="QUEUED")?'<button type="button" data-issue-delivery-retry>'+(deliveries.some(d=>d.status==="FAILED")?"Retry delivery":"Resume to deliver")+'</button>':"";
  return chips.join("")+retry;
 }
-/** One shape for the loading, empty and error states of a conversation. */
 export function conversationNotice(kind:"loading"|"empty"|"error",text:string,action=""):string {
  return '<div class="conversation-state" data-state="'+kind+'" role="'+(kind==="error"?"alert":"status")+'">'+escapeHTML(text)+(action?" "+action:"")+'</div>';
 }
@@ -52,7 +46,6 @@ export function issueMentionQuery(body:string,cursor:number){
  return /(?:^|[^\w@])@([a-z0-9_-]*)$/i.exec(body.slice(0,cursor));
 }
 export const issueCommandResults=new Map<string,CommandResult>();
-/** A command's result is local to the Director: it is never sent to an agent or stored as a message. */
 export function renderCommandResult(result:CommandResult):string {
  const dismiss='<button type="button" data-issue-command-dismiss aria-label="Dismiss command result">×</button>';
  if(result.problem)return '<article class="command-result problem" role="status"><header><strong>'+escapeHTML(result.title)+'</strong>'+dismiss+'</header><p>'+escapeHTML(result.problem)+'</p></article>';
@@ -73,8 +66,6 @@ export function renderIssueMentions(id:string,body:string,cursor:number){
  const needle=query[1].toLowerCase();
  return participants.filter(p=>p.username.toLowerCase().startsWith(needle)||p.name.toLowerCase().includes(needle)).map((p,i)=>option('data-issue-mention="'+escapeHTML(p.username)+'"',p.name,'@'+p.username,i)).join("");
 }
-// Local inspection commands and last advertised provider capabilities.
-// The ACP pool revalidates provider commands against the live session.
 export function renderDirectCommands(id:string,project:string,body:string):string {
  const query=body.trim();
  if(!/^\/[^\s]*$/.test(query))return "";
@@ -95,7 +86,6 @@ export function renderChat(ctx:ViewContext):string {
  const history=conv?.messages??[];
  const label=(attempt:number)=>attempt?"Attempt "+attempt:"Unattributed messages";
  const author=(m:CollaborationModels.ConversationMessage)=>m.from==="human"?"You":m.fromName||[run.assignee,run.reviewer].find(p=>p?.username===m.from)?.name||m.from;
- // The avatar follows the participant's identity at the time of the message: its colour is its harness.
  const avatar=(m:CollaborationModels.ConversationMessage):ChatAvatar=>{
   if(m.from==="human")return {initial:"Y",tone:"human",title:"You · Director"};
   const known=[run.assignee,run.reviewer].find(p=>p?.username===m.from),name=author(m),harness=m.fromHarness||known?.harness||"";
@@ -105,7 +95,6 @@ export function renderChat(ctx:ViewContext):string {
  let previous=-1;
  const messages=history.map(m=>{const attempt=m.attempt||0;const separator=previous!==attempt?'<div role="separator" class="issue-attempt-divider">'+label(attempt)+'</div>':"";previous=attempt;return separator+renderMessage({author:author(m),body:m.body,markdown:true,at:m.at,avatar:avatar(m),footer:m.from==="human"?renderDeliveries(run,m,issue.status==="DONE"):undefined});}).join("");
  const earlier=conv?.hasMore?'<button type="button" class="chat-load-earlier" data-issue-load-earlier '+(conv.loadingEarlier?"disabled":"")+'>'+(conv.loadingEarlier?"Loading earlier messages…":"Load earlier messages")+'</button>':"";
- // Loading, empty and error share one shape so the page reads the same whichever applies.
  const retry='<button type="button" data-issue-conversation-retry>Retry</button>';
  const failure=conv?.status==="error"?conversationNotice("error","Could not load the conversation. "+conv.error,history.length?"":retry):conv?.error?conversationNotice("error","Could not load earlier messages. "+conv.error):"";
  const placeholder=!conv||(conv.status==="loading"&&!history.length)?conversationNotice("loading","Loading conversation…"):conv.status==="error"&&!history.length?"":conversationNotice("empty",selected==="all"?"No messages yet. What you send to a participant, and its replies, appear here.":"No messages for this attempt.");
@@ -133,7 +122,6 @@ export function renderChat(ctx:ViewContext):string {
  return renderConsole(ctx.nav.detail==="CLAUDE"?"CLAUDE":"CODEX");
 }
 
-/** Monitor recorded turns, not inferred provider session state. */
 export function renderIssueSessionMonitor(run:IssueModels.Execution,selected:string):string {
  const groups=new Map<string,{name:string;harness:string;duty:string;runs:IssueModels.Run[]}>();
  if(selected==="all"||selected===String(run.attempt)){

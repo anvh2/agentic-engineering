@@ -13,8 +13,6 @@ import (
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
-// The budget compares the whole recorded history of an objective. A page limit
-// on turns would silently drop everything older than the page.
 func TestObjectiveSpendAggregatesTheWholeHistoryWithoutAPageLimit(t *testing.T) {
 	ctx := context.Background()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "spend.sqlite"))
@@ -33,17 +31,17 @@ func TestObjectiveSpendAggregatesTheWholeHistoryWithoutAPageLimit(t *testing.T) 
 		"INSERT INTO execution_participants(id,execution_id,generation,username,agent,role,workdir,created_at,duty) SELECT 'dev',id,'o','andrew','CLAUDE','Developer','/w'," + at + ",'ASSIGNEE' FROM executions",
 		"INSERT INTO execution_sessions(id,participant_id,workdir,state,created_at) VALUES ('s','dev','/w','CLOSED'," + at + ")",
 	}
-	const turns = 700 // more than any page the application reads
+	const turns = 700
 	var values []string
 	for i := 1; i <= turns; i++ {
 		statements = append(statements, fmt.Sprintf(
 			"INSERT INTO execution_turns(id,session_id,seq,trigger,prompt,state,started_at) VALUES ('t%d','s',%d,'START','x','SUCCEEDED',%s)", i, i, at))
 		switch {
-		case i <= 600: // reported: $0.01 each
+		case i <= 600:
 			values = append(values, fmt.Sprintf("('t%d','CLAUDE','m',3,'{}',%s,'provider_api_equivalent_estimate',0.01)", i, at))
-		case i <= 650: // usage recorded without a cost (Codex)
+		case i <= 650:
 			values = append(values, fmt.Sprintf("('t%d','CODEX','m',3,'{}',%s,'provider_api_equivalent_estimate',NULL)", i, at))
-		} // the rest finished without recording any usage
+		}
 	}
 	statements = append(statements, "INSERT INTO usage(turn_id,provider,model,normalization_version,raw,created_at,cost_kind,cost_usd_estimate) VALUES "+strings.Join(values, ","))
 	for _, statement := range statements {
@@ -65,8 +63,6 @@ func TestObjectiveSpendAggregatesTheWholeHistoryWithoutAPageLimit(t *testing.T) 
 	}
 }
 
-// A turn keeps the first report for one model, and a counter the provider did
-// not report stays unknown.
 func TestInsertUsageKeepsTheFirstReportOfATurn(t *testing.T) {
 	ctx := context.Background()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "usage.sqlite"))

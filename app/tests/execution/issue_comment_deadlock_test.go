@@ -12,8 +12,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// within fails the test when call does not return in time. A deadlocked service
-// would otherwise hang the test binary until its global timeout.
 func within(t *testing.T, what string, call func() error) {
 	t.Helper()
 	done := make(chan error, 1)
@@ -28,10 +26,6 @@ func within(t *testing.T, what string, call func() error) {
 	}
 }
 
-// D-01: a Director comment inserts its message while holding the issue
-// service's lock, and the collaboration runner's message observer is the issue
-// service itself. The observer must not take that lock again. The fixture runs
-// the application's wiring (runner.OnMessage(service.ObjectiveChanged)).
 func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 	ctx := context.Background()
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
@@ -51,7 +45,6 @@ func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 		})
 	}
 
-	// A plain comment reaches no agent and starts nothing.
 	plain := uuid.NewString()
 	within(t, "plain comment", func() error {
 		result, err := f.Service.Comment(ctx, f.IssueID, plain, "a plain note for the record")
@@ -62,8 +55,6 @@ func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 	})
 	reads("after a plain comment")
 
-	// A mention of the Developer on a result in review starts its turn and
-	// records one delivery for it.
 	f.AssigneeAdapter().Queue(f.Reply("Noted."))
 	mention := uuid.NewString()
 	within(t, "mention", func() error {
@@ -77,7 +68,6 @@ func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 	f.Wait(t, workflowapi.PhaseInReview)
 	assertDelivered(t, f, mention, view.Assignee.Username)
 
-	// The same holds after a restart over the same data.
 	f.Restart(t)
 	f.AssigneeAdapter().Queue(f.Reply("Still fine."))
 	again := uuid.NewString()

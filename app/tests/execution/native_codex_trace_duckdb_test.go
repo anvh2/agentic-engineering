@@ -26,9 +26,6 @@ func codexNative(kind string, body map[string]any) agent.Event {
 	return agent.Event{Type: kind, Raw: raw}
 }
 
-// A Codex review turn's requests and tools persist in the real trace store with
-// the store's attribute allowlist, the trace stays open while the Director
-// reviews, and an acceptance after a restart still finalizes it.
 func TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB(t *testing.T) {
 	store, closeStore := openTraceStore(t, filepath.Join(t.TempDir(), "observability.duckdb"))
 	defer closeStore()

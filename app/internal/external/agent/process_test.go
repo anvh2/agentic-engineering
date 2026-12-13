@@ -14,8 +14,6 @@ import (
 	"time"
 )
 
-// background is how long a fixture's background command would run on its own.
-// Every bound below is far shorter, so a run that waits for it fails.
 const background = 60 * time.Second
 
 func shell(script string) ProcessSpec {
@@ -27,7 +25,6 @@ func shell(script string) ProcessSpec {
 	}
 }
 
-// A harness that exits ends its turn, whatever it left running.
 func TestRunEndsWhenTheHarnessExits(t *testing.T) {
 	for name, redirect := range map[string]string{
 		"holds both streams": "",
@@ -55,7 +52,6 @@ func TestRunEndsWhenTheHarnessExits(t *testing.T) {
 	}
 }
 
-// Output already in the pipe survives a consumer slower than the drain bound.
 func TestRunKeepsTheOutputWrittenBeforeTheExit(t *testing.T) {
 	spec := shell(`sleep 60 & i=0; while [ $i -lt 400 ]; do echo "line-$i-0123456789012345678901234567890123456789"; i=$((i+1)); done`)
 	seen := 0
@@ -72,7 +68,6 @@ func TestRunKeepsTheOutputWrittenBeforeTheExit(t *testing.T) {
 	}
 }
 
-// A descendant that never stops writing cannot keep the run open.
 func TestRunEndsWhileADescendantKeepsWriting(t *testing.T) {
 	spec := shell(`yes & echo $! >&2; exit 0`)
 	start := time.Now()
@@ -88,8 +83,6 @@ func TestRunEndsWhileADescendantKeepsWriting(t *testing.T) {
 	}
 }
 
-// Stopping a run ends everything the harness started, including a command
-// that ignores SIGINT and one that left the harness's process group.
 func TestStopLeavesNoDescendant(t *testing.T) {
 	python := "/usr/bin/python3"
 	if _, err := os.Stat(python); err != nil {
@@ -135,7 +128,6 @@ time.sleep(60)
 	}
 }
 
-// A listed process whose ID was given to another process is not killed.
 func TestKillRemainingChecksTheIdentity(t *testing.T) {
 	self := processIdentity{pid: os.Getpid(), started: time.Unix(0, 0)}
 	if err := killRemaining([]processIdentity{self}); err != nil {

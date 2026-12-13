@@ -17,8 +17,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// Stop interrupts an active execution, or withdraws a result that waits for
-// the Director. Stopping a stopped execution has no effect.
 func (s *Service) Stop(issueID string) (workflowapi.Execution, error) {
 	if err := s.readable(issueID); err != nil {
 		return workflowapi.Execution{}, err
@@ -48,9 +46,6 @@ func (s *Service) Stop(issueID string) (workflowapi.Execution, error) {
 		return s.cloneLocked(e), nil
 	}
 	if e.view.Phase == workflowapi.PhaseInReview || e.view.Phase == workflowapi.PhaseFailed || e.view.Phase == workflowapi.PhaseInterrupted {
-		// A manually completed issue keeps its failed execution as it was. A
-		// result still in review may be withdrawn, so that the issue can be
-		// reopened without accepting it.
 		issue, err := s.board.WorkingIssue(s.ctx, issueID)
 		if err != nil && !errors.Is(err, store.ErrMissing) {
 			return workflowapi.Execution{}, s.boardError(err)
@@ -58,7 +53,6 @@ func (s *Service) Stop(issueID string) (workflowapi.Execution, error) {
 		if err == nil && issue.Status == workmodel.Done && e.view.Phase != workflowapi.PhaseInReview {
 			return workflowapi.Execution{}, fmt.Errorf("%w: reopen the issue before stopping its execution", erp.IssueInvalid)
 		}
-		// A stopped result needs a fresh independent verdict.
 		e.transition(workflowapi.PhaseStopped, "Stopped by the Director")
 		e.view.ApprovedReview = ""
 		e.verdict = ""
@@ -70,7 +64,6 @@ func (s *Service) Stop(issueID string) (workflowapi.Execution, error) {
 	return s.cloneLocked(e), nil
 }
 
-// launchLocked starts the execution's worker. s.mu must be held.
 func (s *Service) launchLocked(e *execution, phase workflowapi.Phase) error {
 	if err := s.admitLocked(e, phase); err != nil {
 		return err
@@ -79,8 +72,6 @@ func (s *Service) launchLocked(e *execution, phase workflowapi.Phase) error {
 	return nil
 }
 
-// admitLocked moves e into phase and makes it durable. On failure e is left in
-// its previous phase and nothing runs.
 func (s *Service) admitLocked(e *execution, phase workflowapi.Phase) error {
 	previousPhase, previousDetail, previousCause := e.view.Phase, e.view.Detail, e.view.Cause
 	e.transition(phase, "Starting")
@@ -92,7 +83,6 @@ func (s *Service) admitLocked(e *execution, phase workflowapi.Phase) error {
 	return nil
 }
 
-// startWorkerLocked runs an admitted execution.
 func (s *Service) startWorkerLocked(e *execution) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	e.running, e.cancel = true, cancel
@@ -116,13 +106,10 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 	defer s.mu.Unlock()
 	defer s.traceRunEnd(e, err)
 	if e.run != run || !e.running || e.view.Phase == workflowapi.PhaseAccepting {
-		return // execute already handed the execution over.
+		return
 	}
 	e.running = false
-	// A result that already reached review survives a concurrent shutdown.
 	completed := err == nil && e.view.Phase == workflowapi.PhaseInReview
-	// The first cause that ended the run decides its outcome. A later
-	// successful save must not turn a failed one into an owner stop.
 	if e.view.Cause == workflowapi.CauseCheckpoint {
 		e.transition(workflowapi.PhaseFailed, "Progress could not be saved")
 		e.view.Error = erp.IssueCheckpointFailed.Error()
@@ -136,7 +123,6 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 			e.transition(workflowapi.PhaseStopped, "Stopped by application shutdown")
 			s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped because the application shut down")
 		default:
-			// Nothing recorded an owner stop or a shutdown: do not blame the Director.
 			e.transition(workflowapi.PhaseStopped, "Stopped before completion")
 			s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped without a recorded cause")
 		}
@@ -165,16 +151,12 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 	}
 }
 
-// setCauseLocked records why the run ended unless an earlier cause is already
-// recorded. s.mu must be held.
 func (e *execution) setCauseLocked(cause workflowapi.Cause) {
 	if e.view.Cause == "" {
 		e.view.Cause = cause
 	}
 }
 
-// failureCause names the cause of a failed run when it is an escalation, a turn
-// limit or the budget; other failures have no named cause.
 func failureCause(err error) workflowapi.Cause {
 	var (
 		stop      *turnStop
@@ -192,7 +174,6 @@ func failureCause(err error) workflowapi.Cause {
 	return ""
 }
 
-// failLocked records why the execution failed. Service.mu is held.
 func (s *Service) failLocked(e *execution, err error) {
 	e.transition(workflowapi.PhaseFailed, "Execution failed")
 	e.view.Error = executionError(err).Error()
@@ -218,7 +199,6 @@ func (s *Service) finishWorker() {
 	s.closeDoneLocked()
 }
 
-// recordLocked appends an activity entry. s.mu must be held.
 func (s *Service) recordLocked(e *execution, kind, actor, text string) {
 	seq := 1
 	if n := len(e.view.Activity); n > 0 {
@@ -238,8 +218,6 @@ func (s *Service) recordLocked(e *execution, kind, actor, text string) {
 	}
 }
 
-// changedLocked stamps the view and notifies listeners. s.mu must be held; the
-// notifier never blocks.
 func (s *Service) changedLocked(e *execution) {
 	e.view.UpdatedAt = now()
 	e.unsaved = true

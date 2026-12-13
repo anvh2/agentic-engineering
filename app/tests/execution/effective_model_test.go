@@ -16,8 +16,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// initObserver announces the turn's own native session with the given model,
-// the way Claude's first stream event does.
 func initObserver(model string) func(context.Context, agent.TurnSpec) ([]agent.Event, error) {
 	return func(_ context.Context, spec agent.TurnSpec) ([]agent.Event, error) {
 		return []agent.Event{agentmock.InitEvent(agentmock.SessionID(agent.Claude, spec), model)}, nil
@@ -61,9 +59,6 @@ func TestEffortEvidenceSeparatesRequestedFromObserved(t *testing.T) {
 	}
 }
 
-// The model the native stream reports is recorded per run next to the one the
-// runtime requested, and a disagreement is surfaced instead of being invisible
-// in a Team profile that looked correct (audit finding F-04).
 func TestEffectiveModelIsRecordedAndAMismatchIsReported(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
 		AssigneeHarness: teammodel.HarnessClaude,
@@ -122,8 +117,6 @@ func TestEffectiveModelThatAgreesRaisesNoWarning(t *testing.T) {
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
 	view := f.Wait(t, workflowapi.PhaseInReview)
-	// An alias names a family, never a version, so agreement on the family is
-	// all the runtime can confirm; it must not be reported as an exact match.
 	if view.Runs[0].ModelCheck != agent.ModelFamilyMatch {
 		t.Fatalf("an alias whose family agrees with the reported model must be a family match: %+v", view.Runs[0])
 	}
@@ -134,9 +127,6 @@ func TestEffectiveModelThatAgreesRaisesNoWarning(t *testing.T) {
 	}
 }
 
-// A profile whose effort its harness cannot accept (here a hand-edited record
-// that bypassed Team validation) stops at preflight with an actionable report
-// and dispatches no native turn.
 func TestUnsupportedEffortFailsPreflightBeforeDispatch(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
 		AssigneeHarness: teammodel.HarnessClaude,

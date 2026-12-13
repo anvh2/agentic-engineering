@@ -12,7 +12,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// seedRunningTurn stores the turn "turn" of an attempt, which events attach to.
 func seedRunningTurn(tb testing.TB, db *sql.DB) {
 	tb.Helper()
 	const at = "'2026-11-29T00:00:00Z'"
@@ -30,8 +29,6 @@ func seedRunningTurn(tb testing.TB, db *sql.DB) {
 	}
 }
 
-// An event written again is kept once; a different event under the same
-// sequence is refused.
 func TestWriteExecutionEventsRefusesAChangedReplay(t *testing.T) {
 	ctx := context.Background()
 	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "events.sqlite"), DefaultConfig())

@@ -26,11 +26,6 @@ func (auditStore) KnowledgeSource(context.Context) (knowledgemodel.Source, error
 	return knowledgemodel.Source{}, nil
 }
 
-// TestBootstrapPayloadAudit captures the exact bootstrap the Context Builder
-// would hand a native agent for each role and language, from a real knowledge
-// checkout. It starts nothing and calls no inference API. It is an audit tool:
-// it runs only when AE_AUDIT_KNOWLEDGE_ROOT names a checkout, and it writes the
-// captured payload when AE_AUDIT_OUT names a directory.
 func TestBootstrapPayloadAudit(t *testing.T) {
 	root := os.Getenv("AE_AUDIT_KNOWLEDGE_ROOT")
 	if root == "" {

@@ -8,8 +8,6 @@ import (
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
-// The desktop lists a generation's participants by username with their
-// configuration decoded.
 func TestListParticipantDetailsDecodesTheConfiguration(t *testing.T) {
 	ctx := context.Background()
 	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "participants.sqlite"), DefaultConfig())

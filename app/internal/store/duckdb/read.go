@@ -12,8 +12,6 @@ import (
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
-// Read bounds keep one query result finite. A list that reaches its bound is
-// reported in TraceDetail.Truncated instead of being silently cut.
 const (
 	maxReadSpans    = 5000
 	maxReadRows     = 10000
@@ -409,8 +407,6 @@ func (s *Store) readBudgets(ctx context.Context, id int64, d *observability.Trac
 	return truncate(&d.Budgets, maxReadRows), closeRowsWithError(rows.Err(), rows)
 }
 
-// ListUnfinalized returns trace anchors that never received an outcome, such
-// as attempts cut short by a crash. It is bounded and oldest first.
 func (s *Store) ListUnfinalized(ctx context.Context, limit int) ([]observability.Trace, error) {
 	if limit < 1 || limit > maxReadRows {
 		return nil, fmt.Errorf("invalid unfinalized page limit %d", limit)
@@ -442,8 +438,6 @@ func (s *Store) ListUnfinalized(ctx context.Context, limit int) ([]observability
 	return result, nil
 }
 
-// lastActivity is the latest start or completion any span of the trace shows,
-// or nil for a trace with no span.
 func (s *Store) lastActivity(ctx context.Context, traceID int64) (*time.Time, error) {
 	var at sql.NullTime
 	err := s.database.QueryRowContext(ctx, `SELECT max(moment) FROM (
@@ -460,8 +454,6 @@ func (s *Store) lastActivity(ctx context.Context, traceID int64) (*time.Time, er
 	return &value, nil
 }
 
-// FindAttempt returns the stored anchor and numbering state of an attempt so a
-// later process can continue it. The anchor is returned exactly as written.
 func (s *Store) FindAttempt(ctx context.Context, executionUID string, attempt int) (observability.ResumePoint, bool, error) {
 	var point observability.ResumePoint
 	var (

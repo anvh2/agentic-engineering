@@ -16,12 +16,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// TestStreamingLoadKeepsEveryEventInOrder pushes concurrent native event
-// streams through the batching writer as fast as it accepts them, and checks
-// what must hold under load: no dropped or duplicated event, per-run order, a
-// terminal flush that makes everything durable, and no leaked goroutines. It
-// logs throughput, enqueue latency (which grows under backpressure), heap and
-// CPU so the numbers can be quoted; they are not pass/fail thresholds.
 func TestStreamingLoadKeepsEveryEventInOrder(t *testing.T) {
 	const (
 		streams   = 8
@@ -91,7 +85,6 @@ func TestStreamingLoadKeepsEveryEventInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Everything is durable, once, and in order per run.
 	var count int
 	if err := raw.QueryRowContext(ctx, "SELECT COUNT(*) FROM execution_events").Scan(&count); err != nil {
 		t.Fatal(err)
@@ -127,7 +120,6 @@ func TestStreamingLoadKeepsEveryEventInOrder(t *testing.T) {
 	t.Logf("cpu=%s (%.0f%% of one core) heap before=%d KiB after=%d KiB peak-sys=%d KiB", cpu, 100*cpu.Seconds()/total.Seconds(),
 		heapBefore.HeapAlloc>>10, heapAfter.HeapAlloc>>10, heapAfter.Sys>>10)
 
-	// The writer's goroutines end with Close.
 	deadline := time.Now().Add(5 * time.Second)
 	for runtime.NumGoroutine() > goroutinesBefore && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)

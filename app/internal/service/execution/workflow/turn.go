@@ -30,11 +30,6 @@ import (
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
-// turn runs one native turn of a participant. Pending Director comments for the
-// participant travel in the prompt and are restored when the turn fails. After
-// every assignee turn the actual worktree change is captured. continued, when
-// not empty, is a shorter prompt that relies on the participant's native
-// session; it replaces prompt only when that session will be resumed.
 func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase workflowapi.Phase, purpose, prompt, continued string) (result runtimeapi.TurnReport, resultErr error) {
 	logger := s.log.WithName("Service.turn").WithValues("issue_id", e.request.IssueID, "agent_id", p.profile.ID, "purpose", purpose)
 	var none runtimeapi.TurnReport
@@ -54,7 +49,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		"phase": string(phase), "purpose": strings.ReplaceAll(purpose, " ", "_"), "duty": strings.ToUpper(string(p.duty)),
 		"harness": identifierOr(p.profile.Harness, "unknown"), "native_profile": string(profile),
 	})
-	defer turnSpan.End(observability.SpanStatusFailed, map[string]string{"error_code": "FAILED"}) // no-op once the turn is recorded
+	defer turnSpan.End(observability.SpanStatusFailed, map[string]string{"error_code": "FAILED"})
 	binary, model, err := s.harness(ctx, p.profile.Harness, p.profile.Model)
 	if err != nil {
 		logger.Error(err, "Harness")
@@ -104,16 +99,12 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	snap := e.contextSnapshots[p.duty]
 	s.mu.Unlock()
 	instructionText := instructions(e, p, knowledge, snap)
-	// A resumed native session already holds its bootstrap, the objective and
-	// its earlier turns, so it gets only what is new (M1 incremental context).
 	resumes := s.resumesSession(ctx, p, binary, launch, instructionText)
 	if continued != "" && resumes {
 		prompt = continued
 	}
 	addDirs := slices.Clone(dirs[1:])
 	parts := []promptPart{newPromptPart("phase_prompt", "phase prompt for "+purpose, prompt)}
-	// appendPart grows the prompt and records the addition as its own measured
-	// component, so a turn's context can be explained part by part.
 	appendPart := func(key, reason, text string) {
 		prompt += text
 		parts = append(parts, newPromptPart(key, reason, text))
@@ -247,7 +238,6 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 				}
 			}
 			if event.NativeID != "" {
-				// A new native thread learns its ID here; binding is idempotent.
 				trace.BindSession(turnSpan, event.NativeID)
 			}
 			if observed, ok := agent.ObservedModel(event); ok {
@@ -264,7 +254,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 					e.view.Runs[i].Context = meter.Metrics
 				}
 			}
-			e.unsaved = true // counters move, and the model or effort may be new
+			e.unsaved = true
 			s.mu.Unlock()
 			if event.Type == "context.launch" {
 				return nil
@@ -283,7 +273,6 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 				Payload:    string(payload),
 				OccurredAt: now(),
 			}
-			// Terminal provider events can arrive while cancellation drains the native stream.
 			eventCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkpointTimeout)
 			defer cancel()
 			return s.events.Enqueue(eventCtx, entry)
@@ -297,11 +286,10 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		logger.Error(err, "Turns.RunTurn")
 	}
 	if report.State == "SUCCEEDED" || ctx.Err() != nil {
-		stopped = nil // the turn finished first, or the Director stopped it
+		stopped = nil
 	}
 	if stopped != nil {
 		report.Error = stopped.Error()
-		// The trace takes identifiers only; the sentence with the detail is in report.Error.
 		limit := strings.ReplaceAll(stopped.limit, " ", "_")
 		turnSpan.Event("turn.limit", map[string]string{"limit": limit, "evidence": "AE_RUNTIME"})
 	}
@@ -315,7 +303,6 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 
 	var captureErr error
 	if p.duty == runtimemodel.DutyAssignee {
-		// Capture partial work even when the turn was stopped or failed.
 		captureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), captureTimeout)
 		defer cancel()
 		captureErr = s.capture(captureCtx, e)
@@ -333,8 +320,6 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		}
 		err = fmt.Errorf("%w: %s", failure, report.Error)
 	}
-	// A turn the Director or a shutdown interrupted never failed the delivery:
-	// the messages stay queued for the next turn.
 	if err != nil && ctx.Err() == nil && report.State != "INTERRUPTED" {
 		s.settleDeliveries(ctx, p, comments, collmodel.MessageDeliveryFailed, turnID, PublicError(err).Error())
 	}
@@ -342,9 +327,6 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		return report, fmt.Errorf("%s %s run did not succeed: %w", p.profile.Name, purpose, err)
 	}
 	if fetched > 0 {
-		// The unread messages reached the agent in its prompt; record that, as
-		// the read_messages call they replace would have. A failure only means
-		// they are shown again next turn.
 		markCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkpointTimeout)
 		defer cancel()
 		if markErr := s.mailbox.MarkFetched(markCtx, p.id, fetched); markErr != nil {
@@ -361,11 +343,6 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	return report, errors.Join(captureErr, err)
 }
 
-// observed adds native actions to the execution while the turn runs.
-// recordEffectiveModel keeps what the native stream says it ran next to what
-// was requested. A mismatch is a warning, never a failure: the harness chose
-// the model, and the Director needs to know that the Team profile was not
-// honoured (audit finding F-04). Evidence is OBSERVED from the init event.
 func (s *Service) recordEffectiveModel(e *execution, p *participant, turnID string, span *tracing.Span, requested, binaryVersion, observed string) {
 	check := agent.CheckModel(requested, observed)
 	s.mu.Lock()
@@ -463,7 +440,7 @@ func (s *Service) finishRun(e *execution, p *participant, turnID string, report 
 		}
 		run.State, run.Error, run.EndedAt = state, message, now()
 		if run.ModelCheck == "" {
-			run.ModelCheck = agent.ModelUnavailable // the stream never named a model
+			run.ModelCheck = agent.ModelUnavailable
 		}
 		run.FinalText, run.ToolFailures = report.FinalText, report.ToolFailures
 		run.EvidencePath, run.EvidenceSHA256 = report.EvidencePath, report.EvidenceSHA256

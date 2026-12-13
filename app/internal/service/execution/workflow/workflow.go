@@ -27,7 +27,6 @@ const (
 	purposeRespond   = "respond to Director"
 )
 
-// step is what the worker must do next.
 type step int
 
 const (
@@ -38,9 +37,6 @@ const (
 	stepDone
 )
 
-// execute drives an issue until its change is approved. The order is fixed:
-// the assignee submits and hands off, the reviewer judges that exact
-// snapshot, and requested changes return to the assignee.
 func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 	s.mu.Lock()
 	prepared := e.prepared
@@ -118,8 +114,6 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 	}
 }
 
-// next decides the next step. Completion is published under the same lock that
-// reads the pending comments, so a comment can never be lost between them.
 func (s *Service) next(e *execution) (step, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -143,7 +137,6 @@ func (s *Service) next(e *execution) (step, error) {
 	return stepDone, nil
 }
 
-// implement runs the assignee on the change, captures it and hands it off.
 func (s *Service) implement(ctx context.Context, e *execution) error {
 	s.mu.Lock()
 	revising := e.verdict == collmodel.VerdictChangesRequested
@@ -174,8 +167,6 @@ func (s *Service) implement(ctx context.Context, e *execution) error {
 	return s.handOff(ctx, e, report)
 }
 
-// answer lets the assignee respond to the Director. A change to the code
-// withdraws the approval and needs a new handoff.
 func (s *Service) answer(ctx context.Context, e *execution) error {
 	s.mu.Lock()
 	reviewed := slices.Clone(e.trees)
@@ -192,8 +183,6 @@ func (s *Service) answer(ctx context.Context, e *execution) error {
 	return s.handOff(ctx, e, report)
 }
 
-// withdrawIfChanged drops the handoff and approval when the captured content
-// differs from what was handed off.
 func (s *Service) withdrawIfChanged(e *execution, reviewed []string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -202,7 +191,6 @@ func (s *Service) withdrawIfChanged(e *execution, reviewed []string) bool {
 	}
 	e.submitted, e.verdict, e.view.ApprovedReview = false, "", ""
 	s.recordLocked(e, "lifecycle", "Runtime", "Implementation changed; the previous review no longer applies")
-	// A failed checkpoint cancels the worker before its next native launch.
 	_ = s.persistLocked(e)
 	return true
 }

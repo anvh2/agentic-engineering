@@ -1,6 +1,3 @@
-// Package environment checks, without running inference or repository scripts,
-// what an agent will find in its worktrees: tools, toolchains, dependencies and
-// oversized instruction files.
 package environment
 
 import (
@@ -18,7 +15,6 @@ import (
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 )
 
-// toolMarkers map a project file to the command its checks need.
 var toolMarkers = []struct{ file, tool string }{
 	{"go.mod", "go"},
 	{"package.json", "npm"},
@@ -26,30 +22,20 @@ var toolMarkers = []struct{ file, tool string }{
 	{"pyproject.toml", "python3"},
 }
 
-// linter is the one check tool that no manifest reveals; its configuration
-// files do.
 const linter = "golangci-lint"
 
 var linterConfigs = []string{".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"}
 
 const (
-	// maxManifestDepth bounds how far below the checkout root a nested module
-	// or package is looked for; maxManifestScan bounds the directories visited.
 	maxManifestDepth = 3
 	maxManifestScan  = 4000
 )
 
-// skippedDirectories never hold the repository's own manifests.
 var skippedDirectories = map[string]bool{
 	"node_modules": true, "vendor": true, "dist": true, "build": true, "target": true,
 	"testdata": true, "__pycache__": true,
 }
 
-// manifestDirectories lists the directories, relative to root and root first,
-// that hold a tool marker. It follows the repository's own layout instead of a
-// fixed list, so nested modules, monorepo packages and workspaces are found.
-// Hidden directories (including .git and .worktrees), dependency and build
-// output directories are skipped, and symbolic links are not followed.
 func manifestDirectories(root string) []string {
 	var found []string
 	visited := 0
@@ -87,9 +73,6 @@ func manifestDirectories(root string) []string {
 	return found
 }
 
-// Warnings reports what is likely to stop a test run in a worktree
-// without making the repository unusable. It runs nothing and grants nothing;
-// the agents still verify for themselves.
 func Warnings(directory, searchPath string) []string {
 	var warnings []string
 	missing := map[string]bool{}
@@ -115,8 +98,6 @@ func Warnings(directory, searchPath string) []string {
 	return warnings
 }
 
-// declaresDependencies reports whether a package needs an install at all. A
-// package.json that cannot be read is reported by the environment check.
 func declaresDependencies(dir string) bool {
 	raw, err := os.ReadFile(filepath.Join(dir, "package.json"))
 	if err != nil {
@@ -134,9 +115,6 @@ func declaresDependencies(dir string) bool {
 	return len(manifest.Dependencies)+len(manifest.DevDependencies)+len(manifest.OptionalDependencies)+len(manifest.PeerDependencies) > 0
 }
 
-// installAdvice names an install command that can succeed: npm ci always fails
-// without a lockfile, and an npm workspace keeps its lockfile in a directory
-// above the package (Benchmark V1, finding F1).
 func installAdvice(root, relative string) string {
 	advice := filepath.ToSlash(filepath.Join(relative, "package.json")) + " has no installed node_modules; "
 	for dir := relative; ; dir = filepath.Dir(dir) {
@@ -164,13 +142,9 @@ func configuresLinter(root string, directories []string) bool {
 
 func missingTool(tool string) string { return tool + " was not found on the agent PATH" }
 
-// Prompt tells an agent what its worktrees lack, so it does not
-// spend requests on finding it out. It looks again for every turn, because an
-// earlier turn may have installed something. It is empty when nothing is
-// missing.
 func Prompt(searchPath string, checkouts []workspace.Checkout, title, description string) string {
 	if searchPath == "" {
-		return "" // never checked, so nothing is known to be missing
+		return ""
 	}
 	var limits []string
 	add := func(limit string) {
@@ -207,15 +181,8 @@ func onPath(tool, searchPath string) bool {
 	return false
 }
 
-// requiredProjectTools are enabled project tools whose absence blocks every
-// execution. Anything else a project enables is advisory: it is reported, and
-// work that does not need it still runs. The tools a repository itself needs
-// are derived from its manifests by Check.
 var requiredProjectTools = map[string]bool{"git": true}
 
-// CheckProjectTools applies the project's enabled tools to searchPath. A
-// missing required tool fails; a missing optional one, or an integration the
-// native harness owns, is returned as a note for the Execution Log.
 func CheckProjectTools(tools map[string]projectmodel.ProjectTool, searchPath string) (notes []string, err error) {
 	names := make([]string, 0, len(tools))
 	for name, tool := range tools {

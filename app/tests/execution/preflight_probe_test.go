@@ -12,9 +12,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// A harness whose PATH cannot be probed is not verified. The application PATH
-// must not stand in for it: the reviewer would run in an environment nobody
-// checked (AEP-07).
 func TestUnprobeableHarnessPathFailsPreflightInsteadOfFallingBack(t *testing.T) {
 	fakeToolchain(t)()
 	f := execfixture.New(t, execfixture.Options{
@@ -26,7 +23,7 @@ func TestUnprobeableHarnessPathFailsPreflightInsteadOfFallingBack(t *testing.T) 
 	if err := os.WriteFile(broken, []byte("#!/bin/sh\nexit 3\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SHELL", broken) // after AddProject: only the Codex harness probes it
+	t.Setenv("SHELL", broken)
 	queueSuccess(f, map[string]string{"0/hello.txt": "after\n"})
 	f.StartIssue(t, p.IssueID, false)
 	failed := f.WaitIssue(t, p.IssueID, workflowapi.PhaseFailed)

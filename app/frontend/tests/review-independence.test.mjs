@@ -1,7 +1,3 @@
-// Deterministic check of the assignee/reviewer independence rule used when an issue is saved.
-// Run from app/frontend: node tests/review-independence.test.mjs
-// Regression: a new issue with neither agent chosen carries the "Unassigned" sentinel in both
-// slots and was refused as "one agent as both assignee and reviewer".
 import assert from "node:assert/strict";
 import {mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";

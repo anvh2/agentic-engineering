@@ -1,5 +1,3 @@
-// Which knowledge documents an agent's preview reports.
-// Run from app/frontend: node tests/knowledge-source.test.mjs
 import assert from "node:assert/strict";
 import {mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -21,7 +19,6 @@ try{
  const ids=own=>knowledgeForAgent(pack,"developer",["testing"],[],[],own).map(e=>e.id);
 
  assert.deepEqual(ids(false),["dna","developer","testing"]);
- // The role has its own instructions: the pack's role document is not sent.
  assert.deepEqual(ids(true),["dna","testing"]);
 }finally{await rm(dir,{recursive:true,force:true});}
 console.log("knowledge-source-ok");

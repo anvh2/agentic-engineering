@@ -6,28 +6,21 @@ import (
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 )
 
-// Recovery tells the Director why a repository stopped and what can be done.
 type Recovery struct {
 	Class      delivery.RecoveryClass `json:"class"`
 	Reason     string                 `json:"reason"`
 	NextAction string                 `json:"nextAction"`
-	// Revision identifies this failure or block. A retry names the revision it
-	// reviewed and is refused if another one was recorded since.
-	Revision int `json:"revision"`
+	Revision   int                    `json:"revision"`
 }
 
-// RetryAllowed reports whether the Director may retry this repository.
 func (r Recovery) RetryAllowed() bool { return r.Class == delivery.RecoveryRetryable }
 
-// PullRequest is what delivery keeps of a pull request.
 type PullRequest struct {
 	Number int    `json:"number"`
 	URL    string `json:"url"`
-	// Head is the head of the delivery branch the pull request was opened for.
-	Head string `json:"head"`
+	Head   string `json:"head"`
 }
 
-// RepositoryDelivery is the delivery of one changed repository.
 type RepositoryDelivery struct {
 	UID            string                    `json:"uid"`
 	GroupUID       string                    `json:"groupUid"`
@@ -47,7 +40,6 @@ type RepositoryDelivery struct {
 	CompletedAt    string                    `json:"completedAt"`
 }
 
-// Group is the delivery of one accepted execution attempt.
 type Group struct {
 	UID                 string                       `json:"uid"`
 	IssueUID            string                       `json:"issueUid"`
@@ -66,7 +58,6 @@ type Group struct {
 	Repositories        []RepositoryDelivery         `json:"repositories"`
 }
 
-// Repository returns the delivery of the repository at path.
 func (g Group) Repository(path string) (RepositoryDelivery, bool) {
 	for _, repository := range g.Repositories {
 		if repository.Path == path {
@@ -76,7 +67,6 @@ func (g Group) Repository(path string) (RepositoryDelivery, bool) {
 	return RepositoryDelivery{}, false
 }
 
-// RepositoryByUID returns the repository delivery with the public ID.
 func (g Group) RepositoryByUID(uid string) (RepositoryDelivery, bool) {
 	for _, repository := range g.Repositories {
 		if repository.UID == uid {
@@ -86,7 +76,6 @@ func (g Group) RepositoryByUID(uid string) (RepositoryDelivery, bool) {
 	return RepositoryDelivery{}, false
 }
 
-// Operation is the durable record of one external operation of a repository.
 type Operation struct {
 	Kind     delivery.OperationKind   `json:"kind"`
 	Status   delivery.OperationStatus `json:"status"`
@@ -94,12 +83,9 @@ type Operation struct {
 	Result   json.RawMessage          `json:"result"`
 	Error    string                   `json:"error"`
 	Attempts int                      `json:"attempts"`
-	// Resumed is true when StartOperation found an earlier unfinished or failed
-	// record instead of creating one: the caller reconciles before repeating.
-	Resumed bool `json:"resumed"`
+	Resumed  bool                     `json:"resumed"`
 }
 
-// Event is one entry of the audit trail and activity timeline.
 type Event struct {
 	Seq            int64          `json:"seq"`
 	GroupUID       string         `json:"groupUid"`

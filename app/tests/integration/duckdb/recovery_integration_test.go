@@ -53,7 +53,6 @@ func TestMigrationUpgradeAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Force the real v002 migration to fail after its first DDL statements.
 	if _, err := db.ExecContext(ctx, "CREATE TABLE trace_agents (id INTEGER)"); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +172,6 @@ func TestLegacyUsageUpgrade(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT id FROM spans WHERE uid = ?", usage.SpanUID).Scan(&spanID); err != nil {
 		t.Fatal(err)
 	}
-	// Reproduce the pre-v003 payload shape independently of the fallback.
 	legacyPayload := struct {
 		UID, SpanUID, Provider, Model                                                                          string
 		ObservedAt                                                                                             time.Time
@@ -220,8 +218,6 @@ func TestLegacyUsageUpgrade(t *testing.T) {
 	}
 }
 
-// seedMigration installs a historical schema from the actual embedded SQL.
-// It is test-only and deliberately independent of the production migration runner.
 func seedMigration(t *testing.T, db *sql.DB, entry fs.DirEntry) error {
 	t.Helper()
 	body, err := schema.ObservabilityMigrations.ReadFile("migrations/duckdb/" + entry.Name())

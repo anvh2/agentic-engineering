@@ -9,24 +9,16 @@ import (
 	model "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
 )
 
-// The recap restores conversational memory when a native session has to start
-// fresh. It is bounded, so its cost does not grow with the history: about a
-// thousand tokens by the bytes/4 estimate, sent once per native session.
 const (
 	maxRecapBytes        = 4000
 	maxRecapMessageBytes = 1000
 	maxRecapOpeningBytes = 400
 )
 
-// recap renders the stored exchanges before the current prompt, newest first
-// within the budget and shown oldest first. The opening request is kept when it
-// falls outside, because it usually states the goal. It returns the number of
-// messages included.
 func recap(messages []chatapi.Message, agentName string) (string, int) {
 	var lines []string
 	for _, message := range messages {
 		body := strings.TrimSpace(message.Body)
-		// Application replies and slash commands carry no conversation.
 		if body == "" || message.Role == model.System || message.Role == model.Director && strings.HasPrefix(body, "/") {
 			continue
 		}

@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 )
 
-// chatStream collects the answer text of one prompt and forwards its text,
-// tool and activity updates, without provider internals or thinking text.
 type chatStream struct {
 	name   string
 	emit   func(string, string)

@@ -13,10 +13,6 @@ import (
 	"testing"
 )
 
-// preExecutionHistoryV43 is history from before the database had executions, in
-// the shape found on a real installation: turns, mail, a review and usage in an
-// objective no execution owns. It also holds a Director message that a fresh
-// start replayed into the earlier generation of an execution.
 var preExecutionHistoryV43 = []string{
 	`INSERT INTO objectives(id, project_id, title, status, wake_budget, created_at, updated_at)
 		VALUES ('obj_pre', 'p1', 'before executions', 'ACTIVE', 5, '2026-11-10T01:00:00Z', '2026-11-10T01:00:00Z')`,
@@ -41,8 +37,6 @@ var preExecutionHistoryV43 = []string{
 		VALUES (10, 'msg_replay', 'obj_old', 'human', 'dev', 'go', 'h1', 'start-1', '2026-12-01T00:30:00Z')`,
 }
 
-// seededAtV43 writes a version 43 database holding the given history, in WAL
-// mode as the application keeps it, and returns its path and state.
 func seededAtV43(t *testing.T, seeds ...[]string) (string, map[string]string) {
 	t.Helper()
 	ctx := context.Background()
@@ -164,8 +158,6 @@ func TestUpgradeRemovesPreExecutionHistoryAndReportsIt(t *testing.T) {
 		t.Fatalf("removed = %v\nwant     %v", report.Removed, want)
 	}
 
-	// The backup holds what was removed, and restoring it gives a database that
-	// upgrades again.
 	backup := openRaw(t, backups[0])
 	if got := count(t, backup, `SELECT count(*) FROM turns WHERE id LIKE 'trn_pre%'`); got != 2 {
 		t.Fatalf("turns in the backup = %d", got)
@@ -188,7 +180,6 @@ func TestUpgradeIsAllOrNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The last step fails after every real migration has run.
 	failing := migration{
 		version: len(migrations) + 1,
 		name:    "fails.sql",
@@ -227,7 +218,7 @@ func TestUpgradeSurvivesAProcessThatDiesBeforeCommit(t *testing.T) {
 			t.Fatal(err)
 		}
 		err = applyMigrations(ctx, db, migrations, func(*sql.Tx, map[string]float64) error {
-			os.Exit(3) // every migration ran and nothing is committed
+			os.Exit(3)
 			return nil
 		})
 		t.Fatalf("the upgrade returned: %v", err)
@@ -271,9 +262,6 @@ func TestNewDatabaseHasNoBackupOrReport(t *testing.T) {
 	}
 }
 
-// A process that dies while the delivery simplification (migration 056) has
-// run, before its transaction commits, leaves the version 55 database as it
-// was, and the next start upgrades it.
 func TestDeliveryUpgradeSurvivesAProcessThatDiesBeforeCommit(t *testing.T) {
 	const env = "AE_TEST_DIE_BEFORE_COMMIT_056"
 	ctx := context.Background()
@@ -287,7 +275,7 @@ func TestDeliveryUpgradeSurvivesAProcessThatDiesBeforeCommit(t *testing.T) {
 			t.Fatal(err)
 		}
 		err = applyMigrations(ctx, db, migrations, func(*sql.Tx, map[string]float64) error {
-			os.Exit(3) // migration 056 ran and nothing is committed
+			os.Exit(3)
 			return nil
 		})
 		t.Fatalf("the upgrade returned: %v", err)

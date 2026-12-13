@@ -1,4 +1,3 @@
-// The Director's two routes to Done, driven with real pointer input.
 import { drag } from "./lib.mjs";
 
 export const completionDriver = ({ evaluate, send, sleep, click }) => {
@@ -35,8 +34,6 @@ export const completionDriver = ({ evaluate, send, sleep, click }) => {
   return { routes, confirm, dialog, statusShown, board, open, press };
 };
 
-// For one eligible issue: cancel on one route changes nothing, and the other
-// route completes it with a reason.
 export async function completeByBothRoutes(driver, { check, record, exec, click, sleep }, { id, label, situation, cancelBy, confirmBy }) {
   const before = await record(id), execution = JSON.stringify(await exec(id));
   const opened = await driver.routes[cancelBy](id);

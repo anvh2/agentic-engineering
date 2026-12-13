@@ -22,7 +22,6 @@ func (s *Store) TeamAgents(ctx context.Context) ([]teamapi.Profile, error) {
 	return s.teamAgents(ctx, team.AgentActive)
 }
 
-// InactiveTeamAgents lists the deactivated agents, which keep their history.
 func (s *Store) InactiveTeamAgents(ctx context.Context) ([]teamapi.Profile, error) {
 	return s.teamAgents(ctx, team.AgentInactive)
 }
@@ -77,8 +76,6 @@ func (s *Store) SaveTeamAgents(ctx context.Context, profiles []teamapi.Profile) 
 	})
 }
 
-// replaceAgent makes a create update the agent with the same UID, which keeps
-// its status.
 var replaceAgent = clause.OnConflict{
 	Columns: []clause.Column{{Name: "uid"}},
 	DoUpdates: clause.AssignmentColumns([]string{"username", "name", "role", "harness", "model", "knowledge_root",
@@ -122,24 +119,16 @@ func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile teamapi.Profile) err
 		AssignedGroups: string(assignedGroups),
 		UpdatedAt:      utcNow(),
 	}
-	// A new agent takes the table's ID and status.
 	err = agent.Create(bind(tx).WithContext(ctx).Clauses(replaceAgent).Omit("id", "status"))
 	var constraint *sqlite.Error
 	if errors.As(err, &constraint) && constraint.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
-		// The identity conflict is handled by the statement, so only the username is left.
 		return store.ErrUsernameTaken
 	}
 	return err
 }
 
-// runningPhases are the execution phases in which a native turn may be running
-// or is about to be. An execution waiting for the Director or ended is idle.
 const runningPhases = `('PREPARING','IMPLEMENTING','REVIEWING','REVISING','RESPONDING','STOPPING','ACCEPTING')`
 
-// SetTeamAgentActive deactivates or reactivates an agent. A deactivated agent
-// leaves the Team and the assignment lists but keeps its record, its username
-// and every issue, run and chat that refers to it. An agent in a running
-// execution cannot be deactivated.
 func (s *Store) SetTeamAgentActive(ctx context.Context, uid string, active bool) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		id, err := agentKey(ctx, bind(tx), uid)
@@ -157,11 +146,6 @@ func (s *Store) SetTeamAgentActive(ctx context.Context, uid string, active bool)
 	})
 }
 
-// DeleteTeamAgent removes an agent nothing refers to. Issues and chats keep a
-// foreign key to the agent, and the participants of its objectives keep its
-// UID, so an agent with history is refused and has to be deactivated instead.
-// Participants are only inserted, never updated or deleted, and this check
-// runs in the same write transaction as the delete.
 func (s *Store) DeleteTeamAgent(ctx context.Context, uid string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		id, err := agentKey(ctx, bind(tx), uid)
@@ -214,9 +198,6 @@ func requireIdle(ctx context.Context, tx *sql.Tx, id int64) error {
 	return nil
 }
 
-// TeamAgentActivity counts each agent's recorded native runs, attributed
-// through the participant whose session ran them. An agent that never ran has
-// no entry.
 func (s *Store) TeamAgentActivity(ctx context.Context) ([]teamapi.AgentActivity, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT a.uid, count(*), max(coalesce(t.ended_at, t.started_at))
 		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id

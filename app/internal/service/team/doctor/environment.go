@@ -13,11 +13,6 @@ import (
 	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
 )
 
-// Environment checks the current process environment without contacting providers
-// or changing files. Git is probed with a bounded version command, and only in a
-// build that may start native processes. dataDir and cacheDir are the
-// application's configured locations, supplied by the composition root; an empty
-// one is reported as not checked.
 func Environment(ctx context.Context, dataDir, cacheDir string) []doctorapi.Check {
 	checks := []doctorapi.Check{
 		{Name: "Operating system", State: "DETECTED", Detail: runtime.GOOS + " / " + runtime.GOARCH},
@@ -78,7 +73,6 @@ func Environment(ctx context.Context, dataDir, cacheDir string) []doctorapi.Chec
 	return checks
 }
 
-// directoryCheck does not create directories or claim that they are writable.
 func directoryCheck(name, path string) doctorapi.Check {
 	if path == "" {
 		return doctorapi.Check{
@@ -115,9 +109,6 @@ func directoryCheck(name, path string) doctorapi.Check {
 	return doctorapi.Check{Name: name, State: "DETECTED", Detail: "Directory exists; write access not tested"}
 }
 
-// gitExecutionCheck distinguishes an executable on PATH from a working Git
-// installation. Output is discarded to avoid leaking local diagnostics. A build
-// that may not start native processes reports the probe as not checked.
 func gitExecutionCheck(ctx context.Context) doctorapi.Check {
 	if err := agent.NativeLaunchAllowed(); err != nil {
 		return doctorapi.Check{

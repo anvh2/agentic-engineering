@@ -1,4 +1,3 @@
-// Package turntest provides a synthetic native adapter without inference.
 package turntest
 
 import (

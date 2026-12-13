@@ -10,7 +10,6 @@ import (
 	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
 )
 
-// DiscoverClaudePlugins reports installed registry entries, not enabled state.
 func DiscoverClaudePlugins(home string) doctorapi.PluginInventory {
 	result := doctorapi.PluginInventory{Plugins: []doctorapi.Plugin{}, Warnings: []string{}}
 	if home == "" {

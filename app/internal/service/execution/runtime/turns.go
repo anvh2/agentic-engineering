@@ -21,16 +21,8 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// MaxTurnDuration bounds a token's lifetime even if a turn is never finished.
 const MaxTurnDuration = 4 * time.Hour
 
-// BeginTurn records the intent to run a turn before any process starts,
-// creating the participant's session if it has none, and mints the turn's
-// credential. It fails with ErrConflict while another turn of the same
-// session runs.
-//
-// instructions is used only when a new session is created; the caller builds
-// it from knowledge (see BuildBootstrap) and the runtime stores it with its digest.
 func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger runtimeapi.Trigger, prompt, instructions string, bin agent.Binary, binding ...runtimemodel.RunBinding) (runtimeapi.TurnLease, error) {
 	if strings.TrimSpace(prompt) == "" {
 		return runtimeapi.TurnLease{}, erp.Invalidf("prompt is required")
@@ -109,26 +101,11 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger r
 	if err != nil {
 		return runtimeapi.TurnLease{}, s.translate(ctx, "begin turn", err)
 	}
-	// The credential exists only after the turn is durable, so a retried
-	// transaction never leaves one behind.
 	s.credentials.issue(l.TurnID, ident.SHA256(token), s.now().Add(MaxTurnDuration))
 	l.Token = token
 	return l, nil
 }
 
-// sessionStale reports whether an issue run must start a new native session
-// instead of resuming the participant's active one. The participant fixes the
-// project, objective, agent and duty, so the session is compatible only when:
-//   - it learned its native identity;
-//   - the binary path and version (the harness revision) and the working
-//     directory are the ones it was created with;
-//   - its latest run used the same effective launch configuration (profile
-//     and explicit overrides): a resumed native session keeps the system
-//     prompt, tool and skill listing it was created with, so a session must
-//     never continue under another configuration (M1.1 audit G4);
-//   - it was created with the bootstrap this run would create it with. The
-//     bootstrap is the knowledge and role a session starts from; resuming one
-//     created from other knowledge would silently keep the stale text.
 func sessionStale(session store.TurnSession, p store.TurnParticipant, launch runtimeapi.SessionLaunch) bool {
 	return session.NativeID == "" || session.BinaryPath != launch.Binary.Path || session.BinaryVersion != launch.Binary.Version ||
 		session.Workdir != p.Workdir ||
@@ -136,14 +113,10 @@ func sessionStale(session store.TurnSession, p store.TurnParticipant, launch run
 		(launch.Instructions != "" && session.Instructions != launch.Instructions)
 }
 
-// ResumesSession reports whether the participant's next issue turn with launch
-// will resume its native session, by the rule BeginTurn applies. A caller uses
-// it to send a delta that relies on the session's memory only when that memory
-// exists.
 func (s *Service) ResumesSession(ctx context.Context, participantID string, launch runtimeapi.SessionLaunch) (bool, error) {
 	var resumes bool
 	err := s.tx(ctx, func(tx store.Tx) error {
-		resumes = false // retries of the callback start from the same value
+		resumes = false
 		p, err := tx.FindTurnParticipant(ctx, participantID)
 		if err != nil {
 			return err
@@ -185,8 +158,6 @@ func newSession(participantID string, lease runtimeapi.TurnLease, instructions s
 	return session, err
 }
 
-// RequireLiveTurn checks scope, revocation and expiration on the same
-// connection as the protected operation.
 func (s *Service) RequireLiveTurn(ctx context.Context, tx store.Tx, p runtimeapi.Principal) error {
 	expires, issued := s.credentials.expiration(p.TurnID)
 	if !issued || !s.now().Before(expires) {
@@ -199,8 +170,6 @@ func (s *Service) RequireLiveTurn(ctx context.Context, tx store.Tx, p runtimeapi
 	return err
 }
 
-// RecordNativeSessionID stores the provider's session ID as soon as it is
-// known, while the turn is still running.
 func (s *Service) RecordNativeSessionID(ctx context.Context, turnID, nativeID string) error {
 	if nativeID == "" {
 		return nil
@@ -217,8 +186,6 @@ func recordNativeSessionID(ctx context.Context, tx store.Tx, turnID, nativeID st
 	return err
 }
 
-// FinishTurn records a turn's terminal state and usage and revokes its
-// credential. Usage rows are idempotent per turn, provider and model.
 func (s *Service) FinishTurn(ctx context.Context, turnID string, o runtimeapi.TurnOutcome) error {
 	r := o.Result
 	state := "SUCCEEDED"
@@ -248,14 +215,11 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o runtimeapi.Tu
 		EndedAt:      now,
 	}
 	err := s.tx(ctx, func(tx store.Tx) error {
-		// Retries of the transaction callback must start from the same values.
 		finish := finish
 		identityChanged := false
 		if r.NativeSessionID != "" {
 			err := recordNativeSessionID(ctx, tx, turnID, r.NativeSessionID)
 			if errors.Is(err, erp.Conflict) {
-				// The terminal state must still be recorded and the credential
-				// revoked when the harness answers from another session.
 				identityChanged = true
 				finish.NativeError = "native session identity changed"
 				if finish.State == "SUCCEEDED" {
@@ -275,9 +239,6 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o runtimeapi.Tu
 		if err := s.usage.Report(ctx, tx, turnID, r.Usage, now); err != nil {
 			return err
 		}
-		// A failed turn without a confirmed session may never have created one, or
-		// the native session expired. A stopped resumed turn keeps its session, and
-		// so does a resumed turn whose harness never started.
 		unconfirmed := r.NativeSessionID == "" && !o.HarnessNotStarted &&
 			(state == "FAILED" || state == "INTERRUPTED" && !o.Resumed)
 		if identityChanged || unconfirmed {
@@ -291,8 +252,6 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o runtimeapi.Tu
 	return s.translate(ctx, "finish turn", err)
 }
 
-// RecordLostTurnUsage stores the usage of a turn the application lost, read
-// afterwards from the harness's own record; see UsageLedger.
 func (s *Service) RecordLostTurnUsage(ctx context.Context, turnID string, report []agent.Usage) error {
 	now := s.now()
 	err := s.tx(ctx, func(tx store.Tx) error {
@@ -301,8 +260,6 @@ func (s *Service) RecordLostTurnUsage(ctx context.Context, turnID string, report
 	return s.translate(ctx, "record lost turn usage", err)
 }
 
-// RecoverInterrupted resolves runs left behind by a stopped application
-// before MCP starts serving requests.
 func (s *Service) RecoverInterrupted(ctx context.Context) (int, error) {
 	var count int64
 	err := s.tx(ctx, func(tx store.Tx) error {
@@ -313,7 +270,6 @@ func (s *Service) RecoverInterrupted(ctx context.Context) (int, error) {
 	return int(count), s.translate(ctx, "recover interrupted turns", err)
 }
 
-// Authenticate resolves a live per-turn token to a scoped principal.
 func (s *Service) Authenticate(ctx context.Context, token string) (runtimeapi.Principal, error) {
 	if !strings.HasPrefix(token, tokenPrefix) || len(token) > 128 {
 		return runtimeapi.Principal{}, erp.Unauthenticated

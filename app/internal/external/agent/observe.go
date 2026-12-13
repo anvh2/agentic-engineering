@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// ObservationKind classifies an action read from a native event stream.
 type ObservationKind string
 
 const (
@@ -15,56 +14,37 @@ const (
 	ObservedCommand       ObservationKind = "command"
 	ObservedEdit          ObservationKind = "edit"
 	ObservedCollaboration ObservationKind = "collaboration"
-	// ObservedDenied is a call the native permission system or a hook refused;
-	// nothing ran.
-	ObservedDenied ObservationKind = "denied"
+	ObservedDenied        ObservationKind = "denied"
 )
 
-// Observation is one completed native action. It comes from the harness's own
-// events, never from what the model says it did.
 type Observation struct {
-	Kind    ObservationKind
-	Tool    string
-	Command string
-	Paths   []string
-	// ExitCode is nil when the harness did not report one.
-	ExitCode *int
-	Failed   bool
-	// Succeeded means the harness reported a finished command without failure.
-	// Claude Code reports no exit code for a successful command, so success is
-	// recorded separately instead of inventing one.
-	Succeeded bool
-	// Background marks a command whose completion was not observed.
-	Background bool
-	Output     string // bounded tail
-	// Source says where the action came from: CommandSourceStream for a native
-	// stream event, CommandSourceRollout for a command recovered from Codex's own
-	// session record. Empty means the native stream.
-	Source string
-	// BatchCall, BatchIndex and BatchSize locate a command inside a Codex
-	// code-mode call that ran several commands. BatchSize is 0 outside a batch.
-	BatchCall  string
-	BatchIndex int
-	BatchSize  int
-	// CommandUnknown is true for a recovered result whose command text could not
-	// be read from a dynamic script; Command then carries an explicit marker.
+	Kind           ObservationKind
+	Tool           string
+	Command        string
+	Paths          []string
+	ExitCode       *int
+	Failed         bool
+	Succeeded      bool
+	Background     bool
+	Output         string
+	Source         string
+	BatchCall      string
+	BatchIndex     int
+	BatchSize      int
 	CommandUnknown bool
 }
 
 const maxObservedOutput = 2 << 10
 
-// Observer pairs native start and result events. Use one per turn.
 type Observer struct {
 	kind    Kind
 	pending map[string]Observation
 }
 
-// NewObserver returns an Observer for one turn of the given harness.
 func NewObserver(kind Kind) *Observer {
 	return &Observer{kind: kind, pending: map[string]Observation{}}
 }
 
-// Observe returns the actions this event completes.
 func (o *Observer) Observe(event Event) []Observation {
 	event = DecodeEvent(event)
 	if o.kind == Codex {
@@ -113,8 +93,6 @@ func (o *Observer) codex(event Event) []Observation {
 	return nil
 }
 
-// reconciledObservation maps a command recovered from the Codex rollout. It is
-// a command like any other for gates and evidence, and it keeps its source.
 func reconciledObservation(c RolloutCommand) Observation {
 	failed := c.ExitCode != nil && *c.ExitCode != 0
 	return Observation{
@@ -207,7 +185,6 @@ func (o *Observer) claudeStart(block claudeBlock) {
 
 var claudeExitCode = regexp.MustCompile(`^Exit code (\d+)`)
 
-// claudeRefusals are the leading texts of results for calls that never ran.
 var claudeRefusals = []string{"PreToolUse:", "<tool_use_error>", "Claude requested permissions",
 	"This Bash command contains multiple operations", "This command requires approval", "Permission to use"}
 

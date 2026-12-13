@@ -109,15 +109,12 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 	if err != nil {
 		stopEvents()
 		closeDeliveries(ctx, delivering, cfg.ShutdownTimeout, log)
-		// Startup can fail after Wails has cancelled its context.
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
 		defer cancel()
 		return nil, errors.Join(fmt.Errorf("create issue service: %w", err), engine.close(cleanup))
 	}
 	engine.runner.OnMessage(service.ObjectiveChanged)
 	delivering.Hold(service.Quarantined()...)
-	// Recovery resumes deliveries an earlier run left open, after the issue
-	// service has restored its executions.
 	if err := delivering.Start(); err != nil {
 		log.Error(err, "start delivery service")
 	}
@@ -147,13 +144,11 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 }
 
 func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log logr.Logger) {
-	// Workers must finish persisting terminal state after Wails has shut down.
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	closeErr := r.service.Close(shutdown)
 	if closeErr != nil {
 		log.Error(closeErr, "wait for issue shutdown")
-		// The database must stay open while workers finish.
 		closeErr = r.service.Close(context.WithoutCancel(shutdown))
 	}
 	if closeErr != nil {
@@ -161,7 +156,6 @@ func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log log
 	}
 	closeDeliveries(ctx, r.deliveries, timeout, log)
 	r.stopEvents()
-	// Give the transport a full cleanup budget after draining issue workers.
 	transportCtx, stopTransport := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer stopTransport()
 	if err := r.collaboration.close(transportCtx); err != nil {
@@ -169,8 +163,6 @@ func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log log
 	}
 }
 
-// closeDeliveries stops delivery drivers and joins them. Delivery records are
-// durable, so an interrupted operation is reconciled at the next start.
 func closeDeliveries(ctx context.Context, service *delivery.Service, timeout time.Duration, log logr.Logger) {
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()

@@ -78,9 +78,6 @@ func TestExecutionCheckpointAndIssueLifecycleCommitTogether(t *testing.T) {
 	}
 }
 
-// Migration 041 moves the context snapshots out of the execution checkpoint
-// into their own column, without changing them, and drops the unread
-// issue-to-objective links.
 func TestSlimCheckpointMigrationMovesContextSnapshots(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "checkpoint.sqlite")
 	db := buildAt(t, path, 40, map[int]string{34: ""})
@@ -143,9 +140,6 @@ func TestSlimCheckpointMigrationMovesContextSnapshots(t *testing.T) {
 	}
 }
 
-// seedRunHistory builds a version-41 database with two agents and three runs:
-// two of a Team participant and one of a participant imported from the first
-// desktop build, which names its agent only in the run snapshot.
 func seedRunHistory(t *testing.T, path, legacySnapshotAgent string) {
 	t.Helper()
 	db := buildAt(t, path, 41, map[int]string{34: ""})
@@ -166,9 +160,6 @@ func seedRunHistory(t *testing.T, path, legacySnapshotAgent string) {
 	}
 }
 
-// Migration 042 drops agent_run_snapshots. Run attribution moves to the
-// participant, also for a participant imported without an agent ID, and an
-// agent with runs still cannot be deleted.
 func TestRunSnapshotMigrationKeepsRunAttribution(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "runs.sqlite")
@@ -211,8 +202,6 @@ func TestRunSnapshotMigrationKeepsRunAttribution(t *testing.T) {
 	}
 }
 
-// When a snapshot names another agent than its participant, dropping it would
-// change the run's attribution, so the upgrade is refused and nothing changes.
 func TestRunSnapshotMigrationRefusesToChangeAttribution(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "runs.sqlite")

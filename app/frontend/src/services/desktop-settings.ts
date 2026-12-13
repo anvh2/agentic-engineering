@@ -5,7 +5,6 @@ import { nativeRuntime } from "./issue-runtime";
 
 type Settings = AppState["settings"];
 
-/** Parses the Director's dollar amount into the stored integer cents. */
 export function budgetCentsFrom(dollars: string): number {
   const cents = Math.round(Number(dollars || "0") * 100);
   if (!Number.isSafeInteger(cents) || cents < 0) {

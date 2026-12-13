@@ -74,7 +74,6 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	return f
 }
 
-// checkpoint saves the execution at the given phase, following its version.
 func (f *deliveryFixture) checkpoint(phase string, attempt int) {
 	f.t.Helper()
 	saved, err := f.db.LoadExecutions(f.ctx)
@@ -326,7 +325,6 @@ func TestPlannedGroupsAreInertUntilAcceptance(t *testing.T) {
 	if _, err := f.db.IssueDelivery(f.ctx, issueUID, 0); !errors.Is(err, store.ErrMissing) {
 		t.Fatalf("a PLANNED group is visible as the issue's delivery: %v", err)
 	}
-	// Replanning before acceptance replaces the earlier plan.
 	replanned := f.plan(delivery.ExportPatches, 1)
 	replanned.UID = "group-replaced"
 	if err := f.db.SaveDeliveryPlan(f.ctx, issueUID, 1, replanned); err != nil {
@@ -410,7 +408,6 @@ func TestOperationsAreIdempotentAndKeepTheirFirstIntent(t *testing.T) {
 	if err != nil || len(pending) != 1 || pending[0].RepositoryUID != uid || pending[0].Kind != delivery.Push {
 		t.Fatalf("PendingOperations() = %+v, %v", pending, err)
 	}
-	// A restart finds the same record and the original intent, not a new one.
 	again, err := f.db.StartOperation(f.ctx, uid, delivery.Push, json.RawMessage(`{"commit":"other"}`))
 	if err != nil || !again.Resumed || again.Attempts != 2 || string(again.Intent) != `{"commit":"c1"}` {
 		t.Fatalf("second start = %+v, %v", again, err)
@@ -449,7 +446,6 @@ func TestOperationsAreIdempotentAndKeepTheirFirstIntent(t *testing.T) {
 func TestHistoryAndProjectQueries(t *testing.T) {
 	f := newDeliveryFixture(t)
 	first := f.accept(f.plan(delivery.KeepIsolated, 1))
-	// Attempt 2 is recorded the way a fresh start would record it.
 	if _, err := f.db.db.ExecContext(f.ctx, `INSERT INTO execution_attempts(execution_id, number, status, started_at, updated_at)
 		SELECT id, 2, 'IN_REVIEW', ?, ? FROM executions`, utcNow(), utcNow()); err != nil {
 		t.Fatal(err)

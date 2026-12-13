@@ -18,8 +18,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// After each kind of native event, the heartbeat saves exactly what the
-// running turn has shown, and then stops writing until something changes.
 func TestTheHeartbeatSavesEveryKindOfProgressOnce(t *testing.T) {
 	raw := func(kind, body string) []agent.Event {
 		return []agent.Event{{Type: kind, Raw: json.RawMessage(body)}}
@@ -65,7 +63,7 @@ func TestTheHeartbeatSavesEveryKindOfProgressOnce(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 			}
 			before, _ := saved()
-			time.Sleep(200 * time.Millisecond) // twenty heartbeats
+			time.Sleep(200 * time.Millisecond)
 			if after, _ := saved(); after.Version != before.Version {
 				t.Fatalf("an idle turn was saved %d more times", after.Version-before.Version)
 			}
@@ -77,8 +75,6 @@ func TestTheHeartbeatSavesEveryKindOfProgressOnce(t *testing.T) {
 	}
 }
 
-// sameProgress compares what native events change on a run; the view adds
-// values that are computed on reading and never stored.
 func sameProgress(stored, live []workflowapi.Run) bool {
 	return slices.EqualFunc(stored, live, func(a, b workflowapi.Run) bool {
 		return a.TurnID == b.TurnID && a.Events == b.Events && reflect.DeepEqual(a.Context, b.Context) &&

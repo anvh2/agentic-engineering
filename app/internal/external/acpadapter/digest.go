@@ -11,8 +11,6 @@ import (
 	"strings"
 )
 
-// Digest is a pinned checksum: "sha256:<hex>" (GitHub release digests,
-// nodejs.org SHASUMS256) or "sha512-<base64>" (npm's published integrity).
 type Digest string
 
 func (d Digest) hasher() (hash.Hash, []byte, error) {
@@ -33,8 +31,6 @@ func (d Digest) hasher() (hash.Hash, []byte, error) {
 	return nil, nil, fmt.Errorf("unsupported digest %q", string(d))
 }
 
-// matches reports whether sum is this digest's value; the hash must have been
-// created by hasher.
 func equalSum(sum, want []byte) bool {
 	if len(sum) != len(want) {
 		return false

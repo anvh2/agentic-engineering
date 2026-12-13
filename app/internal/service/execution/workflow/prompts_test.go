@@ -30,9 +30,6 @@ func TestEveryBootstrapStatesWhichRulesNoMessageLifts(t *testing.T) {
 	}
 }
 
-// The Git rule separates the sandbox's refusal (binding) from the advice not to
-// try (overridable by a probe request), so a Director can ask for the attempt
-// without the agent treating it as a conflict.
 func TestCodexGitRuleSeparatesTheBindingRefusalFromTheAdvice(t *testing.T) {
 	for _, want := range []string{"cannot write Git metadata", "refused whatever the commit policy says", "You never need them", "only when the task or the Director asks you to probe them", "never work around it"} {
 		if !strings.Contains(codexGitMetadataRule, want) {
@@ -47,10 +44,6 @@ func TestCodexGitRuleSeparatesTheBindingRefusalFromTheAdvice(t *testing.T) {
 	}
 }
 
-// A Codex assignee's workspace-write sandbox refuses to stage or commit in an
-// isolated worktree (its Git index and object store lie outside the workspace;
-// verified with `codex sandbox -P :workspace`), while ALLOW_COMMITS tells it
-// commits are permitted. Only that agent is told, so no other turn pays for it.
 func TestCodexAssigneeIsToldItsSandboxCannotWriteGitMetadata(t *testing.T) {
 	profile := func(harness, name string) teamapi.Profile {
 		return teamapi.Profile{Name: name, Username: strings.ToLower(name), Role: "Developer", Harness: harness}

@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// tools lists the files that start only developer tools, never a harness. A new
-// file that starts processes must either guard them or be added here on review.
 var tools = map[string]string{
 	"internal/verification/executor.go":                       "reviewed verification commands and git",
 	"internal/external/workspace/workspace.go":                "git",
@@ -23,8 +21,6 @@ var tools = map[string]string{
 	"cmd/process_watcher.go":                                  "the application's own binary, as the process watcher",
 }
 
-// TestEveryHarnessLaunchSiteIsGuarded fails when a function starts a process
-// without first asking whether this build may start a harness.
 func TestEveryHarnessLaunchSiteIsGuarded(t *testing.T) {
 	root := filepath.Join("..", "..")
 	guarded := 0
@@ -79,8 +75,6 @@ func TestEveryHarnessLaunchSiteIsGuarded(t *testing.T) {
 			t.Fatalf("inspect %s: %v", top, err)
 		}
 	}
-	// RunProcess, ACP session and probe, CLI version, CLI probe and the
-	// terminal.
 	if guarded < 6 {
 		t.Fatalf("found %d guarded launch sites, want at least 6", guarded)
 	}

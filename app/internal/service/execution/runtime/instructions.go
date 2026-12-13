@@ -8,8 +8,6 @@ import (
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 )
 
-// effectiveInstructions composes the full configuration instructions string in a
-// deterministic order without duplicate sections or issue-specific prompt data.
 func effectiveInstructions(p runtimeapi.ExecutionContextPreview) string {
 	var b strings.Builder
 	if p.RoleInstructions != "" {

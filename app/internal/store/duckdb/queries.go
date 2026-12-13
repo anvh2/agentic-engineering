@@ -10,8 +10,6 @@ import (
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
-// StoredTrace is a persisted attempt anchor; SQLite is still the authority
-// for live execution and issue status.
 type StoredTrace struct {
 	ID    int64
 	Trace observability.Trace
@@ -29,8 +27,6 @@ type UsageSummary struct {
 	KnownCostMicroUSD *int64
 }
 
-// GetTraceByExecution resolves the trace for one business execution attempt.
-// No DuckDB business-entity foreign key is implied.
 func (s *Store) GetTraceByExecution(ctx context.Context, executionUID string, attempt int) (StoredTrace, error) {
 	var record StoredTrace
 	var ended sql.NullTime
@@ -53,8 +49,6 @@ func (s *Store) GetTraceByExecution(ctx context.Context, executionUID string, at
 	return record, nil
 }
 
-// ListSpans returns a chronological trace hierarchy with stable public UIDs.
-// The UI builds parent/child relationships from Span.ParentUID.
 func (s *Store) ListSpans(ctx context.Context, traceUID string, limit int) ([]StoredSpan, error) {
 	if limit < 1 || limit > 10000 {
 		return nil, fmt.Errorf("invalid span page limit %d", limit)
@@ -105,8 +99,6 @@ func (s *Store) ListSpans(ctx context.Context, traceUID string, limit int) ([]St
 	return result, nil
 }
 
-// SummarizeUsage aggregates stored usage observations. Producers must avoid
-// overlapping provider totals and per-request usage records.
 func (s *Store) SummarizeUsage(ctx context.Context, traceUID string) (UsageSummary, error) {
 	var summary UsageSummary
 	var (

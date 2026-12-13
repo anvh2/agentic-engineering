@@ -53,8 +53,6 @@ func TestFromBuildInfo(t *testing.T) {
 	}
 }
 
-// D-17: a Wails build carries no toolchain VCS record, so the link-time stamp
-// identifies it; a toolchain record is never overridden.
 func TestLinkTimeStamp(t *testing.T) {
 	unstamped := Identity{Revision: "unknown", GoVersion: "go1.26.11"}
 	if got := stamped(unstamped, "", ""); got != unstamped {

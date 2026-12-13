@@ -43,17 +43,12 @@ func openInstance(t *testing.T, path string) *instance {
 	}
 }
 
-// E2E-01 Clean installation and bootstrap, E2E-02 steps 10-12 (global
-// knowledge) and E2E-03 (team configuration), over production storage.
-// Preconditions: a new data directory. Expected: no sample data anywhere, the
-// manifest imports roles, and every setting survives a restart.
 func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	database := filepath.Join(dir, "data", "ae.sqlite")
 	a := openInstance(t, database)
 
-	// Empty states: nothing is seeded.
 	agents, err := a.registry.List(ctx)
 	if err != nil || len(agents) != 0 {
 		t.Fatalf("agents on a new install: %v %+v", err, agents)
@@ -64,7 +59,6 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	if list, err := a.db.WorkingIssues(ctx); err != nil || len(list) != 0 {
 		t.Fatalf("issues on a new install: %v %+v", err, list)
 	}
-	// The desktop bridge turns a nil slice into null, which broke the Team page.
 	if records, err := a.registry.RoleRecords(ctx); err != nil || records == nil || len(records) != 0 {
 		t.Fatalf("role records on a new install must be an empty, non-nil list: %v %#v", err, records)
 	}
@@ -84,7 +78,6 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 		t.Fatalf("database file: %v %v", err, info)
 	}
 
-	// Sync knowledge, then configure a team from it.
 	pack := filepath.Join(dir, "engineering-knowledge")
 	execfixture.InitRepository(t, pack, map[string]string{".keep": ""})
 	for path, body := range map[string]string{
@@ -141,15 +134,12 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	if err := a.registry.Save(ctx, profiles); err != nil {
 		t.Fatal(err)
 	}
-	// Usernames are unique identifiers.
 	dup := profiles[1]
 	dup.ID, dup.Name = "00000000-0000-4000-8000-0000000000a3", "Other"
 	if err := a.registry.Save(ctx, []teamapi.Profile{dup}); err == nil {
 		t.Fatal("a second agent with the same username must be refused")
 	}
 
-	// A Director-authored global document reaches the next context; removing
-	// it stops that, also after a restart.
 	const note = "Always cite the AC id in evidence."
 	if _, err := a.library.GlobalKnowledge(ctx, "DOCUMENT", map[string]string{"Review etiquette": note}); err != nil {
 		t.Fatal(err)
@@ -166,7 +156,6 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 		t.Fatalf("effective instructions:\n%s", text)
 	}
 
-	// Restart: configuration comes back from SQLite alone.
 	if err := a.close(); err != nil {
 		t.Fatal(err)
 	}

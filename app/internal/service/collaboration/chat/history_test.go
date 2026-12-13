@@ -17,10 +17,9 @@ import (
 )
 
 type memoryHistory struct {
-	messages []chatapi.Message
-	reads    int
-	session  json.RawMessage
-	// failAfter rejects appends once this many messages are stored.
+	messages  []chatapi.Message
+	reads     int
+	session   json.RawMessage
 	failAfter int
 }
 
@@ -82,7 +81,7 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 			events.Chat("CLAUDE", "text", "tial")
 			events.Chat("CLAUDE", "tool", `{"id":"t1","label":"","status":"completed","output":"ok"}`)
 			events.Chat("CLAUDE", "activity", "Thinking…")
-			cancel() // The Director stops the run.
+			cancel()
 			return runResult{
 				Result: chatapi.Result{Output: "partial", Error: "prompt cancelled or timed out", SessionID: "s-1"},
 			}
@@ -159,8 +158,6 @@ func TestStreamedTranscriptDoesNotCopyEveryPrefix(t *testing.T) {
 			t.Fatal("streamed text was lost")
 		}
 	})
-	// Occasional growth is expected. Allocating per delta makes the total
-	// number of copied bytes quadratic in the number of deltas.
 	if allocs >= chunks/4 {
 		t.Fatalf("assembling %d deltas took %.0f allocations", chunks, allocs)
 	}
@@ -255,8 +252,6 @@ func TestReplyUsageKeepsWhatTheHarnessReportedAndNothingElse(t *testing.T) {
 	})
 }
 
-// The reply, stopped or failed, carries the usage the harness reported, and the
-// Director's own message carries none.
 func TestRecordedReplyCarriesItsUsage(t *testing.T) {
 	history := &memoryHistory{}
 	s := New(Config{Timeout: 1}, logr.Discard(), nil, knowledge.BuildKnowledgeContext)

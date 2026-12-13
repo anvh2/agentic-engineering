@@ -18,7 +18,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// failingCheckpoints fails every execution checkpoint write while armed.
 type failingCheckpoints struct {
 	workflow.Records
 	armed *atomic.Bool
@@ -31,7 +30,6 @@ func (f failingCheckpoints) SaveExecution(ctx context.Context, record store.Exec
 	return f.Records.SaveExecution(ctx, record)
 }
 
-// failingSettlement fails the settlement of an objective while armed.
 type failingSettlement struct {
 	workflow.Runtime
 	armed *atomic.Bool
@@ -44,11 +42,6 @@ func (f failingSettlement) SettleObjective(ctx context.Context, id string) error
 	return f.Runtime.SettleObjective(ctx, id)
 }
 
-// A Start fresh abandons the previous objective and its native sessions. If the
-// replacement cannot be persisted, the Director's request failed, so nothing may
-// have been abandoned: the stopped execution stays retryable on its own
-// objective and native session. (Start settled the old objective as cancelled
-// before the new execution was persisted.)
 func TestFreshStartThatCannotBePersistedAbandonsNothing(t *testing.T) {
 	var armed atomic.Bool
 	f := execfixture.New(t, execfixture.Options{
@@ -76,7 +69,6 @@ func TestFreshStartThatCannotBePersistedAbandonsNothing(t *testing.T) {
 		t.Fatalf("the failed fresh start changed the execution: %s on %s, want stopped on %s", view.Phase, view.ObjectiveID, stopped.ObjectiveID)
 	}
 
-	// The same stopped execution is still retryable and resumes its own session.
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	if _, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID}); err != nil {
@@ -91,9 +83,6 @@ func TestFreshStartThatCannotBePersistedAbandonsNothing(t *testing.T) {
 	}
 }
 
-// The same request whose old objective cannot be settled: the replacement was
-// already durable, so the previous checkpoint is restored and the stopped
-// execution is retryable, and a later retry of the same issue still succeeds.
 func TestFreshStartThatCannotSettleItsPredecessorRestoresIt(t *testing.T) {
 	var armed atomic.Bool
 	f := execfixture.New(t, execfixture.Options{
@@ -118,8 +107,6 @@ func TestFreshStartThatCannotSettleItsPredecessorRestoresIt(t *testing.T) {
 	if view := f.View(t); view.Phase != workflowapi.PhaseStopped || view.ObjectiveID != stopped.ObjectiveID {
 		t.Fatalf("the failed fresh start changed the execution: %s on %s, want stopped on %s", view.Phase, view.ObjectiveID, stopped.ObjectiveID)
 	}
-	// The durable record is the one a restart would recover: it must describe
-	// the stopped execution again, not the replacement that never ran.
 	records, err := f.DB.LoadExecutions(context.Background())
 	if err != nil || len(records) != 1 {
 		t.Fatalf("durable executions: %d, %v", len(records), err)
@@ -137,10 +124,6 @@ func TestFreshStartThatCannotSettleItsPredecessorRestoresIt(t *testing.T) {
 	}
 }
 
-// A reopened accepted issue starts fresh. The accepted objective is already
-// settled, so a failure to settle it again must not fail the start: the accepted
-// checkpoint cannot be restored over a reopened issue, which would leave the
-// application and the store holding different executions.
 func TestFreshStartOfAReopenedIssueSurvivesAFailedSettlement(t *testing.T) {
 	var armed atomic.Bool
 	ctx := context.Background()

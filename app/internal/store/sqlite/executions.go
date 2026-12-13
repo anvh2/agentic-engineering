@@ -58,7 +58,7 @@ func (s *Store) ExecutionRunAttempts(ctx context.Context, uid string) (map[strin
 }
 
 func (s *Store) SaveExecution(ctx context.Context, cp store.ExecutionCheckpoint) error {
-	var snapshots any // NULL keeps the stored snapshots
+	var snapshots any
 	if cp.ContextSnapshots != nil {
 		snapshots = string(cp.ContextSnapshots)
 	}
@@ -91,8 +91,6 @@ func (s *Store) SaveExecution(ctx context.Context, cp store.ExecutionCheckpoint)
 		}
 		attemptStatus, issueNext := executionStatuses(cp.Phase, issueStatus)
 		db := bind(tx)
-		// The request identity is written once, with the attempt it began; the
-		// unique index rejects its reuse for any other attempt.
 		at := utcNow()
 		attempt := wfmodel.ExecutionAttempt{
 			ExecutionID: executionID,
@@ -106,8 +104,6 @@ func (s *Store) SaveExecution(ctx context.Context, cp store.ExecutionCheckpoint)
 			return err
 		}
 		if cp.Phase == "ACCEPTED" {
-			// Acceptance activates the attempt's delivery group. With a group, the
-			// issue is Done only once the group's policy is satisfied.
 			var accepted wfmodel.ExecutionAttempt
 			err := wfmodel.NewExecutionAttemptQuerySet(ctx, db).ExecutionIDEq(executionID).NumberEq(cp.Attempt).One(&accepted)
 			if err != nil {
@@ -121,15 +117,11 @@ func (s *Store) SaveExecution(ctx context.Context, cp store.ExecutionCheckpoint)
 				issueNext = issueStatus
 			}
 		}
-		// A conversation belongs to the issue, not the replaceable generation.
-		// Persist it in the same transaction as the first execution checkpoint.
 		now := utcNow()
 		conversation := collmodel.Conversation{RefSource: "ISSUE", RefID: cp.IssueUID, State: "{}", CreatedAt: now, UpdatedAt: now}
 		if err := conversation.Create(db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true})); err != nil {
 			return err
 		}
-		// A Done issue stays Done until the Director reopens it: after a manual
-		// override the execution keeps its own phase without moving the issue.
 		if issueNext == issueStatus || issueStatus == workmodel.Done {
 			return nil
 		}
@@ -171,8 +163,6 @@ func updateIssueLifecycle(ctx context.Context, tx *sql.Tx, id int64, before, aft
 	return insertActivity(ctx, tx, id, actor, statusChanged, string(before)+statusArrow+string(after))
 }
 
-// LinkExecutionRun attributes a turn to an attempt and records its launch,
-// while the attempt is in progress and the execution is running agents.
 func (s *Store) LinkExecutionRun(ctx context.Context, uid string, attempt int, turnID string, launch []byte) error {
 	err := singleWrite(s.queries.ExecContext(ctx, `UPDATE execution_turns SET attempt_id = (
 			SELECT ea.id FROM execution_attempts ea JOIN executions e ON e.id = ea.execution_id
@@ -188,7 +178,6 @@ func (s *Store) LinkExecutionRun(ctx context.Context, uid string, attempt int, t
 	return err
 }
 
-// advanceAttempt keeps the start and the request of an attempt that exists.
 var advanceAttempt = clause.OnConflict{
 	Columns:   []clause.Column{{Name: "execution_id"}, {Name: "number"}},
 	DoUpdates: clause.AssignmentColumns([]string{"status", "updated_at"}),

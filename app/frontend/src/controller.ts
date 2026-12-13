@@ -33,7 +33,6 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   let {page,projectFilter,detail,tab,modal,roleSelected}=nav;
   let savedProject=projectFilter;
   const keepSelection=()=>{if(projectFilter===savedProject)return;savedProject=projectFilter;void saveSelectedProject(projectFilter).catch(error=>console.error("Save selected project",error));};
-  // History is read when its conversation is first shown.
   const loadHistory=()=>{
     if(page!=="Chat")return;
     if(detail.startsWith("agent:"))void loadConversation(detail.slice(6),projectFilter,()=>{if(page==="Chat"&&!modal)render()});
@@ -70,12 +69,10 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     }
     keepSelection();loadHistory();loadVisibleModels();loadVisibleActivity();
   };
-  // The agent list shows recorded runs; unchanged data does not render again.
   const loadVisibleActivity=()=>{
     if(page!=="Team"||tab||detail)return;
     void loadAgentActivity().then(changed=>{if(changed&&page==="Team"&&!tab&&!detail&&!modal)render();});
   };
-  // Model pickers list what the harness CLI offers; read it once per harness and fill them in.
   const loadVisibleModels=()=>{
     if(page!=="Team")return;
     for(const harness of missingModelHarnesses(root))void loadModels(harness).then(()=>{if(page==="Team")syncModelFields(root,false)});
@@ -118,7 +115,6 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   root.addEventListener("click",async (event)=>{
     if (!(event.target instanceof Element)) return;
     if(toggleKnowledgeGroup(event.target,ctx))return;
-    // Message links open in the system browser; following one in place would replace the app.
     const link=event.target.closest<HTMLAnchorElement>("a[data-external-link]");
     if(link){event.preventDefault();if(/^https?:\/\//.test(link.href))BrowserOpenURL(link.href);return;}
     const el=event.target.closest<HTMLElement>("button,[data-project]");
@@ -300,7 +296,6 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(data.boardId){detail=data.boardId;render();return;}
     if("boardClose" in data){detail="";render();return;}
     if("boardSave" in data){const title=value("issue-title"),status=statuses.find(s=>s===value("issue-status"));if(!title||!status||!getProject(projectFilter))return;const existing=issues().find(x=>x.id===detail&&x.project===projectFilter);const id=existing?.id||crypto.randomUUID();
-      // A new issue is created idle; the runtime rules then apply its requested status.
       const idle=status==="IN_PROGRESS"||status==="IN_REVIEW"||status==="DONE"?"TODO":status;
       const selectedProject=getProject(projectFilter)!;
       if(reviewerIsAssignee(value("issue-assignee"),value("issue-reviewer"))){window.alert("Choose a reviewer other than the assignee: review must be independent.");return;}
@@ -339,7 +334,6 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     }
     if(data.issueCommandDismiss!==undefined&&page==="Chat"&&detail.startsWith("issue:")){issueCommandResults.delete(detail.slice(6));render();return;}
     if(data.issueDeliveryRetry!==undefined&&page==="Chat"&&detail.startsWith("issue:")){
-      // Retrying the execution is the safe retry: queued messages are carried once, never sent again.
       const id=detail.slice(6),run=execution(id);
       if(run&&!run.active)await startIssue(id,state);
       render();return;
@@ -347,7 +341,6 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if((data.issueLoadEarlier!==undefined||data.issueConversationRetry!==undefined)&&page==="Chat"&&detail.startsWith("issue:")){
       const id=detail.slice(6),attempt=tab===""||tab==="all"?0:Number(tab),changed=()=>{if(page==="Chat"&&!modal)render()};
       if(data.issueConversationRetry!==undefined){retryIssueConversation(id,attempt,changed);return;}
-      // Prepending older messages must not move what the Director is reading.
       const transcript=root.querySelector<HTMLElement>(".chat-transcript"),height=transcript?.scrollHeight??0,top=transcript?.scrollTop??0;
       await loadEarlierMessages(id,attempt,changed);
       const after=root.querySelector<HTMLElement>(".chat-transcript");
@@ -373,8 +366,6 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       render();void pending.catch(e=>{c.error=String(e)}).finally(()=>{if(page==="Chat"&&(detail||"CODEX")===name&&!modal)render()});return;
     }
     if(data.installAdapter){
-      // The desktop webview has no native confirm(): it answers false without
-      // showing anything, so consent is asked in the application's own dialog.
       const name=data.installAdapter as Agent;
       if(data.consent){modal=adapterConsentModal+name;render();return;}
       startAdapterInstall(name,false);return;

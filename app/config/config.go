@@ -1,4 +1,3 @@
-// Package config reads configuration for the V2 desktop process.
 package config
 
 import (
@@ -11,43 +10,31 @@ import (
 
 const DefaultACPIdle = 10 * time.Minute
 
-// maxSQLiteConns bounds the configured pool of the collaboration database.
 const maxSQLiteConns = 64
 
 type Config struct {
-	DataDir            string
-	CacheDir           string
-	ACPIdle            time.Duration
-	ChatTimeout        time.Duration
-	GitTimeout         time.Duration
-	GitRefsTimeout     time.Duration
-	ShutdownTimeout    time.Duration
-	NativeTurnLimit    int
-	EventBatchSize     int
-	EventCapacity      int
-	EventFlushInterval time.Duration
-	// ProbeTimeout bounds a harness version or login probe.
-	ProbeTimeout time.Duration
-	// ModelCatalogTimeout bounds the Codex model catalog request.
-	ModelCatalogTimeout time.Duration
-	// WorkspaceCommandTimeout bounds one Git command run for a workspace.
+	DataDir                 string
+	CacheDir                string
+	ACPIdle                 time.Duration
+	ChatTimeout             time.Duration
+	GitTimeout              time.Duration
+	GitRefsTimeout          time.Duration
+	ShutdownTimeout         time.Duration
+	NativeTurnLimit         int
+	EventBatchSize          int
+	EventCapacity           int
+	EventFlushInterval      time.Duration
+	ProbeTimeout            time.Duration
+	ModelCatalogTimeout     time.Duration
 	WorkspaceCommandTimeout time.Duration
-	// TurnTimeout, TurnSilence, TurnRepeatedFailures and TurnToolCalls bound
-	// one native turn of an issue execution.
-	TurnTimeout          time.Duration
-	TurnSilence          time.Duration
-	TurnRepeatedFailures int
-	TurnToolCalls        int
-	// KnowledgeMaxBytes bounds a synced knowledge checkout, .git included.
-	KnowledgeMaxBytes int64
-	// SQLiteMaxOpenConns, SQLiteMaxIdleConns and SQLiteConnLifetime size the
-	// pool of the collaboration database. It is one local WAL file: eight
-	// connections serve concurrent reads beside its single writer, two stay
-	// warm between turns, and a connection never expires (0) because there is
-	// no server behind it to rebalance.
-	SQLiteMaxOpenConns int
-	SQLiteMaxIdleConns int
-	SQLiteConnLifetime time.Duration
+	TurnTimeout             time.Duration
+	TurnSilence             time.Duration
+	TurnRepeatedFailures    int
+	TurnToolCalls           int
+	KnowledgeMaxBytes       int64
+	SQLiteMaxOpenConns      int
+	SQLiteMaxIdleConns      int
+	SQLiteConnLifetime      time.Duration
 }
 
 func Load() (Config, error) {
@@ -145,9 +132,6 @@ func Load() (Config, error) {
 		cfg.KnowledgeMaxBytes = n
 	}
 	cfg.DataDir = os.Getenv("AE_DATA_DIR")
-	// Earlier builds kept records in the desktop's browser storage, which
-	// belongs to the default data directory. An explicit directory starts
-	// empty and never imports them.
 	if cfg.DataDir == "" {
 		directory, err := os.UserConfigDir()
 		if err != nil {

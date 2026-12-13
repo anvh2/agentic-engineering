@@ -1,23 +1,18 @@
-// Package healthfix holds the Health Service sample used by the acceptance
-// scenarios: a Go endpoint and a JavaScript status view, each with real tests.
 package healthfix
 
 import "fmt"
 
-// Commands the Developer and Reviewer run in their worktrees.
 const (
 	GoTest   = "go test ./..."
 	NodeTest = "node --test"
 )
 
-// Criteria are the acceptance criteria of the Health Service issue.
 const Criteria = "Backend GET /health returns 200 with {\"status\":\"ok\"}.\n" +
 	"Frontend shows the healthy state.\n" +
 	"Frontend shows the unavailable state.\n" +
 	"Backend tests pass.\n" +
 	"Frontend tests pass."
 
-// BaselineBackend and BaselineFrontend are the committed starting files.
 const (
 	BaselineGoMod    = "module example.com/m1-test-backend\n\ngo 1.22\n"
 	BaselineServer   = "package backend\n\nimport \"net/http\"\n\n// NewMux serves the service endpoints.\nfunc NewMux() *http.ServeMux { return http.NewServeMux() }\n"

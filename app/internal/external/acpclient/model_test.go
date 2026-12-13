@@ -17,10 +17,6 @@ import (
 	"github.com/go-logr/logr"
 )
 
-// layoutEnv selects the configuration options the fake adapter advertises:
-// "" (Claude-like), "codex" (grouped model after other selectors), "competing"
-// (look-alike selector first), "none" (no model selector), "silent" (accepts a
-// selection without applying it) or "reject" (fails the selection).
 const layoutEnv = "AE_TEST_ACP_LAYOUT"
 
 func (a *fakeAdapter) NewSession(_ context.Context, request acp.NewSessionRequest) (acp.NewSessionResponse, error) {
@@ -324,8 +320,6 @@ func TestACPModelChangeStartsADifferentSession(t *testing.T) {
 	}
 }
 
-// scriptResolver launches the fake adapter the way the managed installation
-// does: by absolute path, with no help from PATH.
 type scriptResolver struct {
 	dir string
 	err error
@@ -353,7 +347,7 @@ func TestManagedLaunchHonoursDefaultAndExplicitModels(t *testing.T) {
 		dir := fakeAdapterDir(t, tc.harness, tc.layout)
 		pool := newTestPool(t)
 		pool.SetResolver(scriptResolver{dir: dir})
-		t.Setenv("PATH", "/nonexistent") // the managed path must not need a global adapter
+		t.Setenv("PATH", "/nonexistent")
 		text, err := runModel(t, pool, t.TempDir(), tc.harness, tc.model, "")
 		if err != nil || !strings.Contains(text, tc.want) || (tc.absent != "" && strings.Contains(text, tc.absent)) {
 			t.Errorf("%s %q: text %q, error %v", tc.harness, tc.model, text, err)

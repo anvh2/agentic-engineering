@@ -1,4 +1,3 @@
-// Minimal Chrome DevTools Protocol driver: node cdp.mjs <url> <script.js>
 import { spawn } from "node:child_process";
 import { readFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

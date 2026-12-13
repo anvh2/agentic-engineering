@@ -30,7 +30,6 @@ func insertSpanOutcome(ctx context.Context, transaction *sql.Tx, traceID int64, 
 		traceID, spanID, outcome.Status, utc(outcome.EndedAt), outcome.DurationMS, attributes); err != nil {
 		return err
 	}
-	// A different outcome UID for the same span is a conflicting finalization.
 	var count int
 	if err := transaction.QueryRowContext(ctx,
 		`SELECT count(*) FROM span_outcomes WHERE span_id = ?`, spanID).Scan(&count); err != nil {

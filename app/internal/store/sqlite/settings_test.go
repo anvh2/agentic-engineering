@@ -87,7 +87,6 @@ func TestUpgradeFromVersion011ToLatest(t *testing.T) {
 			continue
 		}
 		if m.version == 5 {
-			// Migration 005 only runs on legacy JSON-only desktop databases.
 			if _, err := db.ExecContext(ctx, "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, '2026-11-28T00:00:00Z')", m.version, m.name); err != nil {
 				t.Fatal(err)
 			}
@@ -160,8 +159,6 @@ func TestTransactionRollbackOnMultiEntityFailure(t *testing.T) {
 	if _, err := coord.GetParticipantDetail(ctx, seededParticipant.ID); !errors.Is(err, store.ErrMissing) {
 		t.Fatalf("expected rolled back participant to be missing, got %v", err)
 	}
-	// Note: Store.Transaction binds tx to s.queries, whereas Roles uses s.db directly;
-	// verify SaveWorkingProjects rolls back atomically on invalid default repository.
 	badProject := projectapi.Project{
 		ID:                "p-bad",
 		Name:              "Bad Project",
@@ -180,7 +177,6 @@ func TestTransactionRollbackOnMultiEntityFailure(t *testing.T) {
 	}
 }
 
-// upgradeFrom021 upgrades a version 21 database; see upgradeFrom.
 func upgradeFrom021(t *testing.T, seeds ...string) *sql.DB {
 	t.Helper()
 	return upgradeFrom(t, 21, seeds...)
@@ -268,8 +264,6 @@ func TestSettingsMigrationCarriesBudgetPathsAndSelection(t *testing.T) {
 	}
 }
 
-// A selection saved before any setting was, a selection of every project and a
-// selection of a project that no longer exists carry over as "every project".
 func TestSettingsMigrationKeepsOnlyARealSelection(t *testing.T) {
 	for _, value := range []string{"all", "gone"} {
 		db := upgradeFrom(t, 43, `INSERT INTO desktop_preferences(name, value) VALUES ('SELECTED_PROJECT', '`+value+`')`)
@@ -312,9 +306,6 @@ func TestSavingSettingsKeepsTheSelectionAndTheSelectionKeepsTheSettings(t *testi
 	}
 }
 
-// The table holds JSON documents and nothing else; what a document may say is
-// the service's business. A selection of a project that was deleted afterwards
-// reads as every project.
 func TestSettingsHoldOnlyJSONAndAStaleSelectionMeansEveryProject(t *testing.T) {
 	ctx := context.Background()
 	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "documents.sqlite"), DefaultConfig())
@@ -339,7 +330,6 @@ func TestSettingsHoldOnlyJSONAndAStaleSelectionMeansEveryProject(t *testing.T) {
 	}
 }
 
-// A saved path replaces the one of the same harness and leaves the others.
 func TestHarnessPathsAreSavedPerHarness(t *testing.T) {
 	ctx := context.Background()
 	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "paths.sqlite"), DefaultConfig())

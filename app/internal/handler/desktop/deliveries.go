@@ -7,7 +7,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 )
 
-// DeliveryService is the trusted delivery API available to the desktop.
 type DeliveryService interface {
 	Current(ctx context.Context, projectID, issueUID string) (deliveryapi.GroupView, bool, error)
 	History(ctx context.Context, projectID, issueUID string, beforeAttempt, limit int) ([]deliveryapi.GroupView, error)
@@ -15,7 +14,6 @@ type DeliveryService interface {
 	Retry(ctx context.Context, issueUID, path, revision string) error
 }
 
-// DeliveryRuntime exposes Delivery Management to the Working screens.
 type DeliveryRuntime struct {
 	session *Session
 	ready   func() (DeliveryService, error)
@@ -34,7 +32,6 @@ func (r *DeliveryRuntime) current() (DeliveryService, context.Context, error) {
 	return service, ctx, err
 }
 
-// IssueDelivery returns the issue's latest delivery, or nil when it has none.
 func (r *DeliveryRuntime) IssueDelivery(projectID, issueID string) (*deliveryapi.GroupView, error) {
 	service, ctx, err := r.current()
 	if err != nil {
@@ -47,9 +44,6 @@ func (r *DeliveryRuntime) IssueDelivery(projectID, issueID string) (*deliveryapi
 	return &view, nil
 }
 
-// IssueDeliveryHistory returns earlier attempts' deliveries, newest first, read
-// only and bounded. beforeAttempt continues a listing; zero starts below the
-// current attempt.
 func (r *DeliveryRuntime) IssueDeliveryHistory(projectID, issueID string, beforeAttempt, limit int) ([]deliveryapi.GroupView, error) {
 	service, ctx, err := r.current()
 	if err != nil {
@@ -59,7 +53,6 @@ func (r *DeliveryRuntime) IssueDeliveryHistory(projectID, issueID string, before
 	return result, workflow.PublicError(err)
 }
 
-// ProjectDeliveries returns the latest delivery of each issue of one project.
 func (r *DeliveryRuntime) ProjectDeliveries(projectID string) ([]deliveryapi.GroupView, error) {
 	service, ctx, err := r.current()
 	if err != nil {
@@ -69,8 +62,6 @@ func (r *DeliveryRuntime) ProjectDeliveries(projectID string) ([]deliveryapi.Gro
 	return result, workflow.PublicError(err)
 }
 
-// RetryDelivery retries one failed or blocked repository for the recovery
-// revision the Director reviewed. It never restarts agent execution.
 func (r *DeliveryRuntime) RetryDelivery(issueID, repositoryPath, revision string) error {
 	service, ctx, err := r.current()
 	if err != nil {

@@ -31,7 +31,7 @@ type fixture struct {
 	path   string
 	obj    runtimeapi.CreatedObjective
 	other  runtimeapi.CreatedObjective
-	claude string // participant ids
+	claude string
 	codex  string
 }
 
@@ -69,7 +69,6 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-// principal starts a real turn and authenticates its token, the same path MCP uses.
 func (f *fixture) principal(participantID string) (runtimeapi.Principal, runtimeapi.TurnLease) {
 	f.t.Helper()
 	ctx := context.Background()
@@ -168,7 +167,6 @@ func TestSendValidation(t *testing.T) {
 			t.Errorf("case %d: want invalid argument, got %v", i, err)
 		}
 	}
-	// A participant of another objective is not addressable and not revealed.
 	if _, err := f.svc.SendMessage(ctx, p, collaborationapi.SendMessageInput{To: "claude-developer", Body: "x", IdempotencyKey: "e"}); !errors.Is(err, erp.NotFound) {
 		t.Errorf("foreign recipient: want not found, got %v", err)
 	}
@@ -226,7 +224,6 @@ func TestReadMessagesScopeOrderCursorAndPaging(t *testing.T) {
 	if len(page.Messages) != 0 {
 		t.Fatalf("cursor did not advance: %+v", page)
 	}
-	// An explicit cursor rereads without needing state; reading is non-destructive.
 	page, err = f.svc.ReadMessages(ctx, px, 0, 10)
 	if err != nil {
 		t.Fatal(err)
@@ -275,7 +272,6 @@ func TestTokenLifecycle(t *testing.T) {
 	if l.NativeSessionID == "" || !l.NewSession || l.Instructions != "bootstrap" {
 		t.Fatalf("claude session must pre-assign a native id: %+v", l)
 	}
-	// A credential lives in memory only: no table may hold a token or its digest.
 	var stored int
 	if err := f.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name = 'turn_tokens'`).Scan(&stored); err != nil {
 		t.Fatal(err)
@@ -289,7 +285,6 @@ func TestTokenLifecycle(t *testing.T) {
 	if _, err := f.svc.Authenticate(ctx, l.Token); !errors.Is(err, erp.Unauthenticated) {
 		t.Fatalf("finished turn token must be revoked: %v", err)
 	}
-	// Expiry is enforced even if a turn is never finished.
 	admitted, l2 := f.principal(f.codex)
 	f.svc.Runtime.SetClock(func() time.Time { return time.Now().UTC().Add(execruntime.MaxTurnDuration + time.Minute) })
 	if _, err := f.svc.Authenticate(ctx, l2.Token); !errors.Is(err, erp.Unauthenticated) {
@@ -324,7 +319,6 @@ func TestSingleFlightResumeAndRecovery(t *testing.T) {
 	if err := f.svc.FinishTurn(ctx, l.TurnID, runtimeapi.TurnOutcome{}); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("late result for interrupted turn must be rejected: %v", err)
 	}
-	// The next turn resumes the same native session without re-injecting context.
 	l2, err := f.svc.BeginTurn(ctx, f.codex, runtimeapi.TriggerHuman, "continue", "NEW BOOTSTRAP", agent.Binary{})
 	if err != nil || l2.NewSession || l2.NativeSessionID != "thread-1" || l2.SessionID != l.SessionID || l2.Instructions != "" {
 		t.Fatalf("resume lease: %v %+v", err, l2)
@@ -364,10 +358,6 @@ func TestUsageRecordedOnceWithUnknownsPreserved(t *testing.T) {
 	}
 }
 
-// D-18: a resumed Claude turn that reports session totals is stored as its
-// own share. Values replay NT1-01: the stored rows must sum to what the
-// requests of both turns used, and the cost of the earlier turn is not counted
-// twice.
 func TestResumedClaudeSessionTotalsAreStoredPerTurn(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -425,7 +415,6 @@ func TestResumedClaudeSessionTotalsAreStoredPerTurn(t *testing.T) {
 	if input != 8 || read != 241414 || write != 9320 || output != 2612 || math.Abs(cost-(0.02112039-0.01553545)) > 1e-9 {
 		t.Fatalf("resumed turn stored %d/%d/%d/%d $%f, want 8/241414/9320/2612 $0.00558494", input, read, write, output, cost)
 	}
-	// The peak is one request's context, stored as reported and never summed.
 	if peak != 65410 {
 		t.Fatalf("resumed turn peak context = %d, want 65410", peak)
 	}
@@ -453,16 +442,12 @@ func TestResumedClaudeSessionTotalsAreStoredPerTurn(t *testing.T) {
 	}
 }
 
-// A turn the application lost leaves a lower bound read from Claude's own
-// transcript. The killed process never saved those tokens in its session, so
-// the next turn's totals still hold exactly the completed turns: the retry
-// keeps its cost, and the lost tokens are not taken from it.
 func TestLostClaudeTurnDoesNotUnsettleTheNextTurn(t *testing.T) {
 	ctx := context.Background()
 	i := func(v int64) *int64 { return &v }
 	c := func(v float64) *float64 { return &v }
 	for name, tc := range map[string]struct {
-		total    agent.Usage // the session total the retry reports
+		total    agent.Usage
 		coverage string
 		cost     any
 	}{
@@ -606,8 +591,6 @@ func TestReopenPreservesOrderingAndCursor(t *testing.T) {
 	}
 }
 
-// A principal authenticated at HTTP admission must not be able to write once
-// its turn has ended (finished, cancelled or interrupted by restart).
 func TestMutationsRevalidateTheLiveTurn(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

@@ -14,8 +14,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/scenario"
 )
 
-// runScenario replays a fixture through the production workflow and returns
-// what each simulated turn actually received.
 func runScenario(t *testing.T, name string, options execfixture.Options, want workflowapi.Phase) (*execfixture.Fixture, *scenario.Run) {
 	t.Helper()
 	sc, err := scenario.Load(name)
@@ -166,8 +164,6 @@ func TestRound4KnowledgeDrivenEngineering(t *testing.T) {
 	}
 }
 
-// Round 3: context crosses sessions only as the compact handoff the runtime
-// builds, never as a replay of another session's transcript or prompt.
 func TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts(t *testing.T) {
 	_, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria}, workflowapi.PhaseInReview)
 	requireNoViolations(t, run)
@@ -182,8 +178,6 @@ func TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts(t *testing.T) {
 	if revision.Instructions != "" || rereview.Instructions != "" {
 		t.Fatal("a resumed session must not be sent its bootstrap again")
 	}
-	// The resumed reviewer continues its conversation: only what changed, not
-	// a second full review request on top of the delta.
 	if !strings.Contains(rereview.Prompt, "revised the change you reviewed") || strings.Contains(rereview.Prompt, "Independently review the change") ||
 		len(rereview.Prompt) >= len(reviewer.Prompt) {
 		t.Fatalf("the re-review of a resumed session must be the delta only (%d bytes vs %d): %s", len(rereview.Prompt), len(reviewer.Prompt), rereview.Prompt)
@@ -194,8 +188,6 @@ func TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts(t *testing.T) {
 				t.Fatalf("turn %s replays another turn's context", rec.Turn)
 			}
 		}
-		// The first prompt of a session carries the objective and its unread
-		// handoff (M1), instead of two tool round-trips that returned them.
 		if len(rec.Prompt) > 3000 {
 			t.Fatalf("the handoff prompt must stay compact: %d bytes", len(rec.Prompt))
 		}
@@ -205,8 +197,6 @@ func TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts(t *testing.T) {
 	}
 }
 
-// TestCurrentCheckoutHappyPath verifies the persisted policy at the harness
-// boundary and checks that acceptance leaves the Director's branch intact.
 func TestCurrentCheckoutHappyPath(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Policy: workmodel.Current})
 	heads := make([]string, len(f.Repos))

@@ -21,11 +21,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// fakeToolchain puts go, node and npm in front of the agent PATH. The fake go
-// behaves like the real one: GOTOOLCHAIN=local reports the installed 1.25.10;
-// otherwise it switches to go1.26.11 when the cache marker exists, and without
-// network access (GOPROXY=off) fails the way an uncached switch does. The
-// returned function marks the toolchain as cached.
 func fakeToolchain(t *testing.T) (cache func()) {
 	t.Helper()
 	dir, marker := t.TempDir(), filepath.Join(t.TempDir(), "cached")
@@ -51,10 +46,6 @@ echo "go version go1.26.11 darwin/arm64"`,
 	}
 }
 
-// loginShell replaces the shell whose PATH the Codex harness is checked with,
-// so these scenarios do not depend on the developer machine's /etc/paths.d. A
-// non-empty shadow directory is put in front the way path_helper puts
-// /usr/local/go/bin in front.
 func loginShell(t *testing.T, shadow string) {
 	t.Helper()
 	body := "#!/bin/sh\nprintf %s \"$PATH\"\n"
@@ -92,8 +83,6 @@ func worktreeCount(t *testing.T, repository string) int {
 	return strings.Count(string(out), "worktree ")
 }
 
-// Project A, then project B, then A again: every execution binds the
-// repositories of the issue's own project and nothing of the previous one.
 func TestSwitchingProjectsNeverReusesTheEarlierScope(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{})
 	b := f.AddProject(t, "BEE", nil, map[string]string{"b.txt": "b\n"})
@@ -128,7 +117,6 @@ func TestSwitchingProjectsNeverReusesTheEarlierScope(t *testing.T) {
 	third := runIssue(a2, change)
 	assertScope("back to project A", third, f.Repos, b.Repos[0])
 
-	// Every native launch ran inside the worktrees of its own project.
 	for _, spec := range f.AssigneeAdapter().Specs() {
 		inA := strings.HasPrefix(spec.Workdir, f.Repos[0])
 		inB := strings.HasPrefix(spec.Workdir, b.Repos[0])
@@ -138,8 +126,6 @@ func TestSwitchingProjectsNeverReusesTheEarlierScope(t *testing.T) {
 	}
 }
 
-// A running execution keeps the scope it was bound with when the Director moves
-// on to another project, or the project's configuration changes underneath it.
 func TestRunningExecutionKeepsItsScopeWhenTheDirectorSwitches(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{})
 	started := make(chan agent.TurnSpec, 1)
@@ -148,8 +134,6 @@ func TestRunningExecutionKeepsItsScopeWhenTheDirectorSwitches(t *testing.T) {
 	launch := <-started
 	bound := f.View(t)
 
-	// Switch: another project runs to review meanwhile, and project A is
-	// reconfigured to point at project B's repository.
 	b := f.AddProject(t, "BEE", nil, map[string]string{"b.txt": "b\n"})
 	queueSuccess(f, map[string]string{"0/b.txt": "after\n"})
 	f.StartIssue(t, b.IssueID, false)
@@ -180,14 +164,11 @@ func TestRunningExecutionKeepsItsScopeWhenTheDirectorSwitches(t *testing.T) {
 	if content, err := os.ReadFile(filepath.Join(launch.Workdir, "hello.txt")); err != nil || string(content) != "partial\n" {
 		t.Fatalf("bound worktree lost: %q %v", content, err)
 	}
-	// A retry cannot silently adopt the new repositories.
 	if _, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueRetryChanged) {
 		t.Fatalf("retry after reconfiguration = %v, want %v", err, erp.IssueRetryChanged)
 	}
 }
 
-// An uncached Go toolchain fails preflight with the specific cause, before any
-// native inference, without leaving worktrees; a retry after the fix works.
 func TestFailedPreflightDiagnosesLeavesNothingAndRetries(t *testing.T) {
 	cache := fakeToolchain(t)
 	f := execfixture.New(t, execfixture.Options{})
@@ -221,7 +202,6 @@ func TestFailedPreflightDiagnosesLeavesNothingAndRetries(t *testing.T) {
 		t.Fatalf("the view still points at removed worktrees: %+v", failed.Repositories)
 	}
 
-	// Cache the toolchain and retry: no stale lease or workspace conflict.
 	cache()
 	queueSuccess(f, map[string]string{"0/hello.txt": "after\n"})
 	f.StartIssue(t, p.IssueID, false)
@@ -231,8 +211,6 @@ func TestFailedPreflightDiagnosesLeavesNothingAndRetries(t *testing.T) {
 	}
 }
 
-// A fresh worktree has no node_modules, and a cached toolchain satisfies the
-// module: neither blocks a valid repository.
 func TestFreshWorktreeWithNestedFrontendAndCachedToolchainRuns(t *testing.T) {
 	fakeToolchain(t)()
 	f := execfixture.New(t, execfixture.Options{})
@@ -249,8 +227,6 @@ func TestFreshWorktreeWithNestedFrontendAndCachedToolchainRuns(t *testing.T) {
 	}
 }
 
-// Failed preflight leaves the Director's other work alone: the failed issue and
-// a healthy one in another project do not interfere.
 func TestFailedPreflightDoesNotBlockAnotherProject(t *testing.T) {
 	fakeToolchain(t)
 	f := execfixture.New(t, execfixture.Options{})
@@ -263,9 +239,6 @@ func TestFailedPreflightDoesNotBlockAnotherProject(t *testing.T) {
 	f.Wait(t, workflowapi.PhaseInReview)
 }
 
-// The reviewer's harness resolves a different Go than the application and the
-// assignee do (audit F-03: a login shell put Go 1.20.2 first). The execution
-// must fail before any agent is dispatched, naming the reviewer.
 func TestReviewerToolchainShadowedByLoginShellFailsBeforeDispatch(t *testing.T) {
 	fakeToolchain(t)()
 	old := t.TempDir()
@@ -277,7 +250,7 @@ func TestReviewerToolchainShadowedByLoginShellFailsBeforeDispatch(t *testing.T) 
 		ReviewerHarness: teammodel.HarnessCodex,
 	})
 	p := f.AddProject(t, "SHADOW", nil, map[string]string{"go.mod": "module example.com/x\n\ngo 1.26.11\n"})
-	loginShell(t, old) // after AddProject: only the Codex harness sees it
+	loginShell(t, old)
 	queueSuccess(f, map[string]string{"0/hello.txt": "after\n"})
 	f.StartIssue(t, p.IssueID, false)
 	failed := f.WaitIssue(t, p.IssueID, workflowapi.PhaseFailed)

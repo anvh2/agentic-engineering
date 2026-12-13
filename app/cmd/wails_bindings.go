@@ -4,7 +4,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
 )
 
-// Wails uses the concrete Go type's package name for the JavaScript namespace.
 type AgentConnection struct{ *desktop.AgentConnection }
 type KnowledgeSource struct{ *desktop.KnowledgeSource }
 type HarnessConsole struct{ *desktop.HarnessConsole }

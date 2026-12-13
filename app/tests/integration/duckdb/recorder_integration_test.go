@@ -46,13 +46,13 @@ func TestCrashLeavesRunningTraceThatReconcilesAsInterrupted(t *testing.T) {
 	attempt := recorder.Begin(attemptInfo)
 	done := attempt.Start(attempt.Root(), "PREPARATION", "execution.prepare", observability.SourceAeRuntime, "", nil)
 	done.End(observability.SpanStatusSucceeded, nil)
-	attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil) // never ends
+	attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	closeStore() // simulates the process dying without finalizing
+	closeStore()
 	crashed := time.Now()
-	time.Sleep(1500 * time.Millisecond) // downtime that is not execution time
+	time.Sleep(1500 * time.Millisecond)
 
 	store, closeStore = reopen(t, path)
 	defer closeStore()
@@ -68,7 +68,7 @@ func TestCrashLeavesRunningTraceThatReconcilesAsInterrupted(t *testing.T) {
 	resolve := func(observability.Trace) (observability.TraceStatus, bool) {
 		return observability.TraceStatusInterrupted, true
 	}
-	for i, want := range []int{1, 0} { // the second pass finds nothing: idempotent
+	for i, want := range []int{1, 0} {
 		n, err := recorder.Reconcile(t.Context(), store, resolve)
 		if err != nil || n != want {
 			t.Fatalf("reconcile %d: n=%d err=%v", i, n, err)
@@ -111,7 +111,7 @@ func TestReplayedTelemetryNeverDoubleCountsUsage(t *testing.T) {
 	}
 	attempt := recorder.Begin(attemptInfo)
 	model := attempt.Start(attempt.Root(), "MODEL", "model.usage", observability.SourceNativeHarness, "model:t1", nil)
-	for i := 0; i < 3; i++ { // the same events delivered three times
+	for i := 0; i < 3; i++ {
 		attempt.Usage(model, observability.SpanUsage{Provider: "CLAUDE", Model: "m", OutputTokens: &out})
 		model.End(observability.SpanStatusSucceeded, nil)
 		attempt.Start(attempt.Root(), "MODEL", "model.usage", observability.SourceNativeHarness, "model:t1", nil)
@@ -151,7 +151,7 @@ func TestNewProcessContinuesAnAttemptWithoutCollisions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for i := 0; i < 2; i++ { // the second pass is a new process after a restart
+	for i := 0; i < 2; i++ {
 		store, closeStore := reopen(t, path)
 		recorder, err := tracing.New(store, tracing.Config{})
 		if err != nil {

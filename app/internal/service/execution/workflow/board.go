@@ -14,18 +14,12 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// BoardStore is the part of the board the workflow reads; the project and work
-// modules own every change to projects and issues except the comments an
-// execution appends.
 type BoardStore interface {
 	WorkingProject(context.Context, string) (projectapi.Project, error)
 	WorkingIssue(context.Context, string) (workapi.Issue, error)
 	AppendIssueComment(context.Context, string, workapi.Comment) (workapi.Comment, error)
 }
 
-// WhileEditable runs edit when no execution of the issue is running or waiting
-// for the Director. It holds the workflow's lock, so an execution cannot start
-// between the check and the write. The work module calls it.
 func (s *Service) WhileEditable(issueID string, edit func() error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -35,11 +29,6 @@ func (s *Service) WhileEditable(issueID string, edit func() error) error {
 	return edit()
 }
 
-// WhileIdle runs complete when nothing works on the issue, then tells the
-// workflow's observers the issue changed. The work module calls it for the
-// Director's manual completion: a running turn or acceptance must have stopped,
-// and a workspace lease still held belongs to a process that survived, as after
-// an interrupted run.
 func (s *Service) WhileIdle(issueID string, complete func() error) error {
 	if err := s.readable(issueID); err != nil {
 		return err

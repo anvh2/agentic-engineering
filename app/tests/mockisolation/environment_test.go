@@ -23,7 +23,6 @@ func TestEnvironmentNeverRunsGitInAnAgentMockBuild(t *testing.T) {
 	}
 }
 
-// fakeGit puts a git on PATH that records that it ran.
 func fakeGit(t *testing.T) string {
 	t.Helper()
 	bin := t.TempDir()

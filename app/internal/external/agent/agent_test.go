@@ -57,10 +57,6 @@ func TestTurnEnvExportsOnlyWellFormedTraceContext(t *testing.T) {
 	}
 }
 
-// The NATIVE launch is the measured baseline: its arguments and MCP
-// configuration must stay byte-identical to 99d74b0 (M1.1 audit, acceptance
-// criterion 1). These golden values were taken from that revision.
-
 func goldenSpec(kind Kind) TurnSpec {
 	return TurnSpec{
 		Binary:         Binary{Kind: kind, Path: "/bin/native", Version: "1"},
@@ -139,8 +135,6 @@ func TestNativeCodexArgsGolden(t *testing.T) {
 	}
 }
 
-// mockNative writes a shell script standing in for a native CLI. It is a mock
-// subprocess: no Claude or Codex binary and no model is ever started.
 func mockNative(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "mock-native")
@@ -168,7 +162,6 @@ func TestInvalidClaudeTelemetryNeverFailsTheTurnAndNeverReachesTheChild(t *testi
 	envFile := filepath.Join(t.TempDir(), "env")
 	binary := mockNative(t, `env > "`+envFile+"\"\n"+claudeResult+"\n")
 	spec := claudeSpec(t, binary)
-	// A non-loopback endpoint is an unsafe destination for the receiver credential.
 	spec.Telemetry = &ClaudeTelemetry{Endpoint: "http://203.0.113.9:4318", Token: strings.Repeat("ab", 32)}
 	result, err := ClaudeAdapter{}.Run(context.Background(), spec, func(Event) {})
 	if err != nil || result.ExitCode != 0 || result.FinalText != "ok" {

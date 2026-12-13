@@ -21,16 +21,12 @@ import (
 	"github.com/go-logr/logr"
 )
 
-// preferenceStore stands in for the role preference store Working turns
-// read, keyed "role/HARNESS".
 type preferenceStore map[string][]string
 
 func (p preferenceStore) read(_ context.Context, role, harness string) ([]string, error) {
 	return slices.Clone(p[role+"/"+harness]), nil
 }
 
-// Chat resolves an agent's launch from the same role preferences and
-// agent.ResolveLaunch as a Working turn, under the NATIVE profile.
 func TestChatLaunchResolvesRolePreferences(t *testing.T) {
 	service := New(Config{}, logr.Discard(), &scriptedACP{}, knowledge.BuildKnowledgeContext)
 	if launch, err := service.launch(context.Background(), "CLAUDE", "Developer"); err != nil || launch.Fingerprint() != agent.LaunchNative {
@@ -51,8 +47,6 @@ func TestChatLaunchResolvesRolePreferences(t *testing.T) {
 	}
 }
 
-// A Codex role with an exclusion is refused before anything runs: no
-// knowledge is built and no adapter is asked.
 func TestChatRefusesUnenforceableExclusions(t *testing.T) {
 	pool := &scriptedACP{}
 	service := New(Config{Timeout: 5e9}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
@@ -129,8 +123,6 @@ func TestRunACPClassifiesAdapterInstallationFailures(t *testing.T) {
 	} {
 		cause := acpadapter.NewError("CLAUDE", kind, errors.New("token sk-secret rejected"))
 		service := New(Config{}, logr.Discard(), &scriptedACP{err: fmt.Errorf("start: %w", cause)}, knowledge.BuildKnowledgeContext)
-		// Only process failures carry text from the adapter; the others are
-		// written by the installer and name versions and hosts, not secrets.
 		foreign := kind == acpadapter.KindProtocol || kind == acpadapter.KindStart
 		result := service.runACP(context.Background(), acpclient.Prompt{Harness: "CLAUDE"}, &chatStream{name: "CLAUDE"}, nil)
 		if !strings.Contains(result.Error, want) || (foreign && strings.Contains(result.Error, "sk-secret")) || strings.Contains(result.Error, "verify the native login") {
@@ -147,8 +139,6 @@ func TestNormalizedModel(t *testing.T) {
 	}
 }
 
-// A project can outlive its repository folder. The owner must read that the
-// folder is the problem, not the harness.
 func TestChatNamesAnUnavailableWorkingFolder(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {

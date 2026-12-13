@@ -1,8 +1,3 @@
-// Package delivery runs Delivery Management: it plans the delivery of an
-// accepted execution attempt, runs each repository's deterministic operations
-// up to a draft pull request, and recovers interrupted work after a restart.
-// It never starts an agent: a retry repeats the delivery of the exact content
-// the Director reviewed. CI, approval and merge belong to the hosting provider.
 package delivery
 
 import (
@@ -19,7 +14,6 @@ import (
 )
 
 const (
-	// DefaultParallelism bounds the repositories one group delivers at once.
 	DefaultParallelism = 4
 
 	maxPasses    = 64
@@ -27,7 +21,6 @@ const (
 	historyEvent = 50
 )
 
-// Git is what the service needs from the local repositories.
 type Git interface {
 	VerifySnapshot(ctx context.Context, dir string, reviewed workspace.Reviewed) (string, error)
 	ExportPatch(ctx context.Context, dir string, reviewed workspace.Reviewed, destination string) error
@@ -39,31 +32,22 @@ type Git interface {
 	RemoteRef(ctx context.Context, dir string, remote workspace.Remote, ref string) (string, error)
 }
 
-// Provider is what the service needs from the hosting provider.
 type Provider interface {
 	FindPullRequest(ctx context.Context, repository remote.Repository, head string) (remote.PullRequest, bool, error)
 	CreateDraft(ctx context.Context, request remote.CreateRequest) (remote.PullRequest, error)
 }
 
-// Config wires a Service. Store, Git and Provider are required.
 type Config struct {
-	Store    store.Deliveries
-	Git      Git
-	Provider Provider
-	// PatchDir receives exported patches, under one directory per group.
-	PatchDir string
-	// Notify reports that an issue's delivery changed. It must not block.
-	Notify func(issueUID string)
-	Log    logr.Logger
-	// Parallelism bounds the repositories delivered at once; zero selects
-	// DefaultParallelism.
+	Store       store.Deliveries
+	Git         Git
+	Provider    Provider
+	PatchDir    string
+	Notify      func(issueUID string)
+	Log         logr.Logger
 	Parallelism int
-	// Now is the clock; nil selects time.Now.
-	Now func() time.Time
+	Now         func() time.Time
 }
 
-// Service is safe for concurrent use. Per-call state lives in locals; the
-// fields below are dependencies, configuration and the driver registry.
 type Service struct {
 	store       store.Deliveries
 	git         Git
@@ -80,13 +64,12 @@ type Service struct {
 
 	mu      sync.Mutex
 	closed  bool
-	running map[string]bool            // group UID: a driver is active
-	rerun   map[string]bool            // group UID: another pass was requested while one ran
-	locks   map[string]*repositoryLock // entries exist while held or awaited
-	held    map[string]bool            // issue UID: no delivery may proceed
+	running map[string]bool
+	rerun   map[string]bool
+	locks   map[string]*repositoryLock
+	held    map[string]bool
 }
 
-// New returns a Service whose drivers live within ctx until Close.
 func New(ctx context.Context, cfg Config) (*Service, error) {
 	if cfg.Store == nil || cfg.Git == nil || cfg.Provider == nil || cfg.PatchDir == "" {
 		return nil, errors.New("delivery service needs a store, git, provider and patch directory")
@@ -118,7 +101,6 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	return s, nil
 }
 
-// Start recovers interrupted deliveries.
 func (s *Service) Start() error {
 	logger := s.log.WithName("Service.Start")
 	if err := s.Recover(s.ctx); err != nil {
@@ -128,7 +110,6 @@ func (s *Service) Start() error {
 	return nil
 }
 
-// Close stops every driver and waits for them to exit.
 func (s *Service) Close(ctx context.Context) error {
 	s.mu.Lock()
 	s.closed = true
@@ -147,9 +128,6 @@ func (s *Service) Close(ctx context.Context) error {
 	}
 }
 
-// Hold stops every delivery step of the issues for the life of this service.
-// Their records stay as they are. It is for issues whose execution cannot be
-// read: what was reviewed and accepted can then not be confirmed.
 func (s *Service) Hold(issueUIDs ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -164,8 +142,6 @@ func (s *Service) isHeld(issueUID string) bool {
 	return s.held[issueUID]
 }
 
-// Kick asks for a delivery pass of the group in the background. Requests that
-// arrive while a pass runs fold into one more pass, so none is lost.
 func (s *Service) Kick(groupUID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -184,7 +160,6 @@ func (s *Service) Kick(groupUID string) {
 func (s *Service) drive(groupUID string) {
 	defer s.wg.Done()
 	for {
-		// Drive logs what it produces; an error only ends this pass.
 		_ = s.Drive(s.ctx, groupUID)
 		s.mu.Lock()
 		if !s.rerun[groupUID] || s.closed {
@@ -198,9 +173,6 @@ func (s *Service) drive(groupUID string) {
 	}
 }
 
-// Recover resumes every open delivery after a restart. An operation whose
-// outcome was never recorded is repeated by its step, which reconciles with
-// the remote first, so a crash never produces a duplicate commit or pull request.
 func (s *Service) Recover(ctx context.Context) error {
 	logger := s.log.WithName("Service.Recover")
 	groups, err := s.store.OpenDeliveries(ctx)
@@ -214,8 +186,6 @@ func (s *Service) Recover(ctx context.Context) error {
 	return nil
 }
 
-// repositoryLock serializes one repository's state machine. users counts both
-// the holder and any waiters, under Service.mu.
 type repositoryLock struct {
 	mu    sync.Mutex
 	users int

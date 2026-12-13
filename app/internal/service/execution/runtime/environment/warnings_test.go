@@ -63,9 +63,6 @@ func TestEnvironmentWarnings(t *testing.T) {
 	}
 }
 
-// The advice names a command that can succeed. A package without dependencies
-// needs none: in the benchmark gate, npm ci in a package without a lockfile and
-// without dependencies cost three turns (finding F1).
 func TestInstallAdviceFollowsWhatThePackageDeclares(t *testing.T) {
 	const (
 		needs = `{"devDependencies":{"typescript":"5.7.3"}}`
@@ -118,8 +115,6 @@ func TestInstallAdviceFollowsWhatThePackageDeclares(t *testing.T) {
 	}
 }
 
-// An agent is told what is missing now, not what was missing when the run
-// began: an earlier turn may have installed it.
 func TestEnvironmentPromptFollowsTheWorktree(t *testing.T) {
 	tools, dir := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(tools, "npm"), []byte("#!/bin/sh\n"), 0o700); err != nil {
@@ -151,7 +146,7 @@ func TestEnvironmentPromptFollowsTheWorktree(t *testing.T) {
 }
 
 func TestProjectToolsRequireGitAndOnlyWarnAboutTheRest(t *testing.T) {
-	empty := t.TempDir() // nothing is on this PATH
+	empty := t.TempDir()
 	notes, err := CheckProjectTools(map[string]projectmodel.ProjectTool{
 		"docker": {Enabled: true}, "kubectl": {Enabled: true}, "gh": {Enabled: false}, "jira": {Enabled: true},
 	}, empty)

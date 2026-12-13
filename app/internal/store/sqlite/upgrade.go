@@ -14,17 +14,12 @@ import (
 	"time"
 )
 
-// removedTable is where a migration counts what it removes, for the report
-// written beside the backup. Example row {"item":"turns","amount":6}.
 const removedTable = "upgrade_removed"
 
-// querier is what a schema or integrity check needs from a pool or a transaction.
 type querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-// upgradeReport says what an upgrade removed from a database. The backup it
-// names still holds those records.
 type upgradeReport struct {
 	FromVersion int                `json:"fromVersion"`
 	ToVersion   int                `json:"toVersion"`
@@ -33,10 +28,6 @@ type upgradeReport struct {
 	Removed     map[string]float64 `json:"removed"`
 }
 
-// upgradeDatabase brings an existing or empty database from version current to
-// the last of ms. An existing database is checked and backed up first, and the
-// backup is verified. The upgrade is all or nothing: after any failure the
-// database is still at version current, readable by the build that wrote it.
 func upgradeDatabase(ctx context.Context, db *sql.DB, path string, ms []migration, current int) error {
 	var backup string
 	if current > 0 {
@@ -83,10 +74,6 @@ func upgradeDatabase(ctx context.Context, db *sql.DB, path string, ms []migratio
 	return fmt.Errorf("the upgrade failed and the database is unchanged at version %d (backup %s): %w", current, backup, err)
 }
 
-// applyMigrations applies the pending migrations of ms in one transaction on
-// one connection. Foreign keys are off meanwhile, because migrations rebuild
-// tables, and are checked before the commit. accept runs last, is told what the
-// migrations counted as removed, and can still refuse the upgrade.
 func applyMigrations(ctx context.Context, db *sql.DB, ms []migration, accept func(*sql.Tx, map[string]float64) error) (err error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
@@ -96,7 +83,6 @@ func applyMigrations(ctx context.Context, db *sql.DB, ms []migration, accept fun
 	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
 		return err
 	}
-	// Whatever happens, the connection returns to the pool with enforcement on.
 	defer func() {
 		if _, restoreErr := conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA foreign_keys = ON"); restoreErr != nil {
 			err = errors.Join(err, fmt.Errorf("restore foreign keys: %w", restoreErr))
@@ -107,8 +93,6 @@ func applyMigrations(ctx context.Context, db *sql.DB, ms []migration, accept fun
 		return fmt.Errorf("begin SQLite transaction: %w", err)
 	}
 	defer func() { err = rollbackOnReturn(tx, err) }()
-	// Another desktop process may have upgraded between discovery and the
-	// acquisition of this write lock.
 	var current int
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
 		return err
@@ -165,8 +149,6 @@ func applyMigration(ctx context.Context, tx *sql.Tx, ms []migration, m migration
 	return err
 }
 
-// takeRemoved returns what the migrations counted as removed, and drops the
-// temporary table they counted in.
 func takeRemoved(ctx context.Context, tx *sql.Tx) (map[string]float64, error) {
 	var counted int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM temp.sqlite_master WHERE name = ?`, removedTable).Scan(&counted); err != nil {
@@ -206,8 +188,6 @@ func writeUpgradeReport(path string, report upgradeReport) error {
 	return nil
 }
 
-// backupSchema writes a consistent snapshot of the database next to it and
-// returns its path.
 func backupSchema(ctx context.Context, db *sql.DB, path string, version int) (backup string, err error) {
 	target, err := os.CreateTemp(filepath.Dir(path), fmt.Sprintf("%s.v%d-*.bak", filepath.Base(path), version))
 	if err != nil {
@@ -227,8 +207,6 @@ func backupSchema(ctx context.Context, db *sql.DB, path string, version int) (ba
 	return target.Name(), nil
 }
 
-// verifyBackup proves that the snapshot opens, passes its integrity check and
-// holds as many rows in every table as the database.
 func verifyBackup(ctx context.Context, db *sql.DB, backup string) (err error) {
 	dsn := url.URL{Scheme: "file", Path: backup, RawQuery: "mode=ro"}
 	snapshot, err := sql.Open("sqlite", dsn.String())
@@ -292,8 +270,6 @@ func checkIntegrity(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-// checkForeignKeys refuses rows that reference a missing one. A migration that
-// joins such a row would drop it silently.
 func checkForeignKeys(ctx context.Context, q querier) error {
 	rows, err := q.QueryContext(ctx, `SELECT "table", "parent", COUNT(*) FROM pragma_foreign_key_check GROUP BY "table", "parent" ORDER BY 1, 2`)
 	if err != nil {

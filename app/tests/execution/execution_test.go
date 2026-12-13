@@ -28,8 +28,6 @@ import (
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
-// These deliberate live scenarios launch at most one native turn per provider
-// and use paid inference. Each needs its own new AE_M1_EVIDENCE directory.
 func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
 	runNativeM1(t, teammodel.HarnessCodex, teammodel.HarnessClaude)
 }

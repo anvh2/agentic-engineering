@@ -12,7 +12,7 @@ func TestDecideBudgetPolicy(t *testing.T) {
 	warn := configuration.DesktopSettings{
 		BudgetCents:       100,
 		BudgetEnforcement: configuration.BudgetEnforcementWarn,
-	} // $1.00
+	}
 	hard := configuration.DesktopSettings{
 		BudgetCents:       100,
 		BudgetEnforcement: configuration.BudgetEnforcementHard,

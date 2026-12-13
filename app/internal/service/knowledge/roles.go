@@ -15,10 +15,8 @@ import (
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 )
 
-// KindRoles is the manifest kind of a role definition document.
 const KindRoles = "roles"
 
-// LoadRoles validates the pack at root and reads its role documents.
 func LoadRoles(ctx context.Context, root string) (teamapi.RoleSource, []teamapi.RoleDefinition, error) {
 	pack, err := LoadLocal(ctx, root)
 	if err != nil {
@@ -27,13 +25,8 @@ func LoadRoles(ctx context.Context, root string) (teamapi.RoleSource, []teamapi.
 	return ExtractRoles(ctx, pack)
 }
 
-// ExtractRoles reads every role document of a pack. The list comes from the
-// manifest `kind`, never from file names, so new roles need no code change.
-// The role name is the title-cased directory of the document, which is how
-// existing agents already reference an imported role.
 func ExtractRoles(ctx context.Context, pack knowledgeapi.KnowledgePack) (teamapi.RoleSource, []teamapi.RoleDefinition, error) {
 	source := teamapi.RoleSource{ID: pack.ID, Version: pack.Version}
-	// A pack that is not a Git checkout has no revision; any other failure is real.
 	revision, err := github.Revision(ctx, pack.Root)
 	if err != nil {
 		return source, nil, err
@@ -79,7 +72,6 @@ func ExtractRoles(ctx context.Context, pack knowledgeapi.KnowledgePack) (teamapi
 	return source, definitions, closeRoot(directory, nil)
 }
 
-// RoleName derives the role label from a role entry's directory.
 func RoleName(entry knowledgeapi.KnowledgeEntry) string {
 	dir := path.Base(path.Dir(entry.Path))
 	if dir == "." || dir == "/" || dir == "" {

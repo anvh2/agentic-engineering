@@ -10,9 +10,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// Checklist "deactivated agent assigned to an issue": a deactivated agent keeps
-// its assignment on record, but an execution never starts with it; the start is
-// refused before any turn runs.
 func TestDeactivatedAgentCannotStartAnExecution(t *testing.T) {
 	ctx := context.Background()
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})

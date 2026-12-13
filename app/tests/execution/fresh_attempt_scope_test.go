@@ -15,9 +15,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// AEP-08 Attempt 3 reported the turns and usage of attempts 1 and 2 as its own.
-// After earlier attempts, a fresh start must total only its own turns, keep the
-// earlier runs as history and report the same numbers after a restart.
 func TestFreshStartTotalsOnlyTheCurrentAttempt(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	exhaustRetries(t, f)
@@ -65,8 +62,6 @@ func TestFreshStartTotalsOnlyTheCurrentAttempt(t *testing.T) {
 		t.Fatalf("summary counts earlier attempts: %s", summary.Text)
 	}
 
-	// Simulate a checkpoint written before Run.Attempt existed. The durable
-	// execution_runs relation must restore each individual A1/A2/A3 label.
 	records, err := f.DB.LoadExecutions(ctx)
 	if err != nil || len(records) != 1 {
 		t.Fatalf("load legacy seed: %v, %d records", err, len(records))

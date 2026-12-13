@@ -1,6 +1,3 @@
-// Package coretest provisions the real runtime and collaboration services over a temporary SQLite
-// database for end-to-end tests (MCP handler, adapters). It uses only the
-// public trusted API, so tests exercise the same paths production does.
 package coretest
 
 import (
@@ -24,46 +21,34 @@ import (
 )
 
 type (
-	// Runtime is the execution runtime service.
 	Runtime = execruntime.Service
-	// Mailbox is the collaboration mailbox service.
 	Mailbox = collaboration.Service
 )
 
-// Services joins the runtime and the mailbox over one database, the surface the
-// MCP endpoint and the issue workflow use in production.
 type Services struct {
 	*Runtime
 	*Mailbox
 }
 
-// NewServices returns both services over an opened, migrated database.
 func NewServices(db store.TxStore, log logr.Logger) Services {
 	runtime := execruntime.New(db, log, execruntime.UsageLedger{Report: observability.RecordReport, Lost: observability.RecordLost})
 	return Services{Runtime: runtime, Mailbox: collaboration.New(db, runtime, log)}
 }
 
-// Fixture is one project with two objectives. Main has a Claude reviewer and
-// a Codex developer and two open tasks; Other is an unrelated objective used
-// to prove scope isolation.
 type Fixture struct {
-	Service Services
-	DB      *sql.DB
-	Main    runtimeapi.CreatedObjective
-	Other   runtimeapi.CreatedObjective
-	// Participant ids in Main.
+	Service       Services
+	DB            *sql.DB
+	Main          runtimeapi.CreatedObjective
+	Other         runtimeapi.CreatedObjective
 	Claude, Codex string
-	// Participant id in Other.
-	Outsider string
+	Outsider      string
 }
 
-// Handles in Main.
 const (
 	ClaudeHandle = "claude-reviewer"
 	CodexHandle  = "codex-developer"
 )
 
-// New provisions the fixture. The database is closed when the test ends.
 func New(t testing.TB) *Fixture {
 	t.Helper()
 	ctx := context.Background()
@@ -105,8 +90,6 @@ func New(t testing.TB) *Fixture {
 
 var executionSeed atomic.Int64
 
-// SeedExecution stores an issue with its execution and conversation, the
-// owner of a generation, and returns the execution UID.
 func SeedExecution(t testing.TB, db *sql.DB) string {
 	t.Helper()
 	n := executionSeed.Add(1)

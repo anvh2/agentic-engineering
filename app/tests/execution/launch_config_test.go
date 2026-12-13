@@ -17,12 +17,9 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// rolePreferences is a stand-in for the Environment Doctor's role preference
-// store (PR #152): explicit exclusions by role and harness, changeable between
-// turns, and a record of what the runtime asked for.
 type rolePreferences struct {
 	mu       sync.Mutex
-	excluded map[string][]string // "role/HARNESS" -> skills
+	excluded map[string][]string
 	asked    []string
 }
 
@@ -46,9 +43,6 @@ func rejectAndApprove(f *execfixture.Fixture) {
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 }
 
-// Without an explicit owner override, NATIVE and LEAN both launch every turn
-// with native defaults: no skill, plugin, app, memory or connector is turned
-// off by the runtime.
 func TestBothProfilesKeepNativeDefaultsWithoutOwnerOverrides(t *testing.T) {
 	for _, profile := range []configuration.NativeProfile{configuration.NativeProfileNative, configuration.NativeProfileLean} {
 		t.Run(string(profile), func(t *testing.T) {
@@ -76,8 +70,6 @@ func TestBothProfilesKeepNativeDefaultsWithoutOwnerOverrides(t *testing.T) {
 	}
 }
 
-// An explicit exclusion applies to the role it was configured for and no other,
-// and a session keeps being resumed while the effective configuration holds.
 func TestRolePreferencesApplyOnlyToTheirRole(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
@@ -115,7 +107,6 @@ func TestRolePreferencesApplyOnlyToTheirRole(t *testing.T) {
 	}
 }
 
-// specsWith are the turns of one duty on the shared Claude mock.
 func specsWith(f *execfixture.Fixture, access agent.Access) []agent.TurnSpec {
 	var out []agent.TurnSpec
 	for _, spec := range f.AssigneeAdapter().Specs() {
@@ -126,9 +117,6 @@ func specsWith(f *execfixture.Fixture, access agent.Access) []agent.TurnSpec {
 	return out
 }
 
-// Changing a role's overrides changes its effective configuration: the next
-// turn starts a new native session instead of resuming one created with other
-// skills listed. The other role's session is unaffected.
 func TestRolePreferenceChangeStartsANewSession(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	f := execfixture.New(t, execfixture.Options{
@@ -162,8 +150,6 @@ func TestRolePreferenceChangeStartsANewSession(t *testing.T) {
 	}
 }
 
-// Codex has no verified per-launch skill exclusion: a Codex role with one is
-// refused before the harness starts, never launched without the exclusion.
 func TestUnenforceableOverrideIsRefusedNotDropped(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	preferences.set("Developer", "CODEX", "comfy")
@@ -181,9 +167,6 @@ func TestUnenforceableOverrideIsRefusedNotDropped(t *testing.T) {
 	}
 }
 
-// The configuration preview is the launch execution uses: for each profile
-// the preview of a role's exclusions has the fingerprint and native settings
-// of the turn that role then runs, and a Codex exclusion previews as refused.
 func TestLaunchPreviewMatchesExecution(t *testing.T) {
 	for _, profile := range []configuration.NativeProfile{configuration.NativeProfileNative, configuration.NativeProfileLean} {
 		t.Run(string(profile), func(t *testing.T) {
@@ -222,10 +205,6 @@ func TestLaunchPreviewMatchesExecution(t *testing.T) {
 	}
 }
 
-// AEP-10 attempt 1: the Reviewer's role had skill exclusions saved for Codex,
-// which cannot enforce them. The refusal is found before any native turn, at
-// preflight, with a report naming the agent and what to change, instead of
-// after the Developer's whole turn as a generic execution failure.
 func TestUnenforceableReviewerOverrideFailsPreflightBeforeDispatch(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	preferences.set("Reviewer", "CODEX", "comfy", "find-skills")
@@ -252,8 +231,6 @@ func TestUnenforceableReviewerOverrideFailsPreflightBeforeDispatch(t *testing.T)
 	}
 }
 
-// An exclusion saved while the execution runs is refused at the next turn
-// with the same actionable report, not as a generic failure.
 func TestUnenforceableOverrideSavedMidRunIsReported(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	f := execfixture.New(t, execfixture.Options{

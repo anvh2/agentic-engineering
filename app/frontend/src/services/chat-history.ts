@@ -1,5 +1,3 @@
-// Stored conversations. Go writes them around each native run; the view reads
-// them back and never keeps its own copy as the record.
 import {ChatHistory,RecordChatNote,SaveChatRepository} from "../wailsjs/go/cmd/HarnessConsole";
 import {chat} from "../wailsjs/go/models";
 import {SelectedProject} from "../wailsjs/go/cmd/IssueRuntime";

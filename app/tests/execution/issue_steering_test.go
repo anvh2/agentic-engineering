@@ -21,7 +21,6 @@ func TestTypedSteeringReachesOnlyTheChosenParticipantAndResumesItsSession(t *tes
 	reviewed := runToReview(t, f)
 	developerTurns, reviewerTurns := len(f.AssigneeAdapter().Specs()), len(f.ReviewerAdapter().Specs())
 
-	// A message for the Reviewer starts only the Reviewer, in its own session.
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	result, err := f.Service.SendConversationMessage(ctx, f.IssueID, uuid.NewString(), "reviewer: recheck the lib change", 1, []string{reviewed.Reviewer.ID})
 	if err != nil || result.Delivery != "started" || len(result.Recipients) != 1 || result.Recipients[0] != reviewed.Reviewer.Username {
@@ -43,8 +42,6 @@ func TestTypedSteeringReachesOnlyTheChosenParticipantAndResumesItsSession(t *tes
 		t.Fatal("the Reviewer's continuation started a new native session instead of resuming")
 	}
 
-	// A message for the Developer reaches the Developer and resumes its own
-	// session, not the Reviewer's.
 	f.AssigneeAdapter().Queue(f.Reply("Only the greeting changed."))
 	if _, err := f.Service.SendConversationMessage(ctx, f.IssueID, uuid.NewString(), "developer: what changed?", 1, []string{reviewed.Assignee.ID}); err != nil {
 		t.Fatal(err)
@@ -70,8 +67,6 @@ func TestTypedSteeringReachesOnlyTheChosenParticipantAndResumesItsSession(t *tes
 	}
 }
 
-// An answer that changes no file keeps the snapshot the Reviewer approved, so
-// the Director can still accept it.
 func TestAnswerWithoutCodeChangeKeepsTheReviewedSnapshot(t *testing.T) {
 	ctx := context.Background()
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
@@ -103,8 +98,6 @@ func TestSteeringWhileRunningQueuesOnceAndSurvivesRestart(t *testing.T) {
 	<-hung
 	turns := len(f.AssigneeAdapter().Specs())
 
-	// The turn in progress is never joined by a second one. The message waits
-	// durably for the Developer's next turn.
 	id := uuid.NewString()
 	result, err := f.Service.SendConversationMessage(ctx, f.IssueID, id, "developer: also keep the greeting", 1, []string{running.Assignee.ID})
 	if err != nil || result.Delivery != "queued" {
@@ -114,7 +107,6 @@ func TestSteeringWhileRunningQueuesOnceAndSurvivesRestart(t *testing.T) {
 		t.Fatalf("turns %d -> %d, pending %d", turns, got, f.View(t).PendingComments)
 	}
 
-	// The application stops. The message is still waiting after recovery.
 	f.Restart(t)
 	recovered := f.View(t)
 	if (recovered.Phase != workflowapi.PhaseStopped && recovered.Phase != workflowapi.PhaseInterrupted) || recovered.PendingComments != 1 {
@@ -125,7 +117,6 @@ func TestSteeringWhileRunningQueuesOnceAndSurvivesRestart(t *testing.T) {
 		t.Fatalf("replay after restart: %+v %v", replay, err)
 	}
 
-	// The retry delivers it once, into the Developer's own resumed session.
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
@@ -151,8 +142,6 @@ func TestSteeringRefusesStaleTargetsClosedConversationsAndChangedRequests(t *tes
 		return f.Service.SendConversationMessage(ctx, f.IssueID, id, body, attempt, agents)
 	}
 
-	// A historical attempt, an unknown participant, a repeated one and a missing
-	// attempt are refused, and nothing reaches the conversation.
 	before := len(conversation(t, f))
 	for name, call := range map[string]func() error{
 		"historical attempt": func() error { _, err := send(uuid.NewString(), "x", 2, assignee); return err },
@@ -168,8 +157,6 @@ func TestSteeringRefusesStaleTargetsClosedConversationsAndChangedRequests(t *tes
 		t.Fatalf("a refused message reached the conversation: %d -> %d", before, got)
 	}
 
-	// A repeated request answers as the first did and starts nothing; the same
-	// ID for another message or another participant is refused.
 	id := uuid.NewString()
 	f.AssigneeAdapter().Queue(f.Reply("Only the greeting changed."))
 	first, err := send(id, "developer: what changed?", 1, assignee)
@@ -194,7 +181,6 @@ func TestSteeringRefusesStaleTargetsClosedConversationsAndChangedRequests(t *tes
 		t.Fatalf("the request created %d messages", len(got))
 	}
 
-	// An archived conversation is read-only, also after a restart.
 	if _, err := f.Service.Accept(ctx, f.IssueID, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +197,6 @@ func TestSteeringRefusesStaleTargetsClosedConversationsAndChangedRequests(t *tes
 	}
 }
 
-// deliveriesOf returns the delivery states the conversation shows for a request.
 func deliveriesOf(t *testing.T, f *execfixture.Fixture, requestID string) []collmodel.MessageDelivery {
 	t.Helper()
 	found := fromDirector(conversation(t, f), requestID)
@@ -229,7 +214,6 @@ func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 	running := f.Start(t)
 	<-hung
 
-	// Written during a turn, the message is queued for the Developer only.
 	first := uuid.NewString()
 	if _, err := f.Service.SendConversationMessage(ctx, f.IssueID, first, "developer: keep the greeting", 1, []string{running.Assignee.ID}); err != nil {
 		t.Fatal(err)
@@ -242,12 +226,9 @@ func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 	}
 	want("queued", deliveriesOf(t, f, first), collmodel.MessageDeliveryQueued)
 
-	// The queue is durable: the message is still queued after the application restarts.
 	f.Restart(t)
 	want("after restart", deliveriesOf(t, f, first), collmodel.MessageDeliveryQueued)
 
-	// The turn that carries it fails, so the delivery fails with the reason and
-	// the message stays queued in the checkpoint.
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
 	failed := f.Wait(t, workflowapi.PhaseFailed)
@@ -257,7 +238,6 @@ func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 		t.Fatalf("failure reason %q, pending %d", got[0].Error, failed.PendingComments)
 	}
 
-	// Retrying the execution is the safe retry: the same message is carried once more.
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
@@ -268,8 +248,6 @@ func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 		t.Fatalf("a delivered message keeps a failure reason or was duplicated: %+v", got)
 	}
 
-	// Recipients are tracked independently: a message for the Reviewer does not
-	// change the Developer's, and it waits for the Reviewer's own turn.
 	second := uuid.NewString()
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	if _, err := f.Service.SendConversationMessage(ctx, f.IssueID, second, "reviewer: recheck", reviewed.Attempt, []string{reviewed.Reviewer.ID}); err != nil {
@@ -281,7 +259,6 @@ func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 	}
 	want("developer unchanged", deliveriesOf(t, f, first), collmodel.MessageDeliveryDelivered)
 
-	// A message nobody is addressed in has no delivery to track.
 	note := uuid.NewString()
 	if _, err := f.Service.SendConversationMessage(ctx, f.IssueID, note, "a note for the log", reviewed.Attempt, nil); err != nil {
 		t.Fatal(err)
@@ -291,9 +268,6 @@ func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 	}
 }
 
-// A Director message that asks for a change after the handoff is answered in
-// one Developer turn: its final response is the new handoff (BM-3, AEP-16: a
-// second handoff turn cost 110k cached tokens).
 func TestAnswerAfterHandoffIsHandedOffInOneTurn(t *testing.T) {
 	ctx := context.Background()
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})

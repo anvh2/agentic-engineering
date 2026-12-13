@@ -9,14 +9,10 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
 
-// Translate maps a store error to the public error a service returns. Public
-// errors (erp.Code) and cancellation pass through; anything else is logged and hidden
-// behind erp.Internal.
 func Translate(log logr.Logger, operation string, err error) error {
 	return TranslateAs(log, operation, err, erp.Internal)
 }
 
-// TranslateAs is Translate with the public error an unexpected failure becomes.
 func TranslateAs(log logr.Logger, operation string, err error, unexpected error) error {
 	if err == nil {
 		return nil

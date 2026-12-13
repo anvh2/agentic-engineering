@@ -15,9 +15,6 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
 
-// Accept records the Director's acceptance of an independently approved
-// result. It is refused while work is running, without a current approval, or
-// when the implementation differs from what was approved.
 func (s *Service) Accept(ctx context.Context, issueID, note string) (workflowapi.Execution, error) {
 	if err := s.readable(issueID); err != nil {
 		return workflowapi.Execution{}, err
@@ -32,8 +29,6 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (workflowapi
 		s.mu.Unlock()
 		return workflowapi.Execution{}, erp.IssueNotFound
 	}
-	// A repeated Accept of an accepted issue returns the first result and
-	// changes nothing (DB-05): no second delivery check, activity entry or note.
 	if !e.running && e.view.Phase == workflowapi.PhaseAccepted {
 		if e.view.SettlementPending {
 			if err := s.reconcileSettlement(context.WithoutCancel(ctx), e); err != nil {
@@ -67,7 +62,6 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (workflowapi
 	s.mu.Unlock()
 
 	defer s.finishWorker()
-	// Acceptance is caller-scoped and also stops on application shutdown.
 	acceptCtx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer cancel()
@@ -128,8 +122,6 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 		return err
 	}
 	deliveries := s.assessDelivery(ctx, e)
-	// One transaction records the acceptance and settles the objective, closing
-	// its sessions: nothing resumes them again.
 	if err := s.runtime.AcceptObjective(ctx, objectiveID, approved); err != nil {
 		return err
 	}
@@ -145,9 +137,6 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 	return nil
 }
 
-// settleAccepted is retry-safe. The acceptance and the settled objective are
-// already durable; a failed cleanup is exposed and retried by Accept or
-// recovery.
 func (s *Service) settleAccepted(e *execution) error {
 	return s.releaseKnowledgeGeneration(e, e.firstAttempt())
 }
@@ -160,8 +149,6 @@ func (s *Service) reconcileSettlement(ctx context.Context, e *execution) error {
 		return err
 	}
 	if e.view.Phase == workflowapi.PhaseAccepted {
-		// Acceptance settles its objective in the same transaction; an objective
-		// an earlier version left open is settled here. Settling is idempotent.
 		status, err := s.runtime.ObjectiveStatus(ctx, e.view.ObjectiveID)
 		if err != nil {
 			return err

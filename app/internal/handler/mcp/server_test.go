@@ -157,8 +157,6 @@ func TestRejectsForgedIdentityAndInvalidArguments(t *testing.T) {
 		},
 		{"read_messages", map[string]any{"after": -1}},
 		{"read_messages", map[string]any{"after": 0, "limit": 201}},
-		// Removed: a session started before that gets an error, never a claim
-		// or a task change.
 		{"claim_task", map[string]any{"task_id": "x", "expected_revision": 1}},
 		{"update_task", map[string]any{"task_id": "x", "expected_revision": 1, "status": "BLOCKED", "summary": "s"}},
 		{
@@ -333,9 +331,6 @@ func TestConcurrentPrincipals(t *testing.T) {
 	wg.Wait()
 }
 
-// AEP-08 Attempt 2: a reviewer's verification over the limit was refused with a
-// bare "invalid argument", and it had to guess why. The refusal now names the
-// field and both sizes, and never echoes the submitted content.
 func TestOversizedReviewNamesTheLimitWithoutEchoingContent(t *testing.T) {
 	for _, field := range []string{"summary", "verification"} {
 		t.Run(field, func(t *testing.T) {
@@ -367,9 +362,6 @@ func TestReadMessagesKeepsCursorAndIdentifiersWithoutRepeatingTheObjective(t *te
 	}
 }
 
-// TestMutationsReturnReceiptsWithoutEchoingContent pins the M1 bound on
-// mutation results: identifiers, state and revision come back; the content the
-// agent just sent does not.
 func TestMutationsReturnReceiptsWithoutEchoingContent(t *testing.T) {
 	h := handler(t, &fakeCore{})
 	const secret = "CONTENT-THE-AGENT-ALREADY-HOLDS"

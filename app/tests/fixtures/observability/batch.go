@@ -1,4 +1,3 @@
-// Package observability provides deterministic synthetic test data.
 package observability
 
 import (

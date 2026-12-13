@@ -21,8 +21,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// failOnceCheckpoints fails one checkpoint write after it is armed and then
-// saves every later one, like a save that reached its timeout under load.
 type failOnceCheckpoints struct {
 	workflow.Records
 	armed  *atomic.Bool
@@ -36,7 +34,6 @@ func (f failOnceCheckpoints) SaveExecution(ctx context.Context, record store.Exe
 	return f.Records.SaveExecution(ctx, record)
 }
 
-// summaryOf returns the recorded execution summary of the view.
 func summaryOf(t *testing.T, view workflowapi.Execution) string {
 	t.Helper()
 	for _, a := range view.Activity {
@@ -48,9 +45,6 @@ func summaryOf(t *testing.T, view workflowapi.Execution) string {
 	return ""
 }
 
-// One failed checkpoint save followed by successful ones ends the run with the
-// save failure as its cause. The later successful saves must not turn it into
-// a Stop by the Director.
 func TestAFailedCheckpointStaysTheCauseAndNeverBecomesADirectorStop(t *testing.T) {
 	var armed atomic.Bool
 	var failed atomic.Int32
@@ -62,15 +56,13 @@ func TestAFailedCheckpointStaysTheCauseAndNeverBecomesADirectorStop(t *testing.T
 		},
 	})
 	started := make(chan agent.TurnSpec, 1)
-	// The assignee's turn completes and reports usage; the reviewer's turn is
-	// the one running when the save fails.
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(kindOf(f.Harnesses.AssigneeHarness), 100, 10, ptr(0.01))))
 	hang := f.Hang(nil, started)
 	hang.Events = agentmock.CommandEvents(agent.Claude, 1, "go test ./...", true)
 	f.ReviewerAdapter().Queue(hang)
 	f.Start(t)
 	<-started
-	armed.Store(true) // the heartbeat has unsaved progress: its save fails once
+	armed.Store(true)
 	view := f.Wait(t, workflowapi.PhaseFailed)
 
 	if failed.Load() != 1 {
@@ -82,7 +74,6 @@ func TestAFailedCheckpointStaysTheCauseAndNeverBecomesADirectorStop(t *testing.T
 	if view.Phase == workflowapi.PhaseStopped || strings.Contains(strings.ToLower(view.Detail), "director") {
 		t.Fatalf("a save failure is not an owner stop: %s %q", view.Phase, view.Detail)
 	}
-	// The owner learns the cause and the next action, and nothing internal.
 	if view.Error != erp.IssueCheckpointFailed.Error() {
 		t.Fatalf("error = %q", view.Error)
 	}
@@ -103,13 +94,11 @@ func TestAFailedCheckpointStaysTheCauseAndNeverBecomesADirectorStop(t *testing.T
 		t.Fatalf("the summary must describe the save failure: %s", summary)
 	}
 
-	// The durable record says the same.
 	records, err := f.DB.LoadExecutions(context.Background())
 	if err != nil || len(records) != 1 || records[0].Phase != string(workflowapi.PhaseFailed) {
 		t.Fatalf("durable execution: %d, %v, %+v", len(records), err, records)
 	}
 
-	// Partial work and usage are kept, and nothing resumes by itself.
 	if len(view.Runs) != 2 || view.Active {
 		t.Fatalf("runs = %d, active = %v", len(view.Runs), view.Active)
 	}
@@ -128,7 +117,6 @@ func TestAFailedCheckpointStaysTheCauseAndNeverBecomesADirectorStop(t *testing.T
 		t.Fatalf("the execution resumed by itself: %s with %d turns", again.Phase, len(f.AssigneeAdapter().Specs()))
 	}
 
-	// The Director's retry resumes the same execution and keeps its history.
 	armed.Store(false)
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
@@ -141,9 +129,6 @@ func TestAFailedCheckpointStaysTheCauseAndNeverBecomesADirectorStop(t *testing.T
 	}
 }
 
-// An owner stop, an application shutdown and a turn limit each record their own
-// cause. The budget cause is asserted in hard_budget_test.go and the checkpoint
-// cause in the test above.
 func TestAnOwnerStopAndAShutdownAreRecordedAsTheirOwnCause(t *testing.T) {
 	t.Run("owner stop", func(t *testing.T) {
 		f := execfixture.New(t, execfixture.Options{Description: testCriteria})

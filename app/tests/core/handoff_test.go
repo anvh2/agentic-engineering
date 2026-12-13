@@ -16,8 +16,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
-// handoffObjective is an issue execution's objective, with a running turn of
-// each participant.
 func handoffObjective(t *testing.T, f *fixture) (objective runtimeapi.CreatedObjective, assignee, reviewer runtimeapi.Principal, turns [2]string) {
 	t.Helper()
 	ctx := context.Background()
@@ -37,9 +35,6 @@ func handoffObjective(t *testing.T, f *fixture) (objective runtimeapi.CreatedObj
 	return objective, assignee, reviewer, [2]string{implemented.TurnID, reviewed.TurnID}
 }
 
-// The runtime hands a finished turn over with one message to the reviewer,
-// once per turn. Before that, the reviewer has nothing to review, and an agent
-// cannot fake the handoff with a message of its own.
 func TestHandOffMessagesTheReviewerOncePerTurnAndOpensTheReview(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -94,8 +89,6 @@ func TestHandOffMessagesTheReviewerOncePerTurnAndOpensTheReview(t *testing.T) {
 	}
 }
 
-// Acceptance needs the latest review to be the approval the Director saw. It
-// settles the objective, which is what recovery reads after a crash.
 func TestAcceptObjectiveRequiresTheLatestApprovalAndSettlesTheObjective(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

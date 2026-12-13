@@ -17,9 +17,6 @@ import (
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
-// preflightTools verifies the environment each participant finds in the worktrees. A
-// failed requirement returns a *environment.PreflightError naming the repository; what
-// merely may get in the way is recorded as a warning.
 func (s *Service) preflightTools(ctx context.Context, e *execution) error {
 	searchPath := agent.ResolvedPATH()
 	if e.projectSnapshot != nil {
@@ -41,25 +38,15 @@ func (s *Service) preflightTools(ctx context.Context, e *execution) error {
 	return nil
 }
 
-// preflightParticipant checks the worktrees of one agent with the PATH that
-// agent's harness resolves tools from. The assignee and the reviewer can run
-// different toolchains from the same machine, so each is verified on its own.
 func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *participant) error {
 	product := agent.Kind(p.profile.Harness).Label()
 	label := fmt.Sprintf("%s (%s, %s)", p.profile.Name, p.profile.Role, product)
-	// An unsupported configuration is refused before any native process starts,
-	// with the values the harness accepts, never left to fail inside a turn.
 	if err := team.ValidateEffort(p.profile.Harness, p.profile.Effort); err != nil {
 		failure := runtimeapi.NewPreflightError(nil, runtimeapi.CodeUnsupportedEffort, "agent.effort", "a reasoning effort "+product+" accepts", "",
 			err.Error(), "Change the agent's reasoning effort in Team, or clear it to use the native default, then retry.")
 		failure.Agent = runtimeapi.Sanitize(label)
 		return failure
 	}
-	// The role's saved launch preferences are resolved as its turns resolve
-	// them, so an override the harness cannot enforce fails here, before any
-	// agent works, instead of at that role's first turn. Whether an override
-	// is enforceable does not depend on the runtime profile, so the settings
-	// are not read again here.
 	if _, err := s.launcher.Config(ctx, p.profile, harnessKind(p.profile.Harness), configuration.NativeProfileNative); err != nil {
 		return err
 	}
@@ -68,9 +55,6 @@ func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *par
 		return ctx.Err()
 	}
 	if probeErr != nil {
-		// The application PATH says nothing about the environment this harness
-		// resolves tools in (AEP-07), so a failed probe is a failed check, not a
-		// reason to approve the worktree against a different PATH.
 		failure := runtimeapi.NewPreflightError(nil, runtimeapi.CodeHarnessPathUnknown, "harness.path", "a verified tool search path for "+product, "",
 			"the "+product+" harness PATH could not be probed: "+probeErr.Error(),
 			"Fix the login shell so it starts cleanly, or retry; the application PATH is not accepted as evidence for this harness.")
@@ -102,7 +86,6 @@ func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *par
 	return nil
 }
 
-// harnessKind maps a Team harness name to the native harness it runs.
 func harnessKind(harness string) agent.Kind {
 	if strings.EqualFold(harness, string(agent.Codex)) {
 		return agent.Codex
@@ -110,7 +93,6 @@ func harnessKind(harness string) agent.Kind {
 	return agent.Claude
 }
 
-// recordModelRejection tells the Director which models the account offers.
 func (s *Service) recordModelRejection(e *execution, p *participant, err error) {
 	var unavailable *discovery.ModelUnavailableError
 	if !errors.As(err, &unavailable) {

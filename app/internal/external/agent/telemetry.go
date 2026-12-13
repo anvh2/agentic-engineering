@@ -5,8 +5,6 @@ import (
 	"strings"
 )
 
-// ContextMetrics contains measurements, never prompts, commands or tool outputs.
-// Request count is unknown when the native stream does not expose request IDs.
 type ContextMetrics struct {
 	RoleBytes              int  `json:"roleBytes"`
 	KnowledgeBytes         int  `json:"knowledgeBytes"`
@@ -27,13 +25,6 @@ type ContextMetrics struct {
 	RepeatedKnowledgeReads int  `json:"repeatedKnowledgeReads"`
 }
 
-// ContextMeter measures serialized native event payloads; these byte counts are
-// not provider token counts or the harness's model-visible representation.
-//
-// Its native-ID bookkeeping is bounded: IDs are kept as fixed-size digests up to
-// nativeIDLimit per set, and a Read call's path is held only until its result
-// arrives. A turn that exceeds a bound keeps counting, and Dedup reports
-// PARTIAL so the counts are not presented as exact.
 type ContextMeter struct {
 	Metrics   ContextMetrics
 	requests  idSet
@@ -41,14 +32,12 @@ type ContextMeter struct {
 	calls     idSet
 	results   idSet
 	mcp       idSet
-	pending   map[nativeKey][]string // Read or Bash tool_use ID -> files it reads, until its result
+	pending   map[nativeKey][]string
 	partial   bool
 	reads     map[string]int
 	knowledge map[string]string
 }
 
-// seen reports whether id is already in set and remembers it otherwise. A full
-// set cannot answer, so the ID counts as new and the meter becomes PARTIAL.
 func (m *ContextMeter) seen(set *idSet, id string) bool {
 	k := keyOf(id)
 	if set.has(k) {
@@ -60,7 +49,6 @@ func (m *ContextMeter) seen(set *idSet, id string) bool {
 	return false
 }
 
-// Dedup reports whether every native ID of the turn was deduplicated exactly.
 func (m *ContextMeter) Dedup() string {
 	if m.partial {
 		return DedupPartial
@@ -183,7 +171,6 @@ func (m *ContextMeter) read(path string) {
 	}
 }
 
-// Reads returns how often each knowledge document was observably read.
 func (m *ContextMeter) Reads() map[string]int {
 	out := make(map[string]int, len(m.reads))
 	for id, n := range m.reads {

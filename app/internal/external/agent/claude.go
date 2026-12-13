@@ -20,20 +20,8 @@ import (
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
-// ClaudeAdapter executes headless Claude Code sessions. Native tools, skills,
-// plugins, memory, connectors, hooks, deny rules and user MCP servers are
-// preserved under every profile; only an owner's explicit skill exclusion
-// (TurnSpec.Launch) turns one off. Our scoped MCP server
-// is granted without an interactive prompt; file and shell access follow
-// TurnSpec.Access, always inside Claude's own permission system.
 type ClaudeAdapter struct{}
 
-// claudeSandboxSettings returns the sandbox of implement and review turns.
-// It lets Bash write to the working directory, --add-dir directories and its
-// own temporary directory. The runtime's per-session Go build cache
-// (TurnSpec.CacheDirectory, exported as GOCACHE) lives outside all three, so
-// it is granted by name and nothing else is: without it `go test` cannot
-// initialize its cache, and the turn cannot verify Go work (D-03).
 func claudeSandboxSettings(cacheDirectory string) (*claudeSandboxSettingsValue, error) {
 	sandbox := &claudeSandboxSettingsValue{
 		Enabled:                  true,
@@ -55,7 +43,6 @@ type claudeSandboxFilesystem struct {
 
 func (ClaudeAdapter) Kind() Kind { return Claude }
 
-// ClaudeArgs builds the argument list of one per-turn Claude process.
 func ClaudeArgs(spec TurnSpec, mcpConfigPath string) ([]string, error) {
 	if spec.Binary.Kind != Claude || !filepath.IsAbs(spec.Binary.Path) ||
 		!filepath.IsAbs(spec.Workdir) || spec.Prompt == "" || spec.Token == "" ||
@@ -71,9 +58,6 @@ func ClaudeArgs(spec TurnSpec, mcpConfigPath string) ([]string, error) {
 	}
 	var settings claudeSettings
 	if spec.Access == AccessImplement || spec.Access == AccessReview {
-		// Claude's own sandbox confines writes to the workspace and the
-		// runtime's build cache and keeps the network closed; the unsandboxed
-		// escape hatch stays disabled.
 		sandbox, err := claudeSandboxSettings(spec.CacheDirectory)
 		if err != nil {
 			return nil, err
@@ -107,7 +91,6 @@ func ClaudeArgs(spec TurnSpec, mcpConfigPath string) ([]string, error) {
 		args = append(args, "--effort", spec.Effort)
 	}
 	if spec.MaxBudgetUSD > 0 {
-		// Rounded up to a cent so a sub-cent remainder never becomes "0".
 		args = append(args, "--max-budget-usd", strconv.FormatFloat(math.Ceil(spec.MaxBudgetUSD*100)/100, 'f', 2, 64))
 	}
 	if spec.NativeSessionID != "" {
@@ -116,9 +99,6 @@ func ClaudeArgs(spec TurnSpec, mcpConfigPath string) ([]string, error) {
 		}
 		args = append(args, "--resume", spec.NativeSessionID)
 		if bootstrap := cmp.Or(spec.SessionInstructions, spec.Instructions); bootstrap != "" {
-			// The same bootstrap the session was created with, so the resumed
-			// process has the creating process's system prompt. It enters the
-			// system prompt only, never the conversation history.
 			args = append(args, "--append-system-prompt", bootstrap)
 		}
 	} else {
@@ -143,16 +123,10 @@ func validateMCPURL(raw string) error {
 	return nil
 }
 
-// writeClaudeMCPConfig writes the app's MCP server entry. Under LEAN the
-// entry sets alwaysLoad, so Claude Code (2.1.332) sends the six collaboration
-// tool schemas with the first request instead of deferring them behind a
-// ToolSearch round-trip (AEP-09: request 1 of 7 only loaded these schemas).
 func writeClaudeMCPConfig(directory, endpoint string, alwaysLoad bool) (string, error) {
 	if err := validateMCPURL(endpoint); err != nil {
 		return "", err
 	}
-	// Claude expands the literal environment placeholder at launch; the
-	// plaintext token never goes into the config or process arguments.
 	server := map[string]any{
 		"type": "http", "url": endpoint,
 		"headers": map[string]string{"Authorization": "Bearer ${AE_TOKEN}"},
@@ -193,9 +167,6 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 	env := map[string]string{TokenEnv: spec.Token}
 	telemetryDegraded := ""
 	if spec.Telemetry != nil {
-		// Telemetry is optional. A configuration that fails validation is never
-		// handed to the child (so the credential cannot reach an unvetted
-		// endpoint) and the turn runs without it.
 		if extra, err := spec.Telemetry.Environment(); err != nil {
 			telemetryDegraded = TelemetryInvalidConfiguration
 		} else {
@@ -223,9 +194,6 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 		Finished:   func() bool { return stream.completed },
 	}
 	result, err := RunProcess(ctx, process)
-	// The transcript now holds every finished request. The last one finished
-	// only if the turn reached its result; a cut-off request keeps its streamed
-	// count, a lower bound.
 	stream.reportFinalOutputs(stream.completed)
 	if err != nil && ctx.Err() != nil {
 		stream.result.Interrupted = true
@@ -252,52 +220,31 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 }
 
 type claudeStream struct {
-	result TurnResult
-	token  string
-	emit   func(Event)
-	seq    int
-	// completed: the latest result is the end of the turn so far. A harness
-	// that a background command or a wake-up calls back works on in the same
-	// process and reports another result, so new work clears it (#185).
-	completed bool
-	// results are the distinct results of the turn, in order, and lines their
-	// raw form, which identifies a replay. reopened and worked say that the
-	// harness started again, or sent a new model request, since the last one.
+	result           TurnResult
+	token            string
+	emit             func(Event)
+	seq              int
+	completed        bool
 	results          []claudeEvent
 	lines            [][]byte
 	reopened, worked bool
-	// reported is the usage the results so far account for, and reportedOwn
-	// that it is this turn's alone. unreported are the requests since.
-	reported    []Usage
-	reportedOwn bool
-	unreported  map[string]bool
-	resumed     bool
-	// fresh: the process was started for this turn, so its invocation is the
-	// turn. version is the Claude Code version its init event reported.
-	// invocation records that scope() took the report as this invocation's
-	// totals (see claudeInvocationTotals).
-	fresh      bool
-	version    string
-	invocation bool
-	// collaboration holds the ids of in-flight calls to this app's MCP tools.
-	collaboration map[string]bool
-	succeeded     int
-	// requests holds the input counters of each main-thread model request of
-	// this turn, by message id; resultInput holds the terminal event's. They
-	// decide whether the terminal usage is scoped to this turn.
-	requests    map[string]inputCounters
-	models      map[string]string // model of each main-thread request, by message id
-	resultInput *inputCounters
-	modelInputs []inputCounters // per-model input counters of the terminal event
-	// transcript follows Claude Code's session record for each request's final
-	// output count, which stream events do not carry; nil reads none.
-	// unsettled are the main-thread requests whose final count is not reported.
-	transcript *claudeTranscript
-	unsettled  []string
+	reported         []Usage
+	reportedOwn      bool
+	unreported       map[string]bool
+	resumed          bool
+	fresh            bool
+	version          string
+	invocation       bool
+	collaboration    map[string]bool
+	succeeded        int
+	requests         map[string]inputCounters
+	models           map[string]string
+	resultInput      *inputCounters
+	modelInputs      []inputCounters
+	transcript       *claudeTranscript
+	unsettled        []string
 }
 
-// inputCounters are the input-side counters a Claude request reports. Output
-// is left out: stream events carry partial output counts.
 type inputCounters struct {
 	Input      int64 `json:"input_tokens"`
 	CacheRead  int64 `json:"cache_read_input_tokens"`
@@ -321,8 +268,6 @@ type claudeAssistant struct {
 	} `json:"message"`
 }
 
-// mainThreadRequest reads an assistant event of a main-thread request; nil for
-// a subagent's request or an event without usage.
 func mainThreadRequest(line []byte) *claudeAssistant {
 	var event claudeAssistant
 	if json.Unmarshal(line, &event) != nil || event.ParentToolUseID != nil || event.Message.ID == "" || event.Message.Usage == nil {
@@ -331,8 +276,6 @@ func mainThreadRequest(line []byte) *claudeAssistant {
 	return &event
 }
 
-// trackRequest records a main-thread request's input counters. A message is
-// streamed as several events with the same id and usage; the last one wins.
 func (s *claudeStream) trackRequest(event claudeAssistant) {
 	if s.requests == nil {
 		s.requests, s.models, s.unreported = map[string]inputCounters{}, map[string]string{}, map[string]bool{}
@@ -346,12 +289,6 @@ func (s *claudeStream) trackRequest(event claudeAssistant) {
 	s.models[event.Message.ID] = event.Message.Model
 }
 
-// reportFinalOutputs reports, as request.final events, the final output count
-// the transcript holds for each request whose count is not reported yet. It is
-// called only when those requests have ended: before the first event of the
-// next request is passed on, and after the process exited, where the last
-// request counts only when the turn finished (includeLast). A request the
-// transcript does not hold keeps its streamed count, a lower bound.
 func (s *claudeStream) reportFinalOutputs(includeLast bool) {
 	if s.transcript == nil || len(s.unsettled) == 0 || s.result.NativeSessionID == "" {
 		return
@@ -375,12 +312,6 @@ func (s *claudeStream) reportFinalOutputs(includeLast bool) {
 	s.unsettled = pending
 }
 
-// keepObservedRequests records, for a turn that ended before its terminal
-// report, the input counters of the main-thread requests it streamed. They are
-// exact per request (the last event of a message wins), so their sum is a lower
-// bound of the turn's usage and is marked partial. Streamed output counts are
-// incomplete and the cost is not reported, so both stay unknown, except for
-// what a result reported before the harness continued and was cut off.
 func (s *claudeStream) keepObservedRequests() {
 	if s.completed || len(s.requests) == 0 || len(s.results) == 0 && len(s.result.Usage) > 0 {
 		return
@@ -390,7 +321,7 @@ func (s *claudeStream) keepObservedRequests() {
 	for id, r := range s.requests {
 		peak = max(peak, r.total())
 		if s.reportedOwn && !s.unreported[id] {
-			continue // the reported usage holds it
+			continue
 		}
 		sum := byModel[s.models[id]]
 		if sum == nil {
@@ -439,9 +370,6 @@ func (s *claudeStream) keepObservedRequests() {
 	s.result.Usage = kept
 }
 
-// mainThreadModel is the one model the turn's main-thread requests used, or ""
-// when they name none or several. Claude Code's "<synthetic>" messages (its
-// own notices, with zero usage) are not model requests.
 func (s *claudeStream) mainThreadModel() string {
 	model := ""
 	for id := range s.requests {
@@ -456,11 +384,6 @@ func (s *claudeStream) mainThreadModel() string {
 	return model
 }
 
-// turnScoped reports whether the terminal usage is exactly the sum of this
-// turn's own requests. When it is, the usage belongs to this turn whatever the
-// process did before; when it is not (a process-cumulative report, or requests
-// the stream did not show), it does not, and must not be summed as if it did.
-// AEP-08 Attempt 2: all three persistent Claude turns matched exactly.
 func (s *claudeStream) turnScoped() bool {
 	if s.resultInput == nil || len(s.requests) == 0 {
 		return false
@@ -474,8 +397,6 @@ func (s *claudeStream) turnScoped() bool {
 	if sum != *s.resultInput {
 		return false
 	}
-	// The recorded figures come from modelUsage: its main-model entry must be
-	// the same turn-scoped counters, not a total of its own.
 	return slices.Contains(s.modelInputs, sum)
 }
 
@@ -513,8 +434,6 @@ func (s *claudeStream) line(line []byte) {
 	if event.Type == "assistant" {
 		if request = mainThreadRequest(line); request != nil {
 			if _, known := s.requests[request.Message.ID]; !known {
-				// The requests before this one have ended, so Claude Code has written
-				// their final usage: report it before this event settles them.
 				s.reportFinalOutputs(true)
 			}
 		}
@@ -546,13 +465,9 @@ func (s *claudeStream) line(line []byte) {
 	s.finishResult(line, event)
 }
 
-// finishResult reads one result. The first one ends the turn; a later one ends
-// a continuation of it when the harness worked again in between. A replay of a
-// known result changes nothing, and a different one without any work between is
-// an error: the two contradict each other.
 func (s *claudeStream) finishResult(line []byte, event claudeEvent) {
 	if slices.ContainsFunc(s.lines, func(known []byte) bool { return bytes.Equal(known, line) }) {
-		s.completed = !s.worked // a replayed start is undone by its replayed end
+		s.completed = !s.worked
 		return
 	}
 	if len(s.results) > 0 && !s.reopened && !s.worked {
@@ -564,12 +479,11 @@ func (s *claudeStream) finishResult(line []byte, event claudeEvent) {
 	s.result.FinalText = cmp.Or(event.Result, s.result.FinalText)
 	switch {
 	case event.Subtype == "error_max_budget_usd":
-		s.result.NativeError = ErrBudgetReached // this result carries no text of its own
+		s.result.NativeError = ErrBudgetReached
 	case event.IsError || event.Subtype != "success":
 		s.result.NativeError = nativeError("Claude turn failed", event.Result)
 	}
 
-	// The report of the whole turn replaces the one of the results before.
 	whole := s.mergedReport()
 	s.resultInput, s.modelInputs, s.invocation = nil, nil, false
 	if len(whole.Usage) > 0 && string(whole.Usage) != "null" {
@@ -593,7 +507,6 @@ func (s *claudeStream) finishResult(line []byte, event claudeEvent) {
 	clear(s.unreported)
 }
 
-// modelInput reads the input counters of one modelUsage entry.
 func modelInput(raw json.RawMessage) (inputCounters, bool) {
 	var m struct {
 		Input      int64 `json:"inputTokens"`
@@ -604,12 +517,6 @@ func modelInput(raw json.RawMessage) (inputCounters, bool) {
 	return inputCounters{Input: m.Input, CacheRead: m.CacheRead, CacheWrite: m.CacheWrite}, err == nil
 }
 
-// mergedReport combines the results of the turn into one report. Each result's
-// usage covers only the work since the one before, so usage is added up. Its
-// modelUsage and cost are running totals of the process (recorded with Claude
-// Code 2.1.332: #185), so the last one stands for all. A version that reports
-// them per result instead is recognised when they shrink, or when only their
-// sum matches the turn's own requests; they are then added up too.
 func (s *claudeStream) mergedReport() claudeEvent {
 	last := s.results[len(s.results)-1]
 	if len(s.results) == 1 {
@@ -642,7 +549,7 @@ func (s *claudeStream) mergedReport() claudeEvent {
 		for model, raw := range result.ModelUsage {
 			var c claudeCounters
 			if json.Unmarshal(raw, &c) != nil {
-				return last // claudeUsage reports what is wrong with it
+				return last
 			}
 			added[model] = added[model].plus(c)
 		}
@@ -653,7 +560,7 @@ func (s *claudeStream) mergedReport() claudeEvent {
 	whole := last
 	whole.Usage = nil
 	if complete {
-		whole.Usage, _ = json.Marshal(usage) // plain numbers always encode
+		whole.Usage, _ = json.Marshal(usage)
 	}
 	if running && !s.onlySumMatches(last.ModelUsage, added) {
 		return whole
@@ -668,8 +575,6 @@ func (s *claudeStream) mergedReport() claudeEvent {
 	return whole
 }
 
-// runningTotals reports whether no counter of the earlier report is missing
-// from, or larger than in, the later one.
 func runningTotals(earlier, later claudeEvent) bool {
 	if earlier.TotalCost != nil && later.TotalCost != nil && *later.TotalCost < *earlier.TotalCost {
 		return false
@@ -684,8 +589,6 @@ func runningTotals(earlier, later claudeEvent) bool {
 	return true
 }
 
-// onlySumMatches reports whether the turn's own requests equal one model's
-// added-up reports and no model's last report.
 func (s *claudeStream) onlySumMatches(last map[string]json.RawMessage, added map[string]claudeCounters) bool {
 	var own inputCounters
 	for _, r := range s.requests {
@@ -704,34 +607,8 @@ func (s *claudeStream) onlySumMatches(last map[string]json.RawMessage, added map
 	return false
 }
 
-// claudeInvocationTotals are the Claude Code versions whose modelUsage never
-// includes an earlier turn of a resumed native session: in all nine retained
-// 2.1.59 turns that resumed their session, the report is smaller than the
-// turn before, and four equal the turn's own requests exactly (#125, M0.1).
-// Whether 2.1.59 totals per process or per turn is not established (process
-// reuse was not recorded for those turns), so the report is charged only for a
-// turn whose process was started for it, where both readings give the turn's
-// own usage. Recorded 2.1.329 and 2.1.332 report session totals instead. A
-// version is added only with such evidence.
 var claudeInvocationTotals = map[string]bool{"2.1.59": true}
 
-// scope decides, from the turn's own requests, what the terminal report
-// covers (D-18). The terminal usage is checked against the sum of the turn's
-// main-thread requests; when they agree it is this turn's, and modelUsage is
-// compared with it:
-//   - equal: modelUsage is this turn's. An invocation that created the
-//     session also starts the session's cumulative record.
-//   - larger, from a process started for this turn by a Claude Code version
-//     whose report never includes an earlier turn (claudeInvocationTotals):
-//     modelUsage is this turn's, including requests the stream did not show.
-//     It is kept as is.
-//   - larger otherwise: modelUsage totals the session (a resumed per-turn
-//     invocation of Claude Code 2.1.329 reports it so, with total_cost_usd). It
-//     is marked cumulative, and the main model carries the verified per-turn
-//     tokens.
-//
-// Without request evidence nothing is changed: the report keeps its
-// invocation meaning, as before.
 func (s *claudeStream) scope(usage []Usage, event claudeEvent) []Usage {
 	if len(s.requests) == 0 {
 		return usage
@@ -744,10 +621,6 @@ func (s *claudeStream) scope(usage []Usage, event claudeEvent) []Usage {
 		sum.CacheWrite += r.CacheWrite
 		peak = max(peak, r.Input+r.CacheRead+r.CacheWrite)
 	}
-	// The main model is the one the turn's main-thread requests name: a
-	// sub-agent's model can read more context. Without exactly one such model,
-	// it is the one that read the most context; auxiliary models (summaries,
-	// titles) read little.
 	main := -1
 	if model := s.mainThreadModel(); model != "" {
 		main = slices.IndexFunc(usage, func(u Usage) bool { return u.Model == model })
@@ -764,7 +637,7 @@ func (s *claudeStream) scope(usage []Usage, event claudeEvent) []Usage {
 	}
 	usage[main].PeakContext = &peak
 	if s.resultInput == nil || *s.resultInput != sum {
-		return usage // the terminal usage is not this turn's either: unproven
+		return usage
 	}
 	reported := inputCounters{
 		Input:      value(usage[main].UncachedInput),
@@ -780,9 +653,6 @@ func (s *claudeStream) scope(usage []Usage, event claudeEvent) []Usage {
 		}
 	case reported.Input >= sum.Input && reported.CacheRead >= sum.CacheRead && reported.CacheWrite >= sum.CacheWrite:
 		if s.fresh && claudeInvocationTotals[s.version] {
-			// The report includes no earlier turn, and the process ran only
-			// this turn: the work the stream did not show (a compaction, for
-			// example) and every model's cost are the turn's own.
 			s.invocation = true
 			return usage
 		}
@@ -820,7 +690,7 @@ func (s *claudeStream) trackCollaboration(line []byte) {
 		} `json:"message"`
 	}
 	if err := json.Unmarshal(line, &event); err != nil {
-		return // Plain string content carries no tool blocks.
+		return
 	}
 	var blocks []claudeBlock
 	if err := json.Unmarshal(event.Message.Content, &blocks); err != nil {
@@ -860,7 +730,6 @@ type claudeCounters struct {
 	Cost       *float64 `json:"costUSD"`
 }
 
-// plus adds two reports. A counter neither reports stays unknown.
 func (c claudeCounters) plus(o claudeCounters) claudeCounters {
 	c.Input, c.CacheRead, c.CacheWrite = addCounts(c.Input, o.Input), addCounts(c.CacheRead, o.CacheRead), addCounts(c.CacheWrite, o.CacheWrite)
 	c.Output, c.Reasoning, c.Cost = addCounts(c.Output, o.Output), addCounts(c.Reasoning, o.Reasoning), addCounts(c.Cost, o.Cost)
@@ -878,10 +747,6 @@ func addCounts[N int64 | float64](a, b *N) *N {
 	return &n
 }
 
-// claudeUsage preserves the harness's per-model counters without assigning
-// their scope. scope() later compares them with this turn's observed requests:
-// recorded CLI versions have reported both invocation and session totals.
-// Auxiliary model usage is available only in modelUsage.
 func claudeUsage(event claudeEvent, resumed bool) ([]Usage, error) {
 	if len(event.ModelUsage) > 0 {
 		models := make([]string, 0, len(event.ModelUsage))
@@ -931,7 +796,7 @@ func claudeUsage(event claudeEvent, resumed bool) ([]Usage, error) {
 		return nil, errors.New("negative usage")
 	}
 	cost := event.TotalCost
-	_ = resumed // Resume does not change Claude invocation usage semantics.
+	_ = resumed
 	return []Usage{{
 		Provider:             Claude,
 		NormalizationVersion: NormalizationVersion,

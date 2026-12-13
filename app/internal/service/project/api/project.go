@@ -5,7 +5,6 @@ import (
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 )
 
-// MaxRepositories bounds the repositories one project links.
 const MaxRepositories = 16
 
 type Repository struct {
@@ -26,7 +25,5 @@ type Project struct {
 	Repositories      []Repository                        `json:"repositories"`
 	DefaultRepository string                              `json:"defaultRepository"`
 	Knowledge         map[string]string                   `json:"knowledge"`
-	// DeliveryPolicy is the policy the acceptance dialog preselects. It never
-	// authorizes a remote operation; the Director does that per acceptance.
-	DeliveryPolicy delivery.Policy `json:"deliveryPolicy"`
+	DeliveryPolicy    delivery.Policy                     `json:"deliveryPolicy"`
 }

@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-# Run one shard of a Go race suite so that every test runs in exactly one shard.
-#
-# Packages are assigned round-robin over `go list` order. The slow
-# ./tests/execution package is split by top-level Test/Example/Fuzz function
-# instead (all subtests stay with their parent).
-#
-# Environment:
-#   SHARD         1-based shard number (required)
-#   SHARDS        total shards (default 4)
-#   SCOPE         package pattern the original command ran, e.g. ./... (required)
-#   GO_TAGS       build tags of the original command (optional)
-#   RACE_TIMEOUT  go test -timeout of the original command, e.g. 45m (required)
-#   PLAN_ONLY     when set, print the plan and run nothing
 set -euo pipefail
 
 : "${SHARD:?SHARD is required}"
@@ -23,7 +10,6 @@ tagflag="${GO_TAGS:+-tags=$GO_TAGS}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# $tagflag is intentionally unquoted: it is empty or a single word.
 execution="$(go list $tagflag ./tests/execution)"
 go list $tagflag "$SCOPE" > "$work/packages"
 

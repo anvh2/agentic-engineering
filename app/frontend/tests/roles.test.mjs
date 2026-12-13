@@ -1,5 +1,3 @@
-// A role name is one namespace whatever its letter case.
-// Run from app/frontend: node --test tests/roles.test.mjs
 import assert from "node:assert/strict";
 import {mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";

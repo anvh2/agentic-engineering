@@ -4,7 +4,6 @@ import { budgetGuidance } from "../services/readiness";
 import { releaseScope, comingSoon } from "../release-scope";
 export function renderSettings(ctx: ViewContext): string {
   const {state} = ctx;
-  // A stored non-default value keeps its control visible, so it can be set back to the default.
   const profileChoice = releaseScope.runtimeProfileChoice || state.settings.nativeProfile === "LEAN";
   const knowledgeChoice = releaseScope.knowledgeLoadingChoice || state.settings.knowledgeLoading === "FULL_BOOTSTRAP";
   const isNative = Boolean((window as unknown as {go?: {cmd?: {IssueRuntime?: unknown}}}).go?.cmd?.IssueRuntime);

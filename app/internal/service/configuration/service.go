@@ -1,6 +1,3 @@
-// Package configuration owns the Director's application settings: the
-// execution budget, native profile and knowledge loading mode, the native
-// executable choices and the selected project.
 package configuration
 
 import (
@@ -20,7 +17,6 @@ const (
 	maxExecutablePath = 4096
 )
 
-// Store persists the settings.
 type Store interface {
 	DesktopSettings(context.Context) (model.DesktopSettings, error)
 	SaveDesktopSettings(context.Context, model.DesktopSettings) error
@@ -30,19 +26,15 @@ type Store interface {
 	SaveSelectedProject(context.Context, string) error
 }
 
-// Service validates and stores settings.
 type Service struct {
 	store Store
 	log   logr.Logger
 }
 
-// New returns a Service over store.
 func New(store Store, log logr.Logger) *Service {
 	return &Service{store: store, log: log}
 }
 
-// DesktopSettings saves the given settings when save is set and returns the
-// stored ones. Empty fields take their defaults before validation.
 func (s *Service) DesktopSettings(ctx context.Context, settings model.DesktopSettings, save bool) (model.DesktopSettings, error) {
 	if save {
 		defaults := model.DefaultDesktopSettings()
@@ -81,7 +73,6 @@ func (s *Service) DesktopSettings(ctx context.Context, settings model.DesktopSet
 	return s.store.DesktopSettings(ctx)
 }
 
-// HarnessPaths saves any given executable choices and returns all of them.
 func (s *Service) HarnessPaths(ctx context.Context, paths map[string]string) (map[string]string, error) {
 	for harness, path := range paths {
 		known := harness == harnessClaude || harness == harnessCodex
@@ -104,8 +95,6 @@ func (s *Service) HarnessPaths(ctx context.Context, paths map[string]string) (ma
 	return saved, nil
 }
 
-// SelectedProject saves the Director's project selection when asked, and
-// returns the stored one.
 func (s *Service) SelectedProject(ctx context.Context, project string, save bool) (string, error) {
 	if save {
 		if project == "" || len(project) > 128 {

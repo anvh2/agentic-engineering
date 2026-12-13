@@ -1,4 +1,3 @@
-// Package erp (error repository) defines the public errors shared by desktop and MCP handlers.
 package erp
 
 import (
@@ -186,13 +185,10 @@ func (code Code) Error() string {
 	return messages[code]
 }
 
-// Invalid names why a request is invalid. The specific code is the public one,
-// and the error still matches the general invalid request code.
 func Invalid(reason Code) error {
 	return fmt.Errorf("%w: %w", reason, IssueInvalid)
 }
 
-// Public exposes only catalog messages even when an error carries a private cause.
 func Public(err error) Code {
 	var code Code
 	if errors.As(err, &code) {
@@ -201,12 +197,10 @@ func Public(err error) Code {
 	return Internal
 }
 
-// Invalidf is InvalidArgument with a reason that is safe to show.
 func Invalidf(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", InvalidArgument, fmt.Sprintf(format, a...))
 }
 
-// Conflictf is Conflict with a reason that is safe to show.
 func Conflictf(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", Conflict, fmt.Sprintf(format, a...))
 }

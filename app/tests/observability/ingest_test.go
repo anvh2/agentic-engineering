@@ -24,7 +24,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// memorySink stands in for the analytical store; it can be held shut.
 type memorySink struct {
 	mu      sync.Mutex
 	batches []observability.Batch
@@ -155,7 +154,7 @@ func TestProviderLogsCorrelateToTheTurnSpanWithoutTouchingTheUsageLedger(t *test
 	at := time.Now().UTC()
 	req := logRequest(trace, span, at, str("event.name", "api_request"), str("model", "m1"), str("request_id", "req-1"),
 		num("input_tokens", 12), num("output_tokens", 5), num("cache_read_tokens", 3), str("prompt", "SECRET PROMPT"))
-	for range 2 { // a sender retry of the same export
+	for range 2 {
 		if resp := r.post(t, "/v1/logs", req, r.receiver.Token()); resp.StatusCode != http.StatusOK {
 			t.Fatalf("status %d", resp.StatusCode)
 		}
@@ -342,7 +341,7 @@ func TestBackpressureAsksForRetryAndTheRetryStoresEachRecordOnce(t *testing.T) {
 	if err := r.recorder.Flush(t.Context()); err == nil {
 		t.Log("flush reported the dropped fragments as expected only when loss occurred")
 	}
-	for range 5 { // the sender keeps retrying until accepted
+	for range 5 {
 		if resp = r.post(t, "/v1/logs", req, r.receiver.Token()); resp.StatusCode == http.StatusOK {
 			break
 		}
@@ -388,13 +387,12 @@ func TestProviderLogsWithoutTraceContextCorrelateThroughTheBoundSession(t *testi
 	r := newRig(t, tracing.Config{}, nil)
 	r.attempt.BindSession(r.agent, "sess-1")
 	at := time.Now().UTC()
-	// The provider names only its session: no trace ID, no span ID.
 	bound := logRequest(nil, nil, at, str("event.name", "api_request"), str("session.id", "sess-1"), str("request_id", "req-9"), num("input_tokens", 7))
 	stranger := logRequest(nil, nil, at.Add(time.Second), str("event.name", "api_request"), str("session.id", "someone-else"))
 	hostile := logRequest(nil, nil, at.Add(2*time.Second), str("event.name", "api_request"), str("session.id", "sess-1 \n injected"))
 	unknownTrace := logRequest(make([]byte, 16), nil, at.Add(3*time.Second), str("event.name", "api_request"), str("session.id", "sess-1"))
 	unknownTrace.ResourceLogs[0].ScopeLogs[0].LogRecords[0].TraceId[0] = 1
-	for _, req := range []*logs.ExportLogsServiceRequest{bound, bound, stranger, hostile, unknownTrace} { // bound is a sender retry
+	for _, req := range []*logs.ExportLogsServiceRequest{bound, bound, stranger, hostile, unknownTrace} {
 		if resp := r.post(t, "/v1/logs", req, r.receiver.Token()); resp.StatusCode != http.StatusOK {
 			t.Fatalf("status %d", resp.StatusCode)
 		}
@@ -427,12 +425,10 @@ func TestTraceContextOutranksAmbiguousResumedSession(t *testing.T) {
 	r := newRig(t, tracing.Config{}, nil)
 	other := r.attempt.Start(r.attempt.Root(), "AGENT", "agent two", observability.SourceAeRuntime, "agent-two", nil)
 	r.attempt.BindSession(r.agent, "sess-2")
-	r.attempt.BindSession(other, "sess-2") // the session was resumed by a later turn
+	r.attempt.BindSession(other, "sess-2")
 	trace, span := r.ids()
 	at := time.Now().UTC()
-	// Same session, but this record carries a real trace context: it wins.
 	withTrace := logRequest(trace, span, at, str("event.name", "with_trace"), str("session.id", "sess-2"))
-	// The resource, not the record, names the session.
 	viaResource := &logs.ExportLogsServiceRequest{
 		ResourceLogs: []*logsdata.ResourceLogs{{
 			Resource: &resourcev1.Resource{Attributes: []*common.KeyValue{str("session.id", "sess-2")}},

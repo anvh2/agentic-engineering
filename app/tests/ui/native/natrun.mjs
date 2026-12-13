@@ -1,7 +1,5 @@
 import { drag } from "../lib.mjs";
 import { appendFileSync } from "node:fs";
-// Starts an issue by dragging its card to In Progress, then watches the execution
-// through the UI and the bridge until it settles. Logs one line per change.
 export async function startAndWatch({ evaluate, screenshot, sleep, click, text, waitFor }, { id, tag, timeoutMin = 30, dir, start = true }) {
   const log = (s) => { const line = `${new Date().toISOString().slice(11, 19)} ${s}`; console.log(line); appendFileSync(`${dir}/${tag}.log`, line + "\n"); };
   await click("Work"); await click("Working"); await sleep(900);

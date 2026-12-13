@@ -32,7 +32,6 @@ func TestACPIdleTimeoutConfiguration(t *testing.T) {
 	}
 }
 
-// D-19: only the default data directory takes earlier builds' browser records.
 func TestDeadlinesAndQuotaAreConfigurable(t *testing.T) {
 	t.Setenv("AE_DATA_DIR", t.TempDir())
 	t.Setenv("AE_PROBE_TIMEOUT", "9s")
@@ -94,7 +93,7 @@ func TestSQLitePoolIsConfigurableWithinBounds(t *testing.T) {
 	}
 	for env, values := range map[string]struct{ bad, good string }{
 		"AE_SQLITE_MAX_OPEN_CONNS": {"65", "4"},
-		"AE_SQLITE_MAX_IDLE_CONNS": {"5", "0"}, // more idle than open connections
+		"AE_SQLITE_MAX_IDLE_CONNS": {"5", "0"},
 		"AE_SQLITE_CONN_LIFETIME":  {"-1s", "1h"},
 	} {
 		t.Setenv(env, values.bad)

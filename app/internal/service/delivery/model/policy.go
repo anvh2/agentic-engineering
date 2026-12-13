@@ -1,48 +1,29 @@
-// Package delivery is the domain model of Delivery Management: how one
-// accepted execution attempt leaves the isolated workspaces. Acceptance and
-// delivery are separate lifecycles. An attempt owns one Group, and the Group
-// owns one RepositoryDelivery per changed repository. Delivery ends at a draft
-// pull request: review, CI and merge belong to the hosting provider.
 package delivery
 
-// Policy says what an accepted execution must do before its issue is Done.
 type Policy string
 
 const (
-	// KeepIsolated accepts the change without publishing it.
-	KeepIsolated Policy = "KEEP_ISOLATED"
-	// ExportPatches writes the reviewed change of each repository to a patch file.
+	KeepIsolated  Policy = "KEEP_ISOLATED"
 	ExportPatches Policy = "EXPORT_PATCHES"
-	// LocalCommits commits the reviewed change on a dedicated delivery branch.
-	LocalCommits Policy = "LOCAL_COMMITS"
-	// PullRequests pushes the delivery branch and opens a draft pull request.
-	PullRequests Policy = "PULL_REQUESTS"
+	LocalCommits  Policy = "LOCAL_COMMITS"
+	PullRequests  Policy = "PULL_REQUESTS"
 )
 
-// Valid reports whether the policy is one of the supported ones.
 func (p Policy) Valid() bool {
 	return p == KeepIsolated || p == ExportPatches || p == LocalCommits || p == PullRequests
 }
 
-// Remote reports whether the policy publishes to a remote and so needs the
-// Director's explicit remote authorization.
 func (p Policy) Remote() bool { return p == PullRequests }
 
-// OperationKind is one deterministic step of a repository delivery.
 type OperationKind string
 
 const (
-	// ExportPatch writes the verified patch file.
-	ExportPatch OperationKind = "EXPORT_PATCH"
-	// Commit creates the delivery branch commit in the repository's object store.
-	Commit OperationKind = "COMMIT"
-	// Push publishes the delivery branch.
-	Push OperationKind = "PUSH"
-	// CreatePullRequest opens the draft pull request.
+	ExportPatch       OperationKind = "EXPORT_PATCH"
+	Commit            OperationKind = "COMMIT"
+	Push              OperationKind = "PUSH"
 	CreatePullRequest OperationKind = "CREATE_PR"
 )
 
-// Operations lists the steps a policy runs before a repository can complete.
 func (p Policy) Operations() []OperationKind {
 	switch p {
 	case ExportPatches:

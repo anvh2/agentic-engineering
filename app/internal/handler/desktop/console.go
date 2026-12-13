@@ -84,7 +84,6 @@ func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
 	return erp.TerminalFailed
 }
 
-// RunAgentContextChat sends one message to a Team agent and stores both sides.
 func (h *HarnessConsole) RunAgentContextChat(name, path, model, projectID, author string, request knowledgeapi.KnowledgeContextRequest, prompt string) chatapi.Result {
 	ctx, err := h.session.get()
 	if err != nil {
@@ -102,7 +101,6 @@ func (h *HarnessConsole) RunAgentContextChat(name, path, model, projectID, autho
 	return h.service.RunAgentPrompt(ctx, input, chatEvents(ctx))
 }
 
-// ChatHistory returns the stored conversation of an agent or harness console.
 func (h *HarnessConsole) ChatHistory(key chatapi.Key) (chatapi.Conversation, error) {
 	ctx, err := h.session.get()
 	if err != nil {
@@ -111,7 +109,6 @@ func (h *HarnessConsole) ChatHistory(key chatapi.Key) (chatapi.Conversation, err
 	return h.service.Conversation(ctx, key)
 }
 
-// ChatUsage totals the usage of Director Chat replies, apart from issue spend.
 func (h *HarnessConsole) ChatUsage() (chatapi.UsageSummary, error) {
 	ctx, err := h.session.get()
 	if err != nil {
@@ -120,7 +117,6 @@ func (h *HarnessConsole) ChatUsage() (chatapi.UsageSummary, error) {
 	return h.service.Usage(ctx)
 }
 
-// RecordChatNote stores an exchange the application answered itself.
 func (h *HarnessConsole) RecordChatNote(key chatapi.Key, prompt, reply string) error {
 	ctx, err := h.session.get()
 	if err != nil {
@@ -129,7 +125,6 @@ func (h *HarnessConsole) RecordChatNote(key chatapi.Key, prompt, reply string) e
 	return h.service.Note(ctx, key, prompt, reply)
 }
 
-// SaveChatRepository stores a conversation's working directory.
 func (h *HarnessConsole) SaveChatRepository(key chatapi.Key, directory string) error {
 	ctx, err := h.session.get()
 	if err != nil {

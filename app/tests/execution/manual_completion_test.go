@@ -30,8 +30,6 @@ import (
 
 const completionReason = "Verified by hand; the reviewer could not run in this environment."
 
-// failedReview leaves a failed execution that has an implementation, usage and
-// messages: the reviewer ends its turn without recording a verdict.
 func failedReview(t *testing.T) *execfixture.Fixture {
 	t.Helper()
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
@@ -51,8 +49,6 @@ func boardIssue(t *testing.T, f *execfixture.Fixture) workapi.Issue {
 	return issue
 }
 
-// recorded is everything the failed execution left: its durable checkpoint and
-// the view with runs, usage, messages, activity and delivery.
 func recorded(t *testing.T, f *execfixture.Fixture) (store.ExecutionCheckpoint, string) {
 	t.Helper()
 	checkpoints, err := f.DB.LoadExecutions(context.Background())
@@ -105,7 +101,6 @@ func TestDirectorCompletesAFailedIssueWithoutChangingItsExecution(t *testing.T) 
 	}
 	unchanged("restart")
 
-	// Nothing runs or rewrites a Done issue until the Director reopens it.
 	if _, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: f.IssueID}); err == nil {
 		t.Fatal("started a manually completed issue")
 	}
@@ -134,7 +129,6 @@ func TestManualCompletionReasonIsOptionalAndBounded(t *testing.T) {
 	if _, err := f.Work.CompleteManually(ctx, f.IssueID, completionReason, issue.Revision-1); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("stale revision: %v", err)
 	}
-	// The ordinary routes to Done keep their gates.
 	forced := issue
 	forced.Status = workmodel.Done
 	if _, err := f.Work.Save(ctx, forced); err == nil {
@@ -155,7 +149,6 @@ func TestManualCompletionReasonIsOptionalAndBounded(t *testing.T) {
 	}
 }
 
-// A running execution is stopped first: the override never races a turn.
 func TestManualCompletionWaitsUntilTheExecutionHasStopped(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	ctx := context.Background()
@@ -177,8 +170,6 @@ func TestManualCompletionWaitsUntilTheExecutionHasStopped(t *testing.T) {
 	completesAndReopens(t, f, f.IssueID)
 }
 
-// reviewedResult runs an execution to an approved result that waits for the
-// Director.
 func reviewedResult(t *testing.T) *execfixture.Fixture {
 	t.Helper()
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
@@ -189,8 +180,6 @@ func reviewedResult(t *testing.T) *execfixture.Fixture {
 	return f
 }
 
-// Done does not accept: the reviewed result keeps its phase and approval, and
-// the Director can still accept it or withdraw it.
 func TestManualCompletionOfAResultInReviewNeitherAcceptsNorDiscardsIt(t *testing.T) {
 	ctx := context.Background()
 	complete := func(t *testing.T, f *execfixture.Fixture) {
@@ -236,8 +225,6 @@ func TestManualCompletionOfAResultInReviewNeitherAcceptsNorDiscardsIt(t *testing
 	})
 }
 
-// An accepted execution stays accepted when a reopened issue is moved to Done
-// again by hand.
 func TestManualCompletionOfAReopenedAcceptedIssue(t *testing.T) {
 	f := reviewedResult(t)
 	ctx := context.Background()
@@ -255,8 +242,6 @@ func TestManualCompletionOfAReopenedAcceptedIssue(t *testing.T) {
 	}
 }
 
-// completesAndReopens checks the override on an eligible issue: Done with the
-// reason, nothing else changed, persistent across a restart and reopenable.
 func completesAndReopens(t *testing.T, f *execfixture.Fixture, issueID string) {
 	t.Helper()
 	ctx := context.Background()
@@ -327,8 +312,6 @@ func TestManualCompletionOfAStoppedExecution(t *testing.T) {
 	completesAndReopens(t, f, f.IssueID)
 }
 
-// crashDuringImplementation rewrites the stored execution to what a process
-// that died mid-turn leaves, and restarts so recovery marks it interrupted.
 func crashDuringImplementation(t *testing.T, f *execfixture.Fixture) workflowapi.Execution {
 	t.Helper()
 	ctx := context.Background()
@@ -364,7 +347,6 @@ func TestManualCompletionOfAnInterruptedExecutionWaitsForSurvivingProcesses(t *t
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	view := crashDuringImplementation(t, f)
 
-	// A native process that outlived the application still holds the lease.
 	gitDir := strings.TrimSpace(execfixture.Git(t, view.Repositories[0].AssigneeDir, "rev-parse", "--absolute-git-dir"))
 	lease, err := agent.OpenLease(filepath.Join(gitDir, "agentic-engineering.lock"))
 	if err != nil {
@@ -383,8 +365,6 @@ func TestManualCompletionOfAnInterruptedExecutionWaitsForSurvivingProcesses(t *t
 	completesAndReopens(t, f, f.IssueID)
 }
 
-// An agent reaches the application only through MCP. Nothing there completes
-// an issue, and its task tools cannot stand in for the Director.
 func TestAgentsCannotCompleteAnIssueOverMCP(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, MCP: true})
 	ctx := context.Background()

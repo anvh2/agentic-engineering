@@ -142,7 +142,6 @@ func (a *application) start(ctx context.Context) {
 		return
 	}
 	a.issues = started
-	// Chat history shares the store, so it opens before requests are accepted.
 	a.chat.UseHistory(started.collaboration.store)
 	a.chat.UsePreferences(started.agents.RoleSkillPreferences)
 	a.session.Set(ctx)
@@ -232,8 +231,6 @@ func (a *application) readyDeliveries() (desktop.DeliveryService, error) {
 	return nil, erp.NotReady
 }
 
-// readyTracer serves persisted telemetry. Without observability storage the
-// service still answers, with an unavailable view.
 func (a *application) readyTracer() (desktop.TraceService, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -293,7 +290,6 @@ func (a *application) stop(ctx context.Context) {
 	}
 }
 
-// environmentHealth reports observed startup state without opening another store.
 func (a *application) environmentHealth() []doctorapi.Check {
 	a.mu.RLock()
 	defer a.mu.RUnlock()

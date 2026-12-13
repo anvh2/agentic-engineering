@@ -14,9 +14,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// A failed preflight reaches the Tracer through the real DuckDB path with the
-// failed phase, the specific code, the requirement, the repository and the
-// remedy, and the earlier steps stay green.
 func TestFailedPreflightIsTracedWithItsCauseInDuckDB(t *testing.T) {
 	fakeToolchain(t)
 	store, closeStore := openTraceStore(t, filepath.Join(t.TempDir(), "observability.duckdb"))

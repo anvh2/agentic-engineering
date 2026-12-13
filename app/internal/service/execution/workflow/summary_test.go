@@ -9,9 +9,6 @@ import (
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
-// The runtime reads progress from structured verification only: it never
-// decides who is right, and it calls a rejection a dispute only when the
-// assignee wrote one.
 func TestOnlyMarkedLinesAreDisputes(t *testing.T) {
 	body := "Handoff: kept the change.\n- DISPUTE: AC-1 lib.txt already says v2; `cat lib.txt` prints v2\nI disagree with the style note.\ndispute: AC-2 the suite passed"
 	got := disputeLines(body)

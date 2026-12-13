@@ -18,9 +18,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// runRecords is everything stored about who ran each turn and how: the
-// participant, its session and the immutable launch of the run. Agent rows,
-// which the Director edits, are deliberately not part of it.
 func runRecords(t *testing.T, f *execfixture.Fixture) []string {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
@@ -59,8 +56,6 @@ func runRecords(t *testing.T, f *execfixture.Fixture) []string {
 	return records
 }
 
-// runIdentity is the attribution and configuration the execution view shows for
-// each run.
 func runIdentity(runs []workflowapi.Run) [][]string {
 	out := make([][]string, 0, len(runs))
 	for _, run := range runs {
@@ -70,10 +65,6 @@ func runIdentity(runs []workflowapi.Run) [][]string {
 	return out
 }
 
-// Editing, renaming, re-rolling and re-harnessing both agents after their runs
-// changes nothing recorded about those runs, before or after a restart, and the
-// runs stay attributed to the same agents. agent_run_snapshots used to copy
-// this record; its sources are never updated.
 func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 	fixtureOptions := execfixture.Options{
 		AssigneeHarness: team.HarnessClaude,
@@ -128,7 +119,6 @@ func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 			t.Fatalf("%s: activity = %+v, %v; want %+v", stage, now, err, activity)
 		}
 	}
-	// The agents' history keeps them from being deleted.
 	for _, id := range []string{assignee.ID, reviewer.ID} {
 		if err := f.DB.DeleteTeamAgent(ctx, id); err != store.ErrAgentReferenced {
 			t.Fatalf("delete %s: %v", id, err)

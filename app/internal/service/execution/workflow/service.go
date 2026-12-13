@@ -33,109 +33,69 @@ const (
 	maxCommands            = 500
 	maxAttempts            = 3
 	maxRequestIDBytes      = 64
-	// defaultHeartbeat bounds how stale a running turn's saved counters can be.
-	// Commands and activity do not depend on it: recovery rebuilds them from the
-	// event journal (TestAbruptTerminationRecovery runs without a heartbeat),
-	// and the end of every turn saves the whole execution.
-	defaultHeartbeat = 30 * time.Second
+	defaultHeartbeat       = 30 * time.Second
 )
 
-// Turns runs native turns.
 type Turns interface {
 	RunTurn(context.Context, runtimeapi.TurnRequest) (runtimeapi.TurnReport, error)
 }
 
-// Runtime is the execution runtime's record of an execution's generations:
-// their participants, native sessions, turns and acceptance.
 type Runtime interface {
 	CreateObjective(ctx context.Context, in runtimeapi.ObjectiveInput) (runtimeapi.CreatedObjective, error)
 	ListTurns(ctx context.Context, objectiveID string, limit int) ([]runtimeapi.TurnSummary, error)
 	ObjectiveSpend(ctx context.Context, objectiveID string) (observabilityapi.SpendTotals, error)
 	ResumesSession(ctx context.Context, participantID string, launch runtimeapi.SessionLaunch) (bool, error)
-	// RecordLostTurnUsage stores the usage of an interrupted turn read from the
-	// harness's record; see runtime.Service.RecordLostTurnUsage.
 	RecordLostTurnUsage(ctx context.Context, turnID string, report []agent.Usage) error
-	// SettleObjective closes the sessions of a generation that is over for
-	// good; see runtime.Service.SettleObjective.
 	SettleObjective(ctx context.Context, objectiveID string) error
-	// SettleAccepted records the acceptance of an execution whose objective was
-	// left open, and settles it; see runtime.Service.SettleAccepted.
 	SettleAccepted(ctx context.Context, objectiveID string) error
-	// AcceptObjective records the Director's acceptance of an approved review;
-	// ObjectiveStatus reads it back after a restart. See runtime.Service.
 	AcceptObjective(ctx context.Context, objectiveID, approvedReview string) error
 	ObjectiveStatus(ctx context.Context, objectiveID string) (string, error)
 }
 
-// Mailbox is the conversation between the participants of a generation and the
-// Director.
 type Mailbox interface {
-	// PostIssueMessage writes a Director message of the issue conversation, once
-	// per client request, attributed to the attempt it names.
 	PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding store.MessageBinding) (collaborationapi.Message, error)
 	ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collaborationapi.Message, error)
 	ListReviews(ctx context.Context, objectiveID string) ([]collaborationapi.Review, error)
-	// HandOff, UnreadMessages and MarkFetched let the runtime do and supply what
-	// it already holds instead of the agent calling for it; see core.
 	HandOff(ctx context.Context, in collaborationapi.HandoffInput) error
 	UnreadMessages(ctx context.Context, participantID string, maxBytes int) (collaborationapi.MessagePage, error)
 	MarkFetched(ctx context.Context, participantID string, seq int64) error
 }
 
-// Records is the durable state of executions and of the delivery of the
-// Director messages they carry.
 type Records interface {
 	store.Executions
 	SaveMessageDeliveries(context.Context, []collmodel.MessageDelivery) error
 }
 
-// Agents lists the configured team.
 type Agents interface {
 	List(context.Context) ([]teamapi.Profile, error)
 }
 
-// HarnessResolver returns the authenticated executable and a catalog-validated
-// model override. An empty resolved model delegates to the harness default.
 type HarnessResolver func(ctx context.Context, harness, model string) (agent.Binary, string, error)
 
-// Config wires a Service.
 type Config struct {
-	Turns       Turns
-	Runtime     Runtime
-	Mailbox     Mailbox
-	Board       BoardStore
-	Durable     Records
-	Events      *store.EventWriter
-	Agents      Agents
-	Context     *runtime.ContextBuilder
-	Knowledge   runtimeapi.KnowledgeLoader
-	Harness     HarnessResolver
-	EvidenceDir string
-	// Heartbeat is how often a running turn checkpoints its progress. Zero
-	// selects the default.
-	Heartbeat    time.Duration
-	ProbeTimeout time.Duration
-	// Notify reports that an issue's view changed. It must not block.
+	Turns           Turns
+	Runtime         Runtime
+	Mailbox         Mailbox
+	Board           BoardStore
+	Durable         Records
+	Events          *store.EventWriter
+	Agents          Agents
+	Context         *runtime.ContextBuilder
+	Knowledge       runtimeapi.KnowledgeLoader
+	Harness         HarnessResolver
+	EvidenceDir     string
+	Heartbeat       time.Duration
+	ProbeTimeout    time.Duration
 	Notify          func(issueID string)
 	Log             logr.Logger
 	MaxReviewRounds int
-	// Limits bound every native turn. Zero fields select DefaultTurnLimits.
-	Limits TurnLimits
-	// Tracer receives execution telemetry. Nil disables tracing.
-	Tracer *tracing.Recorder
-	// Settings reads the Director's budget for the trace's historical snapshot.
-	Settings func(context.Context) (configuration.DesktopSettings, error)
-	// Deliveries plans and runs the delivery of an accepted attempt. Nil keeps
-	// acceptance without delivery: the issue is Done as soon as it is accepted.
-	Deliveries Deliveries
-	// RolePreferences returns the owner's explicit skill exclusions for a role
-	// and harness ("CLAUDE" or "CODEX"), the signature of the Environment
-	// Doctor's role preferences (PR #152). Nil inherits every native default.
+	Limits          TurnLimits
+	Tracer          *tracing.Recorder
+	Settings        func(context.Context) (configuration.DesktopSettings, error)
+	Deliveries      Deliveries
 	RolePreferences runtimeapi.RolePreferences
 }
 
-// Service owns every issue execution. It is safe for concurrent use; each
-// execution has its own worktrees, objective, sessions and worker.
 type Service struct {
 	turns          Turns
 	runtime        Runtime
@@ -165,26 +125,18 @@ type Service struct {
 	done       chan struct{}
 	doneClosed bool
 
-	// worktreeMu serializes worktree creation: concurrent "git worktree add"
-	// calls on one repository can fail on Git's own locks.
 	worktreeMu sync.Mutex
 
-	mu         sync.Mutex
-	executions map[string]*execution
-	// quarantined holds what is shown for executions set aside at startup, by
-	// issue. It does not change after New returns.
+	mu          sync.Mutex
+	executions  map[string]*execution
 	quarantined map[string]workflowapi.Execution
 	closing     bool
 
-	// changedMu guards changedObjectives. ObjectiveChanged runs on the
-	// goroutine that committed a message, which may already hold s.mu, so it
-	// only records the objective and wakes refreshObjectives.
 	changedMu         sync.Mutex
 	changedObjectives map[string]struct{}
 	objectiveSignal   chan struct{}
 }
 
-// New returns a Service whose workers live within ctx.
 func New(ctx context.Context, cfg Config) (*Service, error) {
 	if cfg.Turns == nil || cfg.Runtime == nil || cfg.Mailbox == nil || cfg.Board == nil || cfg.Durable == nil || cfg.Events == nil || cfg.Agents == nil || cfg.Context == nil || cfg.Knowledge == nil || cfg.Harness == nil {
 		return nil, errors.New("issue service requires turns, runtime, mailbox, agents, context builder, knowledge and harness")
@@ -245,7 +197,6 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	return s, nil
 }
 
-// Close interrupts every execution and waits for its worker.
 func (s *Service) Close(ctx context.Context) error {
 	s.mu.Lock()
 	s.closing = true
@@ -265,8 +216,6 @@ func (s *Service) Close(ctx context.Context) error {
 	}
 }
 
-// closeDoneLocked publishes worker completion after shutdown has begun.
-// s.mu must be held.
 func (s *Service) closeDoneLocked() {
 	if s.closing && s.workers == 0 && !s.doneClosed {
 		close(s.done)

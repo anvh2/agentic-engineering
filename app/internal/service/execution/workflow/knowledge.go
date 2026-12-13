@@ -23,9 +23,6 @@ func initialPurpose(p *participant) string {
 	return purposeImplement
 }
 
-// knowledgeSessionDir belongs to the worktree generation, not an individual
-// turn or retry attempt. Fresh starts get a new generation; a retry or app
-// recovery uses the same path while its native sessions remain resumable.
 func (s *Service) knowledgeSessionDir(e *execution, duty runtimemodel.Duty) (string, error) {
 	if _, err := uuid.Parse(e.uid); err != nil {
 		return "", fmt.Errorf("invalid execution identity: %w", err)
@@ -66,9 +63,6 @@ func (s *Service) releaseHistoricalKnowledge(e *execution) error {
 	return nil
 }
 
-// turnKnowledge materializes exactly the task/phase selection advertised for this
-// turn. Native sessions retain the original bootstrap; only the on-demand index
-// and directory can expand between phases.
 func (s *Service) turnKnowledge(ctx context.Context, e *execution, p *participant, dirs []string, phase string) (runtimeapi.Knowledge, error) {
 	if s.contextBuilder == nil {
 		return s.knowledge(ctx, p.profile, dirs)
@@ -109,9 +103,6 @@ func (s *Service) turnKnowledge(ctx context.Context, e *execution, p *participan
 	}, nil
 }
 
-// manifestFirst reports whether a new native session starts with the minimal
-// bootstrap. It is the default; an unreadable setting keeps it, because loading
-// less up front never hides a document from discovery.
 func (s *Service) manifestFirst(ctx context.Context) bool {
 	if s.settings == nil {
 		return true

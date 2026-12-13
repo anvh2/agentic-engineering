@@ -7,15 +7,15 @@ func TestValidateEffortFollowsInstalledHarnessContracts(t *testing.T) {
 		harness, effort string
 		ok              bool
 	}{
-		{HarnessClaude, "", true}, // native default
+		{HarnessClaude, "", true},
 		{HarnessClaude, "low", true},
 		{HarnessClaude, "medium", true},
 		{HarnessClaude, "high", true},
-		{HarnessClaude, "xhigh", false}, // not documented by Claude Code 2.1.59
+		{HarnessClaude, "xhigh", false},
 		{HarnessClaude, "HIGH", false},
 		{HarnessCodex, "", true},
 		{HarnessCodex, "minimal", true},
-		{HarnessCodex, "xhigh", true}, // Codex efforts are advertised per model
+		{HarnessCodex, "xhigh", true},
 		{HarnessCodex, "high;rm", false},
 		{HarnessCodex, `high" -c x="y`, false},
 		{HarnessCodex, "1high", false},

@@ -17,8 +17,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// replayClaude makes a scripted turn report what the real Claude adapter reads
-// from a process that writes the given recording, in the turn's own session.
 func replayClaude(t *testing.T, response agentmock.Response, recording string) agentmock.Response {
 	t.Helper()
 	script := filepath.Join(t.TempDir(), "claude")
@@ -47,9 +45,6 @@ func replayClaude(t *testing.T, response agentmock.Response, recording string) a
 	return response
 }
 
-// A turn that Claude continued twice after its first result (#185) is one turn:
-// one handoff, one review, and its whole usage counted once, also after the
-// application restarts.
 func TestContinuedClaudeTurnIsHandedOffAndReviewedOnce(t *testing.T) {
 	recording, err := filepath.Abs("../../internal/external/agent/testdata/bench-t03-claude-continuation.jsonl")
 	if err != nil {
@@ -85,8 +80,6 @@ func TestContinuedClaudeTurnIsHandedOffAndReviewedOnce(t *testing.T) {
 	}
 }
 
-// A contradiction in the stream still fails the turn, and the record names it
-// instead of pointing at the evidence file.
 func TestContradictoryClaudeTurnKeepsItsReason(t *testing.T) {
 	const reason = "duplicate Claude terminal event"
 	f := execfixture.New(t, execfixture.Options{

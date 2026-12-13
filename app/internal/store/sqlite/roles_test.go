@@ -11,8 +11,6 @@ import (
 	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
 )
 
-// A database written before roles carried a source identity keeps its roles as
-// editable custom roles, and their text is unchanged by the upgrade.
 func TestUpgradeFromVersion023KeepsCustomRoles(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "upgrade023.sqlite")
@@ -34,7 +32,7 @@ func TestUpgradeFromVersion023KeepsCustomRoles(t *testing.T) {
 		if m.version > 23 {
 			continue
 		}
-		if m.version != 5 { // Migration 005 only applies to legacy JSON-only desktop databases.
+		if m.version != 5 {
 			if _, err := db.ExecContext(ctx, m.sql); err != nil {
 				t.Fatalf("apply baseline migration %d: %v", m.version, err)
 			}
@@ -73,8 +71,6 @@ func TestUpgradeFromVersion023KeepsCustomRoles(t *testing.T) {
 	}
 }
 
-// Migration 025 renames indexes and two JSON columns. Rows written before it
-// keep their values, and the database still enforces single flight.
 func TestUpgradeFromVersion024KeepsParticipantsAndSingleFlight(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "upgrade024.sqlite")
@@ -138,16 +134,11 @@ func TestUpgradeFromVersion024KeepsParticipantsAndSingleFlight(t *testing.T) {
 			t.Fatalf("index %s missing after upgrade: %v", name, err)
 		}
 	}
-	// Single flight survives the rename: a second running turn is refused.
 	if _, err := upgraded.ExecContext(ctx, "INSERT INTO turns(id,session_id,seq,trigger,prompt,state,started_at) VALUES ('t2','s',2,'wake','x','running',"+at+")"); err == nil {
 		t.Fatal("a second running turn in one session must be refused")
 	}
 }
 
-// Migration 026 rebuilds the coordination tables to change enum values to
-// UPPER_SNAKE_CASE and `handle` to `username`. A database written before it
-// keeps every row, relationship and value (converted), and a database whose
-// rebuild would break a foreign key is refused and left unchanged.
 func TestUpgradeFromVersion025ConvertsEnumsAndUsernamesWithoutLosingHistory(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "upgrade025.sqlite")
@@ -229,7 +220,6 @@ func TestUpgradeFromVersion025ConvertsEnumsAndUsernamesWithoutLosingHistory(t *t
 			t.Fatalf("%s = %q, want %q", query, got, want)
 		}
 	}
-	// Relationships survive the rebuild and enforcement is back on.
 	if got := one("PRAGMA foreign_keys"); got != "1" {
 		t.Fatalf("foreign keys = %s after the migration", got)
 	}
@@ -247,14 +237,11 @@ func TestUpgradeFromVersion025ConvertsEnumsAndUsernamesWithoutLosingHistory(t *t
 	if _, err := upgraded.ExecContext(ctx, "INSERT INTO turns(id,session_id,seq,trigger,prompt,state,started_at) VALUES ('t2','nope',2,'WAKE','x','RUNNING',"+at+")"); err == nil {
 		t.Fatal("a turn of an unknown session must be refused")
 	}
-	// Old lower-case values are no longer accepted.
 	if _, err := upgraded.ExecContext(ctx, "INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('o2','p','O','active',1,"+at+","+at+")"); err == nil {
 		t.Fatal("lower-case enum values must be refused after the conversion")
 	}
 }
 
-// TestMigrateACopyOfARealDatabase upgrades a copy of a database named by
-// AE_MIGRATE_COPY (never the file itself) and checks that nothing is lost.
 func TestMigrateACopyOfARealDatabase(t *testing.T) {
 	source := os.Getenv("AE_MIGRATE_COPY")
 	if source == "" {
@@ -319,9 +306,6 @@ func TestMigrateACopyOfARealDatabase(t *testing.T) {
 	t.Logf("migrated a copy to version %d; row counts %v", LatestVersion(), before)
 }
 
-// Roles that differ only in letter case are one role. The upgrade keeps the one
-// whose text says something, appends other custom text that differs, moves the
-// agents and skill preferences to it, and never drops what a Director wrote.
 func TestUpgradeMergesRolesThatDifferOnlyInCase(t *testing.T) {
 	db := upgradeFrom(t, 47,
 		`INSERT INTO roles(name, instructions) VALUES ('Developer', 'Write tests first'), ('developer', 'Review before merge'), ('Auditor', 'Check secrets'), ('auditor', 'Check secrets')`,
@@ -359,8 +343,6 @@ func TestUpgradeMergesRolesThatDifferOnlyInCase(t *testing.T) {
 	}
 }
 
-// A role cannot be created under a spelling another role already has, in the
-// store or in one batch, and saving the exact name still edits it.
 func TestSaveRolesRefusesNamesThatDifferOnlyInCase(t *testing.T) {
 	ctx := context.Background()
 	s := NewStore(upgradeFrom(t, len(mustMigrations(t))))

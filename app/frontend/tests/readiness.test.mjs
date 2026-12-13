@@ -1,5 +1,3 @@
-// First-run readiness is derived from existing status data and states what to do next.
-// Run from app/frontend: node tests/readiness.test.mjs
 import assert from "node:assert/strict";
 import {mkdtemp,readFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -20,7 +18,6 @@ try{
  assert.equal(ready.ready,true);
  assert.equal(ready.guidance,"");
 
- // Each failure says what to do, with the native CLI's own command.
  const login=harnessReadiness(status("CLAUDE","Login required","Login required"));
  assert.equal(login.ready,false);
  assert.equal(login.command,"claude auth login");
@@ -30,19 +27,15 @@ try{
  assert.match(harnessReadiness(status("CLAUDE","Connected","Authenticated",{ready:false})).headline,/Adapter not ready/);
  assert.equal(harnessReadiness(status("CLAUDE","Connected","Unknown",adapter)).ready,false,"connected without a verified sign-in is not ready");
 
- // Unchecked statuses are neither ready nor a failure to fix.
  for(const state of ["Not checked","Checking"]){
   const r=harnessReadiness(status("CLAUDE",state,"Unknown"));
   assert.equal(r.ready,false);
   assert.equal(r.guidance,"");
  }
 
- // The Overview shows the readiness rows above its empty state, so only a page
- // that is nothing but an empty state may drop the page padding.
  const style=await readFile(join(root,"src/style.css"),"utf8");
  assert.doesNotMatch(style,/\.page-content:has\(>\s*\.ae-empty\)/);
 
- // Budget guidance is a recommendation; a set budget is never overridden.
  assert.equal(SUGGESTED_BUDGET_USD,10);
  const none=budgetGuidance(0,"WARN");
  assert.equal(none.configured,false);

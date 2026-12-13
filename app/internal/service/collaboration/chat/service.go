@@ -37,10 +37,9 @@ type Config struct {
 }
 
 type Service struct {
-	log logr.Logger
-	cfg Config
-	acp ACP
-	// knowledge selects what an agent's conversation starts with.
+	log       logr.Logger
+	cfg       Config
+	acp       ACP
 	knowledge knowledgeapi.Loader
 
 	mu          sync.Mutex
@@ -105,7 +104,6 @@ func (h *Service) RunPrompt(ctx context.Context, req chatapi.Prompt, events chat
 		return chatapi.Result{Error: "prompt is empty or too long"}
 	}
 	key := chatapi.Key{Harness: req.Harness}
-	// Console prompts are independent, so they carry no earlier conversation.
 	return h.recorded(ctx, key, agent.Kind(req.Harness).Label(), req.Text, events, func(events chatapi.Events, _ chatapi.Conversation) runResult {
 		params := runParams{Prompt: req, conversation: "console"}
 		return h.runPrompt(ctx, params, events.Chat)
@@ -144,7 +142,6 @@ type runParams struct {
 	onStart      func(acpclient.Start)
 }
 
-// runPrompt runs one prompt and names the harness that answered it.
 func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string, string, string)) runResult {
 	return runResult{Result: h.runHarness(ctx, req, emit), harness: req.Harness}
 }
@@ -232,16 +229,12 @@ func (h *Service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 	} else if errors.Is(err, acpclient.ErrCommandUnavailable) {
 		result.Error = "Command unavailable in current ACP session"
 	} else if modelErr := (*acpclient.ModelError)(nil); errors.As(err, &modelErr) {
-		// Model failures name the model and the choices on offer, never
-		// provider text, and are never answered by another model.
 		h.log.Error(errors.New("ACP model selection failed"), "select ACP model", "harness", req.Harness, "reason", modelErr.Err.Error())
 		result.Error = "Model selection failed: " + modelErr.Error() + ". Choose another model or Default in the agent settings."
 	} else if adapterErr, ok := acpadapter.As(err); ok {
-		// Adapter failures are classified, so the message says what to do.
 		h.log.Error(errors.New("ACP adapter unavailable"), "run ACP prompt", "harness", req.Harness, "kind", adapterErr.Kind)
 		result.Error = adapterErr.Public() + ". " + adapterErr.Advice()
 	} else if err != nil {
-		// The adapter may return provider messages containing private data.
 		h.log.Error(errors.New("ACP request failed"), "run ACP prompt", "harness", req.Harness, "error_type", fmt.Sprintf("%T", err))
 		result.Error = "ACP request failed; verify the native login and adapter installation"
 	} else if outcome.StopReason != "end_turn" {
@@ -250,8 +243,6 @@ func (h *Service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 	return result
 }
 
-// failure tells the owner which operation failed, and why when the error names
-// a public reason. Any other cause stays in the application log.
 func (h *Service) failure(err error, operation string) chatapi.Result {
 	h.log.Error(err, "chat operation failed", "operation", operation)
 	if reason := erp.Public(err); reason != erp.Internal {
@@ -281,7 +272,6 @@ func (h *Service) Close() error {
 }
 
 func (h *Service) OpenTerminal(ctx context.Context, name, path, dir string) error {
-	// The terminal runs the harness itself, outside every adapter.
 	if err := agent.NativeLaunchAllowed(); err != nil {
 		return err
 	}
@@ -314,7 +304,6 @@ func (h *Service) RunAgentPrompt(ctx context.Context, req chatapi.AgentPrompt, e
 		return chatapi.Result{Error: "prompt is empty or too long"}
 	}
 	key := chatapi.Key{AgentID: req.Knowledge.AgentID, ProjectID: req.ProjectID}
-	// The native session is scoped the same way as the stored conversation.
 	scope := req.ProjectID
 	if scope == "" {
 		scope = "all"
@@ -378,7 +367,6 @@ func (h *Service) runAgentPrompt(ctx context.Context, req chatapi.AgentPrompt, c
 		contextText.WriteString("Available document IDs, titles, kinds, descriptions and paths:\n" + selected.Index)
 		contextText.WriteString("Read these local files only when relevant; their contents were not injected into the prompt.\n")
 	}
-	// Only a new native session receives this text; a live one already remembers.
 	memory, remembered := recap(earlier.Messages, req.Author)
 	if memory != "" {
 		contextText.WriteString("\n" + memory)
@@ -392,8 +380,6 @@ func (h *Service) runAgentPrompt(ctx context.Context, req chatapi.AgentPrompt, c
 		}
 		defer h.removeTemporaryDirectory(selected.Directory)
 	}
-	// Stable workspace for a chat without a selected repository. Temporary
-	// knowledge files remain scoped to each individual turn.
 	if conversationKey != "" && strings.TrimSpace(request.RepositoryDir) == "" {
 		digest := sha256.Sum256([]byte(name + "\x00" + conversationKey))
 		request.RepositoryDir = filepath.Join(h.cfg.CacheDir, "acp-chat", fmt.Sprintf("%x", digest[:12]))
@@ -410,16 +396,12 @@ func (h *Service) runAgentPrompt(ctx context.Context, req chatapi.AgentPrompt, c
 		followUp.Reset()
 		followUp.WriteString(strings.TrimSpace(prompt))
 	}
-	// Rotate the ACP session when the pack, bootstrap rules, role or assigned
-	// documents or the configured model change. Task text and temporary file paths are excluded.
 	if conversationKey != "" {
 		languages := append([]string(nil), request.Languages...)
 		assigned := append([]string(nil), request.Assigned...)
 		sort.Strings(languages)
 		sort.Strings(assigned)
 		parts := []string{request.Root, request.AgentID, request.Role, selected.PackID, selected.Version, selected.Revision, selected.Bootstrap, strings.Join(languages, ","), strings.Join(assigned, ","), "model:" + normalizedModel(modelName)}
-		// A session keeps the skills it was created with. Native defaults add
-		// nothing, so conversations from before overrides keep their sessions.
 		if fingerprint := launch.Fingerprint(); fingerprint != agent.LaunchNative {
 			parts = append(parts, "launch:"+fingerprint)
 		}
@@ -427,9 +409,6 @@ func (h *Service) runAgentPrompt(ctx context.Context, req chatapi.AgentPrompt, c
 		fingerprint := sha256.Sum256([]byte(identity))
 		conversationKey += fmt.Sprintf(":%x", fingerprint[:])
 	}
-	// Memory belongs to the harness: a new adapter continues the stored native
-	// session, and the recap above is only for when that is not possible. The
-	// session must have been created for this same configuration.
 	scopeDigest := sha256.Sum256([]byte(name + "\x00" + request.RepositoryDir + "\x00" + conversationKey))
 	scope := fmt.Sprintf("%x", scopeDigest[:16])
 	var previous sessionReport
@@ -482,10 +461,6 @@ func (h *Service) runAgentPrompt(ctx context.Context, req chatapi.AgentPrompt, c
 	return result
 }
 
-// launch resolves an agent's effective launch configuration as a Working turn
-// does, from the same role preferences and agent.ResolveLaunch. Chat uses the
-// NATIVE profile: LEAN changes only the collaboration tools, which Chat does
-// not load. An exclusion the harness cannot enforce is an error.
 func (h *Service) launch(ctx context.Context, harness, role string) (agent.LaunchConfig, error) {
 	kind := agent.Claude
 	if harness == "CODEX" {
@@ -505,7 +480,6 @@ func (h *Service) launch(ctx context.Context, harness, role string) (agent.Launc
 	return agent.ResolveLaunch(kind, false, preferences)
 }
 
-// normalizedModel makes an empty model and Default the same configuration.
 func normalizedModel(name string) string {
 	name = strings.TrimSpace(name)
 	if strings.EqualFold(name, acpclient.DefaultModel) {

@@ -33,12 +33,8 @@ type crashPoint struct {
 	Session string `json:"session"`
 }
 
-// crashOptions disables the heartbeat, so recovered activity can only come from
-// the persisted event journal.
 var crashOptions = execfixture.Options{Heartbeat: time.Hour}
 
-// TestCrashHelper is not a test. It is the application instance that
-// TestAbruptTerminationRecovery kills in the middle of a turn.
 func TestCrashHelper(t *testing.T) {
 	path := os.Getenv(crashEnv)
 	if path == "" {
@@ -57,7 +53,6 @@ func TestCrashHelper(t *testing.T) {
 	started := make(chan agent.TurnSpec, 1)
 	response := f.Hang(map[string]string{"0/hello.txt": "partial\n"}, started)
 	response.Events = agentmock.CommandEvents(kind, 1, "go test ./...", true)
-	// A Claude command is a start and a result; a Codex command is one item.
 	minEvents := 3
 	if kind == agent.Codex {
 		minEvents = 1
@@ -94,11 +89,9 @@ func TestCrashHelper(t *testing.T) {
 	if err := os.Rename(path+".tmp", path+".ready"); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(time.Minute) // Killed by the parent long before this returns.
+	time.Sleep(time.Minute)
 }
 
-// crashAppOptions are the fixture options of the application the crash kills:
-// a Claude assignee by default, a Codex one for the Codex record scenarios.
 func crashAppOptions(harness string) (execfixture.Options, agent.Kind) {
 	options := crashOptions
 	if harness == teammodel.HarnessCodex {
@@ -108,8 +101,6 @@ func crashAppOptions(harness string) (execfixture.Options, agent.Kind) {
 	return options, agent.Claude
 }
 
-// crashApplication runs the application until its assignee is mid-turn and
-// kills it without a chance to clean up. The seed holds what it left behind.
 func crashApplication(t *testing.T, harness string) (execfixture.Seed, crashPoint) {
 	t.Helper()
 	options, _ := crashAppOptions(harness)
@@ -164,7 +155,7 @@ func crashApplication(t *testing.T, harness string) (execfixture.Seed, crashPoin
 	if err := helper.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	_ = helper.Wait() // The kill is the expected failure.
+	_ = helper.Wait()
 	killed = true
 
 	return seed, point
@@ -172,7 +163,6 @@ func crashApplication(t *testing.T, harness string) (execfixture.Seed, crashPoin
 
 func TestAbruptTerminationRecovery(t *testing.T) {
 	seed, point := crashApplication(t, teammodel.HarnessClaude)
-	// Downtime between the crash and the restart must not become turn time.
 	downtime := 1500 * time.Millisecond
 	time.Sleep(downtime)
 	options, _ := crashAppOptions(teammodel.HarnessClaude)
@@ -210,8 +200,6 @@ func TestAbruptTerminationRecovery(t *testing.T) {
 	}
 }
 
-// assertTurnEndsAtLastActivity checks that the recovered turn ends where the
-// application last recorded activity for it, not when the restart noticed.
 func assertTurnEndsAtLastActivity(t *testing.T, f *execfixture.Fixture, objectiveID string, downtime time.Duration) {
 	t.Helper()
 	ctx := context.Background()

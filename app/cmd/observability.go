@@ -19,17 +19,12 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 )
 
-// Pipeline states reported to the Tracer.
 const (
 	pipelineActive      = "ACTIVE"
 	pipelineDegraded    = "DEGRADED"
 	pipelineUnavailable = "UNAVAILABLE"
 )
 
-// observabilityRuntime owns the whole optional telemetry pipeline: the
-// analytical store, the single recorder, the provider-telemetry ingestor and
-// its authenticated loopback receiver. Every member may be absent. Absence is
-// reported, never fatal: observability must not change business outcomes.
 type observabilityRuntime struct {
 	database io.Closer
 	store    *duckdb.Store
@@ -38,13 +33,10 @@ type observabilityRuntime struct {
 	receiver *otlp.Receiver
 
 	mu          sync.Mutex
-	unavailable string          // why there is no pipeline at all
-	degraded    map[string]bool // stable reason identifiers, never error text
+	unavailable string
+	degraded    map[string]bool
 }
 
-// startObservability always returns a runtime. When the store cannot start the
-// runtime is a reporting shell: its error is returned alongside so the caller
-// can log it, and the Tracer shows UNAVAILABLE.
 func startObservability(ctx context.Context, dataDir string, log logr.Logger) (_ *observabilityRuntime, err error) {
 	rt := &observabilityRuntime{degraded: map[string]bool{}}
 	database, err := duckdb.Open(ctx, filepath.Join(dataDir, "observability.duckdb"))
@@ -68,8 +60,6 @@ func startObservability(ctx context.Context, dataDir string, log logr.Logger) (_
 		return fail("recorder_unavailable", fmt.Errorf("start trace recorder: %w", err))
 	}
 	rt.database, rt.store, rt.recorder = database, store, recorder
-	// Provider telemetry is a further optional layer on top of execution
-	// tracing: if it cannot start, executions are still traced.
 	if ingestor, ingestErr := tracing.NewIngestor(recorder); ingestErr != nil {
 		rt.degrade("otlp_ingestor_unavailable")
 	} else if receiver, receiverErr := otlp.Start(otlp.SinkFor(ingestor)); receiverErr != nil {
@@ -80,8 +70,6 @@ func startObservability(ctx context.Context, dataDir string, log logr.Logger) (_
 	return rt, nil
 }
 
-// tracer returns the execution trace recorder, or nil when observability is
-// unavailable. Tracing is best effort and never gates an execution.
 func (r *observabilityRuntime) tracer() *tracing.Recorder {
 	if r == nil {
 		return nil
@@ -89,7 +77,6 @@ func (r *observabilityRuntime) tracer() *tracing.Recorder {
 	return r.recorder
 }
 
-// reader returns the trace store or a true nil interface.
 func (r *observabilityRuntime) reader() *duckdb.Store {
 	if r == nil {
 		return nil
@@ -103,17 +90,12 @@ func (r *observabilityRuntime) degrade(reason string) {
 	r.mu.Unlock()
 }
 
-// telemetryDegraded is the runner callback for a turn that ran without, or
-// could not clean up, its optional telemetry.
 func (r *observabilityRuntime) telemetryDegraded(kind agent.Kind, reason string) {
 	if r != nil {
 		r.degrade(fmt.Sprintf("%s_%s", kind, reason))
 	}
 }
 
-// targets offers the receiver to Claude turns. Codex needs a private CODEX_HOME
-// whose ownership and liveness only a native run can establish, so it is not
-// offered: Codex turns run without provider telemetry and the pipeline says so.
 func (r *observabilityRuntime) targets() execruntime.TelemetryTargets {
 	if r == nil || r.receiver == nil {
 		return execruntime.TelemetryTargets{}
@@ -136,7 +118,6 @@ func (r *observabilityRuntime) health(traceUID string) (tracerapi.Persistence, b
 	}, known
 }
 
-// pipeline describes the telemetry pipeline for the Tracer.
 func (r *observabilityRuntime) pipeline() tracerapi.Observability {
 	if r == nil {
 		return tracerapi.Observability{
@@ -180,11 +161,6 @@ func (r *observabilityRuntime) pipeline() tracerapi.Observability {
 	return out
 }
 
-// close shuts the pipeline down from the producers inward: stop accepting
-// provider telemetry, drain the recorder (cancelling its writer if the deadline
-// expires), and close the store only once the writer has provably terminated.
-// A writer that outlives its deadline keeps the store open: leaking it until
-// process exit is safer than a write against a closed database.
 func (r *observabilityRuntime) close(ctx context.Context) error {
 	if r == nil {
 		return nil

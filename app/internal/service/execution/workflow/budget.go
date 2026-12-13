@@ -13,9 +13,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 )
 
-// issueSpend sums the recorded spend of every objective of the issue, including
-// objectives abandoned by fresh starts, since the budget is per issue. The store
-// aggregates; no page of turns is ever read, so nothing is truncated.
 func (s *Service) issueSpend(ctx context.Context, e *execution) (budget.Spend, error) {
 	s.mu.Lock()
 	objectives := slices.Clone(e.history)
@@ -34,9 +31,6 @@ func (s *Service) issueSpend(ctx context.Context, e *execution) (budget.Spend, e
 	return spend, nil
 }
 
-// gateUnreadableSettings decides a turn whose budget settings could not be
-// read. The mode in force is unknown: only a previously read, non-HARD budget
-// lets the turn proceed; anything else could be a hard budget, so it stops.
 func (s *Service) gateUnreadableSettings(e *execution, trace *tracing.Attempt, span *tracing.Span) error {
 	s.mu.Lock()
 	last := e.lastBudget
@@ -51,7 +45,6 @@ func (s *Service) gateUnreadableSettings(e *execution, trace *tracing.Attempt, s
 	return fmt.Errorf("%w: the budget settings could not be read", erp.IssueBudgetUnverifiable)
 }
 
-// unreadableSpend stops a turn under a hard budget whose spend is unknown.
 func unreadableSpend(hard bool) error {
 	if !hard {
 		return nil
@@ -59,15 +52,9 @@ func unreadableSpend(hard bool) error {
 	return fmt.Errorf("%w: the recorded spend could not be read", erp.IssueBudgetUnverifiable)
 }
 
-// budgetGate runs before every native turn. Under HARD enforcement it refuses
-// to start a turn once the reported estimate has reached the budget, and it
-// refuses to guess: a budget or a spend that cannot be read stops the turn
-// unless the last budget this execution read was demonstrably not HARD. In every
-// mode each distinct decision is recorded once per attempt. It returns the
-// remaining dollars a native harness may be capped to, or zero for no cap.
 func (s *Service) budgetGate(ctx context.Context, e *execution, trace *tracing.Attempt, span *tracing.Span, harness string) (float64, error) {
 	if s.settings == nil {
-		return 0, nil // no budget source is configured at all
+		return 0, nil
 	}
 	settings, err := s.settings(ctx)
 	if err != nil {
@@ -108,8 +95,6 @@ func (s *Service) budgetGate(ctx context.Context, e *execution, trace *tracing.A
 	return 0, nil
 }
 
-// recordBudgetDecision persists a decision once per attempt and decision kind:
-// an activity entry, a budget snapshot and a trace event.
 func (s *Service) recordBudgetDecision(e *execution, trace *tracing.Attempt, span *tracing.Span, settings configuration.DesktopSettings, spend budget.Spend, limit int64, v budget.Verdict, coverage observability.CoverageStatus) {
 	key := fmt.Sprintf("%d/%s", e.view.Attempt, v.Decision)
 	s.mu.Lock()
@@ -123,7 +108,7 @@ func (s *Service) recordBudgetDecision(e *execution, trace *tracing.Attempt, spa
 	}
 	s.mu.Unlock()
 	if !first {
-		trace.RetryBudget(key) // only if the recorder refused the first snapshot
+		trace.RetryBudget(key)
 		return
 	}
 	attributes := map[string]string{

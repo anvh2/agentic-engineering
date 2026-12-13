@@ -10,8 +10,6 @@ import (
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 )
 
-// A turn whose collaboration calls all failed is reported by the adapter as a
-// native error; a recovered failure is not.
 func TestCollaborationFailureClassification(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

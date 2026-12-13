@@ -21,7 +21,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// storedExecution returns one issue's record exactly as the database holds it.
 func storedExecution(t *testing.T, f *execfixture.Fixture, issueID string) store.ExecutionCheckpoint {
 	t.Helper()
 	records, err := f.DB.LoadExecutions(context.Background())
@@ -37,7 +36,6 @@ func storedExecution(t *testing.T, f *execfixture.Fixture, issueID string) store
 	return store.ExecutionCheckpoint{}
 }
 
-// rewrite changes the fixture's database behind the application's back.
 func rewrite(t *testing.T, f *execfixture.Fixture, query string, args ...any) {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
@@ -58,8 +56,6 @@ func rewrite(t *testing.T, f *execfixture.Fixture, query string, args ...any) {
 	}
 }
 
-// One execution whose record cannot be read is set aside. It is left exactly
-// as it is and nothing acts on it, while every other execution keeps working.
 func TestAnUnreadableExecutionIsSetAsideAlone(t *testing.T) {
 	const checkpoint = `UPDATE executions SET checkpoint = json_set(checkpoint, ?, json(?)) WHERE uid = ?`
 	for name, damage := range map[string]func(*testing.T, *execfixture.Fixture, string){
@@ -93,7 +89,7 @@ func TestAnUnreadableExecutionIsSetAsideAlone(t *testing.T) {
 			damaged := storedExecution(t, f, f.IssueID)
 			turns := len(f.AssigneeAdapter().Specs()) + len(f.ReviewerAdapter().Specs())
 
-			for range 2 { // the second restart finds the same record and does the same
+			for range 2 {
 				f.Restart(t)
 				if aside := f.Service.Quarantined(); len(aside) != 1 || aside[0] != f.IssueID {
 					t.Fatalf("set aside = %v", aside)
@@ -152,13 +148,11 @@ func TestAnUnreadableExecutionIsSetAsideAlone(t *testing.T) {
 				t.Fatalf("%d turns ran for a set-aside execution", ran-turns)
 			}
 
-			// Another project is unaffected.
 			f.AssigneeAdapter().Queue(f.Implement(change))
 			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
 			f.StartIssue(t, healthy.IssueID, false)
 			f.WaitIssue(t, healthy.IssueID, workflowapi.PhaseInReview)
 
-			// A start that can read the record restores it as it was.
 			if name != "an undecodable run event" {
 				rewrite(t, f, `UPDATE executions SET checkpoint = ? WHERE uid = ?`, string(original.Data), original.UID)
 				f.Restart(t)

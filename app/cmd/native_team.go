@@ -25,7 +25,6 @@ func (r *nativeTeam) configure(paths map[string]string) {
 	r.mu.Unlock()
 }
 
-// resolveHarness finds the harness executable and verifies its native login.
 func (r *nativeTeam) resolve(ctx context.Context, harness, model string) (agent.Binary, string, error) {
 	if err := ctx.Err(); err != nil {
 		return agent.Binary{}, "", err

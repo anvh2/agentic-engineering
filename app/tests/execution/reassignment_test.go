@@ -20,16 +20,11 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// Reassigning a failed issue to another agent keeps what the first agent did:
-// its runs, their attribution and evidence, and their spend in the issue's
-// total. A retry refuses the new agent, since it would continue the old native
-// session; a fresh start gives the new agent its own session and worktree.
 func TestReassignmentKeepsTheFirstAgentsHistoryAndSpend(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	ctx := context.Background()
 	first := f.Assignee
 
-	// The first agent implements and spends; the review fails natively.
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
 	f.ReviewerAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
@@ -43,7 +38,6 @@ func TestReassignmentKeepsTheFirstAgentsHistoryAndSpend(t *testing.T) {
 		}
 	}
 
-	// The Director reassigns the issue to a second agent on the same harness.
 	second := first
 	second.ID, second.Name, second.Username = uuid.NewString(), "Second Dev", "dev2"
 	if err := f.DB.SaveTeamAgents(ctx, []teamapi.Profile{second}); err != nil {
@@ -81,8 +75,6 @@ func TestReassignmentKeepsTheFirstAgentsHistoryAndSpend(t *testing.T) {
 		if stage == "after restart" {
 			f.Restart(t)
 		}
-		// Each attempt's spend stays on its own agent, and the issue's total
-		// counts the abandoned attempt.
 		cost := map[string]float64{}
 		for _, run := range f.View(t).Runs {
 			for _, u := range run.Usage {
@@ -117,7 +109,6 @@ func TestReassignmentKeepsTheFirstAgentsHistoryAndSpend(t *testing.T) {
 			t.Fatalf("%s: turns by agent = %v, want %v", stage, turns, want)
 		}
 	}
-	// Both developers have history, so neither can be deleted.
 	for _, id := range []string{first.ID, second.ID} {
 		if err := f.DB.DeleteTeamAgent(ctx, id); err != store.ErrAgentReferenced {
 			t.Fatalf("delete %s: %v", id, err)

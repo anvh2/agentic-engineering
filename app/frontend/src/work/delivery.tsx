@@ -28,7 +28,7 @@ export function DeliveryStatus({status}:{status?:string}){
 export function PullRequestLink({url}:{url?:string}){
  const [error,setError]=useState("");
  let safe:URL|undefined;
- try{if(url){const parsed=new URL(url);if(parsed.protocol==="https:"&&!parsed.username&&!parsed.password)safe=parsed}}catch{/* Invalid backend URL remains unavailable. */}
+ try{if(url){const parsed=new URL(url);if(parsed.protocol==="https:"&&!parsed.username&&!parsed.password)safe=parsed}}catch{}
  return <div className="wk-delivery-pr"><small>Pull request: {safe?<button type="button" className="wk-delivery-pr-link" title={safe.href} onClick={()=>{try{BrowserOpenURL(safe!.href);setError("")}catch{setError("Unable to open browser.")}}}>Open PR <ExternalLink size={12}/></button>:url?"Invalid PR URL":"Unavailable"}</small>{error&&<small role="alert">{error}</small>}</div>;
 }
 
@@ -140,7 +140,6 @@ export function DeliveryAccept({run,note,onClose,onAccept,defaultPolicy="KEEP_IS
  const [planError,setPlanError]=useState("");
  const [reloads,setReloads]=useState(0);
  const repositories=(run.repositories??[]).filter(r=>(r.files??[]).length>0);
- // The plan depends on the policy and is read from the runtime, never assumed.
  useEffect(()=>{
   if(!loadPlan||!onDeliveryAccept){setPlan(undefined);return}
   let current=true;

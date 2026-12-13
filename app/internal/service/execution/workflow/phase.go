@@ -75,8 +75,6 @@ func canTransition(from, to workflowapi.Phase) bool {
 	return slices.Contains(phaseTransitions[from], to) || (from == workflowapi.PhasePreparing && to == from)
 }
 
-// transition is the single phase writer. Callers hold Service.mu and have
-// checked the requested action and run ownership. A violation is a code bug.
 func (e *execution) transition(phase workflowapi.Phase, detail string) {
 	if !canTransition(e.view.Phase, phase) {
 		panic(fmt.Sprintf("invalid issue phase transition %s to %s", e.view.Phase, phase))

@@ -21,8 +21,6 @@ type Option={value:string;label:string;harness?:string};
 function Property({id,label,initial,options}:{id:string;label:string;initial:string;options:Option[]}){
  const [value,setValue]=useState(initial||"__none");
  const field=useRef<HTMLInputElement>(null);
- // A hidden input's defaultValue is its value: it must follow the selection, or
- // a re-render would discard it before the create dialog reads it.
  return <div className="wk-property"><span>{label}</span><input ref={field} type="hidden" id={id} defaultValue={value==="__none"?"":value}/>
  <Select.Root value={value} onValueChange={v=>{setValue(v);if(field.current){field.current.value=v==="__none"?"":v;field.current.dispatchEvent(new Event("change",{bubbles:true}));}}}>
  <Select.Trigger className="wk-select" aria-label={label}>{(id==="issue-assignee"||id==="issue-reviewer")&&<Avatar name={options.find(o=>o.value===value)?.label||"Unavailable"} harness={options.find(o=>o.value===value)?.harness}/>}{id==="issue-priority"&&<Priority value={value}/>}{id==="issue-status"&&(value==="DONE"?<CircleCheck size={15}/>:value==="IN_PROGRESS"||value==="IN_REVIEW"?<CircleDot size={15}/>:<Circle size={15}/>)}<Select.Value/><Select.Icon><ChevronDown size={13}/></Select.Icon></Select.Trigger>

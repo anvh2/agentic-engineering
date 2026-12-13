@@ -18,9 +18,6 @@ type ModelOption = configurationapi.ModelOption
 
 const claudeInitializeRequest = "models"
 
-// ListModels returns the models the harness's own CLI offers the signed-in
-// account, the same list its /model command shows. It starts no inference turn.
-// Default comes first and lets the CLI choose.
 func ListModels(ctx context.Context, harness, override string) ([]ModelOption, error) {
 	if options, ok := mockModels(harness); ok {
 		return options, nil
@@ -53,8 +50,6 @@ func ListModels(ctx context.Context, harness, override string) ([]ModelOption, e
 	return append(options, listed...), nil
 }
 
-// claudeModels asks Claude Code to initialize a stream session and reads the
-// model list from its reply. Sending no prompt means no inference.
 func claudeModels(parent context.Context, binaryPath string) ([]ModelOption, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -99,12 +94,9 @@ func claudeModels(parent context.Context, binaryPath string) ([]ModelOption, err
 				replyErr = errors.New("Claude model list request failed")
 			}
 			for _, m := range event.Response.Response.Models {
-				// "default" is the CLI's own choice, already offered as Default.
 				if m.Value == "" || strings.EqualFold(m.Value, "default") {
 					continue
 				}
-				// The CLI lists aliases such as sonnet; the version behind one is
-				// only known once a run starts, so no version is guessed here.
 				label := m.DisplayName
 				if label == "" || label == m.Value {
 					label = capitalize(m.Value)
@@ -127,7 +119,6 @@ func claudeModels(parent context.Context, binaryPath string) ([]ModelOption, err
 	return listed, nil
 }
 
-// codexModels lists the visible models of the account's Codex catalog.
 func codexModels(ctx context.Context, binaryPath string) ([]ModelOption, error) {
 	account, err := readCodexAccount(ctx, binaryPath)
 	if err != nil {
@@ -147,8 +138,6 @@ func codexModels(ctx context.Context, binaryPath string) ([]ModelOption, error) 
 	return listed, nil
 }
 
-// capitalize writes an alias such as "sonnet" the way the CLI's own display
-// names are written, without changing what it says.
 func capitalize(value string) string {
 	if value == "" {
 		return value

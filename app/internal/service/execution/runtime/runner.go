@@ -1,5 +1,3 @@
-// Package collaboration connects the durable core, native adapter configuration
-// and native agent adapters. It owns every subprocess and evidence file.
 package runtime
 
 import (
@@ -28,7 +26,6 @@ const (
 	finishDeadline = 10 * time.Second
 )
 
-// TurnStore is the collaboration policy used by the native runner.
 type TurnStore interface {
 	GetParticipantDetail(context.Context, string) (runtimeapi.ParticipantDetail, error)
 	BeginTurn(context.Context, string, runtimeapi.Trigger, string, string, agent.Binary, ...runtimemodel.RunBinding) (runtimeapi.TurnLease, error)
@@ -41,18 +38,12 @@ type Adapter interface {
 	Run(context.Context, agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error)
 }
 
-// TelemetryTargets are the process-local export targets for one turn. A nil
-// member means that provider gets no telemetry configuration.
 type TelemetryTargets struct {
 	Claude *agent.ClaudeTelemetry
 }
 
 type Config struct {
-	// Telemetry returns the targets for the next turn. It is optional and is
-	// called per turn so a receiver that stopped is simply not offered.
-	Telemetry func() TelemetryTargets
-	// OnTelemetryDegraded is told when a turn ran without, or could not clean
-	// up, its optional telemetry. It must not block.
+	Telemetry           func() TelemetryTargets
 	OnTelemetryDegraded func(kind agent.Kind, reason string)
 	Service             TurnStore
 	MCPURL              string
@@ -83,8 +74,6 @@ type Runner struct {
 	onTelemetryDegraded func(agent.Kind, string)
 }
 
-// Start initializes the independent runner.
-// Transport and database ownership stay with the composition root.
 func Start(ctx context.Context, cfg Config) (*Runner, error) {
 	if !filepath.IsAbs(cfg.EvidenceDir) || cfg.Service == nil || cfg.MCPURL == "" {
 		return nil, errors.New("collaboration service, MCP address and absolute evidence directory are required")
@@ -118,7 +107,6 @@ func (r *Runner) OnMessage(observe func(objectiveID string)) {
 	r.observe = observe
 }
 
-// NotifyMessage is called after the message transaction commits.
 func (r *Runner) NotifyMessage(objectiveID string) {
 	r.mu.Lock()
 	observe := r.observe
@@ -128,7 +116,6 @@ func (r *Runner) NotifyMessage(objectiveID string) {
 	}
 }
 
-// Close stops intake, cancels turns, and waits for them to revoke their leases.
 func (r *Runner) Close() {
 	r.mu.Lock()
 	r.closing = true
@@ -201,17 +188,14 @@ func (r *Runner) RunTurn(ctx context.Context, req runtimeapi.TurnRequest) (runti
 	}
 	model := nativeModel(p.Model)
 	if req.Binding.ExecutionUID != "" {
-		// An execution resolves the model for every turn, so a retry can move
-		// to an available model and keep its worktree and session.
 		model = req.Binding.Model
 	}
 	spec := agent.TurnSpec{
-		LeaseFiles:   files,
-		Binary:       binary,
-		Workdir:      lease.Workdir,
-		Prompt:       req.Prompt,
-		Instructions: lease.Instructions,
-		// Re-applied only by a harness that does not keep it in its session.
+		LeaseFiles:          files,
+		Binary:              binary,
+		Workdir:             lease.Workdir,
+		Prompt:              req.Prompt,
+		Instructions:        lease.Instructions,
 		SessionInstructions: lease.SessionInstructions,
 		Model:               model,
 		Effort:              req.Effort,
@@ -249,8 +233,6 @@ func (r *Runner) RunTurn(ctx context.Context, req runtimeapi.TurnRequest) (runti
 		}
 	}
 	if !lease.NewSession && spec.NativeSessionID == "" {
-		// A crash before the first native ID cannot safely resume that
-		// process. The core records failure; a replacement session is needed.
 		err = errors.New("native session identity unavailable; cannot resume")
 	}
 	var (
@@ -280,17 +262,11 @@ func (r *Runner) RunTurn(ctx context.Context, req runtimeapi.TurnRequest) (runti
 		Result:   result,
 		Resumed:  !lease.NewSession,
 		StartErr: err,
-		// Only runtime evidence that the turn never reached a native process
-		// (not dispatched, process not started) keeps
-		// the native session resumable. Zero events is not such evidence: a
-		// process can start, act and die before writing anything.
 		HarnessNotStarted: err != nil && !lease.NewSession && lease.NativeSessionID != "" &&
 			(!dispatched || errors.Is(err, agent.ErrNotStarted)),
 		LogPath:   logPath,
 		LogSHA256: logDigest,
 	}
-	// Finishing must revoke the credential even if the invoking UI operation
-	// was cancelled. A bounded shutdown context is intentionally detached.
 	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), finishDeadline)
 	defer finishCancel()
 	if req.BeforeFinish != nil {
@@ -299,8 +275,6 @@ func (r *Runner) RunTurn(ctx context.Context, req runtimeapi.TurnRequest) (runti
 			err = outcome.StartErr
 		}
 	}
-	// Terminal persistence and credential revocation get a fresh deadline
-	// even when a failed event flush used its entire allowance.
 	terminalCtx, cancelTerminal := context.WithTimeout(context.WithoutCancel(ctx), finishDeadline)
 	defer cancelTerminal()
 	if finishErr := r.service.FinishTurn(terminalCtx, lease.TurnID, outcome); finishErr != nil {
@@ -361,23 +335,15 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 	lastNativeID := ""
 	identityChanged := false
 	emit := func(ev agent.Event) {
-		// Adapters redact their own lines; redact again so the guarantee does
-		// not depend on which adapter ran.
 		ev = agent.RedactEvent(ev, spec.Token)
 		if writeErr != nil {
 			return
 		}
 		if ev.NativeID != "" && ev.NativeID != lastNativeID {
-			// Persist native session identity before subsequent provider work.
-			// In particular Codex may emit thread.started then crash, and the
-			// next process must never create a duplicate session by guessing.
-			// A stop must not lose the identity needed to resume the session.
 			recordCtx, cancelRecord := context.WithTimeout(context.WithoutCancel(ctx), finishDeadline)
 			err := r.service.RecordNativeSessionID(recordCtx, turnID, ev.NativeID)
 			cancelRecord()
 			if errors.Is(err, erp.Conflict) {
-				// The harness answered from another session. FinishTurn fails the
-				// turn and retires the session; keep collecting its evidence.
 				identityChanged = true
 			} else if err != nil {
 				writeErr = fmt.Errorf("record native session identity: %w", err)
@@ -402,7 +368,6 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 	result.NativeError = agent.Redact(result.NativeError, spec.Token)
 	result.FinalText = agent.Redact(result.FinalText, spec.Token)
 	if identityChanged {
-		// Work reported from another session is never a successful turn.
 		if result.NativeSessionID == "" {
 			result.NativeSessionID = lastNativeID
 		}
@@ -417,7 +382,6 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 	return result, path, hex.EncodeToString(digest.Sum(nil)), runErr
 }
 
-// nativeModel maps the Team UI's "Default" to the harness default model.
 func nativeModel(model string) string {
 	if model == "Default" {
 		return ""

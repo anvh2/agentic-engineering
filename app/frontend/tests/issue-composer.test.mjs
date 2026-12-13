@@ -1,5 +1,3 @@
-// New issue form: the first character typed into an untouched draft is kept.
-// Run from app/frontend: node tests/issue-composer.test.mjs
 import assert from "node:assert/strict";
 import {mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -11,7 +9,6 @@ import {JSDOM} from "jsdom";
 const root=join(dirname(fileURLToPath(import.meta.url)),"..");
 const dir=await mkdtemp(join(tmpdir(),"issue-composer-"));
 const {window}=new JSDOM("<!doctype html><body></body>",{pretendToBeVisual:true});
-// React reads these from the global scope when it is loaded.
 for(const name of ["window","document","navigator","HTMLElement","Event"])Object.defineProperty(globalThis,name,{value:name==="window"?window:window[name],configurable:true});
 try{
  const outfile=join(dir,"issue-composer.cjs");
@@ -23,13 +20,9 @@ try{
  `},bundle:true,platform:"node",format:"cjs",jsx:"automatic",loader:{".css":"empty"},define:{"process.env.NODE_ENV":'"production"'},outfile,logLevel:"error"});
  const {createElement,createRoot,flushSync,IssueComposer}=(await import(pathToFileURL(outfile).href)).default;
 
- // Stands in for the mention box of the work board: a controlled textarea.
  const MentionArea=({id,controlledValue,textareaRef,onDraftChange})=>createElement("textarea",{id,ref:textareaRef,value:controlledValue,onChange:e=>onDraftChange(e.target.value)});
  const settle=()=>new Promise(done=>setTimeout(done,0));
 
- // Sets the field as the browser does on a keystroke. A trusted input event also
- // runs pending React work between two listeners, which a scripted event does not,
- // so the target listener flushes it there.
  const type=async(field,text)=>{
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),"value").set.call(field,text);
   field.addEventListener("input",()=>flushSync(()=>{}),{once:true});

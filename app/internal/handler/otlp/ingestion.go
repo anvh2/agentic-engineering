@@ -10,16 +10,12 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Ingestion is the typed application service the receiver feeds. Each method
-// must admit synchronously and return an error only when nothing further was
-// admitted and the sender should retry.
 type Ingestion interface {
 	IngestTraces(*traces.ExportTraceServiceRequest) error
 	IngestLogs(*logs.ExportLogsServiceRequest) error
 	IngestMetrics(*metrics.ExportMetricsServiceRequest) error
 }
 
-// SinkFor adapts a typed Ingestion to the receiver's Sink.
 func SinkFor(in Ingestion) Sink { return typedSink{in} }
 
 type typedSink struct{ in Ingestion }

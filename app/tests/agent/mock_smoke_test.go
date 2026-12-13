@@ -11,8 +11,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 )
 
-// ─── Mock adapter contract ───────────────────────────────────────────────────
-
 func TestMockAdapterKind(t *testing.T) {
 	if agentmock.NewClaude().Kind() != agent.Claude {
 		t.Fatal("Claude mock reports wrong kind")
@@ -50,8 +48,6 @@ func TestMockAdapterDefaultSuccessfulTurn(t *testing.T) {
 	}
 }
 
-// ─── Queue: success responses ────────────────────────────────────────────────
-
 func TestMockAdapterQueueSuccessFIFO(t *testing.T) {
 	mk := agentmock.NewCodex()
 	mk.QueueSuccess(3, "sess-abc", "done")
@@ -67,14 +63,11 @@ func TestMockAdapterQueueSuccessFIFO(t *testing.T) {
 	if mk.Calls() != 3 {
 		t.Fatalf("calls: want 3, got %d", mk.Calls())
 	}
-	// 4th call: queue exhausted → default fallback
 	result, err := mk.Run(context.Background(), baseSpec(agent.Codex), nil)
 	if err != nil || result.NativeSessionID == "" {
 		t.Fatal("fallback after exhausted queue should succeed")
 	}
 }
-
-// ─── Queue: error responses ──────────────────────────────────────────────────
 
 func TestMockAdapterQueueError(t *testing.T) {
 	mk := agentmock.NewClaude()
@@ -125,8 +118,6 @@ func TestMockAdapterQueueToolFailures(t *testing.T) {
 	}
 }
 
-// ─── TurnSpec propagation ────────────────────────────────────────────────────
-
 func TestMockAdapterRecordsSpec(t *testing.T) {
 	mk := agentmock.NewClaude()
 	spec := baseSpec(agent.Claude)
@@ -166,12 +157,10 @@ func TestMockAdapterNewSessionIDPropagated(t *testing.T) {
 	}
 }
 
-// ─── Context cancellation ────────────────────────────────────────────────────
-
 func TestMockAdapterCancelledContextReturnsInterrupted(t *testing.T) {
 	mk := agentmock.NewClaude()
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // already cancelled
+	cancel()
 	result, err := mk.Run(ctx, baseSpec(agent.Claude), nil)
 	if err != nil {
 		t.Fatalf("cancelled context must not return error: %v", err)
@@ -180,8 +169,6 @@ func TestMockAdapterCancelledContextReturnsInterrupted(t *testing.T) {
 		t.Fatal("cancelled context must set Interrupted=true")
 	}
 }
-
-// ─── Event routing ───────────────────────────────────────────────────────────
 
 func TestMockAdapterEventsAreEmitted(t *testing.T) {
 	mk := agentmock.NewCodex()
@@ -228,13 +215,10 @@ func TestMockAdapterFailedMCPEventsAreRouted(t *testing.T) {
 	}
 }
 
-// ─── Reset ───────────────────────────────────────────────────────────────────
-
 func TestMockAdapterReset(t *testing.T) {
 	mk := agentmock.NewClaude()
 	mk.QueueError(errors.New("boom"))
 	mk.Reset()
-	// After Reset, queue is gone → default fallback
 	result, err := mk.Run(context.Background(), baseSpec(agent.Claude), nil)
 	if err != nil {
 		t.Fatalf("after Reset, default turn must succeed: %v", err)
@@ -246,8 +230,6 @@ func TestMockAdapterReset(t *testing.T) {
 		t.Fatalf("Calls after Reset: want 1, got %d", mk.Calls())
 	}
 }
-
-// ─── Concurrent safety ───────────────────────────────────────────────────────
 
 func TestMockAdapterConcurrentRunsAreSafe(t *testing.T) {
 	mk := agentmock.NewCodex()
@@ -270,8 +252,6 @@ func TestMockAdapterConcurrentRunsAreSafe(t *testing.T) {
 	}
 }
 
-// ─── Smoke: Claude stream events via Observer ─────────────────────────────────
-
 func TestClaudeMockObserverRoundTrip(t *testing.T) {
 	mk := agentmock.NewClaude()
 	mk.Queue(agentmock.Response{
@@ -292,15 +272,12 @@ func TestClaudeMockObserverRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// CollaborationMCPEvents use item.completed with mcp_tool_call → ObservedCollaboration
 	for _, o := range observations {
 		if o.Kind != agent.ObservedCollaboration {
 			t.Fatalf("expected ObservedCollaboration, got %v", o.Kind)
 		}
 	}
 }
-
-// ─── Smoke: Codex stream events via Observer ──────────────────────────────────
 
 func TestCodexMockObserverRoundTrip(t *testing.T) {
 	mk := agentmock.NewCodex()
@@ -332,14 +309,11 @@ func TestCodexMockObserverRoundTrip(t *testing.T) {
 	}
 }
 
-// ─── Smoke: sequential sessions (new → resume) ───────────────────────────────
-
 func TestMockAdapterNewSessionThenResume(t *testing.T) {
 	for _, mk := range []*agentmock.Adapter{agentmock.NewClaude(), agentmock.NewCodex()} {
 		t.Run(string(mk.Kind()), func(t *testing.T) {
 			const sessID = "00000000-0000-4000-8000-00000000cafe"
 
-			// Turn 1: new session
 			mk.Queue(agentmock.Response{
 				Result: agent.TurnResult{NativeSessionID: sessID, FinalText: "started"},
 			})
@@ -355,7 +329,6 @@ func TestMockAdapterNewSessionThenResume(t *testing.T) {
 				t.Fatalf("spec.NewSessionID not propagated: %q", got1.NewSessionID)
 			}
 
-			// Turn 2: resume
 			mk.Queue(agentmock.Response{
 				Result: agent.TurnResult{NativeSessionID: sessID, FinalText: "continued"},
 			})
@@ -376,13 +349,11 @@ func TestMockAdapterNewSessionThenResume(t *testing.T) {
 	}
 }
 
-// ─── Smoke: timeout-aware context ────────────────────────────────────────────
-
 func TestMockAdapterRespectsContextDeadline(t *testing.T) {
 	mk := agentmock.NewCodex()
 	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Millisecond)
 	defer cancel()
-	time.Sleep(5 * time.Millisecond) // ensure deadline has passed
+	time.Sleep(5 * time.Millisecond)
 	result, err := mk.Run(ctx, baseSpec(agent.Codex), nil)
 	if err != nil {
 		t.Fatalf("deadline must not return error: %v", err)
@@ -391,8 +362,6 @@ func TestMockAdapterRespectsContextDeadline(t *testing.T) {
 		t.Fatal("deadline context must set Interrupted=true")
 	}
 }
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
 
 func baseSpec(kind agent.Kind) agent.TurnSpec {
 	return agent.TurnSpec{

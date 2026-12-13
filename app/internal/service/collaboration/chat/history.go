@@ -20,29 +20,21 @@ const (
 	directorAuthor  = "You"
 )
 
-// History stores conversations. It is the only record of them.
 type History interface {
 	ChatConversation(context.Context, chatapi.Key) (chatapi.Conversation, error)
-	// ChatRecollection is ChatConversation without tool output and with each
-	// text cut to a number of characters.
 	ChatRecollection(ctx context.Context, key chatapi.Key, bodyLimit int) (chatapi.Conversation, error)
 	AppendChatMessages(context.Context, chatapi.Key, ...chatapi.Message) error
 	SaveChatSession(context.Context, chatapi.Key, json.RawMessage) error
 	SaveChatRepository(context.Context, chatapi.Key, string) error
-	// ChatUsage totals the stored usage of Director Chat replies.
 	ChatUsage(context.Context) (chatapi.UsageSummary, error)
 }
 
-// UseHistory installs the store once it is open. Prompts are refused before.
 func (h *Service) UseHistory(history History) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.history = history
 }
 
-// UsePreferences installs the role preference store Working turns read, so
-// an agent's Chat launches with the same explicit skill exclusions. Without
-// one every native default is inherited.
 func (h *Service) UsePreferences(read chatapi.RolePreferences) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -61,7 +53,6 @@ func (h *Service) store(key chatapi.Key) (History, error) {
 	return h.history, nil
 }
 
-// Conversation returns one stored conversation.
 func (h *Service) Conversation(ctx context.Context, key chatapi.Key) (chatapi.Conversation, error) {
 	history, err := h.store(key)
 	if err != nil {
@@ -75,7 +66,6 @@ func (h *Service) Conversation(ctx context.Context, key chatapi.Key) (chatapi.Co
 	return conversation, nil
 }
 
-// Note stores an exchange the application answered itself, such as /help.
 func (h *Service) Note(ctx context.Context, key chatapi.Key, prompt, reply string) error {
 	history, err := h.store(key)
 	if err != nil {
@@ -101,7 +91,6 @@ func (h *Service) Note(ctx context.Context, key chatapi.Key, prompt, reply strin
 	return nil
 }
 
-// ChooseRepository stores the working directory of a conversation.
 func (h *Service) ChooseRepository(ctx context.Context, key chatapi.Key, directory string) error {
 	history, err := h.store(key)
 	if err != nil {
@@ -117,10 +106,6 @@ func (h *Service) ChooseRepository(ctx context.Context, key chatapi.Key, directo
 	return nil
 }
 
-// recorded runs one native prompt between its two history writes: the
-// Director's message before anything starts, and the reply however the run
-// ends, including a stop or a failure. An agent's run receives the conversation
-// as stored before this prompt; a console prompt is independent and gets none.
 func (h *Service) recorded(ctx context.Context, key chatapi.Key, author, prompt string, events chatapi.Events,
 	run func(chatapi.Events, chatapi.Conversation) runResult) chatapi.Result {
 	history, err := h.store(key)
@@ -128,14 +113,12 @@ func (h *Service) recorded(ctx context.Context, key chatapi.Key, author, prompt 
 		return chatapi.Result{Error: "Chat history is unavailable"}
 	}
 	write := func(work func(context.Context) error) error {
-		// A stopped run still has to be saved.
 		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), historyTimeout)
 		defer cancel()
 		return work(writeCtx)
 	}
 	var earlier chatapi.Conversation
 	if key.AgentID != "" {
-		// A failed read only costs the agent its memory, so the prompt still runs.
 		if earlier, err = history.ChatRecollection(ctx, key, maxRecapMessageBytes+1); err != nil {
 			h.log.Error(err, "read chat history for recap")
 		}
@@ -176,7 +159,6 @@ func (h *Service) recorded(ctx context.Context, key chatapi.Key, author, prompt 
 		if result.SessionID == "" {
 			return nil
 		}
-		// A resumed session that fails on its own is not resumed again.
 		if result.SessionResumed && result.Error != "" && ctx.Err() == nil && !stopped {
 			return history.SaveChatSession(ctx, key, json.RawMessage("{}"))
 		}
@@ -214,11 +196,10 @@ func bounded(text string) string {
 	return strings.ToValidUTF8(text[:maxStoredBytes], "") + "…"
 }
 
-// transcript assembles the reply blocks from the same events the view renders.
 type transcript struct {
 	blocks []model.Block
 	size   int
-	text   strings.Builder // consecutive deltas in the trailing text block
+	text   strings.Builder
 }
 
 func (t *transcript) add(kind, body string) {
@@ -265,7 +246,6 @@ func (t *transcript) append(block model.Block) {
 	}
 }
 
-// Usage totals the usage of Director Chat replies, apart from issue spend.
 func (h *Service) Usage(ctx context.Context) (chatapi.UsageSummary, error) {
 	h.mu.Lock()
 	history := h.history
@@ -281,8 +261,6 @@ func (h *Service) Usage(ctx context.Context) (chatapi.UsageSummary, error) {
 	return summary, nil
 }
 
-// replyUsage is what the harness reported for a reply, nil when it reported
-// nothing. A count the harness did not send stays nil: it is never zero.
 func replyUsage(result runResult) *chatapi.Usage {
 	if result.harness != "CLAUDE" && result.harness != "CODEX" {
 		return nil

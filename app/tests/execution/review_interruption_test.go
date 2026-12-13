@@ -13,11 +13,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// Checklist "Stop during review" and "restart recovery while Reviewing": the
-// submitted change survives a halted review, and Retry reviews that change
-// instead of losing it. Quitting the application stops a running execution
-// the same way the Director's Stop does; a crash is covered by the recovery
-// tests.
 func TestStopOrRestartDuringReviewKeepsTheChangeForRetry(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -49,8 +44,6 @@ func TestStopOrRestartDuringReviewKeepsTheChangeForRetry(t *testing.T) {
 				t.Fatalf("the submitted change was lost: %q %v", got, err)
 			}
 
-			// Retry goes back to the review of the submitted change; the
-			// assignee is not asked to implement it again.
 			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 			f.Start(t)
 			view := f.Wait(t, workflowapi.PhaseInReview)

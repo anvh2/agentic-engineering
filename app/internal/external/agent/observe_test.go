@@ -69,8 +69,6 @@ func TestClaudeObservationsSeparateRefusalsFromResults(t *testing.T) {
 	}
 }
 
-// Claude reports no exit code when a command succeeds, Codex reports zero. Both
-// must count as success, and nothing else may.
 func TestObservedCommandSuccess(t *testing.T) {
 	cases := []struct {
 		name string
@@ -136,8 +134,6 @@ func TestObservedCommandSuccess(t *testing.T) {
 
 const aep12Thread = "01a25b50-7fdf-7d41-a0bc-61b4679deb67"
 
-// codexHomeWithRollout installs the sanitized AEP-12 rollout as the record of
-// aep12Thread under a throwaway Codex home.
 func codexHomeWithRollout(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -152,8 +148,6 @@ func codexHomeWithRollout(t *testing.T) string {
 	return home
 }
 
-// The exact AEP-12 stream: the batched call surfaced as one command_execution
-// carrying only the first command.
 func aep12Stream(t *testing.T, home string) (*codexStream, []Event) {
 	t.Helper()
 	var events []Event
@@ -280,7 +274,6 @@ func TestReconciledEventNeverCarriesTheTurnToken(t *testing.T) {
 	}
 }
 
-// A Codex exec stream names no model or effort; the rollout's turn_context does.
 func TestCodexStreamReportsTheModelAndEffortFromTheRollout(t *testing.T) {
 	home := codexHomeWithRollout(t)
 	path, _ := FindCodexRollout([]string{home}, aep12Thread)
@@ -318,7 +311,7 @@ func TestCodexStreamReportsTheModelAndEffortFromTheRollout(t *testing.T) {
 }
 
 func TestCodexStreamNeverInventsAModelWhenTheRolloutNamesNone(t *testing.T) {
-	s, _ := aep12Stream(t, codexHomeWithRollout(t)) // the fixture holds no turn_context
+	s, _ := aep12Stream(t, codexHomeWithRollout(t))
 	result, err := s.finish(0, false, nil)
 	if err != nil {
 		t.Fatal(err)

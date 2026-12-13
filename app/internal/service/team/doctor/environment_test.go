@@ -9,8 +9,6 @@ import (
 	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
 )
 
-// fakeGit puts a git executable that records each run first on PATH and
-// returns the file it writes to.
 func fakeGit(t *testing.T) string {
 	t.Helper()
 	bin := t.TempDir()

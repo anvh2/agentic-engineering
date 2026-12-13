@@ -10,8 +10,6 @@ import (
 	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 )
 
-// UnreadMessages reads what read_messages without a cursor would, bounded,
-// and leaves the cursor alone; MarkFetched advances it monotonically.
 func TestUnreadMessagesAreBoundedAndOnlyMarkedFetchedExplicitly(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -47,7 +45,7 @@ func TestUnreadMessagesAreBoundedAndOnlyMarkedFetchedExplicitly(t *testing.T) {
 		t.Fatalf("reading moved the cursor: %v", bodies(again))
 	}
 
-	bounded := read(250) // two bodies of ~97 bytes fit, the third does not
+	bounded := read(250)
 	if !slices.Equal(bodies(bounded), seqs[:2]) || !bounded.HasMore || bounded.NextAfter != seqs[1] {
 		t.Fatalf("bounded = %v has_more=%v next=%d", bodies(bounded), bounded.HasMore, bounded.NextAfter)
 	}
@@ -58,7 +56,7 @@ func TestUnreadMessagesAreBoundedAndOnlyMarkedFetchedExplicitly(t *testing.T) {
 	if rest := read(0); !slices.Equal(bodies(rest), seqs[2:]) {
 		t.Fatalf("after mark = %v", bodies(rest))
 	}
-	for _, seq := range []int64{0, seqs[0]} { // zero is a no-op; the cursor never moves back
+	for _, seq := range []int64{0, seqs[0]} {
 		if err := f.svc.MarkFetched(ctx, f.codex, seq); err != nil {
 			t.Fatal(err)
 		}
@@ -67,7 +65,6 @@ func TestUnreadMessagesAreBoundedAndOnlyMarkedFetchedExplicitly(t *testing.T) {
 		t.Fatalf("cursor moved back: %v", bodies(rest))
 	}
 
-	// The reviewer's inbox is its own: none of the assignee's messages.
 	if page, err := f.svc.UnreadMessages(ctx, f.claude, 0); err != nil || len(page.Messages) != 0 {
 		t.Fatalf("reviewer unread = %+v %v", page, err)
 	}

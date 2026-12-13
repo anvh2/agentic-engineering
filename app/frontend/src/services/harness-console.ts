@@ -11,7 +11,6 @@ const fresh=():ConsoleState=>({...freshConversation(),dir:"",prompt:"",output:""
 export const consoles:Record<Agent,ConsoleState>={CLAUDE:fresh(),CODEX:fresh()};
 export async function browseRepository(){return await bridge()?.BrowseRepository()||""}
 export async function currentRepository(){return await bridge()?.CurrentRepository()||""}
-/** Loads a console's stored history once. */
 export async function loadConsole(name:Agent,update:()=>void){
  const c=consoles[name];if(c.loaded||c.loading||c.running)return;
  c.loading=true;
@@ -19,7 +18,6 @@ export async function loadConsole(name:Agent,update:()=>void){
  catch(error){c.error="Could not load the console history. "+String(error)}
  finally{c.loaded=true;c.loading=false;update()}
 }
-/** Runs a console prompt, or an agent chat prompt when a context is given. */
 export async function runPrompt(name:Agent,override?:string,context?:{request:ContextRequest;model:string;author:string;projectId:string}){
  const c=consoles[name];if(c.running||!(override??c.prompt).trim())return;
  const prompt=override??c.prompt;if(override===undefined){c.prompt="";c.messages.push({author:"You",body:prompt});}c.running=true;c.error="";c.output="";c.blocks=[];c.activity="Connecting to agent…";c.acpContext=undefined;

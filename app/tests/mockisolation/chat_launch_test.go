@@ -52,7 +52,6 @@ func launchKnowledgePack(t *testing.T) string {
 	return root
 }
 
-// recordingPool stands in for the ACP pool and keeps the last prompt.
 type recordingPool struct{ got acpclient.Prompt }
 
 func (p *recordingPool) Run(_ context.Context, req acpclient.Prompt, _ func(acpclient.Update), _ func(acpclient.Start)) (acpclient.Result, error) {
@@ -62,9 +61,6 @@ func (p *recordingPool) Run(_ context.Context, req acpclient.Prompt, _ func(acpc
 
 func (*recordingPool) Close() error { return nil }
 
-// Direct Chat launches an agent with exactly the skill exclusions a Working
-// turn of its role gets, and a changed configuration starts a new native
-// session instead of resuming one created with other skills.
 func TestChatLaunchMatchesWorkingForTheRole(t *testing.T) {
 	pack := launchKnowledgePack(t)
 	preferences := map[string][]string{}

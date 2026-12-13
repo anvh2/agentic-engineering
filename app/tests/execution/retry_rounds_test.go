@@ -9,9 +9,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// A retry after exhausted review rounds must get a full set of rounds again.
-// Before the fix the counter survived the retry, so the first rejection of the
-// new attempt failed the execution immediately (audit finding F-01).
 func TestRetryAfterExhaustedReviewRoundsGetsFreshRounds(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	for _, content := range []string{"one\n", "two\n", "three\n"} {
@@ -24,7 +21,6 @@ func TestRetryAfterExhaustedReviewRoundsGetsFreshRounds(t *testing.T) {
 		t.Fatalf("rounds before retry = %d", exhausted.ReviewRounds)
 	}
 
-	// Attempt 2: one rejection must still leave room for a revision and approval.
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[]`, nil))
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.AssigneeAdapter().Queue(f.Implement(change))

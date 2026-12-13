@@ -1,6 +1,3 @@
-// Package tracing records execution telemetry without ever blocking, or
-// failing, the execution it observes. SQLite stays authoritative for lifecycle
-// and budgets; this package feeds the analytical store only.
 package tracing
 
 import (
@@ -17,20 +14,18 @@ import (
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
-// Sink persists one atomic batch. The DuckDB store implements it.
 type Sink interface {
 	Ingest(ctx context.Context, batch observability.Batch) error
 }
 
-// Config bounds the pipeline. Zero values select the defaults.
 type Config struct {
-	QueueSize     int           // submissions held before new ones are dropped
-	BatchRows     int           // approximate rows merged into one transaction
-	FlushInterval time.Duration // longest a submission waits for companions
-	WriteTimeout  time.Duration // one persistence attempt
-	Retries       int           // additional attempts per fragment after a failure
+	QueueSize     int
+	BatchRows     int
+	FlushInterval time.Duration
+	WriteTimeout  time.Duration
+	Retries       int
 	RetryBackoff  time.Duration
-	Log           logr.Logger // reports lost fragments; the zero value discards
+	Log           logr.Logger
 }
 
 func (c Config) withDefaults() Config {
@@ -57,36 +52,23 @@ func (c Config) withDefaults() Config {
 	return c
 }
 
-// Stats makes loss observable. The pipeline is bounded and best effort: when
-// the queue is full or persistence keeps failing, telemetry is counted as
-// dropped or failed, never retried without limit and never lossless.
 type Stats struct {
-	Submitted uint64 // accepted into the queue
-	Persisted uint64 // fragments committed
-	Dropped   uint64 // rejected: queue full or recorder closed
-	Failed    uint64 // fragments abandoned after bounded retries
-	Abandoned uint64 // accepted but never written because shutdown cancelled the writer
-	Retried   uint64
-	// ConflictingReplays counts provider records whose UID was already stored
-	// with different content. Identical replays are deduplicated silently and
-	// are not counted. A conflict is an anomaly, not proven redelivery: the
-	// first stored row is kept, nothing is counted twice, the record is not
-	// retried, and LastError names it.
+	Submitted          uint64
+	Persisted          uint64
+	Dropped            uint64
+	Failed             uint64
+	Abandoned          uint64
+	Retried            uint64
 	ConflictingReplays uint64
-	Pending            uint64 // accepted and neither persisted, failed nor abandoned yet
+	Pending            uint64
 	Queued             int
 	LastError          string
 }
 
-// ErrIncomplete reports that telemetry was lost, not merely delayed. It is
-// matched with errors.Is and carries the counts in an *IncompleteError.
 var ErrIncomplete = errors.New("telemetry persistence incomplete")
 
-// ErrWriterRunning reports that Close gave up waiting: the writer is still
-// inside a sink call that ignored cancellation. The sink must stay open.
 var ErrWriterRunning = errors.New("telemetry writer still running")
 
-// IncompleteError says how much was lost in the window a Flush covered.
 type IncompleteError struct{ Failed, Abandoned, Dropped uint64 }
 
 func (e *IncompleteError) Error() string {
@@ -95,23 +77,17 @@ func (e *IncompleteError) Error() string {
 
 func (e *IncompleteError) Is(target error) bool { return target == ErrIncomplete }
 
-// TraceHealth is what the recorder knows about one trace's persistence. It is
-// process-local; losses are also written to the trace as a "telemetry.loss"
-// event as soon as a later fragment of the trace persists.
 type TraceHealth struct {
 	Dropped, Failed, Abandoned uint64
 	Pending                    uint64
 }
 
-// Complete reports whether nothing known about the trace was lost or is waiting.
 func (h TraceHealth) Complete() bool {
 	return h.Dropped == 0 && h.Failed == 0 && h.Abandoned == 0 && h.Pending == 0
 }
 
-// maxTrackedTraces bounds loss tracking. Past it a trace's health is unknown.
 const maxTrackedTraces = 8192
 
-// LossEventName is the event written to a trace once a loss can be persisted.
 const LossEventName = "telemetry.loss"
 
 type item struct {
@@ -119,7 +95,6 @@ type item struct {
 	barrier chan struct{}
 }
 
-// Recorder owns one writer goroutine and one bounded queue.
 type Recorder struct {
 	sink Sink
 	cfg  Config
@@ -129,9 +104,6 @@ type Recorder struct {
 	queue  chan item
 	done   chan struct{}
 
-	// runCtx bounds every persistence attempt and backoff. Close cancels it
-	// when its own deadline expires, so the writer terminates instead of
-	// writing after the owner closed the store.
 	runCtx context.Context
 	cancel context.CancelFunc
 
@@ -140,22 +112,22 @@ type Recorder struct {
 	lastError                                                              string
 
 	flushMu  sync.Mutex
-	reported lossCounters // loss already returned by a Flush
+	reported lossCounters
 
 	attemptsMu sync.Mutex
-	attempts   map[string]*Attempt // W3C trace ID -> attempt, bounded
+	attempts   map[string]*Attempt
 	attemptLRU []string
-	sessions   map[string]sessionBinding // native session ID -> turn span, bounded
+	sessions   map[string]sessionBinding
 	sessionLRU []string
 
 	healthMu  sync.Mutex
 	health    map[string]*traceLoss
-	untracked bool // loss tracking overflowed: unknown traces are not "complete"
+	untracked bool
 }
 
 type traceLoss struct {
 	dropped, failed, abandoned, pending uint64
-	reported                            [3]uint64 // counts already written as a loss event
+	reported                            [3]uint64
 }
 
 func New(sink Sink, cfg Config) (*Recorder, error) {
@@ -178,7 +150,6 @@ func New(sink Sink, cfg Config) (*Recorder, error) {
 	return r, nil
 }
 
-// Submit never blocks. It reports false when the fragment was dropped.
 func (r *Recorder) Submit(batch observability.Batch) bool {
 	if r == nil {
 		return false
@@ -190,8 +161,6 @@ func (r *Recorder) Submit(batch observability.Batch) bool {
 		r.markLoss(batch.Trace.UID, lossDropped)
 		return false
 	}
-	// Count before the send so the writer can never settle a fragment the
-	// pending figure has not seen.
 	r.markPending(batch.Trace.UID, 1)
 	select {
 	case r.queue <- item{batch: batch}:
@@ -205,11 +174,6 @@ func (r *Recorder) Submit(batch observability.Batch) bool {
 	}
 }
 
-// Flush waits until every fragment submitted before it was settled. It returns
-// nil only when no loss has occurred that an earlier Flush did not already
-// report: a fragment that failed, was abandoned or was dropped yields an
-// *IncompleteError once, so a nil result is evidence of persistence and not
-// merely of a drained queue. Per-trace state stays available through Health.
 func (r *Recorder) Flush(ctx context.Context) error {
 	if r == nil {
 		return nil
@@ -237,7 +201,6 @@ func (r *Recorder) Flush(ctx context.Context) error {
 
 type lossCounters struct{ failed, abandoned, dropped uint64 }
 
-// reportLoss returns the loss no earlier Flush has reported, then marks it reported.
 func (r *Recorder) reportLoss() error {
 	r.flushMu.Lock()
 	defer r.flushMu.Unlock()
@@ -254,12 +217,6 @@ func (r *Recorder) reportLoss() error {
 	return err
 }
 
-// Close stops accepting fragments, drains the queue and waits for the writer.
-// When ctx expires first it cancels the writer, counts what it never wrote as
-// abandoned and waits once more, bounded by writerGrace. The writer's contract:
-// after Close returns nil it has terminated and will never touch the sink
-// again. After ErrWriterRunning it may still be inside one sink call that
-// ignored cancellation, so the caller must not close the store under it.
 func (r *Recorder) Close(ctx context.Context) error {
 	if r == nil {
 		return nil
@@ -286,14 +243,10 @@ func (r *Recorder) Close(ctx context.Context) error {
 	}
 }
 
-// writerGrace is how long Close waits for a cancelled writer to return.
 const writerGrace = 2 * time.Second
 
-// Done is closed once the writer has terminated.
 func (r *Recorder) Done() <-chan struct{} { return r.done }
 
-// Health reports what is known about one trace. Unknown traces are complete
-// unless loss tracking overflowed.
 func (r *Recorder) Health(traceUID string) (TraceHealth, bool) {
 	if r == nil {
 		return TraceHealth{}, false
@@ -357,7 +310,6 @@ func (r *Recorder) markLoss(trace string, kind lossKind) {
 	}
 }
 
-// settle records that one accepted fragment is no longer pending, with its fate.
 func (r *Recorder) settle(trace string, kind lossKind, persisted bool) {
 	r.markPending(trace, -1)
 	if persisted {
@@ -372,8 +324,6 @@ func (r *Recorder) settle(trace string, kind lossKind, persisted bool) {
 	r.markLoss(trace, kind)
 }
 
-// lossEvent returns the loss marker to persist with the trace's next fragment
-// and a commit func that records it as reported only after it persisted.
 func (r *Recorder) lossEvent(batch observability.Batch) (observability.Event, func(), bool) {
 	r.healthMu.Lock()
 	defer r.healthMu.Unlock()
@@ -433,8 +383,6 @@ func (r *Recorder) Stats() Stats {
 
 func (r *Recorder) run() {
 	defer close(r.done)
-	// The timer runs only while a submission waits, so an idle recorder never
-	// wakes up.
 	timer := time.NewTimer(r.cfg.FlushInterval)
 	timer.Stop()
 	defer timer.Stop()
@@ -476,9 +424,6 @@ func batchRows(b observability.Batch) int {
 		len(b.Delivery) + len(b.SpanOutcomes)
 }
 
-// write merges consecutive fragments of one trace, preserving order so parents
-// precede children, and falls back to per-fragment writes to isolate a bad one.
-// Every fragment is settled exactly once: persisted, failed or abandoned.
 func (r *Recorder) write(pending []observability.Batch) {
 	for _, group := range merge(pending) {
 		if r.runCtx.Err() != nil {
@@ -500,10 +445,6 @@ func (r *Recorder) write(pending []observability.Batch) {
 				break
 			}
 			if errors.Is(err, observability.ErrConflictingReplay) && providerRecord(part) {
-				// Same deterministic UID, different content. A restarted
-				// process resolving another parent looks the same as a
-				// genuinely conflicting payload, so it stays visible as an
-				// anomaly. Retrying cannot change the outcome.
 				r.markPending(part.Trace.UID, -1)
 				r.conflicting.Add(1)
 				r.remember(err)
@@ -520,9 +461,6 @@ func (r *Recorder) write(pending []observability.Batch) {
 	}
 }
 
-// providerRecord reports whether a fragment holds only provider-sourced spans
-// and events (with their outcomes), the records a harness can redeliver.
-// Runtime records never qualify: their conflicts stay failures.
 func providerRecord(b observability.Batch) bool {
 	if len(b.Spans)+len(b.Events) == 0 || len(b.Usage)+len(b.Context)+len(b.Configurations)+len(b.Budgets)+
 		len(b.Agents)+len(b.Turns)+len(b.Knowledge)+len(b.Acceptance)+len(b.Delivery) > 0 {
@@ -547,7 +485,6 @@ func (r *Recorder) abandon(parts []observability.Batch) {
 	}
 }
 
-// withRetry stops as soon as the writer is cancelled, including mid-backoff.
 func (r *Recorder) withRetry(batch observability.Batch) (err error) {
 	for attempt := 0; attempt <= r.cfg.Retries; attempt++ {
 		if attempt > 0 {
@@ -561,7 +498,7 @@ func (r *Recorder) withRetry(batch observability.Batch) (err error) {
 			}
 		}
 		if err = r.attempt(batch); err == nil || errors.Is(err, observability.ErrConflictingReplay) {
-			return err // a conflicting replay is permanent; retrying cannot change it
+			return err
 		}
 		if r.runCtx.Err() != nil {
 			return err
@@ -570,9 +507,6 @@ func (r *Recorder) withRetry(batch observability.Batch) (err error) {
 	return err
 }
 
-// attempt is one bounded persistence try. Its context derives from the
-// writer's lifetime: a normal shutdown still drains (runCtx is only cancelled
-// once Close gives up), and a cancelled writer stops mid-write.
 func (r *Recorder) attempt(batch observability.Batch) error {
 	ctx, cancel := context.WithTimeout(r.runCtx, r.cfg.WriteTimeout)
 	defer cancel()
@@ -639,7 +573,6 @@ func appendBatch(a, b observability.Batch) observability.Batch {
 	return a
 }
 
-// maxRegisteredAttempts bounds the trace IDs provider telemetry can correlate to.
 const maxRegisteredAttempts = 256
 
 func (r *Recorder) register(a *Attempt) {
@@ -655,24 +588,18 @@ func (r *Recorder) register(a *Attempt) {
 	r.attempts[a.trace.TraceID] = a
 }
 
-// attemptFor resolves a W3C trace ID to the attempt that issued it.
 func (r *Recorder) attemptFor(traceID string) *Attempt {
 	r.attemptsMu.Lock()
 	defer r.attemptsMu.Unlock()
 	return r.attempts[traceID]
 }
 
-// sessionBinding ties a native session to the span of the turn that started or
-// resumed it, so provider telemetry that names only the session still lands
-// under the right turn.
 type sessionBinding struct {
 	attempt   *Attempt
 	span      *Span
 	ambiguous bool
 }
 
-// bindSession only permits session fallback while it identifies one turn.
-// A reused session has no turn marker, and delayed records may name either turn.
 func (r *Recorder) bindSession(sessionID string, a *Attempt, span *Span) {
 	r.attemptsMu.Lock()
 	defer r.attemptsMu.Unlock()
@@ -696,7 +623,6 @@ func (r *Recorder) bindSession(sessionID string, a *Attempt, span *Span) {
 	r.sessions[sessionID] = sessionBinding{attempt: a, span: span}
 }
 
-// sessionFor resolves a native session ID to its attempt and turn span.
 func (r *Recorder) sessionFor(sessionID string) (sessionBinding, bool) {
 	r.attemptsMu.Lock()
 	defer r.attemptsMu.Unlock()

@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// Each rejected comment and issue edit answers with its own message (F07).
 func TestEachInvalidCommentAndIssueEditHasItsOwnMessage(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	ctx := context.Background()
@@ -39,8 +38,6 @@ func TestEachInvalidCommentAndIssueEditHasItsOwnMessage(t *testing.T) {
 		"long accept note":   {longNote, erp.AcceptNoteTooLong},
 		"issue without name": {noTitle, erp.IssueTitleRequired},
 	} {
-		// The desktop boundary keeps the specific code, and callers that match the
-		// general invalid request code still do.
 		if public := workflow.PublicError(tc.err); !errors.Is(public, tc.want) {
 			t.Fatalf("%s: public error = %v, want %v", name, public, tc.want)
 		}

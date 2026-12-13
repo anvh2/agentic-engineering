@@ -20,11 +20,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// E2E-11 Concurrent engineering execution.
-// Goal: several issues run at once with independent identity, workspaces,
-// messages and usage; a duplicate Start does not add a run.
-// Data: four issues on one project and one Developer/Reviewer pair, the real
-// MCP endpoint, two repositories each.
 func TestE2E11ConcurrentExecutions(t *testing.T) {
 	const issueCount = 4
 	f := execfixture.New(t, execfixture.Options{
@@ -54,9 +49,6 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 		f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, report, agentmock.CommandEvents(agent.Codex, 1, "go test ./...", true)))
 	}
 
-	// Every issue starts concurrently; the first issue is started twice at the
-	// same moment. Exactly one Start per issue may win, and the duplicate must
-	// be refused rather than launch a second run.
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	started := map[string]int{}
@@ -149,7 +141,6 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 		t.Fatalf("objectives=%d worktrees=%d", len(objectives), len(worktrees))
 	}
 
-	// Independent results survive a restart without mixing.
 	f.Restart(t)
 	for _, id := range ids {
 		view, err := f.Service.Get(ctx, id)

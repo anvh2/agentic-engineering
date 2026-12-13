@@ -54,9 +54,6 @@ func TestGlobalDocumentsAndTheSelectedSourceAreStoredApart(t *testing.T) {
 	}
 }
 
-// The three tables of the knowledge and team modules that held a document, a
-// source and a role's skill choices carry over into one knowledge table and one
-// column of the role.
 func TestUpgradeFoldsDocumentsAndTheSourceIntoOneTable(t *testing.T) {
 	db := upgradeFrom(t, 52,
 		`INSERT INTO global_knowledge(kind, name, content) VALUES ('DOCUMENT', 'Guide', 'text'), ('DRAFT', 'Idea', 'draft')`,

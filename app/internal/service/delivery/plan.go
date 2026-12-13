@@ -29,7 +29,6 @@ func slug(value string, limit int) string {
 	return value
 }
 
-// deliveryBranch names the dedicated branch of one repository's delivery.
 func deliveryBranch(issueKey string, attempt int, name string) string {
 	key := slug(issueKey, 30)
 	if key == "" {
@@ -50,9 +49,6 @@ func subject(in deliveryapi.PlanInput) string {
 	return strings.TrimSpace(in.IssueKey + ": " + title)
 }
 
-// build computes the plan of an attempt and the blockers that would make a
-// delivery under the policy fail: a changed snapshot, an unknown target
-// branch, an unsupported remote. Everything it reads is read-only.
 func (s *Service) build(ctx context.Context, in deliveryapi.PlanInput, policy delivery.Policy) (delivery.Plan, []string, error) {
 	logger := s.log.WithName("Service.build")
 	repositories := make([]delivery.PlanRepository, 0, len(in.Repositories))
@@ -92,8 +88,6 @@ func (s *Service) build(ctx context.Context, in deliveryapi.PlanInput, policy de
 	return plan, blockers, nil
 }
 
-// integrityBlockers verifies that the repository still holds exactly the
-// reviewed change.
 func (s *Service) integrityBlockers(ctx context.Context, changed deliveryapi.ChangedRepository) []string {
 	logger := s.log.WithName("Service.integrityBlockers")
 	_, err := s.git.VerifySnapshot(ctx, changed.Path, reviewed(changed.BaseCommit, changed.SnapshotCommit, changed.PatchSHA256))
@@ -107,7 +101,6 @@ func (s *Service) integrityBlockers(ctx context.Context, changed deliveryapi.Cha
 	return nil
 }
 
-// remoteBlockers checks that a pull request can be opened for the repository.
 func (s *Service) remoteBlockers(ctx context.Context, changed deliveryapi.ChangedRepository, target string) []string {
 	logger := s.log.WithName("Service.remoteBlockers")
 	origin, err := s.git.ResolveRemote(ctx, changed.Path, target)
@@ -126,8 +119,6 @@ func reviewed(base, snapshot, patchSHA256 string) workspace.Reviewed {
 	return workspace.Reviewed{Base: base, Snapshot: snapshot, PatchSHA256: patchSHA256}
 }
 
-// Preview returns the plan the Director reviews before accepting, with every
-// blocker that would stop the delivery.
 func (s *Service) Preview(ctx context.Context, in deliveryapi.PlanInput, policy delivery.Policy) (deliveryapi.PlanView, error) {
 	if !policy.Valid() {
 		return deliveryapi.PlanView{}, erp.DeliveryInvalid
@@ -139,11 +130,6 @@ func (s *Service) Preview(ctx context.Context, in deliveryapi.PlanInput, policy 
 	return planView(plan, blockers), nil
 }
 
-// Prepare stores the reviewed plan of an attempt as a PLANNED group. Nothing
-// is delivered until the attempt is recorded as accepted, which activates it
-// in the same transaction. It refuses a plan that differs from the one the
-// Director reviewed, a remote policy without explicit remote authorization,
-// and any blocker.
 func (s *Service) Prepare(ctx context.Context, in deliveryapi.PlanInput, choice deliveryapi.Choice) error {
 	logger := s.log.WithName("Service.Prepare")
 	if !choice.Policy.Valid() {
@@ -198,7 +184,6 @@ func (s *Service) Prepare(ctx context.Context, in deliveryapi.PlanInput, choice 
 	return nil
 }
 
-// patchPath is where a repository's patch is exported.
 func (s *Service) patchPath(groupUID string, repository deliveryapi.RepositoryDelivery) string {
 	name := slug(filepath.Base(repository.Path), 40)
 	if name == "" {

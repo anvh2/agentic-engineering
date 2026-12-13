@@ -7,12 +7,10 @@ export const profiles=(state:AppState)=>Object.entries(state.agentProfiles??{}).
 export const conversations:Record<string,{repositoryDir?:string;messages:ChatMessage[];running:boolean;error:string;loaded?:boolean;loading?:Promise<void>;active?:{harness:Agent;name:string};cancelled?:boolean;lastResult?:NativeResult}>={};
 export function conversation(id:string,projectId="all"){const key=JSON.stringify([projectId,id]);return conversations[key]??=( {messages:[],running:false,error:""});}
 
-/** Replaces the view of a conversation with what is stored. */
 async function refresh(id:string,projectId:string){
  const c=conversation(id,projectId),stored=await readConversation(agentKey(id,projectId));
  c.messages=stored.messages;c.repositoryDir=stored.repositoryDir;c.lastResult=stored.lastResult;
 }
-/** Loads a conversation once. A failure is shown and not retried in a loop. */
 export function loadConversation(id:string,projectId:string,update:()=>void):Promise<void>{
  const c=conversation(id,projectId);
  if(c.loaded||c.running)return Promise.resolve();
@@ -49,7 +47,6 @@ export async function sendAgentChat(state:AppState,id:string,prompt:string,updat
   const pending=runPrompt(a.harness,prompt,{request:{repositoryDir,agentId:a.id,root:pack.root,role:a.role,languages:state.agentLanguages?.[a.id]??[],assigned:state.agentKnowledge?.[a.id]??[],task:prompt},model:a.model,author:a.name,projectId:agentKey(id,projectId).projectId});
   update();const r=await pending;c.active=undefined;
   await refresh(id,projectId);
-  // A failure Go stored with the reply is already shown in the transcript.
   if(r?.error&&c.messages[c.messages.length-1]?.error!==r.error)c.error=a.name+": "+r.error;
  }catch(error){c.error=String(error)}
  finally{c.active=undefined;c.running=false;update();}

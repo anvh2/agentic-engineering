@@ -203,7 +203,6 @@ func TestCodexRequiresTerminalEvidence(t *testing.T) {
 
 const interruptThread = "01a25bb6-975c-7cd2-b53e-1a866400aaf3"
 
-// rolloutRecord builds one rollout line.
 func rolloutRecord(at time.Time, kind string, payload map[string]any) string {
 	line, err := json.Marshal(map[string]any{"timestamp": at.UTC().Format(time.RFC3339Nano), "type": kind, "payload": payload})
 	if err != nil {
@@ -220,8 +219,6 @@ func rolloutTurnEnd(at time.Time, kind, id string) string {
 	return rolloutRecord(at, "event_msg", map[string]any{"type": kind, "turn_id": id, "root_turn_id": id})
 }
 
-// rolloutShell is one exec call running a single shell command, with its result
-// unless the call was still in flight.
 func rolloutShell(at time.Time, id, command string, exit int, output string, finished bool) string {
 	script := fmt.Sprintf("text(await tools.exec_command({cmd:%q,\"max_output_tokens\":1000}));", command)
 	out := rolloutRecord(at, "response_item", map[string]any{"type": "custom_tool_call", "name": "exec", "call_id": id, "input": script})
@@ -246,7 +243,6 @@ func homeWithRecord(t *testing.T, record string) string {
 	return home
 }
 
-// reconciled counts the events that carry a command recovered from the record.
 func reconciled(events []Event) int {
 	n := 0
 	for _, e := range events {
@@ -259,8 +255,6 @@ func reconciled(events []Event) int {
 
 const indexLock = "fatal: Unable to create '.git/worktrees/x/index.lock': Operation not permitted"
 
-// stoppedStream is a Codex exec stream the owner stopped after it streamed one
-// command, with the run having begun at started.
 func stoppedStream(t *testing.T, home string, started time.Time) (*codexStream, *[]Event) {
 	t.Helper()
 	events := &[]Event{}
@@ -274,8 +268,6 @@ func stoppedStream(t *testing.T, home string, started time.Time) (*codexStream, 
 	return s, events
 }
 
-// A stopped turn's failed commands are in Codex's record, not in the stream: the
-// BM-3 run lost its git add and git commit refusals to a Stop followed by Retry.
 func TestInterruptedTurnRecoversTheCommandsRunBeforeTheStop(t *testing.T) {
 	start := time.Date(2026, 12, 9, 16, 50, 22, 0, time.UTC)
 	record := rolloutTurnStart(start.Add(-time.Hour), "turn-0") +
@@ -362,8 +354,6 @@ func TestInterruptedTurnIsNotAttributedAnEarlierTurnsCommands(t *testing.T) {
 	}
 }
 
-// A turn that began after the run but whose record shows no stop (the process
-// was killed before Codex wrote it) is attributed by time yet never complete.
 func TestInterruptedTurnWithNoRecordedStopIsPartial(t *testing.T) {
 	start := time.Date(2026, 12, 9, 16, 50, 22, 0, time.UTC)
 	record := rolloutTurnStart(start.Add(time.Second), "turn-1") +
@@ -375,7 +365,6 @@ func TestInterruptedTurnWithNoRecordedStopIsPartial(t *testing.T) {
 	}
 }
 
-// Without a start time the record cannot be tied to the run.
 func TestInterruptedTurnWithoutAStartTimeIsUnavailable(t *testing.T) {
 	start := time.Date(2026, 12, 9, 16, 50, 22, 0, time.UTC)
 	record := rolloutTurnStart(start, "turn-1") + rolloutShell(start, "c2", "git add x", 128, indexLock, true) + rolloutTurnEnd(start, "turn_aborted", "turn-1")
@@ -385,8 +374,6 @@ func TestInterruptedTurnWithoutAStartTimeIsUnavailable(t *testing.T) {
 	}
 }
 
-// A Retry resumes the same thread: the resumed turn reads only itself, so the
-// stopped turn's commands are recovered once, by the stopped turn.
 func TestResumedTurnAfterAStopDoesNotRepeatTheStoppedTurnsCommands(t *testing.T) {
 	start := time.Date(2026, 12, 9, 16, 50, 22, 0, time.UTC)
 	record := rolloutTurnStart(start, "turn-1") +
@@ -406,13 +393,10 @@ func rolloutTokens(at time.Time, input, cached, output int64) string {
 		"input_tokens": input, "cached_input_tokens": cached, "cache_write_input_tokens": 0, "output_tokens": output, "reasoning_output_tokens": 0}}})
 }
 
-// A stopped turn never reaches its terminal report, but Codex recorded the
-// thread's running total after each request: the turn keeps those tokens as a
-// lower bound instead of reporting none.
 func TestInterruptedTurnKeepsTheTokensCodexRecorded(t *testing.T) {
 	start := time.Date(2026, 12, 9, 16, 50, 22, 0, time.UTC)
 	record := rolloutTurnStart(start.Add(-time.Hour), "turn-0") +
-		rolloutTokens(start.Add(-time.Hour), 9000, 8000, 100) + // an earlier turn's total
+		rolloutTokens(start.Add(-time.Hour), 9000, 8000, 100) +
 		rolloutTurnEnd(start.Add(-time.Hour), "task_complete", "turn-0") +
 		rolloutTurnStart(start.Add(2*time.Second), "turn-1") +
 		rolloutRecord(start.Add(2*time.Second), "turn_context", map[string]any{"turn_id": "turn-1", "model": "gpt-test", "effort": "low"}) +
@@ -431,9 +415,6 @@ func TestInterruptedTurnKeepsTheTokensCodexRecorded(t *testing.T) {
 	}
 }
 
-// The record's total is attributed only to the turn it belongs to: a stop before
-// Codex wrote the new turn leaves an earlier turn's total as the latest, and
-// that is not this run's usage. A turn that completed keeps its own report.
 func TestInterruptedUsageIsNotTakenFromAnotherTurnOrACompletedOne(t *testing.T) {
 	start := time.Date(2026, 12, 9, 16, 50, 22, 0, time.UTC)
 	earlier := rolloutTurnStart(start.Add(-time.Hour), "turn-0") +

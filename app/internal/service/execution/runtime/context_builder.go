@@ -21,31 +21,21 @@ import (
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 )
 
-// ContextStore is the SQLite-backed portion of the context resolution.
 type ContextStore interface {
 	Roles(context.Context) (map[string]string, error)
 	GlobalKnowledge(context.Context, knowledgemodel.Kind) (map[string]string, error)
 	KnowledgeSource(context.Context) (knowledgemodel.Source, error)
 }
 
-// ContextBuilder builds execution contexts from SQLite-sourced configuration.
-// Its output is deterministic given the same inputs; it never starts an agent
-// or calls any inference API.
 type ContextBuilder struct {
 	store ContextStore
 	load  knowledgeapi.Loader
 }
 
-// NewContextBuilder returns a ContextBuilder backed by the given store and
-// knowledge loader.
 func NewContextBuilder(s ContextStore, load knowledgeapi.Loader) *ContextBuilder {
 	return &ContextBuilder{store: s, load: load}
 }
 
-// BuildExecutionContext composes the effective agent execution context from
-// SQLite records. The result is the same configuration context that the runtime
-// uses when launching an agent turn. It does not start an agent, create an
-// execution or call any inference API.
 func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimeapi.ExecutionContextSource) (runtimeapi.ExecutionContextPreview, error) {
 	if err := ctx.Err(); err != nil {
 		return runtimeapi.ExecutionContextPreview{}, err
@@ -63,7 +53,6 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 			"and are not shown in the configuration preview.",
 	}
 
-	// 1. Role instructions — SQLite roles table.
 	if b != nil && b.store != nil && src.Profile.Role != "" {
 		roles, err := b.store.Roles(ctx)
 		if err != nil {
@@ -77,7 +66,6 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 		preview.RoleInstructions = src.RoleInstructions
 	}
 
-	// 2. Global knowledge documents — SQLite knowledge table (type DOCUMENT only; never DRAFT).
 	if b != nil && b.store != nil {
 		docs, err := b.store.GlobalKnowledge(ctx, knowledgemodel.KindDocument)
 		if err != nil {
@@ -91,7 +79,6 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 		preview.GlobalDocuments = src.GlobalDocuments
 	}
 
-	// 3. Knowledge root — prefer profile, fall back to persisted source.
 	root := src.KnowledgeRoot
 	if root == "" {
 		root = src.Profile.KnowledgeRoot
@@ -105,19 +92,17 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 	}
 	preview.KnowledgeRoot = root
 
-	// 4. Engineering knowledge — build context if root is available.
 	if root != "" {
 		req := knowledgeapi.KnowledgeContextRequest{
-			MaterializeDir: src.KnowledgeDirectory,
-			AgentID:        src.Profile.ID,
-			Task:           src.Task,
-			Phase:          src.Phase,
-			Root:           root,
-			Role:           src.Profile.Role,
-			Languages:      src.Profile.Languages,
-			Assigned:       src.Profile.Assigned,
-			AssignedGroups: src.Profile.AssignedGroups,
-			// SQLite is the canonical role text; do not inject it twice.
+			MaterializeDir:    src.KnowledgeDirectory,
+			AgentID:           src.Profile.ID,
+			Task:              src.Task,
+			Phase:             src.Phase,
+			Root:              root,
+			Role:              src.Profile.Role,
+			Languages:         src.Profile.Languages,
+			Assigned:          src.Profile.Assigned,
+			AssignedGroups:    src.Profile.AssignedGroups,
 			SkipRoleDocuments: preview.RoleInstructions != "",
 			ManifestFirst:     src.ManifestFirst,
 			LanguageDirs:      src.RepositoryDirs,
@@ -137,7 +122,7 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 			preview.AvailableDocuments = kctx.Available
 			if kctx.Directory != "" {
 				if src.KnowledgeDirectory != "" {
-					preview.Directory = kctx.Directory // released only when the logical session settles
+					preview.Directory = kctx.Directory
 				} else if src.KeepDirectory {
 					dir := kctx.Directory
 					preview.Directory = dir
@@ -156,7 +141,6 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 		}
 	}
 
-	// 5. Project configuration — applies when a project is selected globally.
 	if src.Project != nil {
 		p := src.Project
 		preview.ProjectID = p.ID
@@ -182,19 +166,15 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 		}
 	}
 
-	// 6. Compose deterministic effective instructions and digest.
 	preview.EffectiveInstructions = effectiveInstructions(preview)
 	sum := sha256.Sum256([]byte(preview.EffectiveInstructions))
 	preview.ContextDigest = hex.EncodeToString(sum[:])
 
-	// 7. Size-derived token estimate (bytes / 4); explicitly not provider-reported usage.
 	preview.EstimatedTokens = int64((len(preview.EffectiveInstructions) + 3) / 4)
 
 	return preview, nil
 }
 
-// KnowledgeRoot returns the knowledge pack an agent loads from: its own, or
-// else the persisted knowledge source.
 func (b *ContextBuilder) KnowledgeRoot(ctx context.Context, profile teamapi.Profile) (string, error) {
 	if strings.TrimSpace(profile.KnowledgeRoot) != "" || b == nil || b.store == nil {
 		return profile.KnowledgeRoot, nil

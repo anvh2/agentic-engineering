@@ -55,7 +55,6 @@ func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 		t.Fatalf("a Git root: %+v, %v", saved, err)
 	}
 
-	// A stored checkout that has since disappeared does not block later saves.
 	if err := os.RemoveAll(added); err != nil {
 		t.Fatal(err)
 	}

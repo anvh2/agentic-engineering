@@ -8,9 +8,6 @@ import (
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
-// assessDelivery checks every changed repository against the Director's
-// checkout. A failed check leaves that repository's delivery unknown: it informs
-// the Director and gates nothing.
 func (s *Service) assessDelivery(ctx context.Context, e *execution) []workspace.Delivery {
 	logger := s.log.WithName("Service.assessDelivery")
 	s.mu.Lock()
@@ -36,7 +33,6 @@ func (s *Service) assessDelivery(ctx context.Context, e *execution) []workspace.
 	return out
 }
 
-// recordDelivery stores an assessment. Service.mu is held.
 func (e *execution) recordDelivery(deliveries []workspace.Delivery) {
 	for i := range e.view.Repositories {
 		if i < len(deliveries) {

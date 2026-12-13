@@ -23,18 +23,11 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 )
 
-// Granularity of a model.usage span: the turn's whole usage, or a lower bound.
-// The Tracer reads the same values (tracer.usageGranularityPartial).
 const (
 	usageGranularityTurn    = "turn_total"
 	usageGranularityPartial = "partial_turn"
 )
 
-// Tracing is observation only. SQLite remains authoritative for lifecycle and
-// budgets, every call here is non-blocking, and a nil recorder disables it.
-
-// traceAttempt returns the attempt's trace, creating it on first use.
-// s.mu must not be held.
 func (s *Service) traceAttempt(e *execution) *tracing.Attempt {
 	if s.tracer == nil {
 		return nil
@@ -44,10 +37,6 @@ func (s *Service) traceAttempt(e *execution) *tracing.Attempt {
 	return s.traceAttemptLocked(e)
 }
 
-// traceName is the trace's display name: the issue key and title. The telemetry
-// store refuses text that looks like a credential (an issue titled "Fix bearer
-// token handling" does), and a refused name loses every fragment of the
-// attempt's trace, so a title it would refuse is left out and the key stays.
 func traceName(key, title string) string {
 	if name := key + " " + title; observability.ValidateText(name) == nil {
 		return name
@@ -55,7 +44,6 @@ func traceName(key, title string) string {
 	return key
 }
 
-// traceAttemptLocked is traceAttempt for callers holding s.mu.
 func (s *Service) traceAttemptLocked(e *execution) *tracing.Attempt {
 	if s.tracer == nil {
 		return nil
@@ -74,13 +62,8 @@ func (s *Service) traceAttemptLocked(e *execution) *tracing.Attempt {
 	return e.trace
 }
 
-// configurationMetadata records what the Director configured and which build
-// ran it. The effective model is only known from native evidence, so it is
-// recorded per turn from usage, never here.
 func configurationMetadata(e *execution) map[string]string {
 	build := buildinfo.Current()
-	// Every value is an identifier the trace store accepts: an empty model or
-	// effort is the harness default, an unstamped build has no revision.
 	return map[string]string{
 		"harness":          identifierOr(e.assignee.profile.Harness, "unknown"),
 		"role":             identifierOr(strings.ReplaceAll(strings.ToUpper(strings.TrimSpace(e.assignee.profile.Role)), " ", "_"), "unknown"),
@@ -104,8 +87,6 @@ func configurationFingerprint(e *execution) string {
 		strconv.Itoa(len(e.request.Repositories))))
 }
 
-// startStep opens a child of the current step (or the run) and makes it the
-// parent of what follows. Callers pair it with endStep.
 func (s *Service) startStep(e *execution, kind, name string, attrs map[string]string) (*tracing.Span, *tracing.Span) {
 	trace := s.traceAttempt(e)
 	if trace == nil {
@@ -128,8 +109,6 @@ func (s *Service) endStep(e *execution, span, parent *tracing.Span, err error) {
 		return
 	}
 	if failure := runtimeapi.AsPreflightError(err); failure != nil {
-		// Event names are text, not identifiers: they carry what the
-		// attributes cannot, already sanitized and bounded.
 		span.Event("Failure: "+failure.Detail, nil)
 		if failure.Remediation != "" {
 			span.Event("Remediation: "+failure.Remediation, nil)
@@ -154,9 +133,6 @@ func isCancellation(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
-// errorAttributes carries stable identifiers, never the error text, which may
-// hold paths or tool output. A preflight failure adds the failed phase, the
-// requirement and the repository.
 func errorAttributes(err error) map[string]string {
 	if err == nil {
 		return nil
@@ -176,8 +152,6 @@ func errorAttributes(err error) map[string]string {
 	return map[string]string{"error_code": "FAILED"}
 }
 
-// traceContext records planned selection and availability. Actual injection
-// versus reuse is recorded on the turn after native session identity is known.
 func traceContext(trace *tracing.Attempt, span *tracing.Span, snap runtimeapi.ExecutionContextPreview, m agent.ContextMetrics, bootstrapKnown bool) []string {
 	if trace == nil {
 		return nil
@@ -208,9 +182,6 @@ func traceContext(trace *tracing.Attempt, span *tracing.Span, snap runtimeapi.Ex
 		components = append(components, trace.Context(span, component))
 	}
 	if !bootstrapKnown {
-		// The planned context is only selected here. Whether a turn injects or
-		// reuses it is known once its session is new or resumed, and is recorded
-		// on that turn (traceTurnContext), so the same bytes are never counted twice.
 		size := int64(m.BootstrapBytes)
 		component := observability.ContextComponent{
 			ComponentKey:    "bootstrap",
@@ -236,8 +207,6 @@ func sanitizeVersion(value string) string {
 	return value
 }
 
-// traceTurnOutcome records measured context counters on the turn and, when the
-// harness reported usage, one MODEL span per model with that usage.
 func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tracing.Attempt, turn, knowledge *tracing.Span, turnKey, turnID string,
 	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, requests *requestTracer, state string, tc turnContext, selected, bootstrap runtimeapi.ExecutionContextPreview) {
 	if trace == nil {
@@ -308,8 +277,6 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 				continue
 			}
 			for _, u := range record.Usage {
-				// A PARTIAL row is a lower bound of the turn (#125); the Tracer
-				// must not count the turn as covered by it.
 				granularity := usageGranularityTurn
 				if u.Coverage == observability.UsageCoveragePartial {
 					granularity = usageGranularityPartial
@@ -343,28 +310,11 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 		attrs[k] = v
 	}
 	if meter.Dedup() == agent.DedupPartial {
-		// The context counters share the bound: past it they may over-count.
 		attrs["native_id_dedup"] = agent.DedupPartial
 	}
 	turn.End(spanState, attrs)
 }
 
-// requestTracer turns the native stream into trace events while the turn runs,
-// so the Tracer sees a request, a tool call and its result as they happen and
-// not only after the turn ends. Token counts and sizes are OBSERVED from the
-// native stream; the cache state and prompt growth are DERIVED from them. The
-// events carry no usage records: the usage ledger is fed only by the turn
-// totals, so nothing is counted twice. A harness whose stream exposes no
-// per-request data (Codex exec) yields granularity UNAVAILABLE instead of an
-// empty-looking zero.
-//
-// A request is final only once its successor starts (one message arrives as
-// several events with growing output counts), so a request event is emitted
-// when the next request begins, and the last one when the turn finishes.
-//
-// Every event is keyed by its native message or tool-use ID: the ledger
-// suppresses repeats within the turn, and the trace store's keyed UIDs make a
-// re-submitted observation one row.
 type requestTracer struct {
 	emit           func(name, key string, attributes map[string]string)
 	ledger         *agent.RequestLedger
@@ -384,14 +334,12 @@ func newRequestTracer(emit func(name, key string, attributes map[string]string),
 	return &requestTracer{emit: emit, ledger: ledger, toolsStarted: map[string]bool{}}
 }
 
-// observe feeds one native event to the ledger and emits whatever it settled.
 func (t *requestTracer) observe(event agent.Event) {
 	if event.Type == "request.unverified" {
 		t.partialUsage = true
 		return
 	}
 	if c, ok := agent.ObservedCompaction(event); ok {
-		// The harness compacted its own context; the runtime never triggers it.
 		t.compactions++
 		attrs := map[string]string{"trigger": identifierOr(c.Trigger, "unknown"), "evidence": "OBSERVED"}
 		if c.PreTokens != nil {
@@ -402,7 +350,7 @@ func (t *requestTracer) observe(event agent.Event) {
 	}
 	t.ledger.Observe(event)
 	requests, tools := t.ledger.Requests(), t.ledger.Tools()
-	for t.requestsSent < len(requests)-1 { // the newest request may still be growing
+	for t.requestsSent < len(requests)-1 {
 		t.recordRequest(requests[t.requestsSent])
 		t.requestsSent++
 	}
@@ -457,8 +405,6 @@ func (t *requestTracer) emitRequest(r agent.RequestRecord) {
 	t.emit("model.request", r.MessageID, attrs)
 }
 
-// outputEvidence says whether a request's output count is its final one or
-// the count a stream event carried so far, which only bounds it from below.
 func outputEvidence(r agent.RequestRecord) string {
 	if r.OutputFinal {
 		return "FINAL"
@@ -466,10 +412,6 @@ func outputEvidence(r agent.RequestRecord) string {
 	return "STREAM_LOWER_BOUND"
 }
 
-// toolCorrelation says how a tool call relates to a model request. Claude
-// names the request that asked for the tool (REQUEST). Codex reports the tool
-// before the usage update of the response that asked for it, so the call has
-// no ordinal; the request's tool_calls count carries the relation (DERIVED).
 func toolCorrelation(tool agent.ToolRecord) string {
 	if tool.RequestOrdinal == 0 {
 		return "UNAVAILABLE"
@@ -491,15 +433,12 @@ func (t *requestTracer) emitTool(tool agent.ToolRecord) {
 	if tool.ResultSHA256 != "" {
 		attrs["result_sha256_8"] = tool.ResultSHA256
 	}
-	// A latency needs both ends; a Codex tool reported only on completion has none.
 	if tool.RequestOrdinal > 0 || tool.StartObserved {
 		attrs["latency_ms"] = strconv.FormatInt(tool.Latency.Milliseconds(), 10)
 	}
 	t.emit("tool.call", tool.ID, attrs)
 }
 
-// finish emits what is still pending and returns turn-level attributes that
-// summarize the requests and tools.
 func (t *requestTracer) finish(resumed bool) map[string]string {
 	requests, tools := t.ledger.Requests(), t.ledger.Tools()
 	compactions := strconv.Itoa(t.compactions)
@@ -513,12 +452,12 @@ func (t *requestTracer) finish(resumed bool) map[string]string {
 	if t.partialUsage {
 		granularity = "PARTIAL"
 	} else if t.requestsTotal == 0 {
-		granularity = "TOOL" // tool calls were observed, per-request usage was not
+		granularity = "TOOL"
 	}
 	summary := map[string]string{"request_granularity": granularity, "requests_observed": strconv.Itoa(t.requestsTotal),
 		"native_id_dedup": t.ledger.Dedup(), "native_compactions": compactions}
 	for _, tool := range tools {
-		t.emitTool(tool) // a call that never returned is recorded as such
+		t.emitTool(tool)
 	}
 	if t.requestsTotal == 0 {
 		return summary
@@ -527,9 +466,6 @@ func (t *requestTracer) finish(resumed bool) map[string]string {
 	summary["cache_breaks"] = strconv.Itoa(t.cacheBreaks)
 	summary["large_tool_results"] = strconv.Itoa(t.largeResults)
 	summary["first_request_cache_state"] = t.firstRequest.CacheState
-	// The pattern the audit confirmed on every resumed turn: the first request
-	// of a resumed session reads nothing and rewrites its whole prompt. Recorded
-	// as a fact about the turn; its cause is not asserted here.
 	summary["resume_cache_cold"] = strconv.FormatBool(resumed && t.firstRequest.CacheState == agent.CacheColdStart && t.firstRequest.CacheWrite > 0)
 	return summary
 }
@@ -553,7 +489,6 @@ func modelKey(value string) string {
 	return value
 }
 
-// traceDelivery records the per-repository delivery assessment.
 func (s *Service) traceDelivery(e *execution) {
 	trace := e.trace
 	if trace == nil {
@@ -580,9 +515,6 @@ func (s *Service) traceDelivery(e *execution) {
 	span.End(observability.SpanStatusSucceeded, nil)
 }
 
-// traceRunEnd closes the run span and finalizes the trace when the attempt
-// reached a terminal state. An execution waiting for the Director stays open:
-// a later Director comment adds spans to the same attempt. s.mu must be held.
 func (s *Service) traceRunEnd(e *execution, err error) {
 	trace := e.trace
 	if trace == nil {
@@ -593,7 +525,6 @@ func (s *Service) traceRunEnd(e *execution, err error) {
 		attrs[k] = v
 	}
 	if e.view.Cause != "" {
-		// Escalations are reported apart from failures.
 		attrs["cause"] = string(e.view.Cause)
 	}
 	status := spanStatus(err)
@@ -612,11 +543,7 @@ func (s *Service) traceRunEnd(e *execution, err error) {
 	}
 }
 
-// traceAccepted records delivery and finalizes the attempt, resuming it when no
-// live trace exists. s.mu must be held.
 func (s *Service) traceAccepted(e *execution) {
-	// After a restart the attempt has no live trace until one is resumed from
-	// the store; an acceptance must still finalize it.
 	trace := s.traceAttemptLocked(e)
 	if trace == nil {
 		return
@@ -625,8 +552,6 @@ func (s *Service) traceAccepted(e *execution) {
 	trace.Finish(observability.TraceStatusSucceeded)
 }
 
-// traceAgentContext records one participant's selected context under the
-// context-building span.
 func (s *Service) traceAgentContext(e *execution, build *tracing.Span, p *participant, snap runtimeapi.ExecutionContextPreview) {
 	trace := e.trace
 	if trace == nil || build == nil {
@@ -638,9 +563,6 @@ func (s *Service) traceAgentContext(e *execution, build *tracing.Span, p *partic
 	span.End(observability.SpanStatusSucceeded, nil)
 }
 
-// runIdentity is a turn's configured, requested and effective model and
-// reasoning effort with how each pair agrees. An effective value is present
-// only when the native harness reported it; otherwise it reads UNAVAILABLE.
 func runIdentity(run workflowapi.Run) map[string]string {
 	return map[string]string{
 		"requested_model":   identifierOr(run.RequestedModel, "default"),
@@ -660,9 +582,6 @@ func identifierOr(value, fallback string) string {
 	return fallback
 }
 
-// TraceResolver tells the tracing pipeline how an attempt left open by an
-// earlier process ended, from the authoritative durable state. It leaves
-// attempts open when the state is unknown or the Director still owes review.
 func (s *Service) TraceResolver(ctx context.Context) tracing.Resolver {
 	return func(t observability.Trace) (observability.TraceStatus, bool) {
 		view, err := s.Get(ctx, t.IssueUID)
@@ -670,7 +589,7 @@ func (s *Service) TraceResolver(ctx context.Context) tracing.Resolver {
 			return "", false
 		}
 		if view.Phase == workflowapi.PhaseQuarantined {
-			return "", false // how it ended is not known
+			return "", false
 		}
 		if view.Attempt > t.Attempt {
 			return observability.TraceStatusStopped, true
@@ -690,8 +609,6 @@ func (s *Service) TraceResolver(ctx context.Context) tracing.Resolver {
 	}
 }
 
-// Budget policy statuses recorded on every attempt, so a trace can always say
-// what budget applied, including that none did or that it could not be read.
 const (
 	budgetStatusEnabled       = "ENABLED"
 	budgetStatusDisabled      = "DISABLED"
@@ -699,20 +616,12 @@ const (
 	budgetStatusNotConfigured = "NOT_CONFIGURED"
 )
 
-// traceBudget records the budget policy in effect when the attempt started, for
-// every attempt: enabled, disabled, not configured or unreadable. It is a
-// historical view; SQLite settings remain the only budget authority and the
-// enforcement decisions are made by budgetGate. The known spend is derived at
-// read time from usage.
 func (s *Service) traceBudget(ctx context.Context, trace *tracing.Attempt) {
 	if trace == nil {
 		return
 	}
 	status, enforcement, limit := s.budgetPolicy(ctx)
 	trace.Budget("start", limit, nil, observability.CoverageStatusUnavailable)
-	// The snapshot has no mode or status column, so the policy in force is its
-	// own event: the Tracer must not guess whether this attempt could have been
-	// stopped.
 	attributes := map[string]string{"status": status, "enforcement": enforcement, "limit_micro_usd": "none"}
 	if limit != nil {
 		attributes["limit_micro_usd"] = strconv.FormatInt(*limit, 10)
@@ -725,18 +634,11 @@ func newPromptPart(key, reason, text string) promptPart {
 	return promptPart{key: key, reason: reason, bytes: int64(len(text)), sha256: hex.EncodeToString(sum[:])}
 }
 
-// contextFingerprint identifies the exact effective context of a turn without
-// storing it, so a stale or duplicated context can be told from a fresh one.
 func contextFingerprint(instructions, prompt string) string {
 	sum := sha256.Sum256([]byte(instructions + "\x00" + prompt))
 	return hex.EncodeToString(sum[:16])
 }
 
-// traceTurnContext records, per turn, what the runtime pushed: the bootstrap
-// (injected for a new session, only reused for a resumed compatible one) and
-// each part of the phase prompt with its size, digest and token estimate.
-// Application-controlled context only: what the native harness adds around
-// this is not observable and is never claimed.
 func traceTurnContext(trace *tracing.Attempt, span *tracing.Span, m agent.ContextMetrics, tc turnContext, snap runtimeapi.ExecutionContextPreview) {
 	if trace == nil {
 		return
@@ -781,8 +683,6 @@ func traceTurnContext(trace *tracing.Attempt, span *tracing.Span, m agent.Contex
 	}
 }
 
-// budgetPolicy is the budget in force as the trace records it. A limit exists
-// only for an enabled budget.
 func (s *Service) budgetPolicy(ctx context.Context) (string, string, *int64) {
 	if s.settings == nil {
 		return budgetStatusNotConfigured, "NONE", nil

@@ -11,7 +11,6 @@ type call struct {
 	args []string
 }
 
-// script answers each gh invocation in order and records the arguments.
 type script struct {
 	t       *testing.T
 	replies []string

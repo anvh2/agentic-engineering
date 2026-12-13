@@ -1,5 +1,3 @@
-// Live execution sections of the issue detail. Everything shown comes from the
-// native runtime; values a harness did not report are shown as unavailable.
 import React,{useCallback,useState} from "react";
 import {ChevronRight, Activity, RotateCw, Play, Check, Square, GitBranch, Terminal, FileText, AlertTriangle, LoaderCircle, CircleCheck, ArrowLeftRight} from "lucide-react";
 import {commentIssue,acceptIssue,acceptIssueWithDelivery,nativeRuntime,budgetStatus,cacheShare,cumulativeNote,money,nonCacheReadTokens,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
@@ -22,13 +20,11 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence}:{issu
  const loadPlan=useCallback((policy:DeliveryPolicy)=>previewDelivery(issue.id,policy),[issue.id]);
  const [guidance,setGuidance]=useState("");
  const [submitting,setSubmitting]=useState(false);
- // The webview has no reliable confirm dialog, so the choice is confirmed here.
  const [confirmFresh,setConfirmFresh]=useState("");
  const budget=budgetStatus(run?.runs??[],state.settings.budgetCents);
  const attempt=totals((run?.runs??[]).filter(r=>r.current));
  const summary=(run?.activity??[]).filter(a=>a.kind==="summary").at(-1);
  const phase=run?.phase??"";
- // Done by the Director's override; the execution keeps its own phase and nothing retries until the issue is reopened.
  const manual=manualCompletion(issue);
  const retry=issue.status!=="DONE"&&(phase==="FAILED"||phase==="STOPPED"||phase==="INTERRUPTED");
  const reopened=phase==="ACCEPTED"&&issue.status==="TODO";
@@ -38,7 +34,6 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence}:{issu
  const tone=failed?"#ef8589":running?"#78b8de":success?"#72c5a1":"#9999a3";
  const Icon=failed?AlertTriangle:running?LoaderCircle:success?CircleCheck:phase==="STOPPED"?Square:phase==="INTERRUPTED"?AlertTriangle:Activity;
  const retryExecution=async()=>{if(submitting)return;setSubmitting(true);try{if(retry&&guidance.trim()){if(!await commentIssue(issue.id,guidance.trim()))return;setGuidance("")}await startIssue(issue.id,state,reopened)}finally{setSubmitting(false)}};
- // The assignee answers a mention while the result is in review; a change to the code withdraws the approval and sends it back through independent review.
  const requestChanges=async()=>{if(submitting||!run||!note.trim())return;setSubmitting(true);try{if(await commentIssue(issue.id,"@"+run.assignee.username+" Changes requested by the Director:\n"+note.trim()))setNote("")}finally{setSubmitting(false)}};
  const fieldStyle:React.CSSProperties={width:"100%",boxSizing:"border-box",resize:"vertical",minHeight:58,padding:9,border:"1px solid #ffffff20",borderRadius:6,background:"var(--surface, #19191c)"};
  return <div className="wk-run-status" data-phase={phase||"none"}>
@@ -81,15 +76,11 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence}:{issu
  </div>;
 }
 
-// Processed input counts the context again on every request, so it is never
-// shown as, or next to, a context size without saying so.
 const usageNote="Non-cache-read tokens are uncached input, cache creation and output. Peak request context is the most one request carried. "+cumulativeNote;
-// A sum over some runs only is a lower bound; say which share it covers.
 const partialRuns=(covered:number,runs:number)=>covered>0&&covered<runs?` (${covered}/${runs} runs)`:"";
 
 export function AgentLog({run,duty,children}:{run?:Execution;duty:"assignee"|"reviewer";children:React.ReactNode}){
  const history=(run?.runs??[]).filter(r=>r.duty?.toLowerCase()===duty);
- // The totals cover the current attempt; earlier attempts stay listed as history.
  const runs=history.filter(r=>r.current);
  const sum=totals(runs);
  const cost=sum.cost==null?"Unavailable":money(sum.cost)+(sum.costRuns<sum.runs?` (${sum.costRuns}/${sum.runs} runs)`:"");
@@ -196,7 +187,6 @@ export function Timeline({issue,run,tab}:{issue:Issue;run?:Execution;tab:string}
  const activity:Item[]=(run?.activity??[]).filter(a=>a.kind!=="comment").map(a=>({at:a.at,key:"a"+a.seq,actor:a.actor,text:a.text,block:false}));
  const message=(m:Execution["messages"][number]):Item=>({at:m.at,key:"m"+m.seq,actor:`${name(m.from)} → ${m.to?name(m.to):"everyone"}`,text:m.body,block:true,review:parseReviewMessage(m.body)});
  const messages=run?.messages??[];
- // The status history: who moved the issue, from what, and any override reason.
  const history:Item[]=(issue.history??[]).map((change,i)=>({at:change.at,key:"status"+i,...historyLine(change),block:false}));
  activity.push(...history);
  let items:Item[];

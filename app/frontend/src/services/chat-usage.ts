@@ -1,6 +1,3 @@
-// Director Chat usage, kept apart from issue executions. A chat reply is not an
-// execution, so its usage is never added to an execution's totals; the Go side
-// stores it once per reply, and unknown stays unknown rather than zero.
 import { escapeHTML as e } from "../components/primitives";
 import { agentLabel } from "./agent-connection";
 
@@ -24,7 +21,6 @@ export async function loadChatUsage():Promise<void>{
 
 const count=(n:number)=>n.toLocaleString("en-US");
 
-/** The cost cell: a figure only for replies that reported one. */
 export function chatCostLabel(p:ChatProviderUsage):string{
  if(p.costReplies===0)return "Not reported";
  const cost="$"+p.costUsd.toFixed(4);

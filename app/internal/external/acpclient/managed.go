@@ -13,16 +13,10 @@ import (
 	configurationapi "github.com/anvh2/agentic-engineering/app/internal/service/configuration/api"
 )
 
-// failedProbeTTL keeps a failed handshake from being retried on every status
-// refresh; a success is kept until the adapter or the CLI changes.
 const failedProbeTTL = 30 * time.Second
 
-// cliVersionDeadline bounds reading the native CLI's version.
 const cliVersionDeadline = 10 * time.Second
 
-// Managed resolves adapters through the application-owned installation. It
-// installs lazily, checks the native CLI version and completes an ACP
-// handshake before it reports an adapter ready.
 type Managed struct {
 	manager *acpadapter.Manager
 	probe   func(ctx context.Context, harness, cliPath string, launch acpadapter.Launch) error
@@ -38,7 +32,6 @@ type probeResult struct {
 	at  time.Time
 }
 
-// NewManaged wraps an adapter manager.
 func NewManaged(manager *acpadapter.Manager) *Managed {
 	return &Managed{
 		manager: manager,
@@ -59,8 +52,6 @@ func cliVersion(ctx context.Context, cliPath string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// Resolve implements Resolver: the adapter is installed if needed, supported
-// by the CLI, and known to complete the ACP handshake.
 func (m *Managed) Resolve(ctx context.Context, harness, cliPath string) (acpadapter.Launch, error) {
 	inst, err := m.manager.Ensure(ctx, harness, false)
 	if err != nil {
@@ -90,7 +81,7 @@ func (m *Managed) verify(ctx context.Context, inst acpadapter.Installed, cliPath
 	}
 	err = m.probe(ctx, inst.Harness, cliPath, launch)
 	if ctx.Err() != nil {
-		return acpadapter.Launch{}, ctx.Err() // a cancelled probe says nothing about the adapter
+		return acpadapter.Launch{}, ctx.Err()
 	}
 	m.mu.Lock()
 	m.ready[key] = probeResult{err: err, at: m.now()}
@@ -98,14 +89,10 @@ func (m *Managed) verify(ctx context.Context, inst acpadapter.Installed, cliPath
 	return launch, err
 }
 
-// Install starts installing the adapter in the background. consent confirms a
-// component whose licence review is open. Calling it again retries a failure.
 func (m *Managed) Install(harness string, consent bool) configurationapi.Layer {
 	return adapterLayer(m.manager.Start(harness, consent))
 }
 
-// Decorate fills in status.Runtime. It never installs anything; it reports an
-// installation in progress, and verifies an installed adapter against the CLI.
 func (m *Managed) Decorate(ctx context.Context, status *configurationapi.Status) {
 	state := m.manager.State(status.Name)
 	rt := &status.Runtime

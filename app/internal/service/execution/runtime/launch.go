@@ -17,24 +17,15 @@ import (
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
-// Launcher resolves how a native turn is launched: the runtime optimization
-// profile and the owner's preferences for the role. A nil setting or
-// preference reader inherits every native default.
 type Launcher struct {
 	settings    func(context.Context) (configuration.DesktopSettings, error)
 	preferences runtimeapi.RolePreferences
 }
 
-// NewLauncher returns a Launcher over the Director's settings and role
-// preferences.
 func NewLauncher(settings func(context.Context) (configuration.DesktopSettings, error), preferences runtimeapi.RolePreferences) *Launcher {
 	return &Launcher{settings: settings, preferences: preferences}
 }
 
-// Profile resolves the profile a turn will really run with. The Director's
-// choice applies where the harness can honour it, which is Claude and Codex
-// (see agent.LaunchLean); any other harness is reported as NATIVE instead of
-// pretending to be lean. An unreadable setting is NATIVE, the unchanged default.
 func (l *Launcher) Profile(ctx context.Context, harness string) configuration.NativeProfile {
 	if l.settings == nil {
 		return configuration.NativeProfileNative
@@ -47,12 +38,6 @@ func (l *Launcher) Profile(ctx context.Context, harness string) configuration.Na
 	return configuration.NativeProfileLean
 }
 
-// Config resolves the effective launch configuration of an agent's next turn:
-// native defaults, the owner's explicit preferences for its role and harness,
-// and the runtime optimization profile. A preference that cannot be read or
-// enforced fails the turn: a role's explicit exclusion is never silently
-// dropped. An exclusion the harness cannot enforce is a PreflightError naming
-// the agent, so the Director sees what to change.
 func (l *Launcher) Config(ctx context.Context, p teamapi.Profile, kind agent.Kind, profile configuration.NativeProfile) (agent.LaunchConfig, error) {
 	var preferences agent.LaunchPreferences
 	if l.preferences != nil {
@@ -69,8 +54,6 @@ func (l *Launcher) Config(ctx context.Context, p teamapi.Profile, kind agent.Kin
 	return launch, err
 }
 
-// unenforceableExclusions reports saved skill exclusions the agent's harness
-// cannot enforce. Only the count is reported, never the skill names.
 func unenforceableExclusions(p teamapi.Profile, count int, cause error) *runtimeapi.PreflightError {
 	product := agent.Kind(p.Harness).Label()
 	exclusions := fmt.Sprintf("%d skill exclusions", count)
@@ -85,9 +68,6 @@ func unenforceableExclusions(p teamapi.Profile, count int, cause error) *runtime
 	return failure
 }
 
-// Preview resolves exclusions exactly as a turn does: the same profile rule and
-// the same agent.ResolveLaunch, so a preview cannot drift from what execution
-// launches. harness is CLAUDE or CODEX.
 func (l *Launcher) Preview(ctx context.Context, harness string, excluded []string) (runtimeapi.LaunchPreview, error) {
 	kind := agent.Kind(harness)
 	if kind != agent.Claude && kind != agent.Codex {

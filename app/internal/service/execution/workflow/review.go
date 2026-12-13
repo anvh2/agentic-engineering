@@ -20,7 +20,6 @@ import (
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
-// review runs the independent reviewer on the captured snapshot.
 func (s *Service) review(ctx context.Context, e *execution) error {
 	s.mu.Lock()
 	commits := make([]string, len(e.view.Repositories))
@@ -30,16 +29,12 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	trees := slices.Clone(e.trees)
 	answering := e.verdict == collmodel.VerdictApproved
 	previous := slices.Clone(e.lastReviewed)
-	// The content the reviewer rejected last, resubmitted unchanged: the
-	// assignee disputed the findings, added evidence, or did nothing.
 	var rejected *rejection
 	if e.rejection != nil && slices.Equal(e.rejection.Trees, trees) && !answering {
 		rejected = e.rejection
 	}
 	lastRejection := e.rejection
 	s.mu.Unlock()
-	// A review that was cut short, or the Director, can leave other content than
-	// the assignee handed off. It is never reviewed as the assignee's work.
 	changed, err := changedSince(ctx, e.checkouts, trees)
 	if err != nil {
 		return err
@@ -51,8 +46,6 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		s.recordLocked(e, "review", "Runtime", "The worktree changed after the handoff, so it returns to "+e.assignee.profile.Name+" before a review. "+changed)
 		return s.persistLocked(e)
 	}
-	// The assignee's answer to the last request for changes. A dispute in it is
-	// what the reviewer must weigh; it is read once, before the review turn.
 	var dispute []string
 	if lastRejection != nil && !answering {
 		var err error
@@ -97,8 +90,6 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		e.lastReviewed = commits
 		s.mu.Unlock()
 	}
-	// A review that ends without a verdict fails; the Director's Retry continues
-	// the reviewer's session. A reminder turn is not spent on it.
 	if verdict == nil && !answering {
 		return fmt.Errorf("%w: %s", erp.IssueReviewMissing, e.reviewer.profile.Name)
 	}
@@ -144,8 +135,6 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		s.recordLocked(e, "review", e.reviewer.profile.Name, escalationText(current))
 		err := errors.Join(erp.IssueReviewUnresolved, s.persistLocked(e))
 		if current.Escalated == EscalationDisputed {
-			// A disagreement only the Director can settle. An unchanged
-			// resubmission without a dispute is no progress: a failure.
 			return escalation{err}
 		}
 		return err
@@ -161,8 +150,6 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	return nil
 }
 
-// reviewTurn runs one reviewer turn and returns the verdict that turn
-// recorded, or nil when it recorded none.
 func (s *Service) reviewTurn(ctx context.Context, e *execution, phase workflowapi.Phase, purpose, prompt, continued string) (*collaborationapi.Review, error) {
 	report, err := s.turn(ctx, e, &e.reviewer, phase, purpose, prompt, continued)
 	if err != nil {
@@ -181,8 +168,6 @@ func (s *Service) reviewTurn(ctx context.Context, e *execution, phase workflowap
 	return nil, nil
 }
 
-// verifyUnchanged refuses a verdict or acceptance when the worktrees no longer
-// hold the captured content.
 func (s *Service) verifyUnchanged(ctx context.Context, e *execution, trees []string) error {
 	logger := s.log.WithName("Service.verifyUnchanged").WithValues("issue_id", e.request.IssueID)
 	if len(trees) != len(e.checkouts) {
@@ -199,10 +184,6 @@ func (s *Service) verifyUnchanged(ctx context.Context, e *execution, trees []str
 	return nil
 }
 
-// verifyReviewed refuses the verdict of a review during which the worktrees
-// changed, whoever changed them. Nothing is reset or deleted: the Developer
-// decides about the changed files on a retry, and the result is reviewed as a
-// new snapshot.
 func (s *Service) verifyReviewed(ctx context.Context, e *execution, trees, commits, heads []string) error {
 	err := s.verifyUnchanged(ctx, e, trees)
 	if err == nil {
@@ -239,8 +220,6 @@ func (s *Service) heads(ctx context.Context, e *execution) ([]string, error) {
 	return heads, nil
 }
 
-// changedSince names the files that differ from the captured trees, per
-// repository, or is empty when every worktree still holds what was captured.
 func changedSince(ctx context.Context, checkouts []workspace.Checkout, trees []string) (string, error) {
 	var changed []string
 	for i, checkout := range checkouts {
@@ -278,15 +257,10 @@ func (s *Service) lastMessage(ctx context.Context, e *execution) (int64, error) 
 	}
 }
 
-// capture records the assignee's actual change in every linked repository.
 func (s *Service) capture(ctx context.Context, e *execution) error {
 	logger := s.log.WithName("Service.capture").WithValues("issue_id", e.request.IssueID)
 	snapshots := make([]workspace.Snapshot, len(e.checkouts))
 	paths := make([]string, len(e.checkouts))
-	// A snapshot commit records a tree at one moment, so capturing the same tree
-	// again would name a different commit that no reviewer has seen. A turn that
-	// changed nothing, such as an answer to the Director, keeps the snapshot the
-	// reviewer approved.
 	unchanged := make([]bool, len(e.checkouts))
 	s.mu.Lock()
 	recorded := slices.Clone(e.trees)

@@ -14,10 +14,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// TestConcurrentControlsLaunchOneTurn fires Retry, Start fresh, Stop and a
-// Director comment at a stopped execution at the same moment. One control may
-// launch the next turn; no other may start a second native turn, hang, or leave
-// the execution unable to stop and run again.
 func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	started := make(chan agent.TurnSpec, 16)
@@ -71,8 +67,6 @@ func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("a control deadlocked")
 	}
-	// The winner prepares a worktree before its turn runs: wait for that turn,
-	// then give a wrongly admitted second turn the time to show itself.
 	select {
 	case <-started:
 	case <-time.After(30 * time.Second):

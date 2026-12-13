@@ -10,8 +10,6 @@ import (
 	"github.com/go-logr/logr"
 )
 
-// A save that failed once while a turn ran stays the cause of the run even
-// when every later save succeeds, and a later Stop does not replace it.
 func TestAFailedSaveKeepsItsCauseAfterLaterSavesSucceed(t *testing.T) {
 	durable := &checkpointStore{}
 	s := &Service{ctx: t.Context(), durable: durable, log: logr.Discard(), notify: func(string) {}}

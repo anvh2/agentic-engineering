@@ -16,9 +16,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText runs the review
-// and revision scenario with the real telemetry store and reads it back through
-// the Tracer service, as the UI does.
 func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) {
 	db, err := duckdb.Open(t.Context(), filepath.Join(t.TempDir(), "observability.duckdb"))
 	if err != nil {
@@ -61,8 +58,6 @@ func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) 
 		t.Fatalf("a fully persisted trace is complete: %+v", attempt.Completeness)
 	}
 
-	// Usage is the sum of what each turn reported, however its harness reports
-	// (per invocation or session-cumulative), and it is labelled simulated.
 	tot := attempt.Totals
 	if tot.UncachedInputTokens == nil || *tot.UncachedInputTokens != 1910 || tot.CacheReadTokens == nil || *tot.CacheReadTokens != 2300 ||
 		tot.OutputTokens == nil || *tot.OutputTokens != 540 || !tot.Simulated {
@@ -75,7 +70,7 @@ func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) 
 		switch {
 		case item.Kind == "BOOTSTRAP" && item.Action == "INJECTED":
 			injected++
-		case item.Kind == "BOOTSTRAP" && item.Action == "REUSED": // reused, never counted as injected
+		case item.Kind == "BOOTSTRAP" && item.Action == "REUSED":
 			reused++
 		case item.Kind == "PROMPT":
 			if item.Bytes == nil || *item.Bytes <= 0 {
@@ -109,7 +104,6 @@ func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) 
 		t.Fatalf("turns with different context must carry different fingerprints: %v", fingerprints)
 	}
 
-	// Privacy: measured metadata is stored, never the prompt or instruction text.
 	stored := strings.Builder{}
 	for _, span := range attempt.Spans {
 		for k, v := range span.Attributes {

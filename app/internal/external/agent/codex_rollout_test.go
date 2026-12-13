@@ -17,9 +17,6 @@ func readFixture(t *testing.T, name string) string {
 	return string(data)
 }
 
-// The AEP-12 Developer ran printf, git add and git commit in one code-mode
-// call. codex exec --json reported only the printf; the two failures lived only
-// in the rollout.
 func TestScanRolloutRecoversTheBatchedGitFailures(t *testing.T) {
 	scan := scanRollout(strings.NewReader(readFixture(t, "codex-rollout-code-mode-batch.jsonl")))
 	if !scan.Found || scan.Batches != 1 || scan.Unresolved != 0 || len(scan.Commands) != 3 {
@@ -48,7 +45,6 @@ func TestScanRolloutRecoversTheBatchedGitFailures(t *testing.T) {
 
 func TestMissingCommandsAddsOnlyWhatTheStreamDidNotReport(t *testing.T) {
 	scan := scanRollout(strings.NewReader(readFixture(t, "codex-rollout-code-mode-batch.jsonl")))
-	// The stream renders the first command through the user's shell wrapper.
 	first := `/bin/zsh -lc "printf '%s\\n' 'AEP-12 authorized throwaway Git sandbox probe.' > .aep-12-git-sandbox-probe.txt"`
 	for _, tc := range []struct {
 		name     string
@@ -212,8 +208,6 @@ func textPart(text string) string {
 	return string(part)
 }
 
-// AEP-13: a script printed the tool catalogue before its commands, so it
-// produced one more result part than it made tool calls.
 func TestScanRolloutAlignsAScriptThatPrintsSomethingThatIsNotAToolResult(t *testing.T) {
 	script := `text(ALL_TOOLS.filter(x=>/update_task/.test(x.name)));` + "\n" +
 		`text(await tools.exec_command({cmd:"sed -n '1,5p' a.md","max_output_tokens":10}));` + "\n" +
@@ -228,7 +222,6 @@ func TestScanRolloutAlignsAScriptThatPrintsSomethingThatIsNotAToolResult(t *test
 	}
 }
 
-// AEP-13: commands run through Promise.allSettled and printed once per item.
 func TestScanRolloutReadsPromiseAllSettledResults(t *testing.T) {
 	script := "const results = await Promise.allSettled([\n" +
 		`tools.exec_command({cmd:"codex --version","max_output_tokens":1000}),` + "\n" +
@@ -254,8 +247,6 @@ func TestScanRolloutNeverGivesAnUnreadableResultAnExitStatus(t *testing.T) {
 	}
 }
 
-// AEP-14: commands came from a literal list mapped through exec_command, and the
-// script printed each command beside its result.
 func TestScanRolloutUsesTheCommandAScriptPrintedBesideItsResult(t *testing.T) {
 	script := `const cmds = ["codex --version","git status --short"];` + "\n" +
 		`const results=await Promise.allSettled(cmds.map(cmd=>tools.exec_command({cmd,max_output_tokens:1500}))); results.forEach((r,i)=>text({command:cmds[i],result:r}));`

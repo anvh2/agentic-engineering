@@ -20,10 +20,8 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// maxChatMessages bounds one history read to the latest entries.
 const maxChatMessages = 500
 
-// chatScope names what a chat is about: an agent's uid, or a harness console.
 func chatScope(key chatapi.Key) (source, ref string) {
 	if key.AgentID != "" {
 		return "AGENT", key.AgentID
@@ -31,7 +29,6 @@ func chatScope(key chatapi.Key) (source, ref string) {
 	return "HARNESS", key.Harness
 }
 
-// chatProject resolves the project of a key, nil when the key has none.
 func chatProject(ctx context.Context, db *gorm.DB, key chatapi.Key) (*int64, error) {
 	if key.ProjectID == "" {
 		return nil, nil
@@ -47,8 +44,6 @@ func chatProject(ctx context.Context, db *gorm.DB, key chatapi.Key) (*int64, err
 	return &project.ID, nil
 }
 
-// findChatConversation finds the conversation of a key. The conditions match
-// the unique index over the scope, which treats an absent project as none.
 func findChatConversation(ctx context.Context, db *gorm.DB, key chatapi.Key) (collmodel.Conversation, error) {
 	project, err := chatProject(ctx, db, key)
 	if err != nil {
@@ -65,7 +60,6 @@ func findChatConversation(ctx context.Context, db *gorm.DB, key chatapi.Key) (co
 	return record, missing(qs.One(&record))
 }
 
-// ensureChatConversation returns the conversation's id, creating it first.
 func ensureChatConversation(ctx context.Context, tx *sql.Tx, key chatapi.Key) (int64, error) {
 	db := bind(tx)
 	found, err := findChatConversation(ctx, db, key)
@@ -94,13 +88,11 @@ func ensureChatConversation(ctx context.Context, tx *sql.Tx, key chatapi.Key) (i
 	return record.ID, nil
 }
 
-// chatState is the part of a conversation's state document the application reads.
 type chatState struct {
 	RepositoryDir string          `json:"repositoryDir"`
 	LastSession   json.RawMessage `json:"lastSession"`
 }
 
-// ChatConversation returns the stored conversation, empty when nothing was said.
 func (s *Store) ChatConversation(ctx context.Context, key chatapi.Key) (chatapi.Conversation, error) {
 	return s.chatConversation(ctx, key, func(id int64) ([]chatapi.Message, error) {
 		var records []collmodel.Message
@@ -121,11 +113,6 @@ func (s *Store) ChatConversation(ctx context.Context, key chatapi.Key) (chatapi.
 	})
 }
 
-// ChatRecollection returns the stored conversation as an agent is reminded of
-// it: each text without the space around it and cut to bodyLimit characters,
-// and no tool output. A conversation can hold megabytes of output, and a
-// reminder uses none of it, so the database cuts the text and the blocks are
-// never read. A query set would load every column of every message.
 func (s *Store) ChatRecollection(ctx context.Context, key chatapi.Key, bodyLimit int) (chatapi.Conversation, error) {
 	return s.chatConversation(ctx, key, func(id int64) ([]chatapi.Message, error) {
 		rows, err := s.db.QueryContext(ctx, `SELECT type, from_username, body, error, created_at FROM (
@@ -146,8 +133,6 @@ func (s *Store) ChatRecollection(ctx context.Context, key chatapi.Key, bodyLimit
 	})
 }
 
-// chatConversation reads a conversation with the messages the loader reads for
-// the conversation's id.
 func (s *Store) chatConversation(ctx context.Context, key chatapi.Key, load func(id int64) ([]chatapi.Message, error)) (chatapi.Conversation, error) {
 	conversation := chatapi.Conversation{
 		Key:         key,
@@ -166,7 +151,6 @@ func (s *Store) chatConversation(ctx context.Context, key chatapi.Key, load func
 		return conversation, fmt.Errorf("decode chat state: %w", err)
 	}
 	conversation.RepositoryDir = state.RepositoryDir
-	// An absent member and a JSON null both leave the default.
 	if len(state.LastSession) > 0 && string(state.LastSession) != "null" {
 		conversation.LastSession = state.LastSession
 	}
@@ -178,7 +162,6 @@ func (s *Store) chatConversation(ctx context.Context, key chatapi.Key, load func
 	return conversation, nil
 }
 
-// AppendChatMessages stores entries in order, in one transaction.
 func (s *Store) AppendChatMessages(ctx context.Context, key chatapi.Key, messages ...chatapi.Message) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		id, err := ensureChatConversation(ctx, tx, key)
@@ -214,17 +197,14 @@ func (s *Store) AppendChatMessages(ctx context.Context, key chatapi.Key, message
 	})
 }
 
-// SaveChatSession records what the harness last reported about its session.
 func (s *Store) SaveChatSession(ctx context.Context, key chatapi.Key, session json.RawMessage) error {
 	return s.updateChatState(ctx, key, `$.lastSession`, `json(?)`, string(session))
 }
 
-// SaveChatRepository records the chosen working directory.
 func (s *Store) SaveChatRepository(ctx context.Context, key chatapi.Key, directory string) error {
 	return s.updateChatState(ctx, key, `$.repositoryDir`, `?`, directory)
 }
 
-// updateChatState sets one member of the conversation's state document.
 func (s *Store) updateChatState(ctx context.Context, key chatapi.Key, path, value string, argument string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		id, err := ensureChatConversation(ctx, tx, key)
@@ -237,11 +217,6 @@ func (s *Store) updateChatState(ctx context.Context, key chatapi.Key, path, valu
 	})
 }
 
-// saveChatUsage stores what the harness reported for one reply, in the
-// reply's own transaction. The harness reports its session cost cumulatively,
-// so a reply's share is the difference to the previous reply of the same live
-// session. When no earlier figure exists, or the counter went down, the share
-// is unknown and stays NULL: it is never guessed and never zero.
 func saveChatUsage(ctx context.Context, tx *sql.Tx, conversationID, messageSeq int64, usage chatapi.Usage) error {
 	var share *float64
 	var cumulative string
@@ -289,9 +264,6 @@ func saveChatUsage(ctx context.Context, tx *sql.Tx, conversationID, messageSeq i
 	return row.Create(bind(tx).WithContext(ctx))
 }
 
-// ChatUsage totals the stored usage of Director Chat replies per harness. It
-// counts each reply once, because a reply has at most one usage row, and it
-// never includes issue conversations, which are core turns with their own usage.
 func (s *Store) ChatUsage(ctx context.Context) (chatapi.UsageSummary, error) {
 	summary := chatapi.UsageSummary{Providers: []chatapi.ProviderUsage{}}
 	rows, err := s.db.QueryContext(ctx, `SELECT provider, count(*),

@@ -18,8 +18,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
-// The scripted harness of a mock build is always connected, so only a native
-// build can meet an unverified login.
 func TestChatNamesAnUnverifiedHarness(t *testing.T) {
 	history, err := sqlite.OpenStore(context.Background(), filepath.Join(t.TempDir(), "chat.sqlite"), sqlite.DefaultConfig())
 	if err != nil {

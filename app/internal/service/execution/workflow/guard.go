@@ -12,24 +12,13 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
 
-// TurnLimits bound one native turn. A turn that passes one is interrupted like
-// a Stop: its partial work is captured, its credential is revoked, and the
-// issue waits for the Director. Nothing restarts it automatically. Zero selects
-// the default.
 type TurnLimits struct {
-	// Duration bounds the whole turn, whatever it is doing.
-	Duration time.Duration
-	// Silence bounds how long the harness may report nothing while no tool call
-	// is running. A long build or test is a running call, never silence.
-	Silence time.Duration
-	// RepeatedFailures is how many times one command may fail with the same
-	// output and no edit in between.
+	Duration         time.Duration
+	Silence          time.Duration
 	RepeatedFailures int
-	// ToolCalls is how many tool calls one turn may make.
-	ToolCalls int
+	ToolCalls        int
 }
 
-// DefaultTurnLimits are the limits of a service that configures none.
 var DefaultTurnLimits = TurnLimits{
 	Duration:         60 * time.Minute,
 	Silence:          10 * time.Minute,
@@ -53,8 +42,6 @@ func (l TurnLimits) withDefaults() TurnLimits {
 	return l
 }
 
-// turnStop is the limit that ended a turn. Its text names measurements only,
-// never a command or its output.
 type turnStop struct {
 	code   erp.Code
 	limit  string
@@ -64,23 +51,17 @@ type turnStop struct {
 func (t *turnStop) Error() string { return t.limit + ": " + t.detail }
 func (t *turnStop) Unwrap() error { return t.code }
 
-// turnGuard enforces TurnLimits on one turn from what its harness reports.
 type turnGuard struct {
-	limits TurnLimits
-	cancel context.CancelFunc
-	// silence is off for a harness whose stream can omit a running command:
-	// its silence does not show that nothing is happening.
+	limits  TurnLimits
+	cancel  context.CancelFunc
 	silence bool
 
 	mu       sync.Mutex
 	calls    *agent.CallTracker
 	failures map[string]int
-	heard    time.Time // when the harness last reported anything
+	heard    time.Time
 	stopped  *turnStop
 	ended    bool
-	// resting is set between a result and the work that continues the turn
-	// after it. Waiting for a background command is not work, so no limit runs;
-	// worked is the working time before the rest, and since when it last began.
 	resting  bool
 	worked   time.Duration
 	since    time.Time
@@ -88,8 +69,6 @@ type turnGuard struct {
 	quiet    *time.Timer
 }
 
-// guardTurn starts enforcing the limits on a turn that runs with the returned
-// context. The caller must call end when the turn has returned.
 func guardTurn(ctx context.Context, harness agent.Kind, limits TurnLimits) (context.Context, *turnGuard) {
 	ctx, cancel := context.WithCancel(ctx)
 	g := &turnGuard{
@@ -107,7 +86,7 @@ func guardTurn(ctx context.Context, harness agent.Kind, limits TurnLimits) (cont
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		if g.resting {
-			return // the timer fired while the turn was being suspended
+			return
 		}
 		g.stopLocked(erp.TurnTimeReached, "turn duration", "ran for "+limits.Duration.String())
 	})
@@ -121,12 +100,11 @@ func (g *turnGuard) silent() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.resting || g.calls.Running() > 0 || time.Since(g.heard) < g.limits.Silence {
-		return // the next event, such as the end of the call, starts the timer again
+		return
 	}
 	g.stopLocked(erp.TurnSilent, "silence", "reported nothing for "+g.limits.Silence.String()+" with no tool call running")
 }
 
-// observe reads one native event and the actions it completed.
 func (g *turnGuard) observe(event agent.Event, observations []agent.Observation) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -134,7 +112,7 @@ func (g *turnGuard) observe(event agent.Event, observations []agent.Observation)
 		return
 	}
 	if agent.EndsTurn(event) {
-		g.restLocked() // a finished turn cannot pass a limit any more
+		g.restLocked()
 		return
 	}
 	if g.resting {
@@ -154,7 +132,7 @@ func (g *turnGuard) observe(event agent.Event, observations []agent.Observation)
 	}
 	for _, o := range observations {
 		if o.Kind == agent.ObservedEdit && !o.Failed {
-			clear(g.failures) // the next run of a command tests something new
+			clear(g.failures)
 			continue
 		}
 		key, ok := failureKey(o)
@@ -171,15 +149,10 @@ func (g *turnGuard) observe(event agent.Event, observations []agent.Observation)
 }
 
 var (
-	elapsed = regexp.MustCompile(`\d+(\.\d+)?(ms|s)\b`)
-	// exitLine is how Claude Code states the exit code in front of the output.
+	elapsed  = regexp.MustCompile(`\d+(\.\d+)?(ms|s)\b`)
 	exitLine = regexp.MustCompile(`^Exit code \d+\s*`)
 )
 
-// failureKey identifies a failed command by what it ran and reported, apart
-// from how long it took. A failure without output is left out: a probe that
-// waits for a server, or a search that finds nothing, fails that way in
-// ordinary work. So is a command read from a record after the fact.
 func failureKey(o agent.Observation) (string, bool) {
 	if o.Kind != agent.ObservedCommand || !o.Failed || o.Source == agent.CommandSourceRollout {
 		return "", false
@@ -203,7 +176,6 @@ func (g *turnGuard) stopLocked(code erp.Code, limit, detail string) {
 	g.cancel()
 }
 
-// end stops enforcing and returns the limit that interrupted the turn, if any.
 func (g *turnGuard) end() *turnStop {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -212,7 +184,6 @@ func (g *turnGuard) end() *turnStop {
 	return g.stopped
 }
 
-// restLocked suspends the limits at a result.
 func (g *turnGuard) restLocked() {
 	if g.resting {
 		return
@@ -225,8 +196,6 @@ func (g *turnGuard) restLocked() {
 	}
 }
 
-// resumeLocked enforces the limits again on a turn that continues. Its calls,
-// failures and working time add to those before the result.
 func (g *turnGuard) resumeLocked() {
 	g.resting, g.since = false, time.Now()
 	g.duration.Reset(max(g.limits.Duration-g.worked, 0))

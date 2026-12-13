@@ -14,9 +14,6 @@ import (
 
 const python = "/usr/bin/python3"
 
-// leavingHarness starts a command in its own process group and one in its own
-// session, reports its result and then one more line, and exits by itself when
-// its input closes.
 const leavingHarness = `import subprocess, sys
 quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 group = subprocess.Popen(["/bin/sh", "-c", "trap '' TERM; sleep 60; sleep 60"], **quiet)
@@ -46,8 +43,6 @@ func wantGone(t *testing.T, dir string) {
 	}
 }
 
-// A turn that ends normally leaves nothing behind that could keep changing the
-// worktree or hold it against the next turn.
 func TestAFinishedRunLeavesNoDescendant(t *testing.T) {
 	needPython(t)
 	dir := t.TempDir()
@@ -55,11 +50,8 @@ func TestAFinishedRunLeavesNoDescendant(t *testing.T) {
 	release := make(chan struct{})
 	start := time.Now()
 	process := ProcessSpec{
-		Path: python,
-		Args: []string{"-c", leavingHarness, dir},
-		// A command in its own session can be traced only while the harness is
-		// alive. The line after the result is read once the runner has recorded
-		// the tree, so the harness is let go then and not before.
+		Path:      python,
+		Args:      []string{"-c", leavingHarness, dir},
 		HoldStdin: release,
 		OnLine: func(line []byte) {
 			finished = true
@@ -79,7 +71,6 @@ func TestAFinishedRunLeavesNoDescendant(t *testing.T) {
 	wantGone(t, dir)
 }
 
-// A tool server that closes down on its own is not cut short.
 func TestALeftoverMayFinishByItself(t *testing.T) {
 	note := filepath.Join(t.TempDir(), "note")
 	spec := shell(`(trap '' TERM; sleep 0.2; echo saved > "` + note + `") >/dev/null 2>&1 & echo done`)
@@ -91,8 +82,6 @@ func TestALeftoverMayFinishByItself(t *testing.T) {
 	}
 }
 
-// The ID of an ended harness, and so of its group, can be given to another
-// program. That program and its children are left alone.
 func TestAReusedGroupIsNotALeftover(t *testing.T) {
 	other := shellCommand("sleep 60 & wait")
 	if err := other.Start(); err != nil {
@@ -109,15 +98,12 @@ func TestAReusedGroupIsNotALeftover(t *testing.T) {
 
 const orphanEnv = "AE_TEST_ORPHAN_DIR"
 
-// orphanHarness starts a command in its own session and then keeps working.
 const orphanHarness = `import subprocess, sys, time
 session = subprocess.Popen(["/bin/sh", "-c", "trap '' TERM; sleep 60; sleep 60"], start_new_session=True, close_fds=False)
 open(sys.argv[1] + "/session", "w").write(str(session.pid))
 time.sleep(60)
 `
 
-// TestOrphanHelper is not a test. It is the application that the test below
-// kills while its harness runs.
 func TestOrphanHelper(t *testing.T) {
 	dir := os.Getenv(orphanEnv)
 	if dir == "" {
@@ -140,9 +126,6 @@ func TestOrphanHelper(t *testing.T) {
 	_, _ = RunProcess(t.Context(), ProcessSpec{Path: python, Args: []string{"-c", orphanHarness, dir}, LeaseFiles: []*os.File{lease}})
 }
 
-// crash starts an application with a running harness, kills it, and returns the
-// recorded harness and the command the harness started. With watchEnv set in
-// env, the application runs the process watcher.
 func crash(t *testing.T, dir string, env ...string) (harness, command int) {
 	t.Helper()
 	app := exec.Command(os.Args[0], "-test.run=^TestOrphanHelper$")
@@ -187,8 +170,6 @@ func crash(t *testing.T, dir string, env ...string) (harness, command int) {
 
 func running(pid int) bool { return !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) }
 
-// After a crash the next start ends exactly what the crashed application
-// started, which also frees the locks those processes inherited.
 func TestEndOrphansAfterACrash(t *testing.T) {
 	needPython(t)
 	for name, harnessDies := range map[string]bool{"harness still runs": false, "only its command is left": true} {
@@ -242,7 +223,6 @@ func TestEndOrphansAfterACrash(t *testing.T) {
 	}
 }
 
-// A crash between writing a record and putting it in place leaves both files.
 func TestEndOrphansRemovesAHalfWrittenRecord(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "1-2.json")

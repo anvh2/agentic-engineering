@@ -18,9 +18,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// Request, tool, compaction and effort evidence must survive the real trace
-// store, not only an in-memory sink: the store's attribute allowlist rejects
-// any key it does not know, and a rejected fragment is lost telemetry.
 func TestRequestToolCompactionAndEffortEvidencePersistInDuckDB(t *testing.T) {
 	store, closeStore := openTraceStore(t, filepath.Join(t.TempDir(), "observability.duckdb"))
 	defer closeStore()
@@ -47,7 +44,7 @@ func TestRequestToolCompactionAndEffortEvidencePersistInDuckDB(t *testing.T) {
 		}
 		compaction, _ := json.Marshal(map[string]any{"type": "system", "subtype": "compact_boundary",
 			"compact_metadata": map[string]any{"trigger": "auto", "pre_tokens": 150_000}})
-		replay := events[0] // the first request delivered again, late
+		replay := events[0]
 		replay.Seq = len(events) + 2
 		return append(events, agent.Event{Seq: len(events) + 1, Type: "system", Raw: compaction}, replay), nil
 	}

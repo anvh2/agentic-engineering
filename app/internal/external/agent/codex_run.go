@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// CodexAdapter executes one Codex CLI turn with the native session, workspace
-// sandbox, and all existing user configuration intact.
 type CodexAdapter struct{}
 
 func (CodexAdapter) Kind() Kind { return Codex }
@@ -38,8 +36,6 @@ func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (r
 		Finished:   func() bool { return stream.completed },
 	}
 	outcome, err := RunProcess(ctx, process)
-	// An unusable stream must not pass validation. Cancellation is still
-	// classified as interrupted when the launcher returned after SIGINT.
 	if err != nil && ctx.Err() != nil {
 		stream.result.Interrupted = true
 		stream.reconcileCommands(turnScope{Interrupted: true, Started: stream.started})
@@ -49,7 +45,6 @@ func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (r
 		return stream.result, fmt.Errorf("run codex: %w", err)
 	}
 	result, err = stream.finish(outcome.ExitCode, outcome.Interrupted, nil)
-	// Interrupted and provider-reported failures are durable outcomes.
 	if err == nil || result.Interrupted || result.ExitCode != 0 || result.NativeError != "" {
 		return result, nil
 	}

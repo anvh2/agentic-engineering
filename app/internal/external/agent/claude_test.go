@@ -22,8 +22,6 @@ func TestClaudePerTurnCrashKeepsObservedRequests(t *testing.T) {
 	assertCrashUsage(t, result)
 }
 
-// #125: every per-turn process is started for its turn, so a Claude Code 2.1.59
-// report is the turn's whole usage.
 func TestClaudePerTurnChargesTheInvocationsTotals(t *testing.T) {
 	h := newFakeClaude(t)
 	result, err := (ClaudeAdapter{}).Run(context.Background(), h.spec("INVOCATION"), nil)
@@ -71,10 +69,6 @@ func TestClaudeArgumentsPreserveNativePermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined = strings.Join(args, " ")
-	// Claude Code 2.1.59 keeps --append-system-prompt in the process, not the
-	// transcript (AEP-08 Attempt 2: the bootstrap is absent from the session
-	// file and the resumed prompt shrank by its size). A resume re-applies the
-	// session's bootstrap exactly once, to the system prompt only.
 	if !strings.Contains(joined, "--resume") || strings.Contains(joined, "--session-id") ||
 		strings.Count(joined, "--append-system-prompt") != 1 {
 		t.Fatalf("resume must re-apply the bootstrap once: %s", joined)
@@ -210,8 +204,6 @@ func TestClaudeAccessStaysInsideNativeSandbox(t *testing.T) {
 	}
 }
 
-// D-03: the sandbox grants Bash write access to the runtime's build cache, and
-// to nothing else beyond its defaults; the escape hatch stays closed.
 func TestClaudeSandboxGrantsOnlyTheBuildCache(t *testing.T) {
 	cache := "/private/var/folders/x/T/ae-native-cache/ses_1"
 	for _, access := range []Access{AccessImplement, AccessReview} {
@@ -268,15 +260,10 @@ func TestClaudeModelUsageIsInvocationScoped(t *testing.T) {
 	}
 }
 
-// D-18, replayed from native execution NT1-01 (Claude Code 2.1.329): turn k23h
-// created the session; turn q4o7 resumed it with --resume. q4o7's terminal
-// usage equals its own four requests, but its modelUsage and total cost also
-// contain k23h's, which the app recorded twice.
 func TestClaudeResumedSessionTotalsAreRecognised(t *testing.T) {
 	request := func(id string, input, read, write int) string {
 		return fmt.Sprintf(`{"type":"assistant","parent_tool_use_id":null,"session_id":"s","message":{"id":%q,"usage":{"input_tokens":%d,"cache_read_input_tokens":%d,"cache_creation_input_tokens":%d,"output_tokens":1}}}`, id, input, read, write)
 	}
-	// k23h: nine requests summing to 18 / 438,345 / 46,351, condensed to two.
 	created := &claudeStream{}
 	created.line([]byte(request("m1", 10, 200000, 40000)))
 	created.line([]byte(request("m2", 8, 238345, 6351)))
@@ -289,7 +276,6 @@ func TestClaudeResumedSessionTotalsAreRecognised(t *testing.T) {
 		t.Fatalf("session-creating turn: %+v", first)
 	}
 
-	// q4o7: four requests summing to 8 / 241,414 / 9,320; output 2,612.
 	resumed := &claudeStream{resumed: true}
 	resumed.line([]byte(request("m3", 5, 120000, 9320)))
 	resumed.line([]byte(request("m4", 3, 121414, 0)))
@@ -302,7 +288,6 @@ func TestClaudeResumedSessionTotalsAreRecognised(t *testing.T) {
 		t.Fatalf("resumed turn: %+v turn=%+v", second, second[0].Turn)
 	}
 
-	// A resumed turn whose modelUsage is its own stays as it was.
 	own := &claudeStream{resumed: true}
 	own.line([]byte(request("m5", 2, 100, 0)))
 	own.line([]byte(`{"type":"result","subtype":"success","session_id":"s","usage":{"input_tokens":2,"cache_read_input_tokens":100,"cache_creation_input_tokens":0,"output_tokens":5},` +
@@ -397,9 +382,6 @@ func TestClaudeLeanProfilePreservesNativeCapabilities(t *testing.T) {
 	}
 }
 
-// The result Claude Code sent when it reached the cap the runtime gave it
-// (Benchmark V1 gate, finding F2, #190): no result text, only a subtype and a
-// list of errors.
 const budgetResult = `{"type":"result","subtype":"error_max_budget_usd","is_error":true,"terminal_reason":"budget_exhausted","errors":["Reached maximum budget ($0.01)"],"session_id":"s1","total_cost_usd":0.0213,"usage":{"input_tokens":4,"cache_creation_input_tokens":900,"cache_read_input_tokens":1000,"output_tokens":12},"modelUsage":{"claude-sonnet-5-5":{"inputTokens":4,"cacheCreationInputTokens":900,"cacheReadInputTokens":1000,"outputTokens":12,"costUSD":0.0213}}}`
 
 func TestClaudeBudgetStopIsNamedAndKeepsItsUsage(t *testing.T) {
@@ -410,17 +392,12 @@ func TestClaudeBudgetStopIsNamedAndKeepsItsUsage(t *testing.T) {
 	if len(s.result.Usage) != 1 || *s.result.Usage[0].Output != 12 || *s.result.Usage[0].CostUSDEstimate != 0.0213 {
 		t.Fatalf("usage = %+v", s.result.Usage)
 	}
-	// Any other failure keeps its provider text out of the runtime's verdicts.
 	other := streamed([]string{`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"provider text"}`})
 	if RuntimeVerdict(other.result.NativeError) || other.result.NativeError == ErrBudgetReached {
 		t.Fatalf("error = %q", other.result.NativeError)
 	}
 }
 
-// continuation is the recorded turn of Benchmark V1 run T03-C1 (Claude Code
-// 2.1.332, #185), reduced to message ids and counters. The agent left a test
-// run in the background, so the harness woke the session twice after its first
-// result: one process, three successful results, exit code 0.
 func continuation(t *testing.T) []string {
 	t.Helper()
 	data, err := os.ReadFile("testdata/bench-t03-claude-continuation.jsonl")
@@ -432,7 +409,6 @@ func continuation(t *testing.T) []string {
 
 func isResult(line string) bool { return strings.HasPrefix(line, `{"type":"result"`) }
 
-// streamed replays lines as one per-turn process.
 func streamed(lines []string) *claudeStream {
 	s := &claudeStream{fresh: true}
 	for _, line := range lines {
@@ -441,8 +417,6 @@ func streamed(lines []string) *claudeStream {
 	return s
 }
 
-// assertContinuationUsage checks the harness's own account of the whole turn:
-// 3,621,517 processed tokens and $0.8573.
 func assertContinuationUsage(t *testing.T, usage []Usage) {
 	t.Helper()
 	if len(usage) != 1 {
@@ -466,7 +440,6 @@ func TestContinuedClaudeTurnSucceedsWithItsWholeUsage(t *testing.T) {
 	assertContinuationUsage(t, s.result.Usage)
 }
 
-// A replayed event is not more work, wherever in the turn it arrives.
 func TestContinuedClaudeTurnIgnoresReplay(t *testing.T) {
 	recorded := continuation(t)
 	var twice []string
@@ -476,7 +449,7 @@ func TestContinuedClaudeTurnIgnoresReplay(t *testing.T) {
 	earlier := slices.Clone(recorded)
 	for _, line := range recorded {
 		if isResult(line) {
-			earlier = append(earlier, line) // every result again, after the last one
+			earlier = append(earlier, line)
 		}
 	}
 	for name, lines := range map[string][]string{
@@ -492,7 +465,6 @@ func TestContinuedClaudeTurnIgnoresReplay(t *testing.T) {
 	}
 }
 
-// A second, different result with no work before it is not a continuation.
 func TestClaudeResultWithoutWorkIsStillADuplicate(t *testing.T) {
 	recorded := continuation(t)
 	first := slices.IndexFunc(recorded, isResult)
@@ -502,8 +474,6 @@ func TestClaudeResultWithoutWorkIsStillADuplicate(t *testing.T) {
 	}
 }
 
-// The continuation's own failure fails the turn, and the failure of an earlier
-// result is not hidden by a later success. Both keep what the turn used.
 func TestContinuedClaudeTurnKeepsAFailure(t *testing.T) {
 	failed := func(line string) string {
 		return strings.Replace(strings.Replace(line, `"subtype":"success"`, `"subtype":"error_during_execution"`, 1), `"is_error":false`, `"is_error":true`, 1)
@@ -527,12 +497,9 @@ func TestContinuedClaudeTurnKeepsAFailure(t *testing.T) {
 	}
 }
 
-// A turn cut off inside a continuation (Stop, a crash) did not complete. Its
-// usage is every request the stream showed, never less than the results before
-// the cut reported, and marked partial.
 func TestClaudeTurnCutOffInAContinuation(t *testing.T) {
 	recorded := continuation(t)
-	last := len(recorded) - 1 // the final result
+	last := len(recorded) - 1
 	s := streamed(recorded[:last])
 	if s.completed {
 		t.Fatal("a continuation without a result counts as completed")
@@ -545,7 +512,6 @@ func TestClaudeTurnCutOffInAContinuation(t *testing.T) {
 	if !u.Partial || u.SessionCumulative || *u.UncachedInput != 106 || *u.CacheRead != 3_520_773 || *u.CacheWrite != 83_562 {
 		t.Fatalf("input is not the sum of the turn's requests: %+v", u)
 	}
-	// Output and cost are known up to the second result.
 	if u.Output == nil || *u.Output != 16_900 || u.CostUSDEstimate == nil || *u.CostUSDEstimate != 0.8255764000000001 {
 		t.Fatalf("output or cost of the completed part is lost: %+v", u)
 	}
@@ -555,8 +521,6 @@ func TestClaudeTurnCutOffInAContinuation(t *testing.T) {
 	}
 }
 
-// A harness version that reports modelUsage per result, not per process, is
-// recognised by the turn's own requests and added up.
 func TestContinuedClaudeTurnAddsUpIncrementalReports(t *testing.T) {
 	const (
 		first   = `{"type":"assistant","session_id":"s","parent_tool_use_id":null,"message":{"id":"m1","model":"m","usage":{"input_tokens":1,"cache_read_input_tokens":10,"cache_creation_input_tokens":5}}}`
@@ -574,13 +538,10 @@ func TestContinuedClaudeTurnAddsUpIncrementalReports(t *testing.T) {
 	}
 }
 
-// A resumed session's totals still include earlier turns after a continuation:
-// the turn's proven tokens stay beside them.
 func TestContinuedClaudeTurnOfAResumedSession(t *testing.T) {
 	var lines []string
 	for _, line := range continuation(t) {
 		if isResult(line) {
-			// Each modelUsage also totals an earlier turn of 1,000,000 cache reads.
 			for _, total := range []struct{ own, session string }{{"2899999", "3899999"}, {"3337404", "4337404"}, {"3520773", "4520773"}} {
 				line = strings.Replace(line, `"cacheReadInputTokens":`+total.own, `"cacheReadInputTokens":`+total.session, 1)
 			}
@@ -598,8 +559,6 @@ func TestContinuedClaudeTurnOfAResumedSession(t *testing.T) {
 	}
 }
 
-// The same turn through the adapter and a real process, for every way it can
-// end. Its evidence holds each event once, in order.
 func TestContinuedClaudeProcess(t *testing.T) {
 	recording, err := filepath.Abs("testdata/bench-t03-claude-continuation.jsonl")
 	if err != nil {
@@ -626,7 +585,7 @@ func TestContinuedClaudeProcess(t *testing.T) {
 			result, err := ClaudeAdapter{}.Run(ctx, h.spec("CONTINUED "+recording+" "+test.ending), func(e Event) {
 				seen = append(seen, e.Seq)
 				if test.stopped && e.Seq == whole-1 {
-					cancel() // the Director's Stop
+					cancel()
 				}
 			})
 			if err != nil || result.NativeError != "" || result.Interrupted != test.stopped {
@@ -649,10 +608,6 @@ func TestContinuedClaudeProcess(t *testing.T) {
 	}
 }
 
-// TestFakeClaudeProcess is the stand-in harness the per-turn Claude tests
-// launch: the test binary re-executed with AE_FAKE_CLAUDE set. It answers the
-// prompt it reads from standard input and exits. It exercises the adapter; it
-// says nothing about the real CLI.
 func TestFakeClaudeProcess(t *testing.T) {
 	if os.Getenv("AE_FAKE_CLAUDE") != "1" {
 		t.Skip("stand-in harness, started by the tests below")
@@ -668,7 +623,7 @@ func TestFakeClaudeProcess(t *testing.T) {
 			input, read, write int
 		}{
 			{"crash-1", "claude-sonnet-4-6", 2, 100, 10},
-			{"crash-1", "claude-sonnet-4-6", 2, 100, 10}, // duplicate stream event
+			{"crash-1", "claude-sonnet-4-6", 2, 100, 10},
 			{"crash-2", "claude-sonnet-4-6", 3, 200, 20},
 		} {
 			out(map[string]any{"type": "assistant", "session_id": "native-1", "message": map[string]any{
@@ -684,15 +639,10 @@ func TestFakeClaudeProcess(t *testing.T) {
 		text := fmt.Sprintf("turn=%d pid=%d budget=%v resume=%v append=%v token=%s",
 			turn, os.Getpid(), strings.Contains(args, "--max-budget-usd"),
 			strings.Contains(args, "--resume"), strings.Count(args, "--append-system-prompt"), os.Getenv("AE_TOKEN"))
-		// SCOPED reports this turn's own requests; CUMULATIVE reports a total
-		// over every turn of the process, as a process-scoped harness would.
 		request := map[string]any{"input_tokens": 2, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 10, "output_tokens": 1}
 		result := map[string]any{"input_tokens": 3, "output_tokens": 4}
 		var models map[string]any
 		if strings.HasPrefix(prompt, "INVOCATION") {
-			// A Claude Code 2.1.59 process: modelUsage totals every turn the
-			// process ran, including work the stream does not show (one
-			// uncached and 500 cache-write tokens a turn) and an auxiliary model.
 			out(map[string]any{"type": "system", "subtype": "init", "session_id": "native-1", "claude_code_version": "2.1.59"})
 			result = map[string]any{"input_tokens": 4, "cache_read_input_tokens": 200, "cache_creation_input_tokens": 20, "output_tokens": 9}
 			models = map[string]any{
@@ -709,7 +659,7 @@ func TestFakeClaudeProcess(t *testing.T) {
 			result = map[string]any{"input_tokens": 4 * scale, "cache_read_input_tokens": 200 * scale, "cache_creation_input_tokens": 20 * scale, "output_tokens": 9}
 			models = map[string]any{"claude-sonnet-4-6": map[string]any{"inputTokens": 4 * scale, "outputTokens": 9,
 				"cacheReadInputTokens": 200 * scale, "cacheCreationInputTokens": 20 * scale, "costUSD": 0.01}}
-			for _, id := range []string{"m1", "m1", "m2"} { // one message streams as several events
+			for _, id := range []string{"m1", "m1", "m2"} {
 				out(map[string]any{"type": "assistant", "session_id": "native-1", "parent_tool_use_id": nil,
 					"message": map[string]any{"id": fmt.Sprintf("%s-%d", id, turn), "content": []any{}, "usage": request}})
 			}
@@ -734,9 +684,6 @@ func TestFakeClaudeProcess(t *testing.T) {
 	os.Exit(0)
 }
 
-// continuedTurn plays a recorded turn that reports several results. "complete"
-// plays all of it, "fail" exits with an error after it, and "crash" and "hang"
-// stop before the last result.
 func continuedTurn(file, ending string) {
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -757,7 +704,6 @@ func continuedTurn(file, ending string) {
 	os.Exit(3)
 }
 
-// fakeClaude launches the stand-in harness as a per-turn Claude binary.
 type fakeClaude struct {
 	binary  string
 	workdir string

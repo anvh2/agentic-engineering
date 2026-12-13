@@ -26,8 +26,6 @@ type Events struct {
 	Knowledge func(knowledgeapi.KnowledgeTraceEvent)
 }
 
-// RolePreferences reads the owner's explicit skill exclusions for a role and
-// harness (CLAUDE or CODEX): the store Working turns read.
 type RolePreferences func(ctx context.Context, role, harness string) ([]string, error)
 
 type Prompt struct {
@@ -41,8 +39,8 @@ type AgentPrompt struct {
 	Harness    string
 	BinaryPath string
 	Model      string
-	ProjectID  string // empty outside any project
-	Author     string // the agent's display name
+	ProjectID  string
+	Author     string
 	Knowledge  knowledgeapi.KnowledgeContextRequest
 	Text       string
 }

@@ -1,4 +1,3 @@
-// Command measure builds context without inference or application database access.
 package main
 
 import (

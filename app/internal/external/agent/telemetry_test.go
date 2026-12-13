@@ -52,9 +52,6 @@ func TestContextMeterDeduplicatesWithoutRetainingPayload(t *testing.T) {
 	}
 }
 
-// A long turn must not grow the meter with every ID it saw: request, call and
-// result IDs are fixed-size digests, a Read's path lives only until its result,
-// and a replay is still recognized after thousands of later IDs.
 func TestContextMeterBookkeepingStaysBounded(t *testing.T) {
 	meter := NewContextMeter("- standard.go | Go | standards | rules | knowledge/go.md")
 	const n = 3000

@@ -16,11 +16,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// Developer–Reviewer termination: a finding can be disputed once, the runtime
-// escalates when a rejection of unchanged content shows no progress, and every
-// outcome ends with one deterministic summary. AgentMock only: these prove the
-// runtime's decisions, not how a native agent argues.
-
 const (
 	ac1Failed = `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt still holds the old version"},` +
 		`{"id":"AC-2","status":"PASSED","evidence":"go test passed","command":"go test ./..."}]`
@@ -32,9 +27,6 @@ const (
 	unchangedNote  = "The content is unchanged since your last request for changes"
 )
 
-// resubmit is an assignee turn that leaves the content as it is (rewriting the
-// same files) and hands it off with the given text. Events are the commands
-// the harness reported.
 func resubmit(handoff string, events []agent.Event) agentmock.Response {
 	return agentmock.Response{
 		Events: events,
@@ -73,8 +65,6 @@ func requireContains(t *testing.T, text string, wants ...string) {
 	}
 }
 
-// S1: the assignee disputes a finding with evidence instead of changing code;
-// the reviewer weighs it and withdraws the finding.
 func TestS1DisputeTheReviewerAcceptsEndsInApproval(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
@@ -101,9 +91,6 @@ func TestS1DisputeTheReviewerAcceptsEndsInApproval(t *testing.T) {
 		"Director: review the approved change, then accept it or comment with guidance")
 }
 
-// S2: the reviewer keeps the disputed finding on the unchanged content. One
-// exchange is enough: the runtime escalates with both positions instead of
-// sending the assignee back to argue.
 func TestS2DisputeTheReviewerKeepsEscalatesAfterOneExchange(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
@@ -134,8 +121,6 @@ func TestS2DisputeTheReviewerKeepsEscalatesAfterOneExchange(t *testing.T) {
 		"Director: "+erp.IssueReviewUnresolved.Error(), "Usage:")
 }
 
-// S3: an unchanged resubmission without a dispute is no progress, not a
-// disagreement: it is escalated, and the summary does not invent a dispute.
 func TestS3UnchangedResubmissionWithoutADisputeIsNoProgress(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
@@ -156,8 +141,6 @@ func TestS3UnchangedResubmissionWithoutADisputeIsNoProgress(t *testing.T) {
 	}
 }
 
-// S4: a reviewer that raises a new actionable finding on unchanged content
-// keeps the loop going: the assignee can act on it.
 func TestS4NewFindingOnUnchangedContentEscalates(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
@@ -175,8 +158,6 @@ func TestS4NewFindingOnUnchangedContentEscalates(t *testing.T) {
 	}
 }
 
-// New verification evidence without a code change resolves a criterion: that
-// is progress, so the loop continues.
 func TestNewEvidenceWithoutACodeChangeStillEscalates(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer, assignee := kindOf(f.Harnesses.ReviewerHarness), kindOf(f.Harnesses.AssigneeHarness)
@@ -194,8 +175,6 @@ func TestNewEvidenceWithoutACodeChangeStillEscalates(t *testing.T) {
 	}
 }
 
-// New verification evidence that resolves nothing is reported as such, and the
-// rejection is still escalated as no progress, not as a dispute.
 func TestNewEvidenceThatResolvesNothingIsReportedAndEscalated(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer, assignee := kindOf(f.Harnesses.ReviewerHarness), kindOf(f.Harnesses.AssigneeHarness)
@@ -212,8 +191,6 @@ func TestNewEvidenceThatResolvesNothingIsReportedAndEscalated(t *testing.T) {
 	requireContains(t, onlySummary(t, view), "No progress", "The assignee ran 1 passing test commands without changing the code; the reviewer still requested changes.")
 }
 
-// S5: the round limit is a guardrail, and reaching it still ends with an
-// actionable report of what is unresolved.
 func TestS5ExhaustedRoundsEndWithAnActionableSummary(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
@@ -232,8 +209,6 @@ func TestS5ExhaustedRoundsEndWithAnActionableSummary(t *testing.T) {
 		"Director: "+erp.IssueReviewRounds.Error())
 }
 
-// S6: a pause for the Director's own evidence and a budget stop explain
-// themselves the same way, with usage and its coverage.
 func TestS6PausesAndBudgetStopsEndWithASummary(t *testing.T) {
 	t.Run("hard budget", func(t *testing.T) {
 		f := execfixture.New(t, execfixture.Options{Description: testCriteria})
@@ -249,9 +224,6 @@ func TestS6PausesAndBudgetStopsEndWithASummary(t *testing.T) {
 	})
 }
 
-// A retry after no progress starts without the earlier rejection: the
-// Director's retry is new input, so the same content gets a normal round in a
-// new round budget. Each outcome has its own summary.
 func TestRetryAfterNoProgressIsNotJudgedByTheStaleRejection(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
@@ -278,10 +250,6 @@ func TestRetryAfterNoProgressIsNotJudgedByTheStaleRejection(t *testing.T) {
 	}
 }
 
-// A disputed finding escalates to the Director. Resumed with the Director's
-// decision, the same content is not judged by the stale rejection either, but
-// the escalation gets no new round budget: the rounds already used still
-// count, so the next rejection exhausts them instead of escalating again.
 func TestEscalationResumeKeepsItsRoundsAndDropsTheStaleRejection(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
@@ -314,9 +282,6 @@ func TestEscalationResumeKeepsItsRoundsAndDropsTheStaleRejection(t *testing.T) {
 	}
 }
 
-// S7 part: the summary is written once per outcome. Answering the Director
-// without changing the approved result, and recovering after a restart, do
-// not repeat it.
 func TestSummaryIsNotRepeatedByAnAnswerOrARecovery(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	runToReview(t, f)
@@ -334,11 +299,6 @@ func TestSummaryIsNotRepeatedByAnAnswerOrARecovery(t *testing.T) {
 	onlySummary(t, f.Wait(t, workflowapi.PhaseInReview))
 }
 
-// Findings reach the runtime from the stored reviews, the record of truth: the
-// revision prompt carries the latest request for changes with its unresolved
-// criteria, and the termination summary names the same findings. Before this
-// fix the runtime read reviews from its in-memory view, which never holds
-// them, so both were empty.
 func TestRuntimeReadsStoredFindingsForTheRevisionAndTheSummary(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
@@ -357,8 +317,6 @@ func TestRuntimeReadsStoredFindingsForTheRevisionAndTheSummary(t *testing.T) {
 	requireContains(t, onlySummary(t, view), "Unresolved findings (latest review requesting changes): Findings for CHANGES_REQUESTED.")
 }
 
-// Both agents are asked to settle a disagreement from evidence, pulling only
-// the knowledge that applies, before keeping a disputed position.
 func TestBothAgentsAreAskedToCheckTheirOwnPositionFirst(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)

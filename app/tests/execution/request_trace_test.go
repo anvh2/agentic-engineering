@@ -59,8 +59,6 @@ func (b *batchSink) spanAttributes() []map[string]string {
 	return out
 }
 
-// claudeTurn scripts the stream of one Claude turn: model requests with their
-// own usage, and one tool call whose result arrives after the first request.
 func claudeTurn(tool string, resultBytes int, requests ...[4]int64) func(context.Context, agent.TurnSpec) ([]agent.Event, error) {
 	return func(_ context.Context, _ agent.TurnSpec) ([]agent.Event, error) {
 		var events []agent.Event
@@ -83,9 +81,6 @@ func claudeTurn(tool string, resultBytes int, requests ...[4]int64) func(context
 	}
 }
 
-// Scenario: every native model request and tool call becomes a trace event with
-// its own tokens, cache state and result size, and a resumed turn that starts
-// from a cold cache is recorded as such without a cause being asserted.
 func TestRequestsAndToolCallsAreTracedAndAResumeColdStartIsFlagged(t *testing.T) {
 	sink := &batchSink{}
 	recorder, err := tracing.New(sink, tracing.Config{})
@@ -103,7 +98,6 @@ func TestRequestsAndToolCallsAreTracedAndAResumeColdStartIsFlagged(t *testing.T)
 	f.AssigneeAdapter().Queue(first)
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 	second := f.Implement(change)
-	// The resumed turn reads nothing from cache and rewrites its whole prompt.
 	second.Observe = claudeTurn("", 0, [4]int64{5, 0, 31_000, 20}, [4]int64{5, 31_000, 200, 30})
 	f.AssigneeAdapter().Queue(second)
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
@@ -146,7 +140,6 @@ func TestRequestsAndToolCallsAreTracedAndAResumeColdStartIsFlagged(t *testing.T)
 	if codexUnavailable != 2 {
 		t.Fatalf("Codex streams carry no per-request data and must say so: %d", codexUnavailable)
 	}
-	// Request events never feed the usage ledger.
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
 	for _, batch := range sink.batches {

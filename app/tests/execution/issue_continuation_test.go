@@ -26,10 +26,6 @@ func gitDir(t *testing.T, worktree string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// failedContinuation reaches IN_REVIEW after one requested change, restarts the
-// application, and lets a Director comment fail before any turn starts: a
-// process that survived the previous application instance still holds the
-// assignee worktree, so the workspace is genuinely busy.
 func failedContinuation(t *testing.T) (reviewed, failed workflowapi.Execution) {
 	t.Helper()
 	f := execfixture.New(t, execfixture.Options{
@@ -55,8 +51,6 @@ func failedContinuation(t *testing.T) (reviewed, failed workflowapi.Execution) {
 	return reviewed, f.Wait(t, workflowapi.PhaseFailed)
 }
 
-// #129: a continuation that fails before starting a turn keeps the rounds the
-// execution already used, and the runs it already recorded.
 func TestContinuationFailureBeforeAnyTurnKeepsReviewRounds(t *testing.T) {
 	reviewed, failed := failedContinuation(t)
 	if reviewed.ReviewRounds != 2 {
@@ -71,8 +65,6 @@ func TestContinuationFailureBeforeAnyTurnKeepsReviewRounds(t *testing.T) {
 	}
 }
 
-// #130: the failure summary names the approval, not the earlier request for
-// changes that the approval superseded. The history stays in the reviews.
 func TestFailureSummaryDoesNotPresentSupersededFindingsAsCurrent(t *testing.T) {
 	reviewed, failed := failedContinuation(t)
 	last := summaries(failed)
@@ -85,8 +77,6 @@ func TestFailureSummaryDoesNotPresentSupersededFindingsAsCurrent(t *testing.T) {
 	}
 }
 
-// A run does not keep its worktree leases: while the execution waits for the
-// Director nothing holds them, and a continuation takes them again.
 func TestAnExecutionInReviewHoldsNoWorktreeLease(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
 		AssigneeHarness: teammodel.HarnessClaude,

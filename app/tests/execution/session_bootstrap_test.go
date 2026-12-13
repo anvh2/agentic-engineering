@@ -9,10 +9,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// A turn that resumes a session gets the bootstrap the session was created
-// with, unchanged, as SessionInstructions; it is never new Instructions, so a
-// harness that keeps it in its own session (Codex) does not see it twice, and
-// Claude can re-apply it to a new process's system prompt (AEP-08 Attempt 2).
 func TestResumedTurnCarriesTheStoredSessionBootstrap(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))

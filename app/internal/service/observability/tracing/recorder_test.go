@@ -75,7 +75,7 @@ func TestSessionFallbackRejectsReusedSession(t *testing.T) {
 	if got, ok := r.sessionFor("session-1"); !ok || got.span != first {
 		t.Fatal("one session binding must resolve")
 	}
-	a.BindSession(first, "session-1") // duplicate notification is not ambiguous
+	a.BindSession(first, "session-1")
 	if _, ok := r.sessionFor("session-1"); !ok {
 		t.Fatal("duplicate binding must retain exact correlation")
 	}
@@ -175,7 +175,7 @@ func TestClosedRecorderRejectsAndDisabledTracingIsSafe(t *testing.T) {
 	var attempt = none.Begin(info())
 	attempt.Start(nil, "X", "x", observability.SourceAeRuntime, "", nil).End(observability.SpanStatusFailed, nil)
 	attempt.Finish(observability.TraceStatusFailed)
-	a.Finish(observability.TraceStatusFailed) // after close: counted, no panic
+	a.Finish(observability.TraceStatusFailed)
 	if none.Submit(observability.Batch{}) || attempt.TraceUID() != "" {
 		t.Fatal("nil recorder must be inert")
 	}
@@ -234,7 +234,6 @@ func TestTraceparentIsW3CStableAndNilSafe(t *testing.T) {
 	}
 }
 
-// ctxSink honours cancellation; it blocks until released or cancelled.
 type ctxSink struct {
 	started chan struct{}
 	release chan struct{}
@@ -386,9 +385,6 @@ func TestSubmittedIsNotEvidenceOfPersistence(t *testing.T) {
 	}
 }
 
-// A provider record conflicting with an already stored UID stays visible as an
-// anomaly (counted, LastError set), is not retried and is not loss. A runtime
-// record that conflicts is still a failure.
 func TestConflictingReplayIsLossOnlyForRuntimeRecords(t *testing.T) {
 	sink := &fakeSink{fail: func(observability.Batch) error { return observability.ErrConflictingReplay }}
 	recorder, err := New(sink, Config{FlushInterval: time.Millisecond, RetryBackoff: time.Millisecond})
@@ -417,8 +413,6 @@ func TestConflictingReplayIsLossOnlyForRuntimeRecords(t *testing.T) {
 	}
 }
 
-// Every run of an attempt records the budget in effect. Only the first snapshot
-// may be submitted: a resubmission with another timestamp or limit conflicts.
 func TestBudgetSnapshotIsSubmittedOncePerAttempt(t *testing.T) {
 	sink := &fakeSink{}
 	r := newRecorder(t, sink, Config{})

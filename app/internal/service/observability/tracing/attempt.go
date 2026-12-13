@@ -12,9 +12,6 @@ import (
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
-// AttemptInfo identifies one execution attempt by its business IDs. The trace
-// is keyed by (ExecutionUID, Attempt), so a replayed start maps to the same
-// trace and a retry gets a new one.
 type AttemptInfo struct {
 	ProjectUID   string
 	IssueUID     string
@@ -24,30 +21,27 @@ type AttemptInfo struct {
 	StartedAt    time.Time
 }
 
-// Attempt accumulates observations for one trace. Every method is safe on a
-// nil receiver, so callers never branch on whether tracing is enabled.
 type Attempt struct {
 	recorder *Recorder
 	trace    observability.Trace
 
 	mu        sync.Mutex
 	counters  map[string]int
-	agents    map[string]string // agent UID -> snapshot UID
-	turns     map[string]int    // snapshot UID -> last ordinal
-	ordinals  map[string]int    // turn key -> assigned ordinal, so a replay keeps it
+	agents    map[string]string
+	turns     map[string]int
+	ordinals  map[string]int
 	root      *Span
 	finished  bool
-	parents   map[string]*Span  // W3C span ID -> span, for every traceparent handed out
-	sent      map[string]uint64 // recent UIDs; DuckDB is the durable dedup boundary
+	parents   map[string]*Span
+	sent      map[string]uint64
 	sentOrder []sentEntry
 	sentSeq   uint64
-	budgets   map[string]*budgetRecord // by budget key
-	spans     map[string]*Span         // by UID: starting a key twice returns the first span
-	epoch     string                   // separates keys written by a resumed process from earlier ones
+	budgets   map[string]*budgetRecord
+	spans     map[string]*Span
+	epoch     string
 	resumed   bool
 }
 
-// Span is one operation. End is idempotent.
 type Span struct {
 	attempt *Attempt
 	uid     string
@@ -57,7 +51,6 @@ type Span struct {
 	kind    string
 }
 
-// UID returns the stable public span ID, or "" for a nil span.
 func (s *Span) UID() string {
 	if s == nil {
 		return ""
@@ -65,8 +58,6 @@ func (s *Span) UID() string {
 	return s.uid
 }
 
-// Begin records the trace anchor and its root span. It returns nil when
-// tracing is disabled.
 func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 	if r == nil {
 		return nil
@@ -95,8 +86,7 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 			Attempt:      info.Attempt,
 			Name:         clean(info.Name, "Execution"),
 			Status:       observability.TraceStatusRunning,
-			// DuckDB keeps microseconds; the anchor must round-trip for replay.
-			StartedAt: info.StartedAt.UTC().Truncate(time.Microsecond),
+			StartedAt:    info.StartedAt.UTC().Truncate(time.Microsecond),
 		},
 		counters: map[string]int{},
 		agents:   map[string]string{},
@@ -117,7 +107,6 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 		}
 	}
 	r.register(a)
-	// The root span is deterministic so a resumed process adopts the original.
 	a.root = &Span{
 		attempt: a,
 		uid:     uid("span", a.trace.UID, "root"),
@@ -137,7 +126,6 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 	return a
 }
 
-// TraceUID returns the public trace ID ("" when disabled).
 func (a *Attempt) TraceUID() string {
 	if a == nil {
 		return ""
@@ -145,9 +133,6 @@ func (a *Attempt) TraceUID() string {
 	return a.trace.UID
 }
 
-// Traceparent returns the W3C trace context that names span as the parent of
-// work started under it, or "" when tracing is disabled. The span ID is the
-// first 8 bytes of a hash of the public span UID, so it is stable across replays.
 func (a *Attempt) Traceparent(span *Span) string {
 	if a == nil || span == nil || a.trace.TraceID == "" {
 		return ""
@@ -160,11 +145,6 @@ func (a *Attempt) Traceparent(span *Span) string {
 	return fmt.Sprintf("00-%s-%s-01", a.trace.TraceID, spanID)
 }
 
-// BindSession declares that provider telemetry naming sessionID belongs under
-// span. It is the fallback for providers that export a session identifier but
-// no W3C trace context; telemetry that carries a trace ID is still correlated
-// by that ID first. Safe on a nil attempt or span, and ignored for an ID that
-// is not identifier-safe.
 func (a *Attempt) BindSession(span *Span, sessionID string) {
 	if a == nil || span == nil || a.recorder == nil || sessionID == "" || len(sessionID) > 128 || !identifier(sessionID) {
 		return
@@ -172,7 +152,6 @@ func (a *Attempt) BindSession(span *Span, sessionID string) {
 	a.recorder.bindSession(sessionID, a, span)
 }
 
-// TraceID returns the W3C trace ID ("" when disabled).
 func (a *Attempt) TraceID() string {
 	if a == nil {
 		return ""
@@ -180,7 +159,6 @@ func (a *Attempt) TraceID() string {
 	return a.trace.TraceID
 }
 
-// Root returns the attempt's root span.
 func (a *Attempt) Root() *Span {
 	if a == nil {
 		return nil
@@ -193,8 +171,6 @@ func (a *Attempt) submit(b observability.Batch) {
 	a.recorder.Submit(b)
 }
 
-// Start opens a span. key makes the span UID stable across replays; when empty
-// a per-name sequence number keeps sibling spans distinct.
 func (a *Attempt) Start(parent *Span, kind, name string, source observability.Source, key string, attrs map[string]string) *Span {
 	if a == nil {
 		return nil
@@ -232,7 +208,6 @@ func (a *Attempt) Start(parent *Span, kind, name string, source observability.So
 	return span
 }
 
-// End finalizes the span once. Later calls are ignored.
 func (s *Span) End(status observability.SpanStatus, attrs map[string]string) {
 	if s == nil {
 		return
@@ -262,7 +237,6 @@ func (s *Span) End(status observability.SpanStatus, attrs map[string]string) {
 	})
 }
 
-// Event attaches a diagnostic marker. Names must not carry prompts or output.
 func (s *Span) Event(name string, attrs map[string]string) {
 	if s == nil {
 		return
@@ -284,11 +258,6 @@ func (s *Span) Event(name string, attrs map[string]string) {
 	})
 }
 
-// EventOnce records a native observation identified by key, a provider
-// message or tool-use ID. Its UID derives from the span, name and key, so the
-// same observation submitted again is one stored row: the trace store's UID
-// uniqueness is the durable dedup boundary, and the span scopes it to one turn.
-// An empty key falls back to an ordinary event.
 func (s *Span) EventOnce(name, key string, attrs map[string]string) {
 	if s == nil {
 		return
@@ -314,7 +283,6 @@ func (s *Span) EventOnce(name, key string, attrs map[string]string) {
 	})
 }
 
-// Agent registers the participant snapshot once and returns its trace UID.
 func (a *Attempt) Agent(agentUID, role, harness string) string {
 	if a == nil {
 		return ""
@@ -340,7 +308,6 @@ func (a *Attempt) Agent(agentUID, role, harness string) string {
 	return snapshot
 }
 
-// Turn records a finished agent turn on its span and returns the turn UID.
 func (a *Attempt) Turn(span *Span, agentSnapshot, turnKey, phase string, status observability.TurnStatus, startedAt time.Time) string {
 	if a == nil || span == nil || agentSnapshot == "" {
 		return ""
@@ -370,8 +337,6 @@ func (a *Attempt) Turn(span *Span, agentSnapshot, turnKey, phase string, status 
 	return turn.UID
 }
 
-// Context records availability, selection, injection or retrieval evidence and
-// returns the component UID so a turn can reference it.
 func (a *Attempt) Context(span *Span, c observability.ContextComponent) string {
 	if a == nil {
 		return ""
@@ -391,7 +356,6 @@ func (a *Attempt) Context(span *Span, c observability.ContextComponent) string {
 	return c.UID
 }
 
-// KnowledgeAccess links a turn to observed context evidence.
 func (a *Attempt) KnowledgeAccess(turnUID, componentUID string) {
 	if a == nil || turnUID == "" || componentUID == "" {
 		return
@@ -409,8 +373,6 @@ func (a *Attempt) KnowledgeAccess(turnUID, componentUID string) {
 	})
 }
 
-// Usage attaches provider-reported usage to a MODEL span (one per turn and
-// model). Nil measurements stay unknown; unpriced usage is UNAVAILABLE cost.
 func (a *Attempt) Usage(modelSpan *Span, u observability.SpanUsage) {
 	if a == nil || modelSpan == nil {
 		return
@@ -428,7 +390,6 @@ func (a *Attempt) Usage(modelSpan *Span, u observability.SpanUsage) {
 	}
 }
 
-// Delivery records a sanitized artifact reference.
 func (a *Attempt) Delivery(span *Span, kind observability.ArtifactKind, ref string) {
 	if a == nil || strings.TrimSpace(ref) == "" {
 		return
@@ -447,7 +408,6 @@ func (a *Attempt) Delivery(span *Span, kind observability.ArtifactKind, ref stri
 	})
 }
 
-// Configuration records a sanitized configuration fingerprint.
 func (a *Attempt) Configuration(fingerprint string, metadata map[string]string) {
 	if a == nil || fingerprint == "" || a.resumed {
 		return
@@ -462,18 +422,11 @@ func (a *Attempt) Configuration(fingerprint string, metadata map[string]string) 
 	})
 }
 
-// budgetRecord is the one snapshot of a budget key. It is kept so that a refused
-// submission can be repeated with the same UID, timestamp and values.
 type budgetRecord struct {
 	snapshot observability.BudgetSnapshot
-	accepted bool // the recorder queued it; persistence retries are its job
+	accepted bool
 }
 
-// Budget records the historical budget view; it never enforces anything. The
-// first snapshot of a key is the record: a later run of the same attempt must
-// not take another, because the same UID with another timestamp or limit is a
-// conflicting write that the store rejects. A later call submits that first
-// snapshot again only if the recorder refused it.
 func (a *Attempt) Budget(key string, limitMicroUSD, knownSpendMicroUSD *int64, coverage observability.CoverageStatus) {
 	if a == nil || a.resumed {
 		return
@@ -497,8 +450,6 @@ func (a *Attempt) Budget(key string, limitMicroUSD, knownSpendMicroUSD *int64, c
 	a.submitBudgetLocked(record)
 }
 
-// RetryBudget submits the snapshot of key again if the recorder refused it. It
-// never takes a new snapshot.
 func (a *Attempt) RetryBudget(key string) {
 	if a == nil {
 		return
@@ -510,8 +461,6 @@ func (a *Attempt) RetryBudget(key string) {
 	}
 }
 
-// submitBudgetLocked holds a.mu across Submit, which never blocks, so that
-// concurrent callers cannot queue the same snapshot twice.
 func (a *Attempt) submitBudgetLocked(record *budgetRecord) {
 	if !record.accepted {
 		record.accepted = a.recorder.Submit(observability.Batch{Trace: a.trace, Budgets: []observability.BudgetSnapshot{record.snapshot}})
@@ -526,7 +475,6 @@ func copyAmount(value *int64) *int64 {
 	return &amount
 }
 
-// Finish ends the root span and finalizes the trace once.
 func (a *Attempt) Finish(status observability.TraceStatus) {
 	if a == nil {
 		return
@@ -557,7 +505,6 @@ func (a *Attempt) Finish(status observability.TraceStatus) {
 	})
 }
 
-// uid derives a stable UUID-shaped identifier (name-based, version 5 layout).
 func uid(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "|")))
 	b := sum[:16]
@@ -566,7 +513,6 @@ func uid(parts ...string) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// clean makes free text storable: single line, bounded.
 func clean(value, fallback string) string {
 	value = strings.Join(strings.Fields(value), " ")
 	if len(value) > 200 {
@@ -578,7 +524,6 @@ func clean(value, fallback string) string {
 	return value
 }
 
-// enumish upper-cases an identifier into the enum key form the store requires.
 func enumish(value string) string {
 	var out strings.Builder
 	for _, r := range strings.ToUpper(value) {
@@ -598,13 +543,11 @@ func enumish(value string) string {
 	return text
 }
 
-// Fingerprint returns a stable digest of the parts for configuration identity.
 func Fingerprint(parts ...string) []byte {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x1f")))
 	return sum[:]
 }
 
-// once reports whether this is the first submission of the record UID.
 func (a *Attempt) once(uid string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()

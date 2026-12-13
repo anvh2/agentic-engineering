@@ -4,8 +4,6 @@ import (
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 )
 
-// ChangedRepository is one repository an execution attempt changed, with the
-// exact reviewed identity of its change. Unchanged repositories are not listed.
 type ChangedRepository struct {
 	ID             string
 	Name           string
@@ -15,7 +13,6 @@ type ChangedRepository struct {
 	PatchSHA256    string
 }
 
-// PlanInput is what the issue service knows about an accepted attempt.
 type PlanInput struct {
 	IssueUID     string
 	IssueKey     string
@@ -23,16 +20,12 @@ type PlanInput struct {
 	ProjectID    string
 	Attempt      int
 	Repositories []ChangedRepository
-	// Linked are the project's repository keys.
-	Linked []string
+	Linked       []string
 }
 
-// Choice is what the Director decided in the acceptance dialog.
 type Choice struct {
-	Policy delivery.Policy
-	Note   string
-	// PlanRevision is the revision of the plan the Director reviewed.
-	PlanRevision string
-	// RemoteAuthorized allows the push and draft pull requests, not merges.
+	Policy           delivery.Policy
+	Note             string
+	PlanRevision     string
 	RemoteAuthorized bool
 }

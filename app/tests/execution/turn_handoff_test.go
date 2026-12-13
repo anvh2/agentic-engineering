@@ -16,7 +16,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// finished is an assignee turn that changes files and ends with a response.
 func finished(files map[string]string, response string) agentmock.Response {
 	return agentmock.Response{
 		Result: agent.TurnResult{FinalText: response},
@@ -34,9 +33,6 @@ func handoffs(view workflowapi.Execution) []collaborationapi.ConversationMessage
 	return out
 }
 
-// The Developer's final response is the handoff of exactly the snapshot the
-// runtime captured: it makes no call, and the reviewer gets the text with the
-// snapshot it describes. It is recorded once and a restart does not repeat it.
 func TestTheFinalResponseIsTheHandoffOfTheCapturedSnapshot(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(finished(change, "Changed the greeting; go test ./... passed."))
@@ -70,7 +66,6 @@ func TestTheFinalResponseIsTheHandoffOfTheCapturedSnapshot(t *testing.T) {
 	}
 }
 
-// An empty response still hands the change over and says that nobody described it.
 func TestAnEmptyResponseStillHandsTheChangeOver(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(finished(change, ""))
@@ -82,8 +77,6 @@ func TestAnEmptyResponseStillHandsTheChangeOver(t *testing.T) {
 	}
 }
 
-// A turn that failed never hands over, whatever it wrote or said. The retry's
-// response is the handoff.
 func TestAFailedTurnIsNeverAHandoff(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	failed := finished(change, "All done.")
@@ -106,7 +99,6 @@ func TestAFailedTurnIsNeverAHandoff(t *testing.T) {
 	}
 }
 
-// A credential the response repeats never reaches the reviewer or the store.
 func TestAHandoffCarriesNoCredential(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	const key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"

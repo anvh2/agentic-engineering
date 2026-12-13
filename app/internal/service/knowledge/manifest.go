@@ -12,7 +12,6 @@ import (
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 )
 
-// LoadLocal validates a manifest and its referenced files without modifying the pack.
 func LoadLocal(ctx context.Context, path string) (_ knowledgeapi.KnowledgePack, err error) {
 	var p knowledgeapi.KnowledgePack
 	if strings.TrimSpace(path) == "" {
@@ -71,7 +70,7 @@ func LoadLocal(ctx context.Context, path string) (_ knowledgeapi.KnowledgePack, 
 			return knowledgeapi.KnowledgePack{}, fmt.Errorf("invalid document size: %s", e.ID)
 		}
 		e.Bytes = stat.Size()
-		e.Tokens = (stat.Size() + 3) / 4 // Coarse display estimate, not a model tokenizer.
+		e.Tokens = (stat.Size() + 3) / 4
 	}
 	p.Root = root
 	p.Manifest = manifest
@@ -79,7 +78,6 @@ func LoadLocal(ctx context.Context, path string) (_ knowledgeapi.KnowledgePack, 
 	return p, nil
 }
 
-// ReadEntry resolves a document ID through the manifest, never through an unchecked path.
 func ReadEntry(ctx context.Context, root, id string) (_ string, err error) {
 	p, err := LoadLocal(ctx, root)
 	if err != nil {

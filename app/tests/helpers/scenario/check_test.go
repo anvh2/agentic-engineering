@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// good is a context that satisfies every expectation below.
 func good() (Expect, Observed) {
 	expect := Expect{
 		Bootstrap: "sent",
@@ -48,8 +47,6 @@ func TestACompleteContextHasNoViolations(t *testing.T) {
 	}
 }
 
-// Each case injects one context defect through the test seam. The assertions
-// must catch it: a checker that passes defective context proves nothing.
 func TestNegativeControlsAreDetected(t *testing.T) {
 	cases := []struct {
 		name   string

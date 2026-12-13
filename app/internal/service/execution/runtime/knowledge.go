@@ -12,11 +12,8 @@ import (
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 )
 
-// pinnedKnowledgeVersion is the engineering knowledge release verified for issue execution.
 const pinnedKnowledgeVersion = "1.0.0"
 
-// LoadAgentKnowledge selects the agent's engineering knowledge for the
-// languages of every repository it will work in.
 func (b *ContextBuilder) LoadAgentKnowledge(ctx context.Context, profile teamapi.Profile, repositoryDirs []string) (runtimeapi.Knowledge, error) {
 	request := knowledgeapi.KnowledgeContextRequest{
 		AgentID:        profile.ID,
@@ -34,7 +31,6 @@ func (b *ContextBuilder) LoadAgentKnowledge(ctx context.Context, profile teamapi
 	release := func() error {
 		if selected.Directory != "" {
 			if err := os.RemoveAll(selected.Directory); err != nil {
-				// Report failure because the directory contains a temporary knowledge copy.
 				return fmt.Errorf("remove temporary knowledge directory: %w", err)
 			}
 		}

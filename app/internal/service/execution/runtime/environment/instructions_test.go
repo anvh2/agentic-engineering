@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// Only files a harness rule loads are reported. AEP-08 Attempt 2 warned about
-// a 143 KB ~/AGENTS.md that neither Claude Code nor Codex loads for a worktree.
 func TestOversizedInstructionFilesFollowsHarnessLoadingRules(t *testing.T) {
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
@@ -23,13 +21,13 @@ func TestOversizedInstructionFilesFollowsHarnessLoadingRules(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(filepath.Join(home, "AGENTS.md"), 146_434)                    // no rule loads it: Claude ignores AGENTS.md, Codex stops at the repository root
-	write(filepath.Join(repo, "AGENTS.md"), 60_000)                     // above the worktree root: out of Codex scope
-	write(filepath.Join(repo, "CLAUDE.md"), 30_000)                     // Claude reads CLAUDE.md in parent directories
-	write(filepath.Join(home, ".claude", "CLAUDE.md"), 20_000)          // the user's own Claude memory file
-	write(filepath.Join(home, ".codex", "AGENTS.md"), 18_000)           // Codex global instructions
-	write(filepath.Join(worktree, "CLAUDE.md"), 40_000)                 // the worktree's own: meant to be loaded
-	write(filepath.Join(root, "CLAUDE.md"), instructionFileThreshold-1) // just under the threshold
+	write(filepath.Join(home, "AGENTS.md"), 146_434)
+	write(filepath.Join(repo, "AGENTS.md"), 60_000)
+	write(filepath.Join(repo, "CLAUDE.md"), 30_000)
+	write(filepath.Join(home, ".claude", "CLAUDE.md"), 20_000)
+	write(filepath.Join(home, ".codex", "AGENTS.md"), 18_000)
+	write(filepath.Join(worktree, "CLAUDE.md"), 40_000)
+	write(filepath.Join(root, "CLAUDE.md"), instructionFileThreshold-1)
 	got := oversizedInstructionFiles(worktree, home)
 	var paths []string
 	for _, f := range got {

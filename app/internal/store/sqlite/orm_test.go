@@ -10,8 +10,6 @@ import (
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
-// A query builder bound to a transaction runs inside it, and binding one does
-// not move another off its own connection.
 func TestBindRunsOnTheGivenConnection(t *testing.T) {
 	ctx := context.Background()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "orm.sqlite"))

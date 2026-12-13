@@ -22,8 +22,6 @@ import (
 
 const objectiveMarker = "Objective (from the runtime"
 
-// before wraps a scripted turn with a check of the state the runtime left for
-// it, made as the turn's own agent before it does any work.
 func before(f *execfixture.Fixture, check func(context.Context, agent.TurnSpec, execfixture.Collaborator) error, turn agentmock.Response) agentmock.Response {
 	work := turn.Do
 	turn.Do = func(ctx context.Context, spec agent.TurnSpec) error {
@@ -38,11 +36,6 @@ func before(f *execfixture.Fixture, check func(context.Context, agent.TurnSpec, 
 	return turn
 }
 
-// M1 round-trip reduction: the runtime gives a new
-// session the objective and its unread messages, so the agent needs no
-// get_objective or read_messages call; a resumed session gets only
-// the delta, and the review notice whose findings the revise prompt quotes is
-// not repeated in full.
 func TestRuntimeProvidesTheObjectiveTaskAndMessagesWithoutAgentRoundTrips(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	var checks []string
@@ -54,7 +47,6 @@ func TestRuntimeProvidesTheObjectiveTaskAndMessagesWithoutAgentRoundTrips(t *tes
 		if _, err := c.Objective(ctx); err != nil {
 			return err
 		}
-		// No tool call reports a blocker: the final response does.
 		if want := `start your final response with a line "BLOCKED:"`; !strings.Contains(spec.Prompt, want) {
 			return record("implement prompt lacks %q", want)
 		}
@@ -70,8 +62,6 @@ func TestRuntimeProvidesTheObjectiveTaskAndMessagesWithoutAgentRoundTrips(t *tes
 		if err != nil {
 			return err
 		}
-		// The first handoff was injected into the first review and marked read
-		// when that turn succeeded; only the new handoff is unread.
 		if len(unread) != 1 || !strings.HasPrefix(unread[0], "Handoff:") {
 			return record("second review found unread %q, want only the new handoff", unread)
 		}
@@ -111,8 +101,6 @@ func TestRuntimeProvidesTheObjectiveTaskAndMessagesWithoutAgentRoundTrips(t *tes
 	}
 }
 
-// Messages injected into a turn that fails stay unread: the cursor moves only
-// after the turn succeeded, so nothing the agent never saw is lost.
 func TestInjectedMessagesStayUnreadWhenTheTurnFails(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	var reviewer string
@@ -143,8 +131,6 @@ func TestInjectedMessagesStayUnreadWhenTheTurnFails(t *testing.T) {
 	}
 }
 
-// A session created under one launch profile is never resumed under another:
-// the native process was configured for the first (§3, G4).
 func TestProfileChangeBetweenTurnsStartsANewSession(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))

@@ -9,7 +9,6 @@ export type Issue = Omit<work.Issue, "status" | "priority" | "comments" | "conve
   comments: {id?: string; body: string; at: string}[];
 };
 
-/** The Director's override that put an issue in Done, if one did. */
 export {manualDone as manualCompletion} from "./done-override";
 
 export const enumLabel = (value: string) => value.toLowerCase().split("_").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");

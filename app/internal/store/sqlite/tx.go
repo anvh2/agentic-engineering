@@ -12,14 +12,10 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// Store is the SQLite implementation of every persistence contract of the
-// application: one type, so that a transaction can span modules.
-// A transaction binds the same operations to its connection.
 type Store struct {
 	db      *sql.DB
 	queries queries
-	// orm builds statements on the same connection or transaction as queries.
-	orm *gorm.DB
+	orm     *gorm.DB
 }
 
 var _ store.TxStore = (*Store)(nil)
@@ -34,8 +30,6 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db, queries: db, orm: bind(db)}
 }
 
-// Transaction takes SQLite's immediate write lock and releases it even if
-// the callback panics or the caller cancels during the transaction.
 func (s *Store) Transaction(ctx context.Context, work func(store.Tx) error) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		return work(&Store{queries: tx, orm: bind(tx)})
@@ -68,7 +62,6 @@ func missing(err error) error {
 	return err
 }
 
-// singleUpdate is singleWrite for a query set update.
 func singleUpdate(updated int64, err error) error {
 	if err != nil {
 		return err

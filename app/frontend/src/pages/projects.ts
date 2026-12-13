@@ -2,8 +2,6 @@ import type { ViewContext } from "../view-context";
 import { escapeHTML as e, action, emptyState } from "../components/primitives";
 import { deliveryPolicies } from "../services/delivery-config";
 export let machineTools:{name:string;path:string}[]=[];
-// Repositories linked one by one. With every repository coming from a scanned
-// folder there is nothing to list, and "No repositories linked" would be wrong.
 export function linkedOutsideFolders(ids:string[],sources:Record<string,string[]>,list:(ids:string[],allowUnlink:boolean)=>string):string{
  const scanned=Object.values(sources).flat();
  const single=ids.filter(id=>!scanned.includes(id));
@@ -11,7 +9,6 @@ export function linkedOutsideFolders(ids:string[],sources:Record<string,string[]
 }
 
 export function setMachineTools(tools:typeof machineTools){machineTools=tools;}
-// A rejected General save: the reason is shown inline.
 let saveError:{project:string;text:string}|null=null;
 export function setProjectSaveError(error:typeof saveError){saveError=error;}
 const field=(label:string,id:string,value:string,multi=false)=>'<label style="display:grid;grid-template-columns:130px minmax(0,1fr);gap:16px;align-items:start;margin:16px 0"><span>'+label+'</span>'+(multi?'<textarea id="'+id+'">'+e(value)+'</textarea>':'<input id="'+id+'" value="'+e(value)+'">')+'</label>';

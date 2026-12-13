@@ -12,7 +12,6 @@ import (
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
-// turnUsage reads what the harness reported for the given turns, by turn.
 func (s *Store) turnUsage(ctx context.Context, turns []runtimeapi.TurnSummary) (map[string][]observabilityapi.TurnUsageSummary, error) {
 	usage := make(map[string][]observabilityapi.TurnUsageSummary, len(turns))
 	if len(turns) == 0 {
@@ -39,9 +38,6 @@ func (s *Store) turnUsage(ctx context.Context, turns []runtimeapi.TurnSummary) (
 	return usage, nil
 }
 
-// ObjectiveSpend aggregates the whole objective in the database. Costs are
-// rounded per usage row to micro-dollars, exactly as the budget compares them.
-// Only execution turns have a generation; a chat reply is never part of it.
 func (s *Store) ObjectiveSpend(ctx context.Context, objectiveID string) (observabilityapi.SpendTotals, error) {
 	var totals observabilityapi.SpendTotals
 	err := s.queries.QueryRowContext(ctx, `SELECT
@@ -73,7 +69,6 @@ func (s *Store) FindPreviousUsage(ctx context.Context, turnID, provider, model s
 	return previous, missing(err)
 }
 
-// InsertUsage keeps the first report of a turn for one model.
 func (s *Store) InsertUsage(ctx context.Context, usage observability.Usage) error {
 	return usage.Create(s.orm.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}))
 }

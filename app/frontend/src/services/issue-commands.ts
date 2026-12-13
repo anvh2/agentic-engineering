@@ -1,8 +1,3 @@
-// Monitoring commands of an issue conversation: /status, /usage and /context.
-// They read what Agentic Engineering recorded about a participant's turns. They
-// never run the provider's own command and are never sent to an agent as a
-// prompt, so a figure here is always labelled as recorded, or as unavailable
-// with the reason.
 import type {workflow as Model} from "../wailsjs/go/models";
 import {totals,tokens,money} from "./issue-runtime";
 
@@ -19,7 +14,6 @@ export interface CommandResult {
  title:string;
  rows:CommandRow[];
  notes:string[];
- /** Set when the command could not run; rows are then empty. */
  problem?:string;
 }
 
@@ -31,7 +25,6 @@ const bytes=(label:string,n:number|undefined,reason:string):CommandRow=>n==null?
 
 const refused=(command:string,problem:string):CommandResult=>({command,title:command,rows:[],notes:[],problem});
 
-/** Finds the participant a handle names: a username, or a harness when only one participant runs it. */
 function resolve(run:Model.Execution,handle:string):{participant?:Model.AgentRef;problem?:string}{
  const all=[run.assignee,run.reviewer].filter((p):p is Model.AgentRef=>Boolean(p?.id));
  const wanted=handle.toLowerCase();
@@ -44,11 +37,6 @@ function resolve(run:Model.Execution,handle:string):{participant?:Model.AgentRef
  return {problem:"No participant matches @"+handle+". Participants: "+(list||"none yet")+"."};
 }
 
-/**
- * Runs a monitoring command against the execution's current attempt, or its
- * latest when none is active. Anything else that starts with a slash is
- * refused; it is never turned into a prompt for an agent.
- */
 export function inspectIssueCommand(run:Model.Execution|undefined,body:string):CommandResult{
  const parsed=/^\/([a-z][\w-]*)(?:\s+(.*))?$/i.exec(body.trim());
  const name=parsed?.[1]?.toLowerCase()??"";
@@ -83,7 +71,6 @@ export function inspectIssueCommand(run:Model.Execution|undefined,body:string):C
    last?recorded("Latest turn",last.state+" · "+last.purpose+" · "+last.startedAt):unavailable("Latest turn",none),
    optional("Native session",last?.nativeSessionId,last?"the provider reported no session ID for the latest turn":none),
    sessions.length?recorded("Recorded sessions",sessions.length+" ("+(last?.context?.resumed?"latest turn resumed one":"latest turn started a new one")+")"):unavailable("Recorded sessions",none),
-   // A recorded turn without a transport is not the same as no turn at all.
    optional("Transport",last?.transport,!last?none:last.state.toUpperCase()==="RUNNING"?"it is recorded when the running turn ends":"the harness adapter reported none for the latest turn"),
    optional("Process route",last?.processRoute,"only recorded for persistent sessions"),
    optional("Model",last?[last.requestedModel?"requested "+last.requestedModel:"",last.effectiveModel?"effective "+last.effectiveModel:""].filter(Boolean).join(" · "):"",last?"the harness default was used and no model was reported":none)]};

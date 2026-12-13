@@ -5,7 +5,6 @@ import (
 	"runtime"
 )
 
-// Format is an archive format.
 type Format string
 
 const (
@@ -13,16 +12,13 @@ const (
 	FormatTarGz Format = "tar.gz"
 )
 
-// Artifact is one pinned upstream download.
 type Artifact struct {
 	URL    string
 	Digest Digest
-	Size   int64 // expected bytes; 0 means unknown and only the cap applies
+	Size   int64
 	Format Format
 }
 
-// LicenseStatus records whether automatic distribution of a component was
-// reviewed. A Pending component is installed only after explicit consent.
 type LicenseStatus string
 
 const (
@@ -30,55 +26,37 @@ const (
 	LicensePending  LicenseStatus = "pending"
 )
 
-// Component is one pinned, separately installed piece.
 type Component struct {
-	Name    string
-	Version string
-	// Artifacts by platform key, "<goos>-<goarch>".
-	Artifacts map[string]Artifact
-	// Strip leading path components of every archive entry.
-	Strip int
-	// Only, when set, lists the entries (after Strip) to extract; everything
-	// else is skipped. A directory name selects what is below it.
-	Only []string
-	// Entry is the executable or script, relative to the install directory.
-	Entry string
-	// Notices are files, relative to the install directory, that carry the
-	// licence and third-party notices of the artifact; they must be extracted.
-	Notices []string
-	License LicenseStatus
-	// LicenseNote says what was reviewed and what is open.
+	Name        string
+	Version     string
+	Artifacts   map[string]Artifact
+	Strip       int
+	Only        []string
+	Entry       string
+	Notices     []string
+	License     LicenseStatus
 	LicenseNote string
 }
 
-// Adapter pins the adapter of one native harness, and the runtime it needs.
 type Adapter struct {
-	Harness string
-	Adapter Component
-	// Runtime, when set, runs the adapter: Entry of the runtime is the
-	// executable and the adapter's Entry its first argument.
-	Runtime *Component
-	// CLIEnv names the variable that tells the adapter which native CLI to use,
-	// so the user's own installation and login are reused.
-	CLIEnv string
-	// MinCLI is the oldest native CLI version the adapter supports.
-	MinCLI string
-	// TestedCLI is the CLI version the pin was last verified against.
+	Harness   string
+	Adapter   Component
+	Runtime   *Component
+	CLIEnv    string
+	MinCLI    string
 	TestedCLI string
 }
 
-// Manifest is the set of pinned adapters, by harness name.
 type Manifest struct {
 	Adapters map[string]Adapter
 }
 
-// PlatformKey is the key used in Component.Artifacts for the running system.
 func PlatformKey() string { return runtime.GOOS + "-" + runtime.GOARCH }
 
 func (c Component) artifact(platform string) (Artifact, error) {
 	a, ok := c.Artifacts[platform]
 	if !ok {
-		a, ok = c.Artifacts["*"] // platform independent, such as an npm package
+		a, ok = c.Artifacts["*"]
 	}
 	if !ok {
 		return Artifact{}, fmt.Errorf("no pinned %s %s artifact for %s", c.Name, c.Version, platform)
@@ -91,9 +69,6 @@ const (
 	nodeRelease   = "https://nodejs.org/dist/v22.23.5/"
 )
 
-// Pinned is the manifest this build ships. Every checksum comes from the
-// upstream publisher: GitHub release asset digests, nodejs.org SHASUMS256.txt
-// and the npm registry integrity of the package.
 func Pinned() Manifest {
 	return Manifest{
 		Adapters: map[string]Adapter{
@@ -128,8 +103,6 @@ func Pinned() Manifest {
 							Digest: "sha256:1548a88e466df76b3db429c3da0cb68fd39148ad55a5e8d857a20ab809076a81",
 						},
 					},
-					// The archive also holds a copy of Claude Code (`claude`); the
-					// adapter is pointed at the user's own CLI instead.
 					Only:    []string{"claude-agent-acp"},
 					Entry:   "claude-agent-acp",
 					License: LicensePending,

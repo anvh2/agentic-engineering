@@ -58,7 +58,6 @@ func TestBudgetValidationAndGlobalDocumentRemoval(t *testing.T) {
 	if _, err := library.GlobalKnowledge(ctx, "DRAFT", map[string]string{"Drop": "draft"}); err != nil {
 		t.Fatal(err)
 	}
-	// A repeated removal succeeds and returns the same records.
 	for range 2 {
 		left, err := library.DeleteGlobalKnowledge(ctx, "DOCUMENT", "Drop")
 		if err != nil || len(left) != 1 || left["Keep"] != "a" {

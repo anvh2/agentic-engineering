@@ -111,7 +111,6 @@ func TestChatHistorySurvivesReopenPerParticipantAndProject(t *testing.T) {
 	}
 }
 
-// longChat stores a conversation with much tool output.
 func longChat(tb testing.TB, messages int) (*Store, chatapi.Key) {
 	tb.Helper()
 	db, err := OpenStore(tb.Context(), filepath.Join(tb.TempDir(), "chat.sqlite"), DefaultConfig())
@@ -173,10 +172,6 @@ func BenchmarkChatMemory(b *testing.B) {
 
 func pointer[T any](value T) *T { return &value }
 
-// A reply's usage is stored once with the reply. The harness reports its session
-// cost cumulatively, so each reply's share is the difference to the previous
-// reply of the same live session; the shares add up to the session total and
-// nothing is counted twice (#199).
 func TestChatUsageIsStoredOncePerReplyAndCostSharesAddUpToTheSession(t *testing.T) {
 	ctx := context.Background()
 	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "chat.sqlite"), DefaultConfig())
@@ -206,7 +201,6 @@ func TestChatUsageIsStoredOncePerReplyAndCostSharesAddUpToTheSession(t *testing.
 	reply(&first)
 	reply(&second)
 	reply(&third)
-	// A reply the harness reported nothing for adds no row and no zero.
 	reply(nil)
 
 	summary, err := db.ChatUsage(ctx)
@@ -228,8 +222,6 @@ func TestChatUsageIsStoredOncePerReplyAndCostSharesAddUpToTheSession(t *testing.
 	}
 }
 
-// A cost that cannot be derived stays unknown: a reused session with no earlier
-// figure, a counter that went down, and a harness that reports none.
 func TestChatCostThatCannotBeDerivedIsUnknownNotZero(t *testing.T) {
 	ctx := context.Background()
 	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "chat.sqlite"), DefaultConfig())
@@ -249,19 +241,15 @@ func TestChatCostThatCannotBeDerivedIsUnknownNotZero(t *testing.T) {
 		Input:    pointer(int64(10)),
 		Output:   pointer(int64(1)),
 	}
-	// Reused session, nothing earlier to subtract from.
 	reused := base
 	reused.SessionCost, reused.SessionReused = pointer(0.5), true
 	reply(reused)
-	// A new session starts its counter with the reply.
 	started := base
 	started.SessionCost = pointer(0.2)
 	reply(started)
-	// The counter went down inside a reused session.
 	down := base
 	down.SessionCost, down.SessionReused = pointer(0.1), true
 	reply(down)
-	// No cost reported at all.
 	reply(base)
 
 	var costs, nulls int

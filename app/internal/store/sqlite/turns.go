@@ -15,8 +15,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// activeGeneration is true for a participant whose generation is its
-// execution's current one and was not accepted: the generation turns may run in.
 const activeGeneration = `EXISTS (SELECT 1 FROM executions e WHERE e.id = pa.execution_id AND e.generation = pa.generation AND e.accepted_at IS NULL)`
 
 func (s *Store) FindTurnParticipant(ctx context.Context, participantID string) (store.TurnParticipant, error) {
@@ -30,8 +28,6 @@ func (s *Store) FindTurnParticipant(ctx context.Context, participantID string) (
 
 func (s *Store) FindActiveSession(ctx context.Context, participantID string) (store.TurnSession, error) {
 	var session store.TurnSession
-	// The launch profile is read from the launch record of the session's latest
-	// issue run, so no column stores it twice.
 	err := s.queries.QueryRowContext(ctx, `SELECT s.id, s.native_session_id, s.binary_path, s.binary_version, s.workdir, s.context_text,
 		COALESCE((SELECT json_extract(t.launch, '$.launchProfile') FROM execution_turns t
 			WHERE t.session_id = s.id AND t.attempt_id IS NOT NULL ORDER BY t.seq DESC LIMIT 1), '')
@@ -115,11 +111,6 @@ func (s *Store) FailTurnSession(ctx context.Context, turnID string, endedAt time
 		endedAt.Format(time.RFC3339Nano), turnID))
 }
 
-// InterruptRunningTurns closes the turns a stopped application left running. A
-// turn ends at the last activity the application recorded for it, or at its
-// start when it recorded none: the moment of recovery (the argument) is when
-// the loss was noticed, not when the turn stopped, so downtime would read as
-// turn time.
 func (s *Store) InterruptRunningTurns(ctx context.Context, _ time.Time) (int64, error) {
 	res, err := s.queries.ExecContext(ctx, `UPDATE execution_turns SET state = 'INTERRUPTED', native_error = 'application stopped during the turn',
         ended_at = COALESCE((SELECT ev.occurred_at FROM execution_events ev
@@ -131,8 +122,6 @@ func (s *Store) InterruptRunningTurns(ctx context.Context, _ time.Time) (int64, 
 	return res.RowsAffected()
 }
 
-// ListTurns is a trusted desktop query. The MCP agent interface intentionally
-// offers no cross-session event or billing access.
 func (s *Store) ListTurns(ctx context.Context, objectiveID string, limit int) ([]runtimeapi.TurnSummary, error) {
 	rows, err := s.queries.QueryContext(ctx, `SELECT t.id, t.session_id, p.id, p.username, p.agent, p.agent_id, p.agent_name, p.role,
 		t.trigger, t.state, t.started_at, t.ended_at, t.tool_failures, t.log_path, t.log_sha256,

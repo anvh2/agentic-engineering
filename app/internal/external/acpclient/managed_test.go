@@ -17,7 +17,6 @@ import (
 	configurationapi "github.com/anvh2/agentic-engineering/app/internal/service/configuration/api"
 )
 
-// managedFixture serves a Claude-like adapter archive and counts handshakes.
 type managedFixture struct {
 	managed   *Managed
 	manager   *acpadapter.Manager

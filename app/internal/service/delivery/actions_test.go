@@ -10,7 +10,6 @@ import (
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 )
 
-// A held issue is neither recovered nor retried, and its records stay as they were.
 func TestAHeldIssueIsNotDelivered(t *testing.T) {
 	b := newBed(t, "api")
 	b.accept(delivery.PullRequests, true)

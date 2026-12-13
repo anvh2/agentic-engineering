@@ -1,5 +1,3 @@
-// Package sqlite opens the V2 SQLite database and applies embedded,
-// forward-only migrations. It owns the application's SQL and SQLite connection lifecycle.
 package sqlite
 
 import (
@@ -13,16 +11,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	_ "modernc.org/sqlite" // pure-Go driver: no extra cgo or system library in the DMG
+	_ "modernc.org/sqlite"
 )
 
-// ErrNewerSchema means the database was written by a newer app version.
-// Opening it would risk silent data loss, so it is refused.
 var ErrNewerSchema = errors.New("database schema is newer than this application")
 
 const maxOpenConns = 64
 
-// Config bounds the SQLite connection pool and lock wait used by the app.
 type Config struct {
 	MaxOpenConns    int
 	MaxIdleConns    int
@@ -30,9 +25,6 @@ type Config struct {
 	MaxConnLifetime time.Duration
 }
 
-// DefaultConfig returns desktop defaults for a local WAL database. The
-// application sizes its pool from its own configuration; these serve callers
-// without one, such as tests.
 func DefaultConfig() Config {
 	return Config{MaxOpenConns: 8, MaxIdleConns: 2, BusyTimeout: 10 * time.Second}
 }
@@ -44,15 +36,10 @@ func (c Config) validate() error {
 	return nil
 }
 
-// Open opens (creating if needed) the database at path, applies pending
-// migrations and returns a pool. Before migrating an existing database it
-// writes a consistent snapshot next to it (VACUUM INTO, which includes WAL
-// content) and keeps it.
 func Open(ctx context.Context, path string) (*sql.DB, error) {
 	return OpenWithConfig(ctx, path, DefaultConfig())
 }
 
-// OpenWithConfig opens the database using explicit pool and lock-wait limits.
 func OpenWithConfig(ctx context.Context, path string, config Config) (*sql.DB, error) {
 	if err := config.validate(); err != nil {
 		return nil, err
@@ -64,12 +51,9 @@ func OpenWithConfig(ctx context.Context, path string, config Config) (*sql.DB, e
 	q.Add("_pragma", "foreign_keys(1)")
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", config.BusyTimeout.Milliseconds()))
-	q.Add("_pragma", "synchronous(FULL)") // acknowledged critical writes survive a power loss
-	// Without a limit the WAL keeps its largest size forever (15.7 MiB beside a
-	// 15 MiB database on the owner's machine); this truncates it after a
-	// checkpoint.
+	q.Add("_pragma", "synchronous(FULL)")
 	q.Add("_pragma", "journal_size_limit(4194304)")
-	q.Set("_txlock", "immediate") // writers take the lock at BEGIN, so CAS reads cannot go stale
+	q.Set("_txlock", "immediate")
 	dsn := url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
@@ -90,7 +74,6 @@ func OpenWithConfig(ctx context.Context, path string, config Config) (*sql.DB, e
 	return db, nil
 }
 
-// OpenStore opens the typed coordination store and owns its connection.
 func OpenStore(ctx context.Context, path string, config Config) (*Store, error) {
 	db, err := OpenWithConfig(ctx, path, config)
 	if err != nil {

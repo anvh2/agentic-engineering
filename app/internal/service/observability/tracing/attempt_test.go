@@ -23,7 +23,7 @@ func TestAttemptRecentUIDMemoryIsBounded(t *testing.T) {
 	if a.once("2047") {
 		t.Fatal("recent duplicate accepted")
 	}
-	if !a.once("0") { // durable store handles replays outside the recent window
+	if !a.once("0") {
 		t.Fatal("old UID did not reach persistence boundary")
 	}
 	a.unmark("0")
@@ -35,17 +35,13 @@ func TestAttemptRecentUIDMemoryIsBounded(t *testing.T) {
 	}
 }
 
-// saturated returns an attempt whose recorder refuses the next submission: the
-// writer is held inside the sink and the one-slot queue is already full.
-// release lets the writer continue.
 func saturated(t *testing.T) (r *Recorder, a *Attempt, sink *fakeSink, release func()) {
 	t.Helper()
 	sink = &fakeSink{block: make(chan struct{})}
 	release = sync.OnceFunc(func() { close(sink.block) })
 	r = newRecorder(t, sink, Config{QueueSize: 1, BatchRows: 1})
-	t.Cleanup(release) // runs before the recorder's Close
+	t.Cleanup(release)
 	a = r.Begin(info())
-	// The writer takes the root fragment and blocks, which frees the only slot.
 	for deadline := time.Now().Add(5 * time.Second); r.Stats().Queued != 0; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the writer did not take the first fragment")
@@ -65,8 +61,6 @@ func (f *fakeSink) budgets() []observability.BudgetSnapshot {
 	return out
 }
 
-// A refused submission records nothing, so the same key must be able to try
-// again, with the snapshot first taken rather than what the later call saw.
 func TestRefusedBudgetSnapshotIsRetriedUnchanged(t *testing.T) {
 	r, a, sink, release := saturated(t)
 	first, second := int64(100), int64(200)
@@ -81,7 +75,7 @@ func TestRefusedBudgetSnapshotIsRetriedUnchanged(t *testing.T) {
 	}
 	for !time.Now().UTC().After(taken) {
 	}
-	first = 999 // the retained snapshot must not follow the caller's variable
+	first = 999
 	a.Budget("start", &second, &second, observability.CoverageStatusComplete)
 	if err := r.Flush(t.Context()); err != nil {
 		t.Fatal(err)
@@ -150,7 +144,6 @@ func (f *fakeSink) events(name string) []observability.Event {
 	return out
 }
 
-// Concurrent delivery of the same native observation is submitted once.
 func TestEventOnceSubmitsConcurrentDuplicatesOnce(t *testing.T) {
 	sink := &fakeSink{}
 	r := newRecorder(t, sink, Config{FlushInterval: time.Hour})
@@ -173,8 +166,6 @@ func TestEventOnceSubmitsConcurrentDuplicatesOnce(t *testing.T) {
 	}
 }
 
-// The same provider ID in two turns is two observations; the key is scoped to
-// its turn span, and it is stable so a re-submission maps to the same row.
 func TestEventOnceKeysAreScopedToTheTurnAndStable(t *testing.T) {
 	sink := &fakeSink{}
 	r := newRecorder(t, sink, Config{FlushInterval: time.Hour})
@@ -183,7 +174,7 @@ func TestEventOnceKeysAreScopedToTheTurnAndStable(t *testing.T) {
 	second := a.Start(a.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:2", nil)
 	first.EventOnce("tool.call", "tu_1", nil)
 	second.EventOnce("tool.call", "tu_1", nil)
-	first.EventOnce("tool.call", "", nil) // an unknown ID is not merged with anything
+	first.EventOnce("tool.call", "", nil)
 	first.EventOnce("tool.call", "", nil)
 	if err := r.Flush(t.Context()); err != nil {
 		t.Fatal(err)
@@ -197,8 +188,6 @@ func TestEventOnceKeysAreScopedToTheTurnAndStable(t *testing.T) {
 	}
 }
 
-// A persistence failure of a keyed observation is reported as loss and the
-// submission can be retried; it is never acknowledged as stored.
 func TestEventOncePersistenceFailureIsReported(t *testing.T) {
 	sink := &fakeSink{
 		fail: func(b observability.Batch) error {

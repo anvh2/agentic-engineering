@@ -10,11 +10,6 @@ import (
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
-// A review is the REVIEW message the assignee reads: its verdict, summary and
-// verification are columns of the message, and the review's id is the part of
-// the message's idempotency key after the prefix.
-
-// reviewOf converts the stored REVIEW message.
 func reviewOf(row collmodel.Message) collaborationapi.Review {
 	review := collaborationapi.Review{Reviewer: row.FromUsername, CreatedAt: row.CreatedAt}
 	if row.Generation != nil {

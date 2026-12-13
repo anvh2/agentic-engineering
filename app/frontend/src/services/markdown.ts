@@ -1,17 +1,7 @@
-// A small, safe Markdown renderer for issue conversation messages.
-//
-// Safety comes from the order of work, not from filtering afterwards: all text
-// is HTML-escaped before any markup is added, and the only markup produced is a
-// fixed set of tags without author-controlled attributes. A link keeps its
-// target only when it parses as http or https; its text is escaped like any
-// other. Raw HTML, images and every other URL scheme come out as plain text.
-// Supported: paragraphs, line breaks, headings, bold, italic, inline code,
-// fenced code, bulleted and numbered lists, quotes, links and pipe tables.
 
 const escapes:Record<string,string>={"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"};
 const escape=(text:string)=>text.replace(/[&<>"']/g,c=>escapes[c]);
 
-/** The only URLs a message may link to. */
 export function safeLink(raw:string):string|undefined{
  try{
   const url=new URL(raw);
@@ -21,9 +11,6 @@ export function safeLink(raw:string):string|undefined{
  }
 }
 
-// Placeholders mark finished markup while the rest of a line is processed. The
-// private-use characters are removed from input first, so a message cannot
-// forge one.
 const open="",close="";
 const forged=new RegExp("["+open+close+"]","g");
 
@@ -31,14 +18,12 @@ function inline(source:string):string{
  const held:string[]=[];
  const hold=(html:string)=>open+(held.push(html)-1)+close;
  let text=source.replace(forged,"");
- // Code first, so nothing inside it is read as markup.
  text=text.replace(/`([^`\n]+)`/g,(_,code:string)=>hold("<code>"+escape(code)+"</code>"));
  text=text.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g,(whole:string,label:string,target:string)=>{
   const href=safeLink(target);
   return href?hold('<a href="'+escape(href)+'" data-external-link rel="noopener noreferrer">'+emphasis(escape(label))+'</a>'):whole;
  });
  text=emphasis(escape(text));
- // A held fragment may hold earlier ones, such as code inside a link label.
  const marker=new RegExp(open+"(\\d+)"+close,"g");
  const restore=(html:string):string=>html.replace(marker,(_,i:string)=>restore(held[Number(i)]??""));
  return restore(text);
@@ -57,7 +42,6 @@ const heading=/^(#{1,6})\s+(.*)$/;
 const quote=/^>\s?(.*)$/;
 
 
-// Pipe tables: escaped pipes stay inside cells; all cell content uses the safe inline renderer.
 function tableCells(line:string):string[]{
  const cells=line.trim().replace(/^\|/,"").replace(/(?<!\\)\|$/,"").split(/(?<!\\)\|/);
  return cells.map(cell=>cell.trim().replace(/\\\|/g,"|"));
@@ -68,7 +52,6 @@ function tableStart(lines:string[],i:number):boolean{
  return headers.length>0&&headers.length===separators.length&&separators.every(cell=>/^:?-{3,}:?$/.test(cell));
 }
 
-/** Renders a message body to HTML that is safe to insert as markup. */
 export function renderMarkdown(body:string):string{
  const lines=body.replace(/\r\n?/g,"\n").split("\n");
  const out:string[]=[];

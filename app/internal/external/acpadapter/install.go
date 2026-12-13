@@ -22,7 +22,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Phase is where an adapter's installation stands.
 type Phase string
 
 const (
@@ -32,15 +31,12 @@ const (
 	PhaseFailed       Phase = "FAILED"
 )
 
-// State is what the UI shows about one adapter's installation. Protocol
-// readiness is a separate fact, established by a handshake of the installed
-// adapter.
 type State struct {
 	Harness     string
 	Phase       Phase
-	Component   string // the piece being installed or that failed
+	Component   string
 	Version     string
-	Done, Total int64 // bytes of the current download
+	Done, Total int64
 	Kind        Kind
 	Error       string
 	Advice      string
@@ -49,38 +45,29 @@ type State struct {
 	LicenseNote string
 }
 
-// Installed is a verified installation, ready to be launched.
 type Installed struct {
 	Harness        string
-	Executable     string // absolute
+	Executable     string
 	Args           []string
 	AdapterVersion string
 	RuntimeVersion string
-	// Identity changes when an installed executable is replaced or modified
-	// (size and modification time of the adapter entry and the runtime), so a
-	// cached handshake is not trusted for a different file.
-	Identity string
-	Notices  []string // absolute paths of licence files kept with the artifacts
+	Identity       string
+	Notices        []string
 }
 
-// Launch is a complete adapter command.
 type Launch struct {
 	Executable string
 	Args       []string
 	Env        map[string]string
 }
 
-// Options configures a Manager.
 type Options struct {
-	Root     string // application-owned directory, absolute
+	Root     string
 	Manifest Manifest
-	Platform string       // default: PlatformKey()
-	Client   *http.Client // default: a client without an overall timeout
+	Platform string
+	Client   *http.Client
 }
 
-// Manager installs and resolves pinned adapters. It is safe for concurrent
-// use: concurrent requests for one adapter share a single installation, and a
-// file lock keeps other application instances out of it.
 type Manager struct {
 	root     string
 	manifest Manifest
@@ -94,7 +81,7 @@ type Manager struct {
 	flights map[string]*flight
 	failed  map[string]State
 	closed  bool
-	running sync.WaitGroup // installations in progress
+	running sync.WaitGroup
 }
 
 type flight struct {
@@ -103,7 +90,6 @@ type flight struct {
 	state atomic.Pointer[State]
 }
 
-// New creates a Manager. Nothing is downloaded until an adapter is requested.
 func New(o Options) (*Manager, error) {
 	if !filepath.IsAbs(o.Root) {
 		return nil, errors.New("adapter root must be an absolute path")
@@ -127,8 +113,6 @@ func New(o Options) (*Manager, error) {
 	}, nil
 }
 
-// Close cancels running installations and waits for them to end. No
-// installation starts afterwards.
 func (m *Manager) Close() {
 	m.mu.Lock()
 	m.closed = true
@@ -161,7 +145,6 @@ func (m *Manager) componentDir(harness string, c Component) string {
 	return filepath.Join(m.harnessDir(harness), c.Name+"-"+c.Version)
 }
 
-// Installed returns the verified installation without installing anything.
 func (m *Manager) Installed(harness string) (Installed, bool) {
 	a, err := m.adapter(harness)
 	if err != nil {
@@ -209,9 +192,6 @@ type marker struct {
 
 const markerName = ".verified.json"
 
-// verified reports whether the component's directory holds the pinned
-// artifact's complete, executable entry. A missing or damaged entry means the
-// component is installed again.
 func (m *Manager) verified(harness string, c Component, art Artifact) bool {
 	dir := m.componentDir(harness, c)
 	raw, err := os.ReadFile(filepath.Join(dir, markerName))
@@ -222,7 +202,7 @@ func (m *Manager) verified(harness string, c Component, art Artifact) bool {
 	if json.Unmarshal(raw, &got) != nil || got.Digest != art.Digest || got.Version != c.Version {
 		return false
 	}
-	info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(c.Entry))) // a symlink is not the installed file
+	info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(c.Entry)))
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o100 == 0 || info.Size() != got.EntrySize {
 		return false
 	}
@@ -234,7 +214,6 @@ func (m *Manager) verified(harness string, c Component, art Artifact) bool {
 	return true
 }
 
-// State reports the installation for the UI. It never starts one.
 func (m *Manager) State(harness string) State {
 	a, err := m.adapter(harness)
 	if err != nil {
@@ -276,9 +255,6 @@ func (m *Manager) State(harness string) State {
 	return base
 }
 
-// Start begins installing the adapter in the background, unless it is already
-// installed or being installed. consent confirms components whose licence
-// review is still open. A failed installation is retried by calling Start again.
 func (m *Manager) Start(harness string, consent bool) State {
 	a, err := m.adapter(harness)
 	if err != nil {
@@ -309,7 +285,7 @@ func (m *Manager) Start(harness string, consent bool) State {
 	}
 	f.state.Store(installing)
 	m.flights[harness] = f
-	m.running.Add(1) // under mu, so Close cannot be waiting already
+	m.running.Add(1)
 	m.mu.Unlock()
 	go m.run(harness, a, f)
 	return m.State(harness)
@@ -355,8 +331,6 @@ func (m *Manager) run(harness string, a Adapter, f *flight) {
 	close(f.done)
 }
 
-// classify gives an installation error its kind; an unclassified one is a
-// storage failure.
 func classify(harness string, err error) *Error {
 	if e, ok := As(err); ok {
 		return e
@@ -364,7 +338,6 @@ func classify(harness string, err error) *Error {
 	return newError(harness, "", KindStorage, err)
 }
 
-// Ensure installs the adapter if needed and waits for the result.
 func (m *Manager) Ensure(ctx context.Context, harness string, consent bool) (Installed, error) {
 	if inst, ok := m.Installed(harness); ok {
 		return inst, nil
@@ -418,7 +391,7 @@ func (m *Manager) install(ctx context.Context, harness string, a Adapter, f *fli
 			return newError(harness, c.Name, KindUnsupportedPlatform, aerr)
 		}
 		if m.verified(harness, c, art) {
-			continue // another instance finished it while this one waited for the lock
+			continue
 		}
 		if err := m.installComponent(ctx, harness, a, c, art, f); err != nil {
 			return err
@@ -427,8 +400,6 @@ func (m *Manager) install(ctx context.Context, harness string, a Adapter, f *fli
 	return nil
 }
 
-// recover removes what an interrupted installation left behind. It runs under
-// the installation lock, so nothing it removes is in use.
 func (m *Manager) recover(harness string) {
 	entries, err := os.ReadDir(m.harnessDir(harness))
 	if err != nil {
@@ -525,9 +496,6 @@ func (m *Manager) installComponent(ctx context.Context, harness string, a Adapte
 	return m.publish(harness, c, content)
 }
 
-// publish moves the verified content into place atomically. Whatever was
-// there is moved aside first and restored if the move fails, so an installed
-// adapter is never left half replaced.
 func (m *Manager) publish(harness string, c Component, content string) error {
 	final := m.componentDir(harness, c)
 	trash := filepath.Join(m.harnessDir(harness), ".trash-"+randomName())
@@ -540,7 +508,7 @@ func (m *Manager) publish(harness string, c Component, content string) error {
 	}
 	err := os.Rename(content, final)
 	if err != nil && moved {
-		err = errors.Join(err, os.Rename(trash, final)) // put the previous install back
+		err = errors.Join(err, os.Rename(trash, final))
 	}
 	if err != nil {
 		return newError(harness, c.Name, KindStorage, err)
@@ -552,8 +520,6 @@ func (m *Manager) publish(harness string, c Component, content string) error {
 	return nil
 }
 
-// prune removes other versions of the component, keeping the newest one as a
-// fallback.
 func (m *Manager) prune(harness string, c Component) {
 	entries, err := os.ReadDir(m.harnessDir(harness))
 	if err != nil {
@@ -653,7 +619,6 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// networkKind separates an unreachable server from a transfer that broke.
 func networkKind(err error) Kind {
 	var dns *net.DNSError
 	var op *net.OpError
@@ -665,7 +630,6 @@ func networkKind(err error) Kind {
 
 var versionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
 
-// CheckCLI reports whether the native CLI version is one the adapter supports.
 func (m *Manager) CheckCLI(harness, cliVersion string) error {
 	a, err := m.adapter(harness)
 	if err != nil {
@@ -696,8 +660,6 @@ func compareVersions(a, b string) int {
 	return 0
 }
 
-// Launch builds the absolute command that runs the installed adapter against
-// the user's own native CLI.
 func (m *Manager) Launch(inst Installed, cliPath string) (Launch, error) {
 	a, err := m.adapter(inst.Harness)
 	if err != nil {

@@ -28,7 +28,7 @@ type collaborationRuntime struct {
 	endpoint      *mcp.Endpoint
 	store         *sqlite.Store
 	lease         *os.File
-	watcher       io.Closer // nil when no watcher runs; closed last
+	watcher       io.Closer
 	events        *store.EventWriter
 	observability *observabilityRuntime
 }
@@ -37,8 +37,6 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	if err := privateDirectory(cfg.DataDir); err != nil {
 		return nil, err
 	}
-	// What an earlier run of the application left behind holds the runtime lock,
-	// so it ends before the lock is taken.
 	records, _ := processRecords(cfg.DataDir)
 	if ended, err := agent.EndOrphans(records); err != nil {
 		log.Error(err, "end processes of an earlier run", "ended", ended)
@@ -93,7 +91,6 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	}
 	defer func() {
 		if err != nil {
-			// Resource cleanup must finish even if startup was cancelled.
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
 			defer cancel()
 			err = errors.Join(err, endpoint.Close(cleanup))
@@ -109,7 +106,6 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	}
 	defer func() {
 		if err != nil {
-			// Startup cleanup owns the event writer even after cancellation.
 			err = errors.Join(err, events.Close(context.WithoutCancel(ctx)))
 		}
 	}()
@@ -142,10 +138,6 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	}, nil
 }
 
-// privateDirectory creates the directory that holds the application's records,
-// or closes an existing one to other users. The directory is what protects
-// them: DuckDB creates its write-ahead log readable by everyone, and does so
-// again after every checkpoint.
 func privateDirectory(path string) error {
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return fmt.Errorf("create app data directory: %w", err)
@@ -165,8 +157,6 @@ func privateDirectory(path string) error {
 
 func (r *collaborationRuntime) close(ctx context.Context) error {
 	r.runner.Close()
-	// No producer is active after runner.Close and the issue workers have
-	// drained. The event writer must finish before closing SQLite.
 	err := errors.Join(r.endpoint.Close(ctx), r.events.Close(context.WithoutCancel(ctx)), r.store.Close(), r.observability.close(ctx), r.lease.Close())
 	if r.watcher != nil {
 		err = errors.Join(err, r.watcher.Close())

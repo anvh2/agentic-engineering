@@ -18,29 +18,21 @@ const (
 	maxConversationPage     = 200
 )
 
-// ConversationStore is what reading an issue conversation needs.
 type ConversationStore interface {
 	WorkingIssue(context.Context, string) (workapi.Issue, error)
 	ConversationMessages(context.Context, collaborationapi.ConversationQuery) ([]collaborationapi.ConversationMessage, bool, error)
 	ConversationAttempts(ctx context.Context, issueUID string) ([]collaborationapi.ConversationAttempt, error)
 }
 
-// Conversations reads the continuous conversation of an issue, which spans
-// every attempt and fresh start of its execution. It only reads: messages are
-// written by the Service, inside the execution that owns them.
 type Conversations struct {
 	store ConversationStore
 	log   logr.Logger
 }
 
-// NewConversations returns the conversation reader over store.
 func NewConversations(repo ConversationStore, log logr.Logger) *Conversations {
 	return &Conversations{store: repo, log: log}
 }
 
-// Page returns one page of an issue's conversation, newest page first. It is
-// scoped to a project: an issue of another project is not found. An issue that
-// never executed has no conversation and yields an empty page.
 func (c *Conversations) Page(ctx context.Context, projectID, issueID string, attempt int, beforeSeq int64, limit int) (collaborationapi.ConversationPage, error) {
 	logger := c.log.WithName("Conversations.Page").WithValues("issue_id", issueID)
 	if attempt < 0 || beforeSeq < 0 || limit < 0 {

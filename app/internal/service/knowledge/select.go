@@ -25,8 +25,6 @@ func knowledgeMarkdownBody(raw []byte) []byte {
 	return []byte(text[4+closing+5:])
 }
 
-// A missing roles or languages filter applies to every role or language.
-// The contract comes from engineering-knowledge/main, not inferred file paths.
 func knowledgeApplicable(entry knowledgeapi.KnowledgeEntry, role string, languages []string) bool {
 	if len(entry.Roles) > 0 {
 		matched := false
@@ -126,9 +124,6 @@ func readSelectedKnowledge(ctx context.Context, root string, entries []knowledge
 	return result, nil
 }
 
-// genericCapabilities name a whole area rather than a task. They never match
-// free task prose, so a word such as "data" in a description does not pull in
-// every data guide. Such documents stay reachable by assignment or group phase.
 var genericCapabilities = map[string]bool{
 	"data": true, "architecture": true, "backend": true, "api": true, "fundamentals": true,
 	"integration": true, "learning": true, "delivery": true, "security": true, "frontend": true,
@@ -138,10 +133,6 @@ func verificationPhase(phase string) bool {
 	return phase == "review" || phase == "revise" || phase == "complete verification"
 }
 
-// discoverForTask uses manifest metadata, never paths or provider identities.
-// Applicable language standards remain discoverable even without a group assignment.
-// Other documents are discovered by the phase (quality skills while verifying) or by a
-// specific, non-generic capability named in the task.
 func discoverForTask(entry knowledgeapi.KnowledgeEntry, request knowledgeapi.KnowledgeContextRequest) bool {
 	if entry.Kind == "standards" && len(entry.Languages) > 0 {
 		return true
@@ -167,13 +158,7 @@ func taskWords(task string) map[string]bool {
 	return words
 }
 
-// relevantGroupEntry narrows an assigned group to what the task needs. Without a
-// task the whole group stays available; with one, only language standards, phase
-// knowledge and specifically named capabilities are selected. The rest of the
-// group remains in the pack and is retrievable on a later turn or by assignment.
 func relevantGroupEntry(entry knowledgeapi.KnowledgeEntry, request knowledgeapi.KnowledgeContextRequest) bool {
-	// Standards assigned through a group are applicable rules, not optional
-	// task guides. Keep them discoverable regardless of wording in the issue.
 	if entry.Kind == "standards" {
 		return true
 	}

@@ -1,22 +1,17 @@
-// Drives the real desktop application (built with -tags agentmock) through the
-// Health Service lifecycle in Chrome and records what the Director sees.
-// Run with run.sh. Every assertion is on rendered DOM or persisted state read
-// through the Wails bridge; the page is never reloaded until the restart check.
 import { drag, probe, perf } from "./lib.mjs";
 import { writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 
-const ID1 = "10000000-0000-4000-8000-000000000001"; // approved first time
-const ID2 = "10000000-0000-4000-8000-000000000002"; // carries a defect: revised once
+const ID1 = "10000000-0000-4000-8000-000000000001";
+const ID2 = "10000000-0000-4000-8000-000000000002";
 const results = [];
-// Resource sampling of the application process (the one listening on the dev port).
 const samples = [];
 const sampleApp = () => {
   try {
     const pid = execSync(`lsof -nP -iTCP:${process.env.AE_UI_PORT || 34120} -sTCP:LISTEN -t`).toString().trim().split("\n")[0];
     const [rss, cpu] = execSync(`ps -o rss=,%cpu= -p ${pid}`).toString().trim().split(/\s+/).map(Number);
     samples.push({ rssMiB: rss / 1024, cpu });
-  } catch { /* the process may be between restarts */ }
+  } catch { }
 };
 const check = (id, name, ok, detail = "") => { results.push({ id, name, ok: !!ok, detail }); console.log(`${ok ? "PASS" : "FAIL"} ${id} ${name}${detail ? " — " + detail : ""}`); };
 
@@ -33,7 +28,6 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   let b = await board();
   check("E2E-06", "both issues start in Todo", b["Todo"]?.length === 2 && b["In Progress"]?.length === 0, JSON.stringify(Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v.length]))));
 
-  // E2E-11 (UI): two executions start together while the page is observed.
   await probe(evaluate);
   check("E2E-06", "drag Todo -> In Progress starts issue 1", await drag(evaluate, ID1, "In Progress"));
   check("E2E-11", "drag Todo -> In Progress starts issue 2", await drag(evaluate, ID2, "In Progress"));
@@ -41,7 +35,6 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   b = await board();
   check("E2E-06", "cards moved to In Progress by the drag", b["In Progress"]?.length === 2, JSON.stringify(b["In Progress"]));
 
-  // E2E-08: open issue 1 and watch it change without any reload.
   await evaluate(`document.querySelector('[data-board-id="${ID1}"]')?.click()`); await sleep(800);
   const steps = [];
   const clickLatency = [];
@@ -81,7 +74,6 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   const diff = await evaluate(`[...document.querySelectorAll(".wk-properties details")].filter(d=>d.querySelector("summary")?.textContent.trim()==="Diff").map(d=>d.querySelector("pre")?.innerText).join("\\n")`);
   check("E2E-12", "the diff shows server.go and status.mjs", /server\.go/.test(diff) && /status\.mjs/.test(diff));
 
-  // E2E-07: issue 2 is sent back by the reviewer and revised without the Director.
   let ex2;
   for (let i = 0; i < 240; i++) { ex2 = await phase(ID2); if (ex2.phase === "IN_REVIEW" || ex2.phase === "FAILED") break; await sleep(500); }
   const purposes = ex2.runs?.map((r) => r.purpose).join();
@@ -94,7 +86,6 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   check("E2E-11", "UI stayed responsive under two concurrent streaming executions", during.p95 < 100 && during.longTasks < 50, JSON.stringify(during));
   check("E2E-11", "tab switches stayed fast while streaming", Math.max(...clickLatency) < 1000, `max ${Math.max(...clickLatency)} ms over ${clickLatency.length} clicks`);
 
-  // E2E-12: the Director accepts issue 1 in the UI.
   await click("Back to issues"); await evaluate(`document.querySelector("[data-board-close]")?.click()`); await sleep(800);
   await evaluate(`document.querySelector('[data-board-id="${ID1}"]')?.click()`); await sleep(800);
   await shot("07-before-accept");
@@ -111,7 +102,6 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   const board2 = await bridge(`window.go.cmd.IssueRuntime.ListWorkingIssues().then(l=>Object.fromEntries(l.map(i=>[i.id.slice(-1),i.status])))`);
   check("E2E-12", "board statuses persisted: 1 DONE, 2 IN_REVIEW", board2["1"] === "DONE" && board2["2"] === "IN_REVIEW", JSON.stringify(board2));
 
-  // E2E-13: Insights shows persisted usage and cost, labelled as an estimate.
   await click("Insights"); await sleep(1200); await shot("09-insights-executions");
   const ins = await text();
   check("E2E-13", "Insights lists the executions", /HLTH/.test(ins) || /health/i.test(ins));
@@ -119,8 +109,6 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   const usage = await text();
   check("E2E-13", "Usage & Cost shows reported tokens", /1,?200/.test(usage) || /340/.test(usage), usage.replace(/\s+/g, " ").slice(0, 300));
 
-  // E2E-13: a budget below the reported cost of issue 2 (4 runs, $0.0168) warns
-  // and stops nothing. The budget is stored in whole cents: 1 cent = $0.01.
   const saved = await bridge(`window.go.cmd.IssueRuntime.WorkingDesktopSettings({budgetCents:1,currency:"USD"},false,true)`);
   check("E2E-13", "a one-cent budget is stored", saved.budgetCents === 1, JSON.stringify(saved));
   await evaluate("location.reload()"); await sleep(3500); await waitFor("document.body.innerText.length>50");
@@ -132,7 +120,6 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   check("E2E-13", "the warning stops nothing: the execution stays In Review", ex2b.phase === "IN_REVIEW", ex2b.phase);
   await bridge(`window.go.cmd.IssueRuntime.WorkingDesktopSettings({budgetCents:0,currency:"USD"},false,true)`);
 
-  // E2E-TRC: the Execution Tracer serves the persisted telemetry of these real runs.
   const tv1 = await bridge(`window.go.cmd.ExecutionTracer.GetExecutionTrace("${ID1}",0)`);
   const kinds = (v) => Object.fromEntries((v?.attempt?.spans || []).reduce((m, x) => m.set(x.kind, (m.get(x.kind) || 0) + 1), new Map()));
   check("E2E-TRC", "the trace API returns the persisted attempt of issue 1", tv1.available && tv1.attempt?.spans?.length > 5 && tv1.attempt.finalized, JSON.stringify({ status: tv1.attempt?.status, spans: tv1.attempt?.spans?.length, kinds: kinds(tv1) }));
@@ -145,7 +132,6 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   const tui = await text(); await shot("10c-tracer");
   check("E2E-TRC", "the Tracer screen renders the real trace, labelled simulated", /Agent turns/.test(tui) && /Simulated/.test(tui) && /execution\.run/.test(tui) && !/Illustrative budget/.test(tui), (tui.match(/[^\n]*Simulated[^\n]*/) || [""])[0]);
 
-  // E2E-10 (UI): reload the page and the history is still there.
   await evaluate("location.reload()"); await sleep(3500); await waitFor("document.body.innerText.length>50");
   await click("Work"); await sleep(1000);
   b = await board();

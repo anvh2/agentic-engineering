@@ -14,7 +14,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 )
 
-// capturingStore keeps every batch it persisted so a test can replay them.
 type capturingStore struct {
 	*duckdb.Store
 	mu      sync.Mutex
@@ -44,9 +43,6 @@ func countEvents(t *testing.T, store *duckdb.Store) map[string]int {
 	return counts
 }
 
-// Keyed request and tool observations stay one stored row when they are
-// submitted again after persistence and after the database is closed and
-// reopened; the same provider ID in another turn remains a separate row.
 func TestNativeRequestAndToolEventsAreDurablyIdempotent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "observability.duckdb")
 	store, closeStore := reopen(t, path)
@@ -66,14 +62,12 @@ func TestNativeRequestAndToolEventsAreDurablyIdempotent(t *testing.T) {
 	first := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)
 	second := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:2", nil)
 	first.EventOnce("model.request", "msg_1", map[string]string{"message_id": "msg_1"})
-	first.EventOnce("model.request", "msg_1", map[string]string{"message_id": "msg_1"}) // duplicate before persistence
+	first.EventOnce("model.request", "msg_1", map[string]string{"message_id": "msg_1"})
 	first.EventOnce("tool.call", "tu_1", map[string]string{"tool_use_id": "tu_1"})
-	second.EventOnce("tool.call", "tu_1", map[string]string{"tool_use_id": "tu_1"}) // same ID, another turn
+	second.EventOnce("tool.call", "tu_1", map[string]string{"tool_use_id": "tu_1"})
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err, recorder.Stats().LastError)
 	}
-	// Duplicate after persistence, in the same process: identical payloads are
-	// accepted by UID and add nothing.
 	capture.mu.Lock()
 	persisted := append([]observability.Batch(nil), capture.batches...)
 	capture.mu.Unlock()
@@ -89,7 +83,7 @@ func TestNativeRequestAndToolEventsAreDurablyIdempotent(t *testing.T) {
 
 	store, closeStore = reopen(t, path)
 	defer closeStore()
-	for _, b := range persisted { // duplicate after restart
+	for _, b := range persisted {
 		if err := store.Ingest(t.Context(), b); err != nil {
 			t.Fatalf("replay after reopen: %v", err)
 		}

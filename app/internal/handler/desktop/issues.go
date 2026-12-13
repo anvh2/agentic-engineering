@@ -36,7 +36,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/work"
 )
 
-// IssueService is the trusted issue API available to the desktop.
 type IssueService interface {
 	Start(context.Context, workflowapi.StartRequest) (workflowapi.Execution, error)
 	Stop(string) (workflowapi.Execution, error)
@@ -49,8 +48,6 @@ type IssueService interface {
 	List(context.Context) ([]workflowapi.Execution, error)
 }
 
-// IssueSources resolve the services the issue runtime calls. Each returns
-// erp.NotReady until the application finished starting.
 type IssueSources struct {
 	Issues         func() (IssueService, error)
 	Conversations  func() (*collaboration.Conversations, error)
@@ -94,7 +91,6 @@ func (r *IssueRuntime) ListTeamAgents() ([]teamapi.Profile, error) {
 	return registry.List(ctx)
 }
 
-// TeamAgentActivity reports each agent's recorded runs for the Team list.
 func (r *IssueRuntime) TeamAgentActivity() ([]teamapi.AgentActivity, error) {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -107,7 +103,6 @@ func (r *IssueRuntime) TeamAgentActivity() ([]teamapi.AgentActivity, error) {
 	return registry.Activity(ctx)
 }
 
-// ListInactiveTeamAgents lists the deactivated agents.
 func (r *IssueRuntime) ListInactiveTeamAgents() ([]teamapi.Profile, error) {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -120,7 +115,6 @@ func (r *IssueRuntime) ListInactiveTeamAgents() ([]teamapi.Profile, error) {
 	return registry.Inactive(ctx)
 }
 
-// SetTeamAgentActive deactivates an agent, keeping its history, or activates it again.
 func (r *IssueRuntime) SetTeamAgentActive(id string, active bool) error {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -133,7 +127,6 @@ func (r *IssueRuntime) SetTeamAgentActive(id string, active bool) error {
 	return registry.SetActive(ctx, id, active)
 }
 
-// DeleteTeamAgent removes an agent that has no issues, runs or chats on record.
 func (r *IssueRuntime) DeleteTeamAgent(id string) error {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -158,8 +151,6 @@ func (r *IssueRuntime) SaveTeamAgents(profiles []teamapi.Profile) error {
 	return registry.Save(ctx, profiles)
 }
 
-// SelectedProject saves the Director's project selection when asked, and
-// returns the stored one.
 func (r *IssueRuntime) SelectedProject(projectID string, save bool) (string, error) {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -172,8 +163,6 @@ func (r *IssueRuntime) SelectedProject(projectID string, save bool) (string, err
 	return settings.SelectedProject(ctx, projectID, save)
 }
 
-// ConfigureHarnessPaths saves any given executable choices, applies the saved
-// ones to execution preflight and returns them.
 func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string) (map[string]string, error) {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -191,7 +180,6 @@ func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string) (map[strin
 	return saved, nil
 }
 
-// WorkingProjects saves the given projects, if any, and returns every project.
 func (r *IssueRuntime) WorkingProjects(records []projectapi.Project) ([]projectapi.Project, error) {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -231,9 +219,6 @@ func (r *IssueRuntime) SaveWorkingIssue(record workapi.Issue) (workapi.Issue, er
 	return board.Save(ctx, record)
 }
 
-// CompleteIssueManually is the Director's confirmed override that moves an
-// issue without an accepted execution to Done, with the reason kept in its
-// activity history.
 func (r *IssueRuntime) CompleteIssueManually(issueID, reason string, revision int64) (workapi.Issue, error) {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -247,7 +232,6 @@ func (r *IssueRuntime) CompleteIssueManually(issueID, reason string, revision in
 	return result, workflow.PublicError(err)
 }
 
-// StartIssue executes an issue, or resumes a failed or stopped execution.
 func (r *IssueRuntime) StartIssue(req workflowapi.StartRequest) (workflowapi.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
@@ -257,7 +241,6 @@ func (r *IssueRuntime) StartIssue(req workflowapi.StartRequest) (workflowapi.Exe
 	return result, workflow.PublicError(err)
 }
 
-// StopIssue interrupts the issue's execution.
 func (r *IssueRuntime) StopIssue(issueID string) (workflowapi.Execution, error) {
 	service, _, err := r.current()
 	if err != nil {
@@ -267,7 +250,6 @@ func (r *IssueRuntime) StopIssue(issueID string) (workflowapi.Execution, error) 
 	return result, workflow.PublicError(err)
 }
 
-// CommentOnIssue records a Director comment and delivers it to mentioned agents.
 func (r *IssueRuntime) CommentOnIssue(issueID, requestID, body string) (workflowapi.CommentResult, error) {
 	service, ctx, err := r.current()
 	if err != nil {
@@ -277,7 +259,6 @@ func (r *IssueRuntime) CommentOnIssue(issueID, requestID, body string) (workflow
 	return result, workflow.PublicError(err)
 }
 
-// SendConversationMessage routes to explicit participant identities.
 func (r *IssueRuntime) SendConversationMessage(issueID, requestID, body string, attempt int, agentIDs []string) (workflowapi.CommentResult, error) {
 	service, ctx, err := r.current()
 	if err != nil {
@@ -287,7 +268,6 @@ func (r *IssueRuntime) SendConversationMessage(issueID, requestID, body string, 
 	return result, workflow.PublicError(err)
 }
 
-// AcceptIssue records the Director's acceptance of a reviewed result.
 func (r *IssueRuntime) AcceptIssue(issueID, note string) (workflowapi.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
@@ -297,8 +277,6 @@ func (r *IssueRuntime) AcceptIssue(issueID, note string) (workflowapi.Execution,
 	return result, workflow.PublicError(err)
 }
 
-// PreviewDelivery returns the delivery plan the Director reviews before
-// accepting under a policy, with every blocker. It only reads.
 func (r *IssueRuntime) PreviewDelivery(issueID, policy string) (deliveryapi.PlanView, error) {
 	service, ctx, err := r.current()
 	if err != nil {
@@ -308,8 +286,6 @@ func (r *IssueRuntime) PreviewDelivery(issueID, policy string) (deliveryapi.Plan
 	return result, workflow.PublicError(err)
 }
 
-// AcceptIssueWithDelivery accepts the reviewed result and delivers it under the
-// chosen policy. The choice names the plan revision the Director reviewed.
 func (r *IssueRuntime) AcceptIssueWithDelivery(issueID, note string, choice workflowapi.DeliveryChoice) (workflowapi.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
@@ -319,8 +295,6 @@ func (r *IssueRuntime) AcceptIssueWithDelivery(issueID, note string, choice work
 	return result, workflow.PublicError(err)
 }
 
-// GetIssueExecution returns an issue's execution; its phase is empty when the
-// issue was not executed since the app started.
 func (r *IssueRuntime) GetIssueExecution(issueID string) (workflowapi.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
@@ -330,9 +304,6 @@ func (r *IssueRuntime) GetIssueExecution(issueID string) (workflowapi.Execution,
 	return result, workflow.PublicError(err)
 }
 
-// IssueConversation returns one bounded page of an issue's conversation, newest
-// page first. attempt zero reads every attempt; beforeSeq pages toward older
-// messages; limit zero selects the default page size.
 func (r *IssueRuntime) IssueConversation(projectID, issueID string, attempt int, beforeSeq int64, limit int) (collaborationapi.ConversationPage, error) {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -345,7 +316,6 @@ func (r *IssueRuntime) IssueConversation(projectID, issueID string, attempt int,
 	return conversations.Page(ctx, projectID, issueID, attempt, beforeSeq, limit)
 }
 
-// ListIssueExecutions summarizes every execution with its runs and usage.
 func (r *IssueRuntime) ListIssueExecutions() ([]workflowapi.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
@@ -367,8 +337,6 @@ func (r *IssueRuntime) WorkingRoles(records map[string]string) (map[string]strin
 	return registry.Roles(ctx, records)
 }
 
-// WorkingRoleRecords lists the roles with their origin so the UI can show
-// imported roles as read-only.
 func (r *IssueRuntime) WorkingRoleRecords() ([]teammodel.Role, error) {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -393,8 +361,6 @@ func (r *IssueRuntime) WorkingGlobalKnowledge(kind knowledgemodel.Kind, records 
 	return library.GlobalKnowledge(ctx, kind, records)
 }
 
-// DeleteWorkingGlobalKnowledge removes one global record the Director no
-// longer wants agents to receive.
 func (r *IssueRuntime) DeleteWorkingGlobalKnowledge(kind knowledgemodel.Kind, name string) (map[string]string, error) {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -431,8 +397,6 @@ func (r *IssueRuntime) WorkingDesktopSettings(settings configuration.DesktopSett
 	return service.DesktopSettings(ctx, settings, save)
 }
 
-// PreviewExecutionContext composes the read-only execution context for an agent
-// and the globally selected project without starting an agent or execution.
 func (r *IssueRuntime) PreviewExecutionContext(agentID, projectID string) (runtimeapi.ExecutionContextPreview, error) {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -446,7 +410,6 @@ func (r *IssueRuntime) PreviewExecutionContext(agentID, projectID string) (runti
 	return result, workflow.PublicError(err)
 }
 
-// WorkingRoleSkillPreferences returns stored exclusions for one role and harness.
 func (r *IssueRuntime) WorkingRoleSkillPreferences(role, harness string) ([]string, error) {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -459,7 +422,6 @@ func (r *IssueRuntime) WorkingRoleSkillPreferences(role, harness string) ([]stri
 	return registry.RoleSkillPreferences(ctx, role, harness)
 }
 
-// SaveWorkingRoleSkillPreferences saves desired exclusions, not effective settings.
 func (r *IssueRuntime) SaveWorkingRoleSkillPreferences(role, harness string, names []string) error {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -472,9 +434,6 @@ func (r *IssueRuntime) SaveWorkingRoleSkillPreferences(role, harness string, nam
 	return registry.SaveRoleSkillPreferences(ctx, role, harness, names)
 }
 
-// PreviewRoleLaunch resolves a draft of a role's exclusions exactly as the
-// next turn will: the same runtime profile and agent.ResolveLaunch. harness is
-// CLAUDE or CODEX.
 func (r *IssueRuntime) PreviewRoleLaunch(harness string, names []string) (runtimeapi.LaunchPreview, error) {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -487,9 +446,6 @@ func (r *IssueRuntime) PreviewRoleLaunch(harness string, names []string) (runtim
 	return launcher.Preview(ctx, harness, names)
 }
 
-// DiscoverSelectedWorkspaceMCP uses only the persisted selected project's default
-// repository. It never accepts a filesystem path from the frontend, and it
-// returns server names only.
 func (r *IssueRuntime) DiscoverSelectedWorkspaceMCP(name string) doctorapi.MCPInventory {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -540,7 +496,6 @@ func (r *IssueRuntime) selectedDoctorWorkspace() string {
 	return ""
 }
 
-// DiscoverSelectedWorkspaceSkills inventories global and selected repository skills.
 func (r *IssueRuntime) DiscoverSelectedWorkspaceSkills(name string) doctorapi.Inventory {
 	home, err := os.UserHomeDir()
 	if err != nil {

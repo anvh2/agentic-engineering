@@ -1,4 +1,3 @@
-// Package team validates and manages the persistent Team agent registry.
 package team
 
 import (
@@ -20,8 +19,6 @@ import (
 
 var usernamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 
-// Repository is the Team's storage: agents, their lifecycle and activity, the
-// roles and the role skill preferences.
 type Repository interface {
 	TeamAgents(context.Context) ([]teamapi.Profile, error)
 	SaveTeamAgents(context.Context, []teamapi.Profile) error
@@ -54,7 +51,6 @@ func (r *Registry) List(ctx context.Context) ([]teamapi.Profile, error) {
 	return agents, nil
 }
 
-// Activity reports the recorded native runs of each agent that has any.
 func (r *Registry) Activity(ctx context.Context) ([]teamapi.AgentActivity, error) {
 	activity, err := r.repository.TeamAgentActivity(ctx)
 	if err != nil {
@@ -64,7 +60,6 @@ func (r *Registry) Activity(ctx context.Context) ([]teamapi.AgentActivity, error
 	return activity, nil
 }
 
-// Inactive lists the deactivated agents, which can be activated again.
 func (r *Registry) Inactive(ctx context.Context) ([]teamapi.Profile, error) {
 	agents, err := r.repository.InactiveTeamAgents(ctx)
 	if err != nil {
@@ -74,7 +69,6 @@ func (r *Registry) Inactive(ctx context.Context) ([]teamapi.Profile, error) {
 	return agents, nil
 }
 
-// SetActive deactivates or reactivates an agent without losing its history.
 func (r *Registry) SetActive(ctx context.Context, id string, active bool) error {
 	logger := r.log.WithName("Registry.SetActive")
 	err := r.repository.SetTeamAgentActive(ctx, id, active)
@@ -91,7 +85,6 @@ func (r *Registry) SetActive(ctx context.Context, id string, active bool) error 
 	return nil
 }
 
-// Delete removes an agent that nothing refers to.
 func (r *Registry) Delete(ctx context.Context, id string) error {
 	logger := r.log.WithName("Registry.Delete")
 	err := r.repository.DeleteTeamAgent(ctx, id)
@@ -134,7 +127,6 @@ func (r *Registry) Save(ctx context.Context, profiles []teamapi.Profile) error {
 	return nil
 }
 
-// validate names the first field of a profile that cannot be saved.
 func validate(p teamapi.Profile) error {
 	switch {
 	case len(p.ID) == 0 || len(p.ID) > 128 || strings.TrimSpace(p.ID) != p.ID:
@@ -172,8 +164,6 @@ func (r *Registry) Roles(ctx context.Context, records map[string]string) (map[st
 	return r.repository.Roles(ctx)
 }
 
-// RoleRecords lists the stored roles with their origin, so callers can tell
-// read-only imported roles from editable custom ones.
 func (r *Registry) RoleRecords(ctx context.Context) ([]model.Role, error) {
 	records, err := r.repository.RoleRecords(ctx)
 	if err != nil {
@@ -183,14 +173,10 @@ func (r *Registry) RoleRecords(ctx context.Context) ([]model.Role, error) {
 	return records, nil
 }
 
-// RoleSkillPreferences reads persisted intent, not effective native configuration.
 func (r *Registry) RoleSkillPreferences(ctx context.Context, role, harness string) ([]string, error) {
 	if harness != model.HarnessClaude && harness != model.HarnessCodex {
 		return nil, erp.IssueInvalid
 	}
-	// A profile's role only has to be non-blank. One that preferences cannot
-	// be saved for (padded or over 128 bytes) has none, so its turns inherit
-	// native defaults instead of failing.
 	if role == "" || strings.TrimSpace(role) != role || len(role) > 128 {
 		return nil, nil
 	}
@@ -202,8 +188,6 @@ func (r *Registry) RoleSkillPreferences(ctx context.Context, role, harness strin
 	return names, nil
 }
 
-// SaveRoleSkillPreferences stores explicit role intent independently of native
-// enforcement. Callers must not report these preferences as effective settings.
 func (r *Registry) SaveRoleSkillPreferences(ctx context.Context, role, harness string, names []string) error {
 	if role == "" || strings.TrimSpace(role) != role || len(role) > 128 || (harness != model.HarnessClaude && harness != model.HarnessCodex) || len(names) > 1024 {
 		return erp.IssueInvalid
@@ -214,9 +198,6 @@ func (r *Registry) SaveRoleSkillPreferences(ctx context.Context, role, harness s
 		}
 	}
 	if harness == model.HarnessCodex {
-		// Codex cannot enforce an exclusion and refuses the role's turns while
-		// one is saved. Exclusions saved earlier stay visible and removable,
-		// but a save may not introduce a new one.
 		saved, err := r.repository.RoleSkillExclusions(ctx, role, harness)
 		if err != nil {
 			r.log.Error(err, "read role skill preferences")

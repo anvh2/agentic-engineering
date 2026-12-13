@@ -61,7 +61,6 @@ func TestChangedSinceNamesWhatDiffersFromARetainedSnapshot(t *testing.T) {
 	}
 }
 
-// fixtureRepository returns a committed repository and a Git runner for it.
 func fixtureRepository(t *testing.T, files map[string]string) (Repository, func(...string) string) {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -132,8 +131,6 @@ func TestCaptureCurrentCheckoutExcludesLinkedWorktreesAndHarnessFiles(t *testing
 	}
 }
 
-// What a review and a delivery check read must be what the snapshot stores,
-// whatever the repository tells Git to show in its place.
 func TestSnapshotsShowWhatIsStored(t *testing.T) {
 	f := newSubmoduleFixture(t)
 	ctx := t.Context()
@@ -157,8 +154,6 @@ func TestSnapshotsShowWhatIsStored(t *testing.T) {
 	}
 }
 
-// A worktree directory must not show as untracked in the checkout it was made
-// from, and the repository's tracked files are not the way to hide it.
 func TestCreateKeepsWorktreesOutOfTheCanonicalStatusWithoutTrackedChanges(t *testing.T) {
 	ctx := context.Background()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -193,7 +188,6 @@ func TestCreateKeepsWorktreesOutOfTheCanonicalStatusWithoutTrackedChanges(t *tes
 	}
 }
 
-// A repository that already ignores .worktrees is left as it is.
 func TestCreateLeavesTheLocalExcludeAloneWhenWorktreesAreAlreadyIgnored(t *testing.T) {
 	ctx := context.Background()
 	dir, err := filepath.EvalSymlinks(t.TempDir())

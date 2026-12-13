@@ -4,9 +4,6 @@ import (
 	"testing"
 )
 
-// seedRuntimeV43 builds one execution with two generations (the first
-// abandoned), a review, mail, a handoff, a chat conversation, both usage kinds
-// and an empty objective from before the database had executions.
 var seedRuntimeV43 = []string{
 	`UPDATE schema_migrations SET applied_at = '2026-11-15T00:00:00Z' WHERE version = 8`,
 	`INSERT INTO projects(id, name, created_at) VALUES ('p1', 'P', '2026-12-01T00:00:00Z')`,

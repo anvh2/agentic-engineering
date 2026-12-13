@@ -30,8 +30,6 @@ type conversationFixture struct {
 	at  time.Time
 }
 
-// newConversationFixture opens a store with one issue, an execution and its
-// first objective.
 func newConversationFixture(t *testing.T) *conversationFixture {
 	t.Helper()
 	ctx := context.Background()
@@ -76,8 +74,6 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 	return f
 }
 
-// objective gives the execution a generation with one participant, which is
-// how a message finds the conversation of the execution that owns it.
 func (f *conversationFixture) objective(t *testing.T, id string) {
 	t.Helper()
 	participant := runtimeapi.ParticipantDetail{
@@ -97,8 +93,6 @@ func (f *conversationFixture) objective(t *testing.T, id string) {
 
 const conversationExecutionUID = "00000000-0000-4000-8000-000000000002"
 
-// linkObjective checkpoints a fresh start that moves the execution to a new
-// objective and attempt.
 func (f *conversationFixture) linkObjective(t *testing.T, id string, attempt int) {
 	t.Helper()
 	executions, err := f.db.LoadExecutions(f.ctx)
@@ -112,8 +106,6 @@ func (f *conversationFixture) linkObjective(t *testing.T, id string, attempt int
 	}
 }
 
-// write stores a Director message of the issue conversation, written during
-// the given attempt, and returns its error.
 func (f *conversationFixture) write(objective, key, body string, attempt int) (int64, error) {
 	f.at = f.at.Add(time.Second)
 	return f.db.InsertMessage(f.ctx, store.MessageInsert{
@@ -152,13 +144,9 @@ func TestConversationPagesBoundedAttributedAndIdempotentAcrossObjectives(t *test
 	for _, body := range []string{"one", "two", "three"} {
 		f.mustWrite(t, "obj_1", body, body, 1)
 	}
-	// A fresh start moves the execution to a second objective and attempt.
 	f.objective(t, "obj_2")
 	f.linkObjective(t, "obj_2", 2)
 
-	// The request "one" already created its message in the first objective, so
-	// the issue-wide index rejects a second one in the new objective, and the
-	// replay lookup finds the original.
 	if _, err := f.write("obj_2", "one", "one", 2); err == nil {
 		t.Fatal("a replayed Director request created a second message")
 	}
@@ -184,7 +172,6 @@ func TestConversationPagesBoundedAttributedAndIdempotentAcrossObjectives(t *test
 		t.Fatalf("attribution: %+v", all)
 	}
 
-	// Pages are bounded, ordered and walk the history without overlap.
 	var walked []string
 	var before int64
 	for pages := 0; ; pages++ {
@@ -242,7 +229,6 @@ func TestConversationPageCarriesDeliveryStatePerRecipient(t *testing.T) {
 			Recipient:  "dev",
 			Status:     collmodel.MessageDeliveryQueued,
 		})
-	// A later state replaces the earlier one for that recipient only.
 	save(collmodel.MessageDelivery{
 		MessageSeq: first,
 		Recipient:  "dev",
@@ -281,7 +267,6 @@ func TestConversationPageCarriesDeliveryStatePerRecipient(t *testing.T) {
 func TestConversationKeepsUnknownAttemptUnattributed(t *testing.T) {
 	f := newConversationFixture(t)
 	f.mustWrite(t, "obj_1", "known", "known", 1)
-	// Attempt 7 has no record, so the message belongs to the issue but not to an attempt.
 	f.mustWrite(t, "obj_1", "unknown", "unknown", 7)
 	attempts, err := f.db.ConversationAttempts(f.ctx, conversationIssue)
 	if err != nil || len(attempts) != 2 || attempts[0].Attempt != 0 || attempts[0].Messages != 1 || attempts[1].Attempt != 1 {
@@ -289,8 +274,6 @@ func TestConversationKeepsUnknownAttemptUnattributed(t *testing.T) {
 	}
 }
 
-// TestConversationMessagesMigrationBackfillsOnlyReliableEvidence upgrades a
-// database that predates conversation attribution.
 func TestConversationMessagesMigrationBackfillsOnlyReliableEvidence(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "upgrade030.sqlite")
@@ -343,12 +326,12 @@ func TestConversationMessagesMigrationBackfillsOnlyReliableEvidence(t *testing.T
 		`INSERT INTO execution_runs(attempt_id, turn_id, launch) VALUES (2, 'trn_1', '{}')`,
 	}
 	messages := []struct{ id, objective, from, turn, key string }{
-		{"m1", "obj_1", "human", "", "note-1"},       // Director note, written before the fresh start
-		{"m2", "obj_2", "human", "", "note-1"},       // the same request replayed into the second objective
-		{"m3", "obj_2", "human", "", "note-2"},       // Director note without attempt evidence
-		{"m4", "obj_2", "dev", "trn_1", "reply-1"},   // agent message with run evidence for attempt 2
-		{"m5", "obj_1", "dev", "", "reply-0"},        // agent message without any attempt evidence
-		{"m6", "obj_solo", "human", "", "note-solo"}, // standalone coordination message
+		{"m1", "obj_1", "human", "", "note-1"},
+		{"m2", "obj_2", "human", "", "note-1"},
+		{"m3", "obj_2", "human", "", "note-2"},
+		{"m4", "obj_2", "dev", "trn_1", "reply-1"},
+		{"m5", "obj_1", "dev", "", "reply-0"},
+		{"m6", "obj_solo", "human", "", "note-solo"},
 	}
 	for _, m := range messages {
 		turn := "NULL"
@@ -396,12 +379,12 @@ func TestConversationMessagesMigrationBackfillsOnlyReliableEvidence(t *testing.T
 		t.Fatal(err)
 	}
 	want := []owned{
-		{"m1", 1, 0}, // owned, attempt unknown: never inferred from timestamps
-		{"m2", 0, 0}, // a replayed copy stays coordination history
+		{"m1", 1, 0},
+		{"m2", 0, 0},
 		{"m3", 1, 0},
-		{"m4", 1, 2}, // the run that wrote it is reliable evidence
+		{"m4", 1, 2},
 		{"m5", 1, 0},
-		{"m6", 0, 0}, // outside every issue conversation
+		{"m6", 0, 0},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("backfilled messages = %+v, want %+v", got, want)

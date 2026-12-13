@@ -51,8 +51,6 @@ func probeStreams(parent context.Context, path string, args ...string) (string, 
 	ctx, cancel := context.WithTimeout(parent, Timeouts().Probe)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
-	// Finder does not inherit the interactive shell PATH. Include the binary's
-	// directory for npm-installed CLI scripts that use /usr/bin/env node.
 	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(path)+":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:"+os.Getenv("PATH"))
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -155,7 +153,6 @@ func Scan(ctx context.Context, name, override string) Status {
 	return s
 }
 
-// Codex versions may report login status on stderr even on success.
 func codexAuthentication(stdout, stderr string, err error) (string, string) {
 	loggedIn, loggedOut := false, false
 	for _, line := range strings.Split(stdout+"\n"+stderr, "\n") {

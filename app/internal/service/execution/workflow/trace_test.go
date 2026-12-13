@@ -27,8 +27,6 @@ func assistant(id string, cacheRead, cacheWrite int64, tool string) agent.Event 
 		"usage": map[string]int64{"input_tokens": 5, "cache_read_input_tokens": cacheRead, "cache_creation_input_tokens": cacheWrite, "output_tokens": 20}})
 }
 
-// Events must be emitted as the stream advances, not at the end of the turn: a
-// request once its successor starts, a tool at its call and again at its result.
 func TestRequestTracerEmitsWhileTheStreamAdvances(t *testing.T) {
 	var out []emitted
 	tracer := newRequestTracer(func(name, _ string, attributes map[string]string) {
@@ -53,7 +51,7 @@ func TestRequestTracerEmitsWhileTheStreamAdvances(t *testing.T) {
 	if got := names(); len(got) != 3 || got[2] != "model.request:1" {
 		t.Fatalf("request 1 is final when request 2 starts: %v", got)
 	}
-	tracer.observe(assistant("m1", 0, 30_000, "Grep")) // delayed replay
+	tracer.observe(assistant("m1", 0, 30_000, "Grep"))
 	if got := names(); len(got) != 3 {
 		t.Fatalf("a settled request must not be emitted twice: %v", got)
 	}
@@ -124,8 +122,6 @@ func TestRequestTracerBoundsOutstandingToolsAndCorrelatesDelayedResults(t *testi
 		if event.name == "tool.pending_unresolved" && event.attributes["tool_use_id"] == "tu_Bash0" {
 			unresolved = true
 		}
-		// The evicted call kept its request, so the delayed result still
-		// correlates instead of degrading to an uncorrelated record.
 		if event.name == "tool.call" && event.attributes["tool_use_id"] == "tu_Bash0" && event.attributes["completed"] == "true" &&
 			event.attributes["request_ordinal"] == "1" && event.attributes["correlation"] == "REQUEST" {
 			late = true
@@ -151,9 +147,6 @@ func codexEvent(kind string, body map[string]any) agent.Event {
 	return agent.Event{Type: kind, Raw: raw}
 }
 
-// A Codex turn reports each tool when it finishes and the response's usage
-// after it. The requests carry the tool count; a tool without an observed start
-// has no latency and no tool.start; a repeated update is not a second request.
 func TestRequestTracerRecordsCodexRequestsAndTools(t *testing.T) {
 	var out []emitted
 	tracer := newRequestTracer(func(name, _ string, attributes map[string]string) {
@@ -168,9 +161,9 @@ func TestRequestTracerRecordsCodexRequestsAndTools(t *testing.T) {
 	}
 	tracer.observe(item("item.started", "c1"))
 	tracer.observe(item("item.completed", "c1"))
-	tracer.observe(item("item.completed", "c2")) // no start was reported
+	tracer.observe(item("item.completed", "c2"))
 	tracer.observe(request(1, 1000, 400, 50))
-	tracer.observe(request(1, 1000, 400, 50)) // a repeated update
+	tracer.observe(request(1, 1000, 400, 50))
 	tracer.observe(request(2, 1200, 1000, 20))
 	summary := tracer.finish(false)
 
@@ -201,8 +194,6 @@ func TestRequestTracerRecordsCodexRequestsAndTools(t *testing.T) {
 	}
 }
 
-// Tool calls without any per-request usage (a Codex exec stream) are recorded,
-// and the turn says its requests are unavailable.
 func TestRequestTracerReportsToolOnlyGranularity(t *testing.T) {
 	tracer := newRequestTracer(func(string, string, map[string]string) {}, agent.NewRequestLedger())
 	tracer.observe(codexEvent("item.completed", map[string]any{"item": map[string]any{"id": "c1", "type": "command_execution", "command": "go test ./...", "exit_code": 0}}))
@@ -224,10 +215,6 @@ func TestRequestTracerMarksCounterResetAsPartial(t *testing.T) {
 	}
 }
 
-// A Claude request carries the final output the transcript reported before its
-// successor began (FINAL); without it the streamed count is marked as a lower
-// bound. A Codex response from the session record is final and carries its
-// own tool count, not every tool the stream reported before the record.
 func TestRequestTracerMarksWhetherOutputIsFinal(t *testing.T) {
 	var out []emitted
 	tracer := newRequestTracer(func(name, _ string, attributes map[string]string) {
@@ -238,10 +225,10 @@ func TestRequestTracerMarksWhetherOutputIsFinal(t *testing.T) {
 	final := func(id string, output int64) agent.Event {
 		return codexEvent(agent.EventRequestFinal, map[string]any{"id": id, "output": output, "source": "claude-transcript"})
 	}
-	tracer.observe(assistant("m1", 0, 31_645, "Bash")) // streamed output 20
+	tracer.observe(assistant("m1", 0, 31_645, "Bash"))
 	tracer.observe(final("m1", 139))
 	tracer.observe(assistant("m2", 31_645, 2_863, ""))
-	tracer.observe(final("m1", 1)) // late: m1 was already emitted
+	tracer.observe(final("m1", 1))
 	tracer.observe(item("c1"))
 	tracer.observe(item("c2"))
 	tracer.observe(codexEvent("request.observed", map[string]any{"id": "resp_1", "ordinal": 1, "input": 25_458, "output": 326,
@@ -263,9 +250,6 @@ func item(id string) agent.Event {
 	return codexEvent("item.completed", map[string]any{"item": map[string]any{"id": id, "type": "command_execution", "command": "ls", "exit_code": 0}})
 }
 
-// An issue about bearer tokens is an ordinary issue. The telemetry store refuses
-// text that looks like a credential, and one refused name loses the whole
-// attempt's trace, so the title is left out and the key names the trace.
 func TestTraceNameKeepsATitleTheStoreWouldRefuseOutOfTheName(t *testing.T) {
 	for _, tc := range []struct{ title, want string }{
 		{"Add a changelog", "FIX-01 Add a changelog"},

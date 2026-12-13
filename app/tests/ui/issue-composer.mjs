@@ -1,4 +1,3 @@
-// Run against an isolated AgentMock desktop fixture using tests/ui/run.sh.
 import assert from "node:assert/strict";
 export default async ({evaluate,waitFor,sleep})=>{
  const js=JSON.stringify;
@@ -31,7 +30,6 @@ export default async ({evaluate,waitFor,sleep})=>{
  assert.ok(await evaluate('document.querySelector("[data-board-save]").disabled'));
  assert.ok(await type(".wk-issue-criterion input","Verify persisted result"));
  assert.equal(await evaluate('document.querySelector("#issue-criteria").value'),"Verify persisted result");
- // Verify the modal wraps keyboard focus without leaving the dialog.
  assert.ok(await evaluate(`(()=>{const first=document.querySelector(".wk-issue-composer header button");const last=document.querySelector(".wk-issue-composer [data-board-save]");last.focus();last.dispatchEvent(new KeyboardEvent("keydown",{key:"Tab",bubbles:true,cancelable:true}));return document.activeElement===first})()`));
  await type("#issue-description","@");
  assert.ok(await evaluate('document.querySelectorAll(".wk-mentions button").length>0'),"fixture must expose an agent for mention insertion");

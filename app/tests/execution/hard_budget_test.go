@@ -26,11 +26,9 @@ func budgetEntries(view workflowapi.Execution) []string {
 	return out
 }
 
-// A hard budget stops the execution before the next turn starts, records why,
-// and a retry after the Director raises the budget continues the same issue.
 func TestHardBudgetStopsBeforeTheNextTurnAndResumesAfterARaise(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, ReviewerHarness: teammodel.HarnessClaude})
-	f.SetBudget(t, 4, configuration.BudgetEnforcementHard) // $0.04
+	f.SetBudget(t, 4, configuration.BudgetEnforcementHard)
 	assignee := kindOf(f.Harnesses.AssigneeHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 100, 10, ptr(0.05))))
 	f.Start(t)
@@ -59,8 +57,6 @@ func TestHardBudgetStopsBeforeTheNextTurnAndResumesAfterARaise(t *testing.T) {
 	}
 }
 
-// Warn mode keeps the behaviour every existing installation has: the budget is
-// reported and nothing stops.
 func TestWarnBudgetReportsAndNeverStops(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.SetBudget(t, 4, configuration.BudgetEnforcementWarn)
@@ -74,8 +70,6 @@ func TestWarnBudgetReportsAndNeverStops(t *testing.T) {
 	}
 }
 
-// A hard budget that no recorded turn could measure cannot be promised, so the
-// next turn is not started; the stop says why and a retry on warn only runs.
 func TestHardBudgetWithoutReportedCostStopsInsteadOfPretendingToProtect(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.SetBudget(t, 4, configuration.BudgetEnforcementHard)
@@ -99,9 +93,6 @@ func TestHardBudgetWithoutReportedCostStopsInsteadOfPretendingToProtect(t *testi
 	f.Wait(t, workflowapi.PhaseInReview)
 }
 
-// The cap the runtime gives Claude can end a turn in the middle. The Director
-// is told that the budget did it, not that "the native turn failed", and the
-// partial work and the usage stay (#190).
 func TestBudgetCapInsideATurnIsReportedAsTheBudget(t *testing.T) {
 	for _, tc := range []struct {
 		name, native string

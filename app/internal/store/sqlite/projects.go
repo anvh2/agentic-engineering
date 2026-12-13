@@ -15,8 +15,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// SaveWorkingProjects stores the submitted projects, their repositories and
-// links, and their configuration, in one transaction.
 func (s *Store) SaveWorkingProjects(ctx context.Context, projects []projectapi.Project) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		for _, project := range projects {
@@ -29,12 +27,10 @@ func (s *Store) SaveWorkingProjects(ctx context.Context, projects []projectapi.P
 }
 
 var (
-	// replaceProject keeps the creation time of an existing project.
 	replaceProject = clause.OnConflict{
 		Columns:   []clause.Column{{Name: "uid"}},
 		DoUpdates: clause.AssignmentColumns([]string{"name", "description"}),
 	}
-	// keepRepository leaves a registered checkout as it is.
 	keepRepository = clause.OnConflict{
 		Columns:   []clause.Column{{Name: "canonical_id"}},
 		DoNothing: true,
@@ -49,7 +45,6 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectapi.Proj
 		Description: project.Description,
 		CreatedAt:   utcNow(),
 	}
-	// The other columns take the table's defaults until the update below.
 	if err := record.Create(db.WithContext(ctx).Clauses(replaceProject).Select("uid", "name", "description", "created_at")); err != nil {
 		return err
 	}
@@ -61,7 +56,6 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectapi.Proj
 	linked := make([]int64, 0, len(project.Repositories))
 	repositoryIDs := make(map[string]string, len(project.Repositories))
 	for _, repo := range project.Repositories {
-		// Register the checkout once and use the existing key when another project links it.
 		checkout := projectmodel.Repository{
 			UID:         repo.ID,
 			CanonicalID: repo.Path,
@@ -89,8 +83,6 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectapi.Proj
 	if project.DefaultRepository != "" && primary == nil {
 		return store.ErrStale
 	}
-	// Remove only links omitted by the submitted project configuration.
-	// Keep unchanged relationships and their original creation timestamps.
 	if err := pruneProjectRepositoryLinks(ctx, db, stored.ID, linked); err != nil {
 		return err
 	}
@@ -138,8 +130,6 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectapi.Proj
 		SetDeliveryPolicy(string(policy)).Update()
 }
 
-// pruneProjectRepositoryLinks preserves unchanged links and their original
-// creation timestamps while removing only entries no longer configured.
 func pruneProjectRepositoryLinks(ctx context.Context, db *gorm.DB, projectID int64, keep []int64) error {
 	links := projectmodel.NewRepositoryLinkQuerySet(ctx, db).ProjectIDEq(projectID)
 	if len(keep) > 0 {

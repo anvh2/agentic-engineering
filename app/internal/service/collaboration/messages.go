@@ -18,9 +18,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// SendMessage stores a message from the caller to another participant, the
-// human Director ("human") or everyone (""). Replaying the same idempotency
-// key with the same recipient and body returns the original message.
 func (s *Service) SendMessage(ctx context.Context, p runtimeapi.Principal, in collaborationapi.SendMessageInput) (collaborationapi.Message, error) {
 	if err := validateBody(in.Body, collaborationapi.MaxMessageBytes, "message body"); err != nil {
 		return collaborationapi.Message{}, err
@@ -41,17 +38,10 @@ func (s *Service) SendMessage(ctx context.Context, p runtimeapi.Principal, in co
 	return m, s.translate(ctx, "send message", err)
 }
 
-// PostHumanMessage is a trusted (desktop) operation: the Director writes into
-// an objective's collaboration.
 func (s *Service) PostHumanMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string) (collaborationapi.Message, error) {
 	return s.postHumanMessage(ctx, objectiveID, to, body, idempotencyKey, nil)
 }
 
-// PostIssueMessage is PostHumanMessage for a message that belongs to an issue
-// conversation. The binding attributes it to the attempt it was written in, and
-// the client request creates one message across every objective of the issue:
-// a repeat, including one a fresh start replays into a new objective, returns
-// the original message.
 func (s *Service) PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding store.MessageBinding) (collaborationapi.Message, error) {
 	return s.postHumanMessage(ctx, objectiveID, to, body, idempotencyKey, &binding)
 }
@@ -103,8 +93,6 @@ func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, a
 			}
 		}
 		if binding != nil {
-			// The request is idempotent across the whole conversation. Only the
-			// body must match: the recipients are resolved again for each objective.
 			original, err := tx.FindIssueMessageReplay(ctx, binding.IssueUID, in.IdempotencyKey)
 			if err == nil {
 				if original.Body != in.Body {
@@ -156,9 +144,6 @@ func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, a
 	return out, created, err
 }
 
-// ReadMessages returns messages addressed to the caller or to everyone, from
-// others, in sequence order. It advances the caller's read cursor to the last
-// returned message; this records that messages were fetched, not acted upon.
 func (s *Service) ReadMessages(ctx context.Context, p runtimeapi.Principal, after int64, limit int) (collaborationapi.MessagePage, error) {
 	if limit <= 0 {
 		limit = collaborationapi.DefaultReadLimit
@@ -189,9 +174,6 @@ func (s *Service) ReadMessages(ctx context.Context, p runtimeapi.Principal, afte
 			messages = messages[:limit]
 			page.HasMore = true
 		}
-		// Bound the text returned to a native model. Remaining messages stay in
-		// SQLite and are fetched with NextAfter; the cursor advances only through
-		// the returned prefix. A single message is already capped at 16 KiB.
 		bytes := 0
 		for i, message := range messages {
 			if bytes+len(message.Body) > collaborationapi.MaxReadPageBytes {
@@ -212,8 +194,6 @@ func (s *Service) ReadMessages(ctx context.Context, p runtimeapi.Principal, afte
 	return page, s.translate(ctx, "read messages", err)
 }
 
-// ListMessages is a trusted (desktop) read of an objective's full
-// collaboration log in sequence order.
 func (s *Service) ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collaborationapi.Message, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 1000

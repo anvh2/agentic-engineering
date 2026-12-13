@@ -1,6 +1,3 @@
-// Delivery Management state for the Working screens. The Go runtime owns every
-// delivery; this module mirrors it, never invents a status, and refreshes when
-// the runtime reports a change. Nothing here is persisted in the browser.
 import {IssueDelivery,IssueDeliveryHistory,ProjectDeliveries,RetryDelivery} from "../wailsjs/go/cmd/DeliveryRuntime";
 import {PreviewDelivery} from "../wailsjs/go/cmd/IssueRuntime";
 import {delivery} from "../wailsjs/go/models";
@@ -37,13 +34,11 @@ const blank=():IssueState=>({loaded:false,loading:false,error:"",historyLoading:
 function state(issueId:string){let s=states.get(issueId);if(!s){s=blank();states.set(issueId,s);}return s;}
 const failure=(e:unknown)=>e instanceof Error?e.message:String(e);
 
-/** Latest delivery of an issue. Prefers the detailed one, else the board summary. */
 export function deliveryOf(issueId:string):DeliveryGroup|undefined{return states.get(issueId)?.group??projectGroups.get(issueId);}
 export const deliveryState=(issueId:string)=>states.get(issueId);
 
 const inflight=new Set<string>();
 const again=new Set<string>();
-/** Reads the issue's delivery. A change in status reloads the board, because an issue becomes Done with its delivery. */
 export async function loadDelivery(projectId:string,issueId:string):Promise<void>{
  if(!hasBackend())return;
  projectOf.set(issueId,projectId);
@@ -67,7 +62,6 @@ export async function loadDelivery(projectId:string,issueId:string):Promise<void
  finally{inflight.delete(issueId);s.loading=false;publish();}
 }
 
-/** Reads one bounded page of earlier attempts' deliveries. */
 export async function loadHistory(projectId:string,issueId:string,more=false):Promise<void>{
  if(!hasBackend())return;
  const s=state(issueId);
@@ -82,7 +76,6 @@ export async function loadHistory(projectId:string,issueId:string,more=false):Pr
  finally{s.historyLoading=false;publish();}
 }
 
-/** Reads the latest delivery of each issue of a project, for the board. */
 export async function loadProjectDeliveries(projectId:string):Promise<void>{
  if(!hasBackend()||!projectId)return;
  try{
@@ -95,7 +88,6 @@ export async function loadProjectDeliveries(projectId:string):Promise<void>{
 }
 
 let listening=false;
-/** Starts the realtime link: the runtime announces a changed issue, and any issue shown here is read again. */
 export function initDelivery(){
  if(listening||!hasBackend())return;
  listening=true;
@@ -105,7 +97,6 @@ export function initDelivery(){
  });
 }
 
-/** The plan the Director reviews before accepting under a policy. */
 export async function previewDelivery(issueId:string,policy:string):Promise<DeliveryPlanPreview>{return PreviewDelivery(issueId,policy);}
 
 export async function retryDelivery(projectId:string,issueId:string,path:string,revision:string):Promise<void>{

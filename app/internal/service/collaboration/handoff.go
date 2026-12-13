@@ -12,16 +12,13 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// HandOff is a trusted operation: it sends the reviewer the message that hands
-// the assignee's turn over, once per turn. Repeating it for the same turn
-// changes nothing. The message is what lets the reviewer submit a review.
 func (s *Service) HandOff(ctx context.Context, in collaborationapi.HandoffInput) error {
 	if err := validateBody(in.Body, collaborationapi.MaxMessageBytes, "handoff"); err != nil {
 		return err
 	}
 	var created bool
 	err := s.tx(ctx, func(tx store.Tx) error {
-		created = false // retries of the callback start over
+		created = false
 		assignee, err := tx.FindAssignee(ctx, in.ObjectiveID)
 		if errors.Is(err, store.ErrMissing) {
 			return erp.Conflictf("objective has no assignee")

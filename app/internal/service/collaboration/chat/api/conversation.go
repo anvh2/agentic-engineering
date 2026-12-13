@@ -6,77 +6,53 @@ import (
 	chatmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
 )
 
-// Key identifies one conversation: a Team agent's or a harness console's,
-// within one project or outside any.
 type Key struct {
 	AgentID   string `json:"agentId"`
 	Harness   string `json:"harness"`
 	ProjectID string `json:"projectId"`
 }
 
-// Valid reports whether the key names exactly one participant.
 func (k Key) Valid() bool {
 	console := k.Harness == "CLAUDE" || k.Harness == "CODEX"
 	return (k.AgentID != "" && k.Harness == "") || (k.AgentID == "" && console)
 }
 
-// Message is one entry of a conversation.
 type Message struct {
 	Role   chatmodel.Role    `json:"role"`
 	Author string            `json:"author"`
 	Body   string            `json:"body"`
 	Blocks []chatmodel.Block `json:"blocks"`
-	// Error is why a reply did not finish; empty for a completed message.
-	Error string `json:"error"`
-	At    string `json:"at"`
-	// Usage is what the harness reported for this reply, stored beside it. It is
-	// never sent to the frontend with the message.
-	Usage *Usage `json:"-"`
+	Error  string            `json:"error"`
+	At     string            `json:"at"`
+	Usage  *Usage            `json:"-"`
 }
 
-// Usage is what the harness reported for one reply. A nil figure was not
-// reported; it is never stored as zero.
 type Usage struct {
-	// Provider is the harness that answered, Claude or Codex.
 	Provider                             string
 	Input, CacheRead, CacheWrite, Output *int64
-	// SessionCost is the harness's cumulative session cost in USD, nil when not
-	// reported. A reply's own cost is derived from it by the store.
-	SessionCost *float64
-	// SessionReused says the cumulative cost continues the previous reply's
-	// live session; otherwise the counter started with this reply.
-	SessionReused bool
+	SessionCost                          *float64
+	SessionReused                        bool
 }
 
-// ProviderUsage totals the stored usage of one harness's Chat replies.
 type ProviderUsage struct {
-	Provider string `json:"provider"`
-	// Replies is how many replies have a usage record.
-	Replies    int   `json:"replies"`
-	Input      int64 `json:"inputTokens"`
-	CacheRead  int64 `json:"cacheReadTokens"`
-	CacheWrite int64 `json:"cacheWriteTokens"`
-	Output     int64 `json:"outputTokens"`
-	// CostReplies is how many of those replies have a cost; the others report
-	// none, which is not a cost of zero.
+	Provider    string  `json:"provider"`
+	Replies     int     `json:"replies"`
+	Input       int64   `json:"inputTokens"`
+	CacheRead   int64   `json:"cacheReadTokens"`
+	CacheWrite  int64   `json:"cacheWriteTokens"`
+	Output      int64   `json:"outputTokens"`
 	CostReplies int     `json:"costReplies"`
 	CostUSD     float64 `json:"costUsd"`
 }
 
-// UsageSummary totals Director Chat usage, apart from issue spend.
 type UsageSummary struct {
-	Providers []ProviderUsage `json:"providers"`
-	// Unrecorded counts agent replies with no usage record: sent before usage
-	// was kept, failed before a report, or reported none.
-	Unrecorded int `json:"unrecorded"`
+	Providers  []ProviderUsage `json:"providers"`
+	Unrecorded int             `json:"unrecorded"`
 }
 
-// Conversation is a stored conversation with its latest messages.
 type Conversation struct {
 	Key
-	// RepositoryDir overrides the project's default repository; empty keeps it.
-	RepositoryDir string `json:"repositoryDir"`
-	// LastSession is what the harness last reported about its session.
-	LastSession json.RawMessage `json:"lastSession"`
-	Messages    []Message       `json:"messages"`
+	RepositoryDir string          `json:"repositoryDir"`
+	LastSession   json.RawMessage `json:"lastSession"`
+	Messages      []Message       `json:"messages"`
 }

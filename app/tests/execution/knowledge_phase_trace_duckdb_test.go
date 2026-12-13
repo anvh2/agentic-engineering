@@ -19,9 +19,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// A revision selects quality knowledge that was absent from the initial
-// implementation. The agent log and persisted trace must describe that turn,
-// rather than replay the context snapshot captured before the first turn.
 func TestRevisionKnowledgeSelectionUsesCurrentTurnInLogAndTraceDuckDB(t *testing.T) {
 	store, closeStore := openTraceStore(t, filepath.Join(t.TempDir(), "knowledge.duckdb"))
 	defer closeStore()

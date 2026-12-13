@@ -11,10 +11,6 @@ import (
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 )
 
-// #125 regression tests. The usage values are what the Claude stream produces
-// for the reduced AEP-07 fixtures in internal/external/agent/testdata (verified
-// there by the TestAEP07* replays); core decides what each turn is charged.
-
 type storedUsage struct {
 	input, read, write, output *int64
 	cost                       *float64
@@ -32,14 +28,11 @@ func (f *fixture) stored(turnID, model string) storedUsage {
 	return u
 }
 
-// finish ends the participant's current turn with the given usage and begins
-// the next turn of the same session.
 func (f *fixture) finish(lease runtimeapi.TurnLease, result agent.TurnResult, next bool) runtimeapi.TurnLease {
 	f.t.Helper()
 	return f.finishAs(f.claude, lease, result, next)
 }
 
-// finishAs is finish for the turn of another participant.
 func (f *fixture) finishAs(participant string, lease runtimeapi.TurnLease, result agent.TurnResult, next bool) runtimeapi.TurnLease {
 	f.t.Helper()
 	ctx := context.Background()
@@ -77,11 +70,6 @@ func sessionTotal(model string, in, read, write, out int64, cost float64, turn *
 	}
 }
 
-// AEP-07 attempts 15–17 (Claude Code 2.1.332): the first turn of the session
-// reports its own counters; every later turn reports the session total beside
-// its own proven tokens, as a resumed Claude process still may. The earlier rows of the session are the
-// baseline, so each turn is charged exactly its own tokens and the cost
-// difference, and the session's costs add up to the last reported total.
 func TestClaudeSessionTotalsAreChargedPerTurn(t *testing.T) {
 	f := newFixture(t)
 	_, lease := f.principal(f.claude)
@@ -133,12 +121,6 @@ func TestClaudeSessionTotalsAreChargedPerTurn(t *testing.T) {
 	}
 }
 
-// AEP-07 attempt 14 (Claude Code 2.1.59), all three developer turns, each in a
-// process started for it. The adapter passes each invocation's report as the
-// turn's own (TestAEP07CompactedTurnOfAFreshProcessIsChargedInFull), the
-// compacted revise turn included. Every turn is stored COMPLETE with its
-// models' costs, which add up to the three reported totals, and no turn is
-// left unmeasured.
 func TestFreshClaudeInvocationsAreChargedInFull(t *testing.T) {
 	f := newFixture(t)
 	_, lease := f.principal(f.claude)
@@ -186,13 +168,6 @@ func TestFreshClaudeInvocationsAreChargedInFull(t *testing.T) {
 	}
 }
 
-// A report of totals that cannot be attributed: the a14 revise figures as the
-// adapter passes them when the process had run earlier turns, or the Claude
-// Code version has no recorded invocation semantics. modelUsage is larger than
-// the proven requests, yet it is not the session total either (it is smaller
-// than the earlier turn's report). The proven tokens are stored, the rest is
-// unattributed: the row is PARTIAL with unknown cost, the auxiliary model's
-// ambiguous counters stay unknown, and the turn counts as incompletely measured.
 func TestCompactedClaudeTurnStoresProvenTokensAsPartial(t *testing.T) {
 	f := newFixture(t)
 	_, lease := f.principal(f.claude)
@@ -245,8 +220,6 @@ func TestCompactedClaudeTurnStoresProvenTokensAsPartial(t *testing.T) {
 	}
 }
 
-// An interrupted turn keeps the usage its stream proved, marked PARTIAL, with
-// unknown output and cost, and is reported as incompletely measured.
 func TestInterruptedTurnKeepsPartialUsage(t *testing.T) {
 	f := newFixture(t)
 	_, lease := f.principal(f.claude)
@@ -299,9 +272,6 @@ func TestFailedTurnKeepsPartialUsage(t *testing.T) {
 	}
 }
 
-// A stream lost mid-turn reaches core as an error beside the adapter's result
-// (the runner passes both): its observed usage is stored the same way, for
-// Claude and Codex alike.
 func TestLostStreamKeepsPartialUsage(t *testing.T) {
 	f := newFixture(t)
 	_, lease := f.principal(f.claude)
@@ -331,9 +301,6 @@ func TestLostStreamKeepsPartialUsage(t *testing.T) {
 	}
 }
 
-// A host application crash leaves the turn RUNNING with its usage only in
-// memory. Recovery marks it INTERRUPTED with no usage row: it counts as
-// unmeasured (never as free), so a HARD budget stops on it.
 func TestHostCrashLeavesTheTurnUnmeasured(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -353,11 +320,6 @@ func TestHostCrashLeavesTheTurnUnmeasured(t *testing.T) {
 	}
 }
 
-// A Codex report is always the thread's running total. When a later report is
-// lower than the previous one, the native thread was replaced (or its counters
-// were reset), so the turn's share cannot be derived: it is stored unknown and,
-// like every other usage the runtime cannot attribute, the turn must not be
-// reported as fully measured. Budget and coverage readers rely on this.
 func TestCodexCumulativeRegressionIsNotReportedAsComplete(t *testing.T) {
 	f := newFixture(t)
 	_, lease := f.principal(f.codex)
@@ -380,7 +342,6 @@ func TestCodexCumulativeRegressionIsNotReportedAsComplete(t *testing.T) {
 	second := lease.TurnID
 	lease = f.finishAs(f.codex, lease, agent.TurnResult{Usage: []agent.Usage{total(1_800, 9_000, 700)}}, true)
 	third := lease.TurnID
-	// The thread was replaced: its total starts again below the previous one.
 	f.finishAs(f.codex, lease, agent.TurnResult{Usage: []agent.Usage{total(200, 1_000, 90)}}, false)
 
 	if u := f.stored(first, model); u.coverage != "COMPLETE" || !eqI(u.input, 1_000) || !eqI(u.output, 400) {

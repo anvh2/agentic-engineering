@@ -17,41 +17,26 @@ import (
 	otlptrace "go.opentelemetry.io/proto/otlp/trace/v1"
 )
 
-// ErrBackpressure tells the sender to retry: the recorder queue is full, so
-// nothing from this request beyond what already persisted was admitted.
 var ErrBackpressure = errors.New("telemetry queue full")
 
-// ErrIngestClosed reports that the ingestor no longer accepts payloads.
 var ErrIngestClosed = errors.New("telemetry ingestion closed")
 
-// Per-request bounds. A payload can be 2 MiB; what it may add to the trace is
-// bounded separately so one export cannot flood a trace.
 const (
 	maxSpansPerRequest = 512
 	maxLogsPerRequest  = 512
 )
 
-// IngestStats are process-lifetime counters for provider telemetry.
 type IngestStats struct {
-	Admitted     uint64 // requests fully handled
-	Rejected     uint64 // requests refused for backpressure or shutdown
-	Records      uint64 // spans and events stored as new evidence
-	Duplicates   uint64 // records already stored (sender retry or replay)
-	Uncorrelated uint64 // records naming no known trace, never attached to one
-	Malformed    uint64 // records unusable as evidence (for example no timestamp)
-	Truncated    uint64 // records beyond the per-request bound
-	MetricPoints uint64 // metric points received; they carry no trace, so none are stored
+	Admitted     uint64
+	Rejected     uint64
+	Records      uint64
+	Duplicates   uint64
+	Uncorrelated uint64
+	Malformed    uint64
+	Truncated    uint64
+	MetricPoints uint64
 }
 
-// Ingestor turns provider OTLP into trace evidence through the one recorder
-// pipeline. It is synchronous and bounded: normalization is CPU only, and
-// persistence is the recorder's non-blocking queue, so admission never does
-// database I/O and never retains the raw payload.
-//
-// Provider telemetry is stored as spans and events marked NATIVE_HARNESS with
-// the evidence "provider_telemetry". Token figures it carries stay event
-// attributes: the usage ledger is fed only by the native stream, so one
-// provider request seen through both paths is never counted twice.
 type Ingestor struct {
 	rec    *Recorder
 	closed atomic.Bool
@@ -66,7 +51,6 @@ func NewIngestor(rec *Recorder) (*Ingestor, error) {
 	return &Ingestor{rec: rec}, nil
 }
 
-// Close stops admission. Payloads already handed to the recorder are drained by it.
 func (i *Ingestor) Close() { i.closed.Store(true) }
 
 func (i *Ingestor) Stats() IngestStats {
@@ -186,8 +170,6 @@ func (i *Ingestor) IngestLogs(req *logsv1.ExportLogsServiceRequest) error {
 	return i.finish(backpressure)
 }
 
-// IngestMetrics counts what arrived. Metric points carry no trace context, so
-// attaching them to an attempt would be a guess; they are not stored.
 func (i *Ingestor) IngestMetrics(req *metricsv1.ExportMetricsServiceRequest) error {
 	if i.closed.Load() {
 		i.rejected.Add(1)
@@ -221,13 +203,8 @@ func metricPoints(m *otlpmetrics.Metric) uint64 {
 	return 0
 }
 
-// sessionKeys are the attributes a provider uses to name its own session.
 var sessionKeys = []string{"session.id", "conversation.id"}
 
-// resolve finds the attempt a record belongs to. A W3C trace ID is exact
-// evidence; an unknown ID must not be overridden by a session hint. Session
-// fallback is allowed only when the record carries no trace ID and the session
-// identifies one turn unambiguously.
 func (i *Ingestor) resolve(traceID string, resource, record []*commonv1.KeyValue) (*Attempt, *Span) {
 	if traceID != "" {
 		return i.rec.attemptFor(traceID), nil
@@ -251,8 +228,6 @@ func (i *Ingestor) resolve(traceID string, resource, record []*commonv1.KeyValue
 	return nil, nil
 }
 
-// correlateOr is correlate with a session-bound fallback: a span ID this
-// attempt handed out still wins, then the bound turn, then the trace root.
 func (a *Attempt) correlateOr(spanID string, bound *Span) (*Span, string) {
 	if parent, how := a.correlate(spanID); how == "span" {
 		return parent, how
@@ -263,8 +238,6 @@ func (a *Attempt) correlateOr(spanID string, bound *Span) (*Span, string) {
 	return a.root, "trace"
 }
 
-// correlate resolves a parent span ID to a span this attempt handed out. An
-// unknown or absent parent attaches to the root and says so.
 func (a *Attempt) correlate(spanID string) (*Span, string) {
 	a.mu.Lock()
 	span := a.parents[spanID]
@@ -275,9 +248,6 @@ func (a *Attempt) correlate(spanID string) (*Span, string) {
 	return a.root, "trace"
 }
 
-// importSpan stores one provider span under parent. A record is marked sent
-// only once the recorder accepted it, so a retried request after backpressure
-// stores what is missing and nothing twice.
 func (a *Attempt) importSpan(parent *Span, spanID, name string, start, end time.Time, status observability.SpanStatus, attrs map[string]string) outcome {
 	spanUID := uid("span", a.trace.UID, "otlp", spanID)
 	if !a.markNew(spanUID) {
@@ -354,7 +324,6 @@ func traceHex(id []byte) string {
 	return hex.EncodeToString(id)
 }
 
-// nanos converts OTLP time. Zero means the sender gave none; it is never invented.
 func nanos(n uint64) time.Time {
 	if n == 0 {
 		return time.Time{}
@@ -362,10 +331,6 @@ func nanos(n uint64) time.Time {
 	return time.Unix(0, int64(n)).UTC().Truncate(time.Microsecond)
 }
 
-// evidenceAttributes keeps only identifier-valued, allowlisted facts. Prompts,
-// tool output and arbitrary provider attributes are never copied. The key
-// aliases follow public GenAI conventions and are not verified against a
-// native run.
 func evidenceAttributes(in []*commonv1.KeyValue, signal, correlation string) map[string]string {
 	out := map[string]string{"evidence": "provider_telemetry", "signal": signal, "correlation": correlation}
 	byKey := make(map[string]*commonv1.AnyValue, len(in))
@@ -374,7 +339,6 @@ func evidenceAttributes(in []*commonv1.KeyValue, signal, correlation string) map
 			byKey[kv.GetKey()] = kv.GetValue()
 		}
 	}
-	// Fixed field and alias order keeps the result independent of sender order.
 	for _, field := range attributeFields {
 		for _, alias := range attributeAliases[field] {
 			value, present := byKey[alias]
@@ -406,8 +370,6 @@ var numericFields = map[string]bool{
 	"input_tokens": true, "output_tokens": true, "cache_read_tokens": true, "cache_creation_tokens": true, "reasoning_tokens": true,
 }
 
-// attributeValue returns an identifier-safe value. Counts must be
-// non-negative integers; anything else is dropped rather than coerced.
 func attributeValue(v *commonv1.AnyValue, numeric bool) (string, bool) {
 	var text string
 	switch x := v.GetValue().(type) {
@@ -453,8 +415,6 @@ func logName(r interface {
 	return r.GetBody().GetStringValue()
 }
 
-// safeName makes a provider-chosen label storable: identifier characters
-// only, bounded, and never carrying anything the store's secret screen refuses.
 func safeName(name, fallback string) string {
 	var b strings.Builder
 	for _, r := range strings.TrimSpace(name) {

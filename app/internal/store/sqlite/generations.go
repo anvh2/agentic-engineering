@@ -33,11 +33,6 @@ func (s *Store) InsertParticipant(ctx context.Context, p runtimeapi.ParticipantD
 	if err != nil {
 		return err
 	}
-	// A participant names its Team agent by UID, and its runs are attributed
-	// through it. The agent must exist when the participant is written: with the
-	// delete guard, which counts participants in its own write transaction, no
-	// participant can name a deleted agent. Participants without a Team agent use
-	// an empty UID.
 	result, err := s.queries.ExecContext(ctx, `INSERT INTO execution_participants
         (id, execution_id, generation, username, agent, role, workdir, created_at, agent_id, agent_name, model, knowledge_root, languages, assigned, duty)
         SELECT ?1, e.id, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14

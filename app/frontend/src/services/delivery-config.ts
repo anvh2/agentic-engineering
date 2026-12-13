@@ -1,4 +1,3 @@
-// The delivery policies a project can preselect when an execution is accepted.
 import type {DeliveryPolicyValue} from "../types";
 
 export const deliveryPolicies:{value:DeliveryPolicyValue;label:string}[]=[

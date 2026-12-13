@@ -71,8 +71,6 @@ func TestClaudeMCPWorkspaceIsolation(t *testing.T) {
 	}
 }
 
-// Codex declarations are inventoried by name from both table forms, globally
-// and for the selected workspace, and no configuration value is returned.
 func TestCodexMCPInventoryRedactsConfiguration(t *testing.T) {
 	codexHome, project := t.TempDir(), t.TempDir()
 	writeInventoryFixture(t, filepath.Join(codexHome, "config.toml"), `model = "gpt-5"

@@ -8,15 +8,11 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/scenario"
 )
 
-// These controls break the delivered context through fixture options, never by
-// changing production code, and require the scenario to notice.
-
 func TestNegativeControlUndiscoverableStandardsStopTheExecution(t *testing.T) {
 	sc, err := scenario.Load("round4-knowledge")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// No Go language on the agents: the Go standard is not applicable, so it is not offered.
 	f := execfixture.New(t, execfixture.Options{
 		Description: "The migration is reversible.",
 		Title:       "Add a database migration",

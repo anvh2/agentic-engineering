@@ -27,7 +27,6 @@ func TestHarnessSearchPathClaudeUsesTheApplicationPath(t *testing.T) {
 }
 
 func TestHarnessSearchPathCodexFollowsTheLoginShell(t *testing.T) {
-	// path_helper-style reordering: the system toolchain moves to the front.
 	t.Setenv("SHELL", fakeShell(t, `[ "$1" = -lc ] || exit 2; printf '/usr/local/go/bin:%s' "$PATH"`))
 	got, err := HarnessSearchPath(context.Background(), Codex, 5*time.Second)
 	if err != nil {

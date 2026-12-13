@@ -1,6 +1,5 @@
 package collaboration
 
-// Bounds enforced by collaboration. MCP may pre-check them but collaboration is authoritative.
 const (
 	MaxMessageBytes        = 16 << 10
 	MaxSummaryBytes        = 4 << 10

@@ -22,8 +22,6 @@ def snapshot(connection, uid):
     runs = [{key: run.get(key) for key in (
         "turnId", "purpose", "state", "startedAt", "endedAt", "harness", "context", "usage", "evidenceSha256"
     )} for run in view.get("runs", [])]
-    # Persist only allowlisted measurements and evidence hashes, never messages,
-    # prompts, repository paths, credentials, commands or raw provider outputs.
     return {"phase": phase, "version": version, "startedAt": started, "updatedAt": updated, "runs": runs}
 
 

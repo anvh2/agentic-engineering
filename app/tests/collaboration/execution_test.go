@@ -20,7 +20,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// The whole issue workflow over the authenticated loopback MCP endpoint.
 func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -51,7 +50,6 @@ func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 			})
 			release := make(chan struct{})
 			sent := make(chan agent.TurnSpec, 1)
-			// A message sent mid-turn is visible before the turn ends.
 			f.AssigneeAdapter().Queue(agentmock.Response{
 				Result: agent.TurnResult{FinalText: "first draft"},
 				Do: func(ctx context.Context, spec agent.TurnSpec) error {

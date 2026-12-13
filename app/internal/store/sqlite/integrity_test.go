@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// firstIssueConversationMessages is the first version of migration 031, as the
-// databases that applied it on 2026-12-06 recorded it. It was rewritten in
-// place afterwards; migration 034 repairs those databases.
 const firstIssueConversationMessages = `CREATE TABLE issue_conversation_messages (
   message_seq INTEGER NOT NULL,
   issue_id    INTEGER NOT NULL,
@@ -25,9 +22,6 @@ const firstIssueConversationMessages = `CREATE TABLE issue_conversation_messages
   CONSTRAINT chk_issue_conversation_messages_attempt CHECK (attempt >= 1)
 )`
 
-// buildAt writes a database the way an older binary left it: the migration
-// ledger has no checksum column, migrations up to version are applied, and
-// replace substitutes the text applied for some versions.
 func buildAt(t *testing.T, path string, version int, replace map[int]string) *sql.DB {
 	t.Helper()
 	ctx := context.Background()
@@ -47,7 +41,7 @@ func buildAt(t *testing.T, path string, version int, replace map[int]string) *sq
 		if !replaced {
 			text = m.sql
 		}
-		if m.version != 5 { // 005 only imports legacy JSON-era desktop tables.
+		if m.version != 5 {
 			if _, err := db.ExecContext(ctx, text); err != nil {
 				t.Fatalf("apply %s: %v", m.name, err)
 			}
@@ -73,9 +67,6 @@ func count(t *testing.T, db *sql.DB, query string, args ...any) int {
 	return n
 }
 
-// seedConversation writes one issue with two attempts, a Director message per
-// attempt, a Director request replayed into a fresh objective, and an agent
-// message written by a run of attempt 2. Values are synthetic.
 func seedConversation(t *testing.T, db *sql.DB, firstVersion bool) {
 	t.Helper()
 	exec(t, db, `INSERT INTO projects(id, name, created_at) VALUES ('p1', 'Synthetic', '2026-12-06T08:00:00Z')`)
@@ -109,7 +100,7 @@ func seedConversation(t *testing.T, db *sql.DB, firstVersion bool) {
 	}
 	message(1, "obj_1", "human", "", "req-a", "first attempt note")
 	message(2, "obj_2", "human", "", "req-b", "second attempt note")
-	message(3, "obj_2", "human", "", "req-a", "first attempt note") // replayed into the fresh objective
+	message(3, "obj_2", "human", "", "req-a", "first attempt note")
 	message(4, "obj_2", "dev", "trn_dev", "k1", "done")
 	if firstVersion {
 		exec(t, db, `INSERT INTO issue_conversation_messages(message_seq, issue_id, attempt, request_id, created_at)
@@ -154,8 +145,6 @@ func attributions(t *testing.T, db *sql.DB) map[int]attribution {
 	return out
 }
 
-// D-02: a database that applied the first version of 031 is repaired by 034
-// without losing a row, and keeps each message's attribution.
 func TestRepairOfTheFirstIssueConversationMigrationKeepsDataAndAttribution(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "affected.sqlite")
@@ -175,10 +164,10 @@ func TestRepairOfTheFirstIssueConversationMigrationKeepsDataAndAttribution(t *te
 	}
 	got := attributions(t, db)
 	want := map[int]attribution{
-		1: {issue: valid(1), attempt: valid(10), body: "first attempt note"},  // Director, attempt 1 from the first version
-		2: {issue: valid(1), attempt: valid(11), body: "second attempt note"}, // Director, attempt 2 from the first version
-		3: {body: "first attempt note"},                                       // replayed copy: coordination history only
-		4: {issue: valid(1), attempt: valid(11), body: "done"},                // agent, from its run
+		1: {issue: valid(1), attempt: valid(10), body: "first attempt note"},
+		2: {issue: valid(1), attempt: valid(11), body: "second attempt note"},
+		3: {body: "first attempt note"},
+		4: {issue: valid(1), attempt: valid(11), body: "done"},
 	}
 	for seq, w := range want {
 		if got[seq] != w {
@@ -188,15 +177,12 @@ func TestRepairOfTheFirstIssueConversationMigrationKeepsDataAndAttribution(t *te
 	if n := count(t, db, `SELECT COUNT(*) FROM sqlite_master WHERE name = 'issue_conversation_messages'`); n != 0 {
 		t.Error("the first version's table was kept although every row was carried")
 	}
-	// The repaired database accepts what executions write: a Director
-	// message attributed to the issue.
 	exec(t, db, `INSERT INTO messages(id, objective_id, from_username, body, body_sha256, idempotency_key, created_at, issue_id, execution_attempt_id)
 		VALUES ('msg_new', 'obj_2', 'human', 'after repair', 'sha', 'req-c', '2026-12-06T09:00:00Z', 1, 11)`)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	// A second start repairs nothing and takes no new snapshot.
 	again, err := openThrough(ctx, path, 45)
 	if err != nil {
 		t.Fatalf("reopen repaired database: %v", err)
@@ -207,8 +193,6 @@ func TestRepairOfTheFirstIssueConversationMigrationKeepsDataAndAttribution(t *te
 	}
 }
 
-// A first-version row whose attempt cannot be resolved is the only record of
-// that attribution, so its table is kept.
 func TestRepairKeepsTheFirstVersionTableWhenARowCannotBeCarried(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "partial.sqlite")
 	old := buildAt(t, path, 33, map[int]string{issueConversationMessages: firstIssueConversationMessages})
@@ -227,7 +211,6 @@ func TestRepairKeepsTheFirstVersionTableWhenARowCannotBeCarried(t *testing.T) {
 	}
 }
 
-// A database that only applied the current 031 is unchanged by 034.
 func TestRepairLeavesAHealthyDatabaseUnchanged(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "healthy.sqlite")
 	old := buildAt(t, path, 33, nil)
@@ -291,7 +274,6 @@ func TestOpenRefusesMissingMigrationLedgerEntry(t *testing.T) {
 	}
 }
 
-// Drift no forward migration repairs is reported with what is missing.
 func TestSchemaMissingPartOfItsHistoryIsRefused(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "drifted.sqlite")

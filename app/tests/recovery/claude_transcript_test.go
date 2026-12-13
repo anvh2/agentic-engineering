@@ -20,7 +20,6 @@ import (
 
 const transcriptModel = "claude-haiku-5-5"
 
-// transcriptRequest is one usage line of a Claude Code session transcript.
 func transcriptRequest(t *testing.T, at time.Time, session, id, model string, input, read, write, output int64) string {
 	t.Helper()
 	line, err := json.Marshal(map[string]any{
@@ -35,8 +34,6 @@ func transcriptRequest(t *testing.T, at time.Time, session, id, model string, in
 	return string(line) + "\n"
 }
 
-// lostRequests are the three requests of the lost turn. Claude repeats a
-// request once per content block; only its last counters are the request's.
 func lostRequests(t *testing.T, at time.Time, session string) string {
 	t.Helper()
 	return transcriptRequest(t, at, session, "msg_1", transcriptModel, 3, 0, 35000, 2) +
@@ -57,8 +54,6 @@ func writeTranscript(t *testing.T, home, project, session, content string) {
 	}
 }
 
-// recoveredClaudeRun kills the application in a Claude turn, lets write leave
-// the transcripts, and starts the application again.
 func recoveredClaudeRun(t *testing.T, write func(home, session string, now time.Time)) (workflowapi.Execution, *execfixture.Fixture) {
 	t.Helper()
 	home := t.TempDir()
@@ -74,16 +69,14 @@ func recoveredClaudeRun(t *testing.T, write func(home, session string, now time.
 	return view, f
 }
 
-// The tokens of a Claude turn the application lost come from Claude Code's own
-// transcript: each request once, only this turn's, as a lower bound.
 func TestRestartRecoversTheUsageOfALostClaudeTurn(t *testing.T) {
 	view, f := recoveredClaudeRun(t, func(home, session string, now time.Time) {
 		writeTranscript(t, home, "-work", session,
-			transcriptRequest(t, now.Add(-time.Hour), session, "msg_0", transcriptModel, 9, 9000, 900, 99)+ // an earlier turn
+			transcriptRequest(t, now.Add(-time.Hour), session, "msg_0", transcriptModel, 9, 9000, 900, 99)+
 				lostRequests(t, now, session)+
 				transcriptRequest(t, now, "another-session", "msg_x", transcriptModel, 9, 9000, 900, 99)+
 				transcriptRequest(t, now, session, "msg_s", "<synthetic>", 0, 0, 0, 0)+
-				`{"type":"assistant","sessionId":"`) // cut off by the crash
+				`{"type":"assistant","sessionId":"`)
 	})
 	turn := view.Runs[0].TurnID
 	check := func() {
@@ -100,7 +93,6 @@ func TestRestartRecoversTheUsageOfALostClaudeTurn(t *testing.T) {
 	f.Restart(t)
 	check()
 
-	// The recovered row does not stand in the way of a retry.
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "after\n"}))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
 	f.Start(t)
@@ -108,8 +100,6 @@ func TestRestartRecoversTheUsageOfALostClaudeTurn(t *testing.T) {
 	check()
 }
 
-// A transcript that cannot be tied to the turn proves nothing: its usage stays
-// unknown, never zero, and the application still starts.
 func TestLostClaudeTurnWithoutAReadableTranscriptStaysUnknown(t *testing.T) {
 	for name, write := range map[string]func(home, session string, now time.Time){
 		"missing": func(string, string, time.Time) {},

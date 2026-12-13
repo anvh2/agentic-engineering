@@ -20,7 +20,6 @@ import (
 
 var participantHandlePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 
-// CreateObjective is a trusted (desktop) operation.
 func (s *Service) CreateObjective(ctx context.Context, in runtimeapi.ObjectiveInput) (runtimeapi.CreatedObjective, error) {
 	if strings.TrimSpace(in.ExecutionUID) == "" {
 		return runtimeapi.CreatedObjective{}, erp.Invalidf("an execution is required")
@@ -43,7 +42,6 @@ func (s *Service) CreateObjective(ctx context.Context, in runtimeapi.ObjectiveIn
 		}
 		seenAgentIDs := make(map[string]bool, len(in.Participants))
 		for _, p := range in.Participants {
-			// Callers written before UPPER_SNAKE_CASE (DB-20) still send lower case.
 			p.Agent = strings.ToUpper(strings.TrimSpace(p.Agent))
 			if p.Agent != string(agent.Claude) && p.Agent != string(agent.Codex) {
 				return erp.Invalidf("unsupported harness %q", p.Agent)
@@ -54,7 +52,7 @@ func (s *Service) CreateObjective(ctx context.Context, in runtimeapi.ObjectiveIn
 			if !filepath.IsAbs(p.Workdir) {
 				return erp.Invalidf("participant workdir must be absolute")
 			}
-			h := usernameFor(p.Agent, p.Role) // legacy sessions
+			h := usernameFor(p.Agent, p.Role)
 			if p.AgentID != "" {
 				if len(p.AgentID) > 128 || strings.TrimSpace(p.AgentID) != p.AgentID ||
 					strings.TrimSpace(p.Name) == "" || !participantHandlePattern.MatchString(p.Username) {
@@ -108,7 +106,6 @@ func (s *Service) CreateObjective(ctx context.Context, in runtimeapi.ObjectiveIn
 	return rec, nil
 }
 
-// GetObjective returns the caller's objective with its participants.
 func (s *Service) GetObjective(ctx context.Context, p runtimeapi.Principal) (runtimeapi.ObjectiveView, error) {
 	var view runtimeapi.ObjectiveView
 	err := s.tx(ctx, func(tx store.Tx) error {
@@ -151,10 +148,6 @@ func validateDuties(participants []runtimeapi.ParticipantInput) error {
 	return nil
 }
 
-// SettleObjective closes the sessions of a generation whose execution is over
-// for good, so no turn can resume them; the turns, usage, messages and reviews
-// stay stored. Settling twice is harmless, and a generation with a running turn
-// is refused with ErrConflict.
 func (s *Service) SettleObjective(ctx context.Context, objectiveID string) error {
 	err := s.tx(ctx, func(tx store.Tx) error {
 		return tx.SettleObjective(ctx, objectiveID, s.now())
@@ -162,13 +155,6 @@ func (s *Service) SettleObjective(ctx context.Context, objectiveID string) error
 	return s.translate(ctx, "settle objective", err)
 }
 
-// AcceptObjective is the trusted record of the Director's acceptance. In one
-// transaction it requires that approved is the objective's latest review and an
-// approval, closes the sessions of the generation and records the acceptance.
-// The recorded acceptance is what recovery reads when the application stopped
-// during an acceptance. While a turn of the objective runs it is refused,
-// because an agent is still working. Accepting an objective already DONE
-// changes nothing.
 func (s *Service) AcceptObjective(ctx context.Context, objectiveID, approved string) error {
 	err := s.tx(ctx, func(tx store.Tx) error {
 		view, err := tx.FindObjective(ctx, objectiveID)
@@ -197,17 +183,11 @@ func (s *Service) AcceptObjective(ctx context.Context, objectiveID, approved str
 	return s.translate(ctx, "accept objective", err)
 }
 
-// ObjectiveStatus returns ACTIVE, DONE or CANCELLED.
 func (s *Service) ObjectiveStatus(ctx context.Context, objectiveID string) (string, error) {
 	view, err := s.store.FindObjective(ctx, objectiveID)
 	return view.Status, s.translate(ctx, "read objective", err)
 }
 
-// SettleAccepted records the Director's acceptance of an execution whose
-// objective an earlier version left open, and settles it, in one transaction.
-// Recovery calls it for an execution that is accepted: acceptance itself goes
-// through AcceptObjective, which also requires the approving review. Repeating
-// it changes nothing.
 func (s *Service) SettleAccepted(ctx context.Context, objectiveID string) error {
 	err := s.tx(ctx, func(tx store.Tx) error {
 		now := s.now()
@@ -219,7 +199,6 @@ func (s *Service) SettleAccepted(ctx context.Context, objectiveID string) error 
 	return s.translate(ctx, "settle accepted objective", err)
 }
 
-// requireReviewApproval enforces independent approval before acceptance.
 func requireReviewApproval(ctx context.Context, tx store.Tx, objectiveID string) error {
 	reviewers, err := tx.CountReviewers(ctx, objectiveID)
 	if err != nil {

@@ -192,8 +192,6 @@ func TestPullRequestsNeedExplicitRemoteAuthorization(t *testing.T) {
 	}
 }
 
-// The delivery ends at the draft pull request: the repository is complete, the
-// issue is done, and nothing polls or merges. GitHub owns review and merge.
 func TestPullRequestDeliveryEndsAtTheDraftPullRequest(t *testing.T) {
 	b := newBed(t, "api", "web")
 	before := b.checkoutState("api")
@@ -226,7 +224,6 @@ func TestPullRequestDeliveryEndsAtTheDraftPullRequest(t *testing.T) {
 	if after := b.checkoutState("api"); after != before {
 		t.Fatal("the original checkout changed")
 	}
-	// A later pass has nothing to do: no polling, no second push or pull request.
 	b.clock.Advance(time.Hour)
 	b.drive()
 	if b.provider.creates != 2 || b.git.pushes["api"] != 1 || b.git.pushes["web"] != 1 {
@@ -305,8 +302,6 @@ func TestACrashAfterPullRequestCreationFindsItAgain(t *testing.T) {
 	}
 }
 
-// A pull request whose head is not the reviewed commit, or that was closed, is
-// never credited to this delivery; the content needs a new review.
 func TestAPullRequestThatIsNotTheReviewedCommitIsNotDelivered(t *testing.T) {
 	for name, tamper := range map[string]func(pr *remote.PullRequest){
 		"another head": func(pr *remote.PullRequest) { pr.Head = strings.Repeat("c", 40) },

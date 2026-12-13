@@ -1,8 +1,6 @@
 import {GetExecutionTrace,ListAttemptSummaries} from "../wailsjs/go/cmd/ExecutionTracer";
 import {ListIssueExecutions} from "../wailsjs/go/cmd/IssueRuntime";
 
-// Contract of tracer.View (internal/service/observability/tracer). Unknown measurements are
-// null and must never be rendered as zero.
 export type Count=number|null;
 export interface Span{id:string;parentId:string;name:string;kind:string;status:string;source:string;startMs:number;durationMs:Count;attributes:Record<string,string>}
 export interface TraceEvent{id:string;spanId:string;name:string;atMs:number;source:string;attributes:Record<string,string>}
@@ -24,18 +22,15 @@ export interface IssueInfo{id:string;key:string;title:string;phase:string;active
 export interface TraceView{schemaVersion:number;available:boolean;reason:string;issue:IssueInfo;attempts:AttemptSummary[];attempt:Attempt|null;pipeline?:Pipeline|null}
 
 export interface TraceSource{load(issueId:string,attempt:number):Promise<TraceView>}
-// Production reads persisted telemetry through the application API only.
 export const productionSource:TraceSource={async load(issueId,attempt){return await GetExecutionTrace(issueId,attempt) as TraceView;}};
 
 export interface ExecutionRow{issueId:string;issueKey:string;projectId:string;title:string;phase:string;attempt:number;updatedAt:string}
-// Executions the Tracer can open, newest first. Reads the application API only.
 export async function listExecutions():Promise<ExecutionRow[]>{
  const rows=await ListIssueExecutions() as unknown as ExecutionRow[];
  return rows.filter(r=>r.issueId).sort((a,b)=>String(b.updatedAt??"").localeCompare(String(a.updatedAt??"")));
 }
 
 export const previewEnabled=import.meta.env.DEV;
-// The fixture is a development preview; it never ships in production builds.
 export const fixtureSource:TraceSource={async load(){
  if(!previewEnabled)throw new Error("Fixture preview is only available in development builds.");
  const files=import.meta.glob("./fixtures/execution-trace.json",{import:"default"});
@@ -62,7 +57,6 @@ function fromFixture(f:LegacyFixture):TraceView{
   attempt:{...summary,traceId:"fixture",spans,events:f.span_events.map((e,i)=>({id:"e"+i,spanId:e.span_id,name:e.name,atMs:e.at_ms,source:"FIXTURE",attributes:{}})),usage,context:[],agents:[],turns:[],budget:{currency:"USD",limitMicroUsd:f.budget_snapshot.limit_usd*1e6,coverage:totals.costCoverage,enforcement:f.budget_snapshot.enforcement},truncated:[]}};
 }
 
-// sum adds only known values: a column with no known value stays null.
 const add=(a:Count,b:Count):Count=>b===null?a:(a??0)+b;
 export function sumUsage(records:Usage[]):Totals{
  const t:Totals={records:records.length,costedRecords:0,uncachedInputTokens:null,cacheReadTokens:null,cacheCreationTokens:null,outputTokens:null,reasoningTokens:null,costMicroUsd:null,costCoverage:"UNAVAILABLE",simulated:records.length>0&&records.every(r=>r.simulated)};
@@ -80,10 +74,8 @@ export function descendants(spans:Span[],id:string):Set<string>{
  while(changed){changed=false;for(const s of spans)if(s.parentId&&ids.has(s.parentId)&&!ids.has(s.id)){ids.add(s.id);changed=true;}}
  return ids;
 }
-/** Token coverage of an attempt: how many agent turns have provider usage.
- * Totals over a partial set are a lower bound, never the execution's usage. */
 export function tokenCoverage(attempt:Attempt):TokenCoverage{
- if(attempt.tokenCoverage)return attempt.tokenCoverage; // computed by the Tracer service
+ if(attempt.tokenCoverage)return attempt.tokenCoverage;
  const turns=attempt.turns.length,covered=attempt.turns.filter(t=>usageFor(attempt,t.spanId).records>0).length;
  return {covered,turns,status:covered===0?"UNAVAILABLE":covered===turns?"COMPLETE":"PARTIAL"};
 }
@@ -102,7 +94,6 @@ export async function listTraceSummaries(projectId="all"):Promise<{rows:Explorer
  const selected=issues.slice(0,100);
  const rows:ExplorerRow[]=[];
  let failed=0;
- // Bound concurrency and history; never load full spans for the overview.
  for(let i=0;i<selected.length;i+=4){
   await Promise.all(selected.slice(i,i+4).map(async issue=>{
    try{

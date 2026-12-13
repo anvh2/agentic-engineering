@@ -1,4 +1,3 @@
-// Package otlp receives authenticated, local OTLP/HTTP exports.
 package otlp
 
 import (
@@ -29,9 +28,6 @@ const (
 	SignalMetrics Signal = "METRICS"
 )
 
-// Sink must synchronously validate and admit the request into a bounded queue.
-// It must not perform database I/O or retain unsanitized payloads.
-// An error means no admission occurred; the sender may retry.
 type Sink interface {
 	Admit(context.Context, Signal, proto.Message) error
 }
@@ -44,7 +40,6 @@ type Receiver struct {
 	stats    *counters
 }
 
-// Stats counts requests refused before reaching the sink, by reason.
 type Stats struct {
 	Unauthorized, Malformed, TooLarge, Busy, UnsupportedMedia, Unavailable uint64
 }
@@ -103,7 +98,6 @@ func Start(sink Sink) (*Receiver, error) {
 
 func (r *Receiver) Endpoint() string { return r.endpoint }
 
-// Token is a process-local credential. Never log or persist it.
 func (r *Receiver) Token() string { return r.token }
 
 func (r *Receiver) Close(ctx context.Context) error {
@@ -113,13 +107,6 @@ func (r *Receiver) Close(ctx context.Context) error {
 	return <-r.done
 }
 
-// authorized accepts the bearer credential in the two forms an exporter sends
-// it. The app puts it in OTEL_EXPORTER_OTLP_HEADERS with the space encoded as
-// %20, because that variable's entries are split on spaces; an exporter that
-// decodes the value sends "Bearer <token>", and Claude Code 2.1.332 sends it
-// as written, "Bearer%20<token>". Refusing the second form refused every
-// export of that CLI. Both forms carry the same secret and are compared in
-// constant time.
 func authorized(header, token string) bool {
 	plain := subtle.ConstantTimeCompare([]byte(header), []byte("Bearer "+token))
 	encoded := subtle.ConstantTimeCompare([]byte(header), []byte("Bearer%20"+token))
@@ -127,7 +114,6 @@ func authorized(header, token string) bool {
 }
 
 func handler(sink Sink, token string, stats *counters) http.Handler {
-	// Bound simultaneous decoding as well as individual request size.
 	slots := make(chan struct{}, 4)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !authorized(r.Header.Get("Authorization"), token) {

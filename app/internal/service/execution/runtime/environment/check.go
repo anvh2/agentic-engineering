@@ -22,12 +22,6 @@ import (
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 )
 
-// Check performs bounded, no-inference probes. It never executes
-// repository scripts, installs dependencies or downloads toolchains. Every
-// manifest found in the checkout is checked, so nested modules and monorepos
-// are covered. A requirement that is not met returns a *PreflightError;
-// conditions that only make some work harder (a fresh worktree without
-// node_modules) are reported by Warnings instead.
 func Check(ctx context.Context, directory, searchPath string, timeout time.Duration) error {
 	roots := []string{directory}
 	worktree, err := os.OpenRoot(directory)
@@ -35,7 +29,7 @@ func Check(ctx context.Context, directory, searchPath string, timeout time.Durat
 		return runtimeapi.NewPreflightError(roots, runtimeapi.CodeWorkspaceNotWritten, "workspace.readable", "a readable worktree", "",
 			"the worktree cannot be opened: "+err.Error(), "Check that the worktree exists and is readable, then retry.")
 	}
-	defer func() { _ = worktree.Close() }() // Read only: nothing is lost when closing fails.
+	defer func() { _ = worktree.Close() }()
 	for _, relative := range manifestDirectories(directory) {
 		base := filepath.Join(directory, relative)
 		manifest := filepath.ToSlash(relative)
@@ -54,7 +48,6 @@ func Check(ctx context.Context, directory, searchPath string, timeout time.Durat
 			return err
 		}
 	}
-	// Probe only an owned temporary file, never shared cache contents.
 	cacheProbe, err := os.CreateTemp(os.TempDir(), "ae-cache-preflight-*")
 	if err != nil {
 		return runtimeapi.NewPreflightError(roots, runtimeapi.CodeWorkspaceNotWritten, "cache.writable", "a writable temporary directory", "",
@@ -64,7 +57,6 @@ func Check(ctx context.Context, directory, searchPath string, timeout time.Durat
 	if err := errors.Join(cacheProbe.Close(), os.Remove(cacheName)); err != nil {
 		return err
 	}
-	// Prove workspace writes without changing tracked files. Remove only our probe.
 	probe, err := os.CreateTemp(directory, ".ae-preflight-*")
 	if err != nil {
 		return runtimeapi.NewPreflightError(roots, runtimeapi.CodeWorkspaceNotWritten, "workspace.writable", "a writable worktree", "",
@@ -74,19 +66,14 @@ func Check(ctx context.Context, directory, searchPath string, timeout time.Durat
 	return errors.Join(probe.Close(), os.Remove(name))
 }
 
-// maxManifestBytes is far above any real manifest.
 const maxManifestBytes = 4 << 20
 
-// readManifest reads a manifest of a worktree. The repository decides what is
-// at that path, so a link may not lead out of the worktree, and a pipe, a device
-// or an endless file must not block or exhaust the application.
 func readManifest(worktree *os.Root, name string) ([]byte, error) {
-	// Without O_NONBLOCK, opening a pipe waits for a writer.
 	file, err := worktree.OpenFile(filepath.FromSlash(name), os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = file.Close() }() // Read only: nothing is lost when closing fails.
+	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
 	if err != nil {
 		return nil, err
@@ -101,7 +88,6 @@ func readManifest(worktree *os.Root, name string) ([]byte, error) {
 	return raw, err
 }
 
-// localGoVersion names the Go on PATH without any toolchain selection.
 func localGoVersion(ctx context.Context, base, searchPath string, timeout time.Duration) string {
 	local, _ := probeVersion(ctx, base, searchPath, timeout, map[string]string{"GOTOOLCHAIN": "local", "GOPROXY": "off"}, "go", "version")
 	if fields := strings.Fields(local); len(fields) >= 3 {
@@ -110,8 +96,6 @@ func localGoVersion(ctx context.Context, base, searchPath string, timeout time.D
 	return "an unrecognized Go"
 }
 
-// goProbeFailure explains a failed "go version" in a module: a required
-// toolchain that is not cached, or a broken Go.
 func goProbeFailure(roots []string, requirement, manifest, required, found string, probeErr error) error {
 	code, detail, remediation := runtimeapi.CodeProbeFailed, "go version failed in the module: "+probeErr.Error(), "Run `go version` in the repository to see the error, then retry."
 	if required != "" {
@@ -124,11 +108,6 @@ func goProbeFailure(roots []string, requirement, manifest, required, found strin
 	return runtimeapi.NewPreflightError(roots, code, "go.toolchain", requirement, manifest, detail, remediation)
 }
 
-// checkGoModule verifies the Go toolchain the agent would actually get in the
-// module. It does not force GOTOOLCHAIN=local: Go's own selection decides, so
-// an already cached toolchain for the go.mod version counts. Downloads are
-// switched off (GOPROXY=off), so a toolchain that is not cached is reported
-// instead of fetched.
 func checkGoModule(ctx context.Context, roots []string, worktree *os.Root, base, manifest, searchPath string, timeout time.Duration) error {
 	raw, err := readManifest(worktree, path.Join(manifest, "go.mod"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -167,9 +146,6 @@ func checkGoModule(ctx context.Context, roots []string, worktree *os.Root, base,
 	return nil
 }
 
-// checkNodePackage verifies the Node requirements a package.json declares. A
-// missing node_modules is not a failure: a fresh worktree never has one and
-// the agent can install dependencies itself.
 func checkNodePackage(ctx context.Context, roots []string, worktree *os.Root, base, manifest, searchPath string, timeout time.Duration) error {
 	raw, err := readManifest(worktree, path.Join(manifest, "package.json"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -234,7 +210,6 @@ var goDirective = regexp.MustCompile(`(?m)^go\s+([0-9.]+)`)
 var nodeConstraint = regexp.MustCompile(`^(>=|>|<=|<|\^|~|=)?\s*v?(\d+)(?:\.(\d+|x|\*))?(?:\.(\d+|x|\*))?$`)
 
 func checkNodeEngine(actual, requirement string) error {
-	// Common npm engine expressions; unsupported syntax is visible and blocks.
 	for _, alternative := range strings.Split(requirement, "||") {
 		valid := true
 		for _, clause := range strings.Fields(strings.TrimSpace(alternative)) {
@@ -283,9 +258,6 @@ func checkNodeEngine(actual, requirement string) error {
 	return fmt.Errorf("preflight: Node %s does not satisfy supported engine constraint %q", actual, requirement)
 }
 
-// probeVersion runs one version probe in the agent's environment and returns
-// its bounded output, which is kept on failure so the diagnostic can show it.
-// extra overrides single variables of that environment.
 func probeVersion(ctx context.Context, directory, searchPath string, timeout time.Duration, extra map[string]string, tool string, args ...string) (string, error) {
 	var binary string
 	for _, dir := range filepath.SplitList(searchPath) {
@@ -323,9 +295,6 @@ func probeVersion(ctx context.Context, directory, searchPath string, timeout tim
 	return output.String(), nil
 }
 
-// boundedProbeOutput drains excess output without retaining it.
-// It does not embed bytes.Buffer: the promoted ReadFrom would let io.Copy
-// bypass Write and ignore the limit.
 type boundedProbeOutput struct {
 	buf      bytes.Buffer
 	overflow bool
@@ -344,11 +313,6 @@ func (b *boundedProbeOutput) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// dependenciesInstalled reports whether node_modules exists in dir or in one of
-// its parents, which is where Node and npm resolve packages from. An isolated
-// worktree lives inside its repository, so the repository's install is found
-// from there; a fresh worktree never holds its own copy because node_modules is
-// not tracked.
 func dependenciesInstalled(dir string) bool {
 	for current := filepath.Clean(dir); ; {
 		if info, err := os.Stat(filepath.Join(current, "node_modules")); err == nil && info.IsDir() {

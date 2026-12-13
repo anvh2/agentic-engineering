@@ -26,14 +26,8 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// E2E-02 Knowledge lifecycle (roles). Real SQLite, a real Git checkout of a
-// manifest pack, the real Team registry and the real execution context builder.
-// Native agents are not involved.
-
 type packRole struct{ dir, title, body string }
 
-// writePack writes a pack with the given roles into a Git checkout and
-// commits it, so the sync records a real revision.
 func writePack(t *testing.T, root, version string, roles []packRole) {
 	t.Helper()
 	files := map[string]string{"knowledge/ENGINEERING.md": "# Engineering DNA\nVerify everything.\n"}
@@ -138,7 +132,6 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	writePack(t, root, "1.0.0", standard)
 	a := open(t, database)
 
-	// Initial import: roles come from the manifest, not from a hardcoded list.
 	first := a.sync(t, root)
 	if first.Added != 4 || first.Updated != 0 || len(first.Conflicts) != 0 {
 		t.Fatalf("initial import: %+v", first)
@@ -155,14 +148,11 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 		}
 	}
 
-	// Repeated sync of the same revision is idempotent.
 	again := a.sync(t, root)
 	if again.Added != 0 || again.Updated != 0 || again.Unchanged != 4 || again.Removed != 0 {
 		t.Fatalf("repeated sync: %+v", again)
 	}
 
-	// An agent references Lead; the Director adds a custom role and one that
-	// will collide with a future pack role.
 	if err := a.registry.Save(ctx, []teamapi.Profile{{
 		ID:       "00000000-0000-4000-8000-000000000001",
 		Name:     "Alex",
@@ -184,7 +174,6 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Imported roles are read-only; custom roles stay editable.
 	if _, err := a.registry.Roles(ctx, map[string]string{"Developer": "tampered"}); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("editing an imported role: %v", err)
 	}
@@ -192,9 +181,6 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 		t.Fatalf("editing a custom role: %v", err)
 	}
 
-	// A new source revision: Developer text changes, Architect disappears,
-	// Lead disappears while an agent uses it, a Tester role collides with a
-	// custom role and a new role appears.
 	writePack(t, root, "1.1.0", []packRole{
 		{"developer", "Developer role", "Implement scoped changes, test behavior and report evidence."},
 		{"reviewer", "Reviewer role", "Review the exact diff."},
@@ -232,7 +218,6 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 		t.Fatalf("agents after sync: %v %+v", err, agents)
 	}
 
-	// A broken source is rejected before anything is written.
 	broken := filepath.Join(dir, "broken")
 	writePack(t, broken, "9.9.9", standard)
 	if err := os.Remove(filepath.Join(broken, "knowledge", "roles", "developer", "ROLE.md")); err != nil {
@@ -252,7 +237,6 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 		t.Fatalf("a failed sync changed roles: %+v", got)
 	}
 
-	// Everything survives a restart, and the same sync is still a no-op.
 	a.close(t)
 	a = open(t, database)
 	defer a.close(t)
@@ -264,8 +248,6 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 		t.Fatalf("sync after restart: %+v", noop)
 	}
 
-	// The execution context uses the SQLite role text once; the role document
-	// that the manifest also marks as bootstrap is not injected again.
 	builder := runtime.NewContextBuilder(a.store, knowledge.BuildKnowledgeContext)
 	profile := teamapi.Profile{
 		ID:            "00000000-0000-4000-8000-000000000002",
@@ -292,7 +274,6 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 		}
 	}
 
-	// Without a stored role the pack's role document remains the only source.
 	profile.Role = "Reviewer"
 	if _, err := a.store.Roles(ctx); err != nil {
 		t.Fatal(err)
@@ -307,13 +288,10 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	}
 }
 
-// emptyRoles hides stored roles to exercise the manifest-only path.
 type emptyRoles struct{ *sqlite.Store }
 
 func (emptyRoles) Roles(context.Context) (map[string]string, error) { return map[string]string{}, nil }
 
-// TestSyncRealEngineeringKnowledge imports the roles of an actual
-// engineering-knowledge checkout. It is skipped unless AE_KNOWLEDGE_ROOT names one.
 func TestSyncRealEngineeringKnowledge(t *testing.T) {
 	root := os.Getenv("AE_KNOWLEDGE_ROOT")
 	if root == "" {
@@ -334,9 +312,6 @@ func TestSyncRealEngineeringKnowledge(t *testing.T) {
 	}
 }
 
-// TestRealPackBootstrapSizeAndNoDuplicateRole measures the actual bootstrap
-// context of every role in an engineering-knowledge checkout, for each
-// supported language mix. Skipped unless AE_KNOWLEDGE_ROOT names one.
 func TestRealPackBootstrapSizeAndNoDuplicateRole(t *testing.T) {
 	root := os.Getenv("AE_KNOWLEDGE_ROOT")
 	if root == "" {

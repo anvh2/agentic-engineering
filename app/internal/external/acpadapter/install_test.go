@@ -73,8 +73,6 @@ func sha512Of(b []byte) Digest {
 	return Digest("sha512-" + base64.StdEncoding.EncodeToString(sum[:]))
 }
 
-// fixture serves the artifacts of a Claude-like (single binary, zip) and a
-// Codex-like (script plus runtime, tar.gz) adapter and counts the requests.
 type fixture struct {
 	server   *httptest.Server
 	hits     atomic.Int32
@@ -82,7 +80,7 @@ type fixture struct {
 	codex    []byte
 	node     []byte
 	manifest Manifest
-	handler  func(w http.ResponseWriter, r *http.Request, body []byte) bool // optional override
+	handler  func(w http.ResponseWriter, r *http.Request, body []byte) bool
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -317,7 +315,7 @@ func TestIncompatibleCLIVersionsAreRefused(t *testing.T) {
 func TestConcurrentInitializationInstallsOnce(t *testing.T) {
 	f := newFixture(t)
 	root := t.TempDir()
-	first, second := f.manager(t, root), f.manager(t, root) // two instances of the application
+	first, second := f.manager(t, root), f.manager(t, root)
 	var wg sync.WaitGroup
 	errs := make(chan error, 16)
 	for i := 0; i < 8; i++ {
@@ -383,10 +381,10 @@ func TestInterruptedInstallationIsRecoveredAndDamageIsRepaired(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := m.componentDir("CLAUDE", f.manifest.Adapters["CLAUDE"].Adapter)
-	if err := os.Remove(filepath.Join(dir, "claude-agent-acp")); err != nil { // damaged install
+	if err := os.Remove(filepath.Join(dir, "claude-agent-acp")); err != nil {
 		t.Fatal(err)
 	}
-	for _, leftover := range []string{".staging-dead", ".trash-dead"} { // a crashed installer
+	for _, leftover := range []string{".staging-dead", ".trash-dead"} {
 		if err := os.MkdirAll(filepath.Join(m.harnessDir("CLAUDE"), leftover, "x"), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -589,8 +587,6 @@ func TestConsentDoesNotChangeTheLicenceStatus(t *testing.T) {
 	}
 }
 
-// GO-06: Close returns only after the installation it started has ended, so the
-// application never exits while an adapter is still being written.
 func TestCloseStopsAndJoinsARunningInstallation(t *testing.T) {
 	f := newFixture(t)
 	requested := make(chan struct{})

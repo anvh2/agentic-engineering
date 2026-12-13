@@ -22,10 +22,7 @@ type TurnSession struct {
 	Instructions       string
 	InstructionsDigest string
 	CreatedAt          time.Time
-	// LaunchFingerprint is the effective launch configuration of the session's
-	// latest issue run (agent.LaunchConfig.Fingerprint), read from that run's
-	// launch record; empty for a session without one.
-	LaunchFingerprint string
+	LaunchFingerprint  string
 }
 
 type TurnStart struct {

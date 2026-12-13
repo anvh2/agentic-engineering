@@ -40,8 +40,6 @@ func TestEnvironmentPreflightRejectsUnsupportedNodeBeforeInference(t *testing.T)
 	}
 }
 
-// The repository decides what is at the path of a manifest, so reading one must
-// not leave the worktree, block, or read without end.
 func TestManifestsAreReadOnlyFromRegularFilesOfTheWorktree(t *testing.T) {
 	tools := t.TempDir()
 	for name, body := range map[string]string{"go": "echo go version go1.26.0 darwin/arm64", "node": "echo v22.14.0", "npm": "exit 0"} {
@@ -76,7 +74,7 @@ func TestManifestsAreReadOnlyFromRegularFilesOfTheWorktree(t *testing.T) {
 	} {
 		for _, manifest := range []string{"go.mod", "package.json", ".nvmrc"} {
 			if kind.ok && manifest == ".nvmrc" {
-				continue // its content would have to be a version
+				continue
 			}
 			t.Run(kind.name+"/"+manifest, func(t *testing.T) {
 				dir := t.TempDir()
@@ -124,8 +122,6 @@ func TestNodeRequirements(t *testing.T) {
 	}
 }
 
-// An isolated worktree is created inside its repository, and node_modules is not
-// tracked, so the check must find the repository's install from the worktree.
 func TestDependenciesAreFoundInTheRepositoryAboveAnIsolatedWorktree(t *testing.T) {
 	repo := t.TempDir()
 	worktree := filepath.Join(repo, ".worktrees", "ae-issue-assignee")
@@ -156,8 +152,6 @@ func TestDependenciesAreFoundInTheRepositoryAboveAnIsolatedWorktree(t *testing.T
 	if err := os.RemoveAll(filepath.Join(repo, "node_modules")); err != nil {
 		t.Fatal(err)
 	}
-	// A fresh worktree has no node_modules; that is not a reason to refuse a
-	// valid repository. The agent installs, and preflight says so as a warning.
 	if err := Check(context.Background(), worktree, tools, 10*time.Second); err != nil {
 		t.Fatalf("missing dependencies must not fail preflight: %v", err)
 	}
@@ -166,7 +160,6 @@ func TestDependenciesAreFoundInTheRepositoryAboveAnIsolatedWorktree(t *testing.T
 	}
 }
 
-// fakeTools writes executable shell scripts into a fresh directory.
 func fakeTools(t *testing.T, scripts map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -191,9 +184,6 @@ func writeFiles(t *testing.T, root string, files map[string]string) {
 	}
 }
 
-// goSelection imitates go's own selection: with GOTOOLCHAIN=local it reports
-// the installed 1.25.10; otherwise it switches to a cached 1.26.11 unless
-// downloads are off and the cache is empty.
 const goSelection = `if [ "$GOTOOLCHAIN" = local ]; then echo "go version go1.25.10 darwin/arm64"; exit 0; fi
 if [ -n "$CACHED" ] || [ -f "$HOME/.cached" ]; then echo "go version go1.26.11 darwin/arm64"; exit 0; fi
 if [ "$GOPROXY" = off ]; then echo "go: download go1.26.11 for darwin/arm64: toolchain not available" >&2; exit 1; fi
@@ -206,7 +196,6 @@ func TestGoToolchainFollowsTheModuleAndUsesACachedToolchain(t *testing.T) {
 	writeFiles(t, dir, map[string]string{"app/go.mod": "module x\n\ngo 1.26.11\n"})
 	tools := fakeTools(t, map[string]string{"go": goSelection})
 
-	// Not cached: the failure names the toolchain gap and never downloads.
 	err := Check(context.Background(), dir, tools, 5*time.Second)
 	failure := runtimeapi.AsPreflightError(err)
 	if failure == nil || failure.Code != runtimeapi.CodeGoToolchainMissing || failure.Path != "app" {
@@ -221,7 +210,6 @@ func TestGoToolchainFollowsTheModuleAndUsesACachedToolchain(t *testing.T) {
 		t.Fatalf("public error is not the catalog code: %v", err)
 	}
 
-	// Cached: the same module passes although the installed Go is older.
 	writeFiles(t, home, map[string]string{".cached": ""})
 	if err := Check(context.Background(), dir, tools, 5*time.Second); err != nil {
 		t.Fatalf("a cached toolchain must satisfy go.mod: %v", err)

@@ -7,8 +7,6 @@ import (
 )
 
 func TestRedactLine(t *testing.T) {
-	// Fixtures are assembled at run time so that no credential-shaped literal is
-	// committed.
 	body := strings.Repeat("a1B2", 12)
 	cases := []struct {
 		name   string

@@ -1,6 +1,3 @@
-// Native issue execution for the Working board. The Go runtime owns execution
-// state; this module mirrors it, applies board status rules and sends the
-// Director's actions.
 import {AcceptIssue,AcceptIssueWithDelivery,CommentOnIssue,CompleteIssueManually,SendConversationMessage,GetIssueExecution,ListIssueExecutions,StartIssue,StopIssue} from "../wailsjs/go/cmd/IssueRuntime";
 import {workflow as model} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
@@ -62,10 +59,6 @@ export function initIssueRuntime(changed:()=>void){
  }).catch(e=>console.error("ListIssueExecutions",e));
 }
 
-/**
- * Starts a new execution, or resumes a failed or stopped one. A fresh start
- * abandons its worktrees and native sessions and keeps the earlier records.
- */
 export async function startIssue(issueId:string,state:AppState,fresh=false){
  const issue=issues().find(x=>x.id===issueId);
  if(!issue)return;
@@ -80,14 +73,11 @@ export async function startIssue(issueId:string,state:AppState,fresh=false){
  }catch(e){tell(issueId,String(e));}
 }
 
-/** Board rules: execution status belongs to the runtime and acceptance to the Director. */
 export async function moveIssue(issueId:string,next:Issue["status"],state:AppState){
  const issue=issues().find(x=>x.id===issueId);
  if(!issue||issue.status===next){publish();return;}
  const current=executions.get(issueId);
  const agentWork=assigned(issue.assignee)||assigned(issue.reviewer);
- // Done from any status is the Director's override, confirmed in a dialog
- // that stops a running execution first. It accepts, delivers and merges nothing.
  if(next==="DONE"){notices.delete(issueId);completion=issueId;publish();return;}
  if(current?.active)return tell(issueId,"Stop the execution before moving this issue.");
  if(issue.status==="DONE"&&next==="TODO"){await reopenIssue(issueId);return;}
@@ -101,14 +91,11 @@ export async function moveIssue(issueId:string,next:Issue["status"],state:AppSta
 
 let completion="";
 let cancelled=0;
-/** The issue whose manual completion waits for the Director's confirmation. */
 export const completionRequest=()=>completion;
-/** Counts abandoned confirmations, so a status control can show the stored status again. */
 export const completionCancellations=()=>cancelled;
 export function cancelCompletion(){completion="";cancelled++;publish();}
 
 const stopPollMs=500,stopWaitMs=120_000;
-/** Waits until the execution has stopped: the override never races a turn. */
 async function stopped(issueId:string){
  for(const deadline=Date.now()+stopWaitMs;Date.now()<deadline;await new Promise(r=>setTimeout(r,stopPollMs))){
   const next=await GetIssueExecution(issueId);
@@ -119,10 +106,6 @@ async function stopped(issueId:string){
  throw new Error("The execution is still stopping. Wait until it has stopped, then move the issue to Done again.");
 }
 
-/**
- * Records the confirmed override, stopping a running execution first and
- * waiting until it has stopped. Returns the reason it was refused, if it was.
- */
 export async function completeManually(issueId:string,reason:string,progress:(text:string)=>void=()=>{}):Promise<string>{
  if(!issues().some(x=>x.id===issueId))return "The issue no longer exists.";
  try{
@@ -169,11 +152,6 @@ export async function acceptIssue(issueId:string,note:string){
 }
 
 export interface DeliveryDecision {policy:string;planRevision:string;remoteAuthorized:boolean}
-/**
- * Accepts the reviewed result and delivers it under the chosen policy. The
- * decision names the plan revision the Director reviewed; the backend refuses a
- * plan that changed since. Resolves false when the acceptance did not happen.
- */
 export async function acceptIssueWithDelivery(issueId:string,note:string,decision:DeliveryDecision):Promise<boolean>{
  notices.delete(issueId);
  try{
@@ -212,11 +190,6 @@ export async function commentIssue(issueId:string,body:string,requestId:string=c
 export {cacheShare,cumulativeNote,money,nonCacheReadTokens,tokens,totals,type Totals} from "./usage-totals";
 
 export interface Budget {limit:number;spent:number;costRuns:number;runs:number;exceeded:boolean}
-/**
- * Compares an issue's reported cost estimate with its budget, in dollars.
- * Undefined means there is nothing to compare: no budget or no reported cost.
- * The total covers only the runs that reported one.
- */
 export function budgetStatus(runs:model.Run[],budgetCents:number):Budget|undefined{
  const sum=totals(runs);
  if(budgetCents<=0||sum.cost==null)return undefined;

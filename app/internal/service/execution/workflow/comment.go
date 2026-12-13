@@ -24,13 +24,10 @@ import (
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
-// Comment delivers a Director comment. Mentioned agents receive it in their
-// next turn; on a result in review, a mention starts that turn immediately.
 func (s *Service) Comment(ctx context.Context, issueID, requestID, body string) (workflowapi.CommentResult, error) {
 	return s.comment(ctx, issueID, requestID, body, 0, nil)
 }
 
-// SendConversationMessage targets participants in the current execution attempt.
 func (s *Service) SendConversationMessage(ctx context.Context, issueID, requestID, body string, attempt int, agentIDs []string) (workflowapi.CommentResult, error) {
 	if attempt < 1 {
 		return workflowapi.CommentResult{}, erp.IssueInvalid
@@ -63,8 +60,6 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 	e := s.executions[issueID]
 	digest := commentDigest(body, attempt, agentIDs)
 	if e != nil && e.commentsSeen[requestID] {
-		// A repeated request answers as the first one did, whatever the
-		// execution has done since. The same ID for another message is refused.
 		receipt, known := e.receipts[requestID]
 		s.mu.Unlock()
 		if !known {
@@ -134,8 +129,6 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 		s.mu.Unlock()
 		return result, err
 	}
-	// Keep execution identity stable through durable message insertion and
-	// queue registration. Acceptance and fresh starts use the same lock.
 	objectiveID := e.view.ObjectiveID
 	defer s.mu.Unlock()
 
@@ -143,8 +136,6 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 	if len(targets) == 1 {
 		to = targets[0].profile.Username
 	}
-	// The message is created once and attributed at creation: a repeated
-	// request finds the original, whichever objective holds it.
 	message, err := s.mailbox.PostIssueMessage(ctx, objectiveID, to, body, requestID,
 		store.MessageBinding{IssueUID: issueID, Attempt: e.view.Attempt})
 	if err != nil {
@@ -158,7 +149,6 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 
 	e.commentsSeen[requestID] = true
 	s.recordLocked(e, "comment", "Director", body)
-	// The receipt is stored with the same checkpoint that records the outcome.
 	remember := func() {
 		e.receipts[requestID] = commentReceipt{
 			Digest:     digest,
@@ -182,9 +172,6 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 	if e.view.Phase == workflowapi.PhaseInReview && !s.closing {
 		result.Delivery = "started"
 		remember()
-		// The Director's new input restarts the round budget once the
-		// continuation holds its workspace; a continuation that never
-		// starts must not erase the rounds already used.
 		e.restartRounds = true
 		return result, s.launchLocked(e, workflowapi.PhaseResponding)
 	}
@@ -193,8 +180,6 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 	return result, s.persistLocked(e)
 }
 
-// commentDigest identifies what a Director request asks for, so that a repeat
-// is recognised and a different message under the same ID is not.
 func commentDigest(body string, attempt int, agentIDs []string) string {
 	ids := slices.Clone(agentIDs)
 	slices.Sort(ids)

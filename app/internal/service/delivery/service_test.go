@@ -34,7 +34,6 @@ const (
 	executionUID = "00000000-0000-4000-8000-0000000000b1"
 )
 
-// clock is a settable clock.
 type clock struct {
 	mu  sync.Mutex
 	now time.Time
@@ -52,13 +51,11 @@ func (c *clock) Advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-// faultGit is the real Git with the seams the tests need: a fake GitHub URL
-// for the local bare remote, injected failures, crashes and a barrier.
 type faultGit struct {
 	workspace.Git
 	mu      sync.Mutex
-	fail    map[string]error // operation + ":" + repository directory base name
-	crash   map[string]bool  // the operation runs, then the process "dies"
+	fail    map[string]error
+	crash   map[string]bool
 	cancel  context.CancelFunc
 	pushes  map[string]int
 	barrier *barrier
@@ -86,8 +83,6 @@ func (g *faultGit) setFail(operation, name string, err error) {
 	g.fail[operation+":"+name] = err
 }
 
-// dies simulates a crash after an operation took effect: the context is
-// cancelled, so nothing records the outcome.
 func (g *faultGit) dies(operation, dir string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -136,7 +131,6 @@ func (g *faultGit) Push(ctx context.Context, dir string, origin workspace.Remote
 	return err
 }
 
-// ResolveRemote presents the local bare remote as its GitHub repository.
 func (g *faultGit) ResolveRemote(ctx context.Context, dir, target string) (workspace.Remote, error) {
 	origin, err := g.Git.ResolveRemote(ctx, dir, target)
 	if err != nil {
@@ -146,7 +140,6 @@ func (g *faultGit) ResolveRemote(ctx context.Context, dir, target string) (works
 	return origin, nil
 }
 
-// barrier releases its callers only when n of them wait together.
 type barrier struct {
 	mu      sync.Mutex
 	waiting int
@@ -171,16 +164,13 @@ func (b *barrier) arrive() error {
 	}
 }
 
-// fakeProvider is the mocked remote provider boundary. It only finds and
-// creates draft pull requests: review, checks and merge belong to GitHub.
 type fakeProvider struct {
 	mu       sync.Mutex
 	byBranch map[string]remote.PullRequest
 	next     int
 	creates  int
-	crashNew func() // runs after a pull request was created, before the caller sees it
-	// headOf reports the commit a pushed branch holds, as the provider sees it.
-	headOf func(branch string) string
+	crashNew func()
+	headOf   func(branch string) string
 }
 
 func newFakeProvider() *fakeProvider {
@@ -229,8 +219,6 @@ type checkout struct {
 	reviewed workspace.Reviewed
 }
 
-// bed is a deterministic fixture: real Git repositories with bare remotes,
-// the real SQLite store, and fakes only at the provider.
 type bed struct {
 	t        *testing.T
 	ctx      context.Context
@@ -320,8 +308,6 @@ func newBed(t *testing.T, ids ...string) *bed {
 	return b
 }
 
-// repository creates a checkout with one commit on main, a bare remote named
-// origin, and the captured change of an isolated worktree.
 func (b *bed) repository(id string) *checkout {
 	b.t.Helper()
 	dir := filepath.Join(b.root, id)
@@ -368,7 +354,6 @@ func (b *bed) repository(id string) *checkout {
 	return repository
 }
 
-// restart builds a new Service over the same database, as a restart does.
 func (b *bed) restart() {
 	b.t.Helper()
 	if b.service != nil {
@@ -446,8 +431,6 @@ func (b *bed) input(attempt int) deliveryapi.PlanInput {
 	return in
 }
 
-// accept previews, prepares and records the acceptance of the attempt, as the
-// Director's acceptance does, and returns the activated group.
 func (b *bed) accept(policy delivery.Policy, remoteAuthorized bool) deliveryapi.Group {
 	b.t.Helper()
 	in := b.input(1)
@@ -501,8 +484,6 @@ func (b *bed) issueStatus() workmodel.Status {
 	return issue.Status
 }
 
-// checkoutState is everything delivery must leave untouched in a Director's
-// checkout: HEAD, branch, status, index, tracked files and its main branch.
 func (b *bed) checkoutState(id string) string {
 	b.t.Helper()
 	dir := b.repos[id].dir
@@ -544,7 +525,7 @@ func TestKickFoldsRequestsAndCloseJoinsTheDrivers(t *testing.T) {
 	if err := b.service.Close(b.ctx); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
-	b.service.Kick(group.UID) // a closed service starts nothing
+	b.service.Kick(group.UID)
 	b.service.mu.Lock()
 	running := len(b.service.running)
 	b.service.mu.Unlock()
@@ -556,7 +537,6 @@ func TestKickFoldsRequestsAndCloseJoinsTheDrivers(t *testing.T) {
 func TestStartRecoversOpenDeliveries(t *testing.T) {
 	b := newBed(t, "api")
 	b.accept(delivery.LocalCommits, false)
-	// A new service, as after a restart, finds the open group and delivers it.
 	b.restart()
 	if err := b.service.Start(); err != nil {
 		t.Fatal(err)

@@ -14,9 +14,6 @@ import (
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 )
 
-// upgradeFrom builds a database at the given schema version with the embedded
-// migrations, runs seeds against it as the previous build would have left
-// it, and opens it with the current migrations.
 func upgradeFrom(t *testing.T, version int, seeds ...string) *sql.DB {
 	t.Helper()
 	ctx := context.Background()
@@ -58,9 +55,6 @@ func upgradeFrom(t *testing.T, version int, seeds ...string) *sql.DB {
 	return upgraded
 }
 
-// openThrough opens a database at path after migrating it to the given
-// version only. It lets a test of an older migration keep reading the schema
-// that migration produced; later migrations have tests of their own.
 func openThrough(ctx context.Context, path string, version int) (*sql.DB, error) {
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_txlock=immediate")
 	if err != nil {
@@ -80,9 +74,6 @@ func openThrough(ctx context.Context, path string, version int) (*sql.DB, error)
 	return db, nil
 }
 
-// seedReleasedV37 is an installation at version 37 with one issue waiting for
-// review and one accepted issue, before tasks, acceptance criteria, per-agent
-// checkouts and the separate context snapshots were removed.
 var seedReleasedV37 = []string{
 	`INSERT INTO projects(id, name, created_at) VALUES ('p1', 'P', '2026-11-01T00:00:00Z')`,
 	`INSERT INTO working_projects(project_id, issue_prefix) VALUES ('p1', 'P')`,
@@ -157,9 +148,6 @@ func TestUpgradeFromV37KeepsWorkAndItsHistory(t *testing.T) {
 	}
 }
 
-// Migration 047 removes only what it can identify as history from before
-// executions existed. Anything else no execution owns, or evidence that would
-// be dropped, stops the upgrade and leaves the database as it was.
 func TestRuntimeConsolidationRefusesToLoseData(t *testing.T) {
 	participant := `INSERT INTO participants(id, objective_id, username, agent, role, workdir, created_at, duty)
 		VALUES ('par_lost', 'obj_lost', 'dev', 'CLAUDE', 'Developer', '/w', '2026-12-01T03:00:00Z', 'ASSIGNEE')`
@@ -209,8 +197,6 @@ func TestRuntimeConsolidationRefusesToLoseData(t *testing.T) {
 			},
 			refusal: "generations_claimed_twice",
 		},
-		// The notice message of the seeded review is re-keyed, so the review no
-		// longer has one.
 		"a review without its message": {
 			breakage: []string{`UPDATE messages SET idempotency_key = 'unrelated' WHERE id = 'msg_review'`},
 			refusal:  "reviews_without_a_message",
@@ -266,7 +252,6 @@ func TestRuntimeConsolidationRefusesToLoseData(t *testing.T) {
 	}
 }
 
-// databaseState is every schema object and the number of rows of every table.
 func databaseState(t *testing.T, db *sql.DB) map[string]string {
 	t.Helper()
 	sizes, err := tableSizes(context.Background(), db)
@@ -295,9 +280,6 @@ func databaseState(t *testing.T, db *sql.DB) map[string]string {
 	return state
 }
 
-// Migration 040 removes the tasks table without losing execution history: the
-// task summary becomes the execution's submission, and an accepted task whose
-// objective was left open settles that objective.
 func TestRemoveTasksMigrationKeepsExecutionHistory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tasks.sqlite")
 	db := buildAt(t, path, 39, map[int]string{34: ""})
@@ -366,18 +348,17 @@ func TestRemoveTasksMigrationKeepsExecutionHistory(t *testing.T) {
 	}
 }
 
-// businessTables is the whole business schema, by owning module.
 var businessTables = []string{
-	"projects", "repositories", "project_repositories", // project
-	"agents", "roles", // team
-	"knowledge",                                    // knowledge
-	"issues", "issue_comments", "issue_activities", // work
-	"conversations", "messages", // collaboration
-	"executions", "execution_attempts", "execution_events", // execution/workflow
-	"execution_participants", "execution_sessions", "execution_turns", // execution/runtime
-	"deliveries", "delivery_repositories", "delivery_events", // delivery
-	"usage",    // observability
-	"settings", // configuration
+	"projects", "repositories", "project_repositories",
+	"agents", "roles",
+	"knowledge",
+	"issues", "issue_comments", "issue_activities",
+	"conversations", "messages",
+	"executions", "execution_attempts", "execution_events",
+	"execution_participants", "execution_sessions", "execution_turns",
+	"deliveries", "delivery_repositories", "delivery_events",
+	"usage",
+	"settings",
 }
 
 func tablesIn(t *testing.T, db *sql.DB) []string {
@@ -426,9 +407,6 @@ func TestUpgradeFromV43HasExactlyTheBusinessTables(t *testing.T) {
 	}
 }
 
-// The harness is CLAUDE or CODEX wherever it is stored. Migration 049 converts
-// the spelling the UI shows, in the agent's profile and in the copies of it that
-// an execution keeps, and the Chat history still reaches its messages.
 func TestUpgradeStoresTheHarnessAsAnEnum(t *testing.T) {
 	db := upgradeFrom(t, 48,
 		`INSERT INTO agents(id, uid, username, name, role, harness, configuration, updated_at) VALUES
@@ -539,10 +517,6 @@ func TestUpgradeMovesTheAgentEffortOutOfItsProfileCopy(t *testing.T) {
 	}
 }
 
-// The schema, not the code, keeps a conversation's references real and a
-// message of the kind its conversation holds: a reference names an entity that
-// exists, one conversation serves a scope, a review carries its verdict and a
-// chat message carries nothing of the issue mail.
 func TestConversationsAndMessagesRefuseWhatTheirTypesDoNotAllow(t *testing.T) {
 	const at = `'2026-12-01T00:00:00Z'`
 	db := upgradeFrom(t, LatestVersion(),

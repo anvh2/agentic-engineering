@@ -41,7 +41,6 @@ func writeExecutionEvent(ctx context.Context, tx *sql.Tx, event wfmodel.Executio
 	return nil
 }
 
-// RecentExecutionEvents restores the bounded tail displayed by Working.
 func (s *Store) RecentExecutionEvents(ctx context.Context, uid string, limit int) ([]wfmodel.ExecutionEvent, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT turn_id, sequence, kind, payload, occurred_at FROM (
 		SELECT t.id AS turn_id, ev.sequence, ev.kind, ev.payload, ev.occurred_at, ev.id FROM execution_events ev

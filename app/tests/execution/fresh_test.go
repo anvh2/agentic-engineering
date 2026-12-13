@@ -18,8 +18,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// exhaustRetries stops one run with partial work and fails two retries, which
-// spends every attempt of the current worktrees. It returns the first launch.
 func exhaustRetries(t *testing.T, f *execfixture.Fixture) agent.TurnSpec {
 	t.Helper()
 	started := make(chan agent.TurnSpec, 1)
@@ -46,7 +44,6 @@ func TestFreshStartContinuesAnExhaustedIssue(t *testing.T) {
 	first := exhaustRetries(t, f)
 	before := f.View(t)
 
-	// A changed scope blocks a retry but not a fresh start.
 	ctx := context.Background()
 	issue, err := f.DB.WorkingIssue(ctx, f.IssueID)
 	if err != nil {
@@ -74,7 +71,6 @@ func TestFreshStartContinuesAnExhaustedIssue(t *testing.T) {
 	if strings.Contains(launch.Prompt, "retry in existing worktrees") {
 		t.Fatalf("fresh start was prompted as a retry: %s", launch.Prompt)
 	}
-	// The abandoned worktree keeps its partial edit.
 	if content, err := os.ReadFile(filepath.Join(first.Workdir, "hello.txt")); err != nil || string(content) != "partial\n" {
 		t.Fatalf("earlier partial work was not preserved: %q %v", content, err)
 	}
@@ -88,7 +84,6 @@ func TestFreshStartContinuesAnExhaustedIssue(t *testing.T) {
 		}
 	}
 
-	// The earlier cycle survives a restart, and acceptance still works.
 	f.Restart(t)
 	restored := f.View(t)
 	if restored.Phase != workflowapi.PhaseInReview || len(restored.Runs) != len(view.Runs) || restored.FirstAttempt != 4 {
@@ -125,7 +120,6 @@ func TestFreshStartWaitsForASurvivingProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A removed worktree cannot be leased and must not block a fresh start.
 	if err := os.RemoveAll(gitDir); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +165,6 @@ func TestRepeatedStartRequestRunsOnce(t *testing.T) {
 	}
 	f.Wait(t, workflowapi.PhaseInReview)
 
-	// The issue has moved to In Review; the repeat still returns its result.
 	repeated := func() {
 		t.Helper()
 		got, err := f.Service.Start(ctx, request)

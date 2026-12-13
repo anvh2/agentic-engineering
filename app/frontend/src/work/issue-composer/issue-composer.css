@@ -1,4 +1,3 @@
-/* Adaptive create-issue dialog; existing detail and delivery layouts are unchanged. */
 .wk-modal.wk-issue-composer{display:flex;flex-direction:column;overflow:hidden;}
 .wk-issue-composer>header{border-bottom:var(--border-default);flex-shrink:0}
 .wk-issue-actions,.wk-issue-sources{display:flex;align-items:center;gap:var(--space-8)}
@@ -20,7 +19,6 @@
 .wk-issue-composer [hidden]{display:none!important}
 @media(max-width:650px){.wk-issue-grid{grid-template-columns:minmax(0,1fr)}.wk-issue-properties{border-left:0;border-top:var(--border-default)}.wk-issue-editor{padding:16px;min-height:0}}
 
-/* Composer sizing must not inherit generic section/article layout constraints. */
 .wk-shell .wk-modal.wk-issue-composer{box-sizing:border-box;width:min(960px,94vw);height:min(70vh,760px);min-height:0;max-height:85vh;margin:0;padding:0;align-self:center;justify-self:center;flex:none}
 .wk-issue-composer .wk-issue-manual{width:100%;height:auto;flex:1 1 0;overflow:hidden}
 .wk-issue-composer .wk-issue-grid{width:100%;height:auto;flex:1 1 0;grid-template-columns:minmax(0,1fr) 300px;align-items:stretch;}
@@ -34,7 +32,6 @@
 .wk-issue-composer footer{margin:0;padding:12px 18px}
 @media(max-width:700px){.wk-issue-composer .wk-issue-grid{grid-template-columns:minmax(0,1fr)}.wk-issue-composer .wk-issue-editor{min-height:0}.wk-issue-composer .wk-issue-properties{border-left:0;border-top:var(--border-default)}}
 
-/* Stable composer dimensions across manual and upcoming integration sources. */
 .wk-issue-composer .wk-issue-editor .wk-mention-wrap textarea{min-height:clamp(150px,23vh,260px);max-height:42vh;overflow-y:auto}
 .wk-issue-composer>.wk-issue-upcoming{flex:1 1 0;min-height:0;box-sizing:border-box}
 .wk-issue-composer>footer,.wk-issue-composer .wk-issue-manual>footer{flex:0 0 auto}
@@ -42,5 +39,4 @@
 
 .wk-issue-markdown{display:flex;align-items:center;gap:4px;border-bottom:var(--border-default);padding-bottom:5px;margin-bottom:8px;flex-wrap:wrap}.wk-issue-markdown button{padding:4px 7px;font-size:var(--type-control)}.wk-issue-markdown button[aria-pressed=true]{background:var(--raised);border-radius:var(--radius-control)}.wk-issue-preview{min-height:150px;max-height:42vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}.wk-issue-preview h3{margin:8px 0}.wk-issue-preview code{background:var(--raised);border-radius:3px;padding:2px 4px}.wk-issue-composer .wk-primary small{opacity:.6;margin-left:6px}
 
-/* Keep technical Markdown readable inside the composer without widening the grid. */
 .wk-issue-composer .wk-issue-preview{white-space:normal;min-width:0;overflow:auto}.wk-issue-preview pre{white-space:pre;overflow-x:auto;padding:10px;background:var(--raised);border-radius:var(--radius-control)}.wk-issue-preview table{border-collapse:collapse;width:100%;font-size:inherit}.wk-issue-preview th,.wk-issue-preview td{border:var(--border-default);padding:6px 8px;text-align:left;vertical-align:top}.wk-issue-preview th{background:var(--raised)}.wk-issue-preview ul,.wk-issue-preview ol{padding-left:22px}.wk-issue-preview p{margin:0 0 10px}

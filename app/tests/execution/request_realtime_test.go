@@ -13,9 +13,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// Request and tool events are recorded for every request and tool of a turn:
-// a start and a completed call for the tool, one event per request. That they
-// are emitted while the turn runs, not after it, is proved at the unit level.
 func TestRequestAndToolEventsAreEmittedBeforeTheTurnEnds(t *testing.T) {
 	sink := &batchSink{}
 	recorder, err := tracing.New(sink, tracing.Config{})

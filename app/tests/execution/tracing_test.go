@@ -37,8 +37,6 @@ func openTraceStore(t *testing.T, path string) (*duckdb.Store, func()) {
 	return store, func() { _ = db.Close() }
 }
 
-// TestExecutionTraceThroughTheRealOrchestrationInDuckDB runs the rework flow with
-// AgentMock and reads the trace back from DuckDB through the query contract.
 func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "observability.duckdb")
 	store, closeStore := openTraceStore(t, path)
@@ -101,7 +99,6 @@ func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 			len(detail.Turns), len(detail.Agents), len(detail.Context), len(detail.Delivery))
 	}
 
-	// Usage reconciles with the authoritative SQLite view and is flagged as simulated.
 	var want, got int64
 	for _, run := range view.Runs {
 		for _, u := range run.Usage {
@@ -118,7 +115,6 @@ func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 		t.Fatalf("usage output tokens trace=%d sqlite=%d simulated=%v", got, want, detail.Summary.Usage.Simulated)
 	}
 
-	// The data survives reopening the store.
 	if err := recorder.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -131,8 +127,6 @@ func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 	}
 }
 
-// A turn stopped by a limit leaves the limit and the cause of the run in the
-// trace; a key or a value the store refuses would lose the whole record.
 func TestATurnLimitAndItsCauseAreTracedInDuckDB(t *testing.T) {
 	store, closeStore := openTraceStore(t, filepath.Join(t.TempDir(), "observability.duckdb"))
 	defer closeStore()

@@ -96,7 +96,6 @@ func TestCancelSendsSIGINTFirst(t *testing.T) {
 func TestCancelKillsGroupWhenSIGINTIgnored(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	// The grandchild ignores SIGINT too and would keep stdout open forever.
 	script := `trap '' INT; sleep 30 & echo $!; wait`
 	var grandchild int
 	start := time.Now()
@@ -125,8 +124,6 @@ func TestCancelKillsGroupWhenSIGINTIgnored(t *testing.T) {
 	if grandchild == 0 {
 		t.Fatal("grandchild pid not reported")
 	}
-	// SIGKILL delivery and orphan reaping are asynchronous. The direct
-	// child has been waited for, but its descendant may still have a PID.
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		err := syscall.Kill(grandchild, 0)

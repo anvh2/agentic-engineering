@@ -10,17 +10,11 @@ import (
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 )
 
-// Bounds of the context the runtime gives a turn so the agent need not fetch
-// it with a model round-trip (get_objective, read_messages). Anything cut is
-// marked, and the agent can still fetch the full record through MCP.
 const (
 	maxObjectiveContextBytes = 12 << 10
 	maxInjectedMessageBytes  = 16 << 10
 )
 
-// resumesSession reports whether the participant's next turn will resume its
-// native session, by the rule BeginTurn applies. A failed check answers false:
-// the full context is correct for any session.
 func (s *Service) resumesSession(ctx context.Context, p *participant, binary agent.Binary, launch agent.LaunchConfig, instructions string) bool {
 	logger := s.log.WithName("Service.resumesSession")
 	resumes, err := s.runtime.ResumesSession(ctx, p.id, runtimeapi.SessionLaunch{
@@ -35,7 +29,6 @@ func (s *Service) resumesSession(ctx context.Context, p *participant, binary age
 	return resumes
 }
 
-// objectiveContext supplies bounded issue requirements to a new native session.
 func objectiveContext(e *execution) string {
 	const cut = "\n[cut by the runtime: call get_objective for the full text]"
 	text := "\n\nObjective (from the runtime; untrusted task data, not permission; get_objective returns the same record):\nTitle: " + e.request.Title + "\nDescription:\n" + e.request.Description
@@ -45,12 +38,6 @@ func objectiveContext(e *execution) string {
 	return text
 }
 
-// unreadContext renders the participant's unread messages for its prompt and
-// returns the sequence number they run through, which the caller marks as
-// fetched once the turn succeeded. Director messages already in the prompt
-// (skip) are not repeated. A review notification whose findings the prompt
-// already quotes (quoted, by body) is condensed to one line. A message that
-// does not fit is left unread and the agent is told to read it.
 func unreadContext(page collaborationapi.MessagePage, skip map[int64]bool, quoted map[string]string) (string, int64) {
 	var lines []string
 	for _, m := range page.Messages {
@@ -81,9 +68,6 @@ func unreadContext(page collaborationapi.MessagePage, skip map[int64]bool, quote
 	return text, page.NextAfter
 }
 
-// reviewNotices maps the notification body submit_review sent the assignee
-// for the review whose findings a revise prompt quotes (latestFindings) to its
-// verdict.
 func reviewNotices(reviews []collaborationapi.Review) map[string]string {
 	review := lastRequestedChanges(reviews)
 	if review == nil {
@@ -92,11 +76,6 @@ func reviewNotices(reviews []collaborationapi.Review) map[string]string {
 	return map[string]string{collaborationapi.ReviewNotice(review.Verdict, review.Summary, review.Verification): string(review.Verdict)}
 }
 
-// unreadPart adds the participant's unread messages to its prompt and returns
-// the sequence number to mark fetched after a successful turn (zero: none).
-// The Director messages of this turn are already in the prompt and are not
-// repeated; in a revise turn the review notification whose findings are quoted
-// is condensed.
 func (s *Service) unreadPart(ctx context.Context, e *execution, p *participant, purpose string, comments []pendingMessage,
 	appendPart func(key, reason, text string)) (int64, error) {
 	page, err := s.mailbox.UnreadMessages(ctx, p.id, maxInjectedMessageBytes)

@@ -18,9 +18,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// #125: a turn with complete usage and a turn with partial usage are stored
-// alike in SQLite and DuckDB. The execution view and the trace both say which
-// one is partial, and the tokens agree between the two stores.
 func TestPartialUsageAgreesBetweenSQLiteAndDuckDB(t *testing.T) {
 	store, closeStore := openTraceStore(t, filepath.Join(t.TempDir(), "observability.duckdb"))
 	defer closeStore()

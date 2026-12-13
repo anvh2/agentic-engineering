@@ -12,9 +12,6 @@ import (
 
 var buildConstraint = regexp.MustCompile(`(?m)^//go:build .*$`)
 
-// testLayoutViolations lists the test files under root/dirs that are not the
-// one test of a code file: <file>_test.go beside <file>.go, built under the
-// same constraint. Tests of anything wider live in the tests directory.
 func testLayoutViolations(root string, dirs ...string) ([]string, error) {
 	var violations []string
 	check := func(path string, entry fs.DirEntry, err error) error {

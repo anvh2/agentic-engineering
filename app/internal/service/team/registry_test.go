@@ -43,7 +43,6 @@ func TestSaveRefusesUnsupportedEffortWithActionableError(t *testing.T) {
 	}
 }
 
-// teamStore is the SQLite Team store in a temporary database.
 func teamStore(t *testing.T) *sqlite.Store {
 	t.Helper()
 	db, err := sqlite.OpenStore(t.Context(), filepath.Join(t.TempDir(), "team.sqlite"), sqlite.DefaultConfig())

@@ -38,7 +38,7 @@ var origin = time.Date(2026, 12, 3, 1, 0, 0, 0, time.UTC)
 func summary(attempt int, finalized bool, usage observability.UsageTotals) observability.TraceSummary {
 	status := observability.TraceStatusRunning
 	if finalized {
-		status = observability.TraceStatusSucceeded // the reader merges the outcome into Trace.Status
+		status = observability.TraceStatusSucceeded
 	}
 	return observability.TraceSummary{
 		Trace: observability.Trace{
@@ -206,10 +206,6 @@ func TestBudgetEnforcementFollowsTheRecordedPolicyNotAGuess(t *testing.T) {
 	}
 }
 
-// AEP-08 Attempt 2: four Codex turns reported usage, three persistent Claude
-// turns did not, and the headline total read as complete. Coverage counts
-// turns with usage, including usage recorded on a span below the turn, and a
-// turn with several records counts once.
 func TestTokenCoverageCountsTurnsWithUsage(t *testing.T) {
 	var spans []tracerapi.Span
 	var turns []tracerapi.Turn
@@ -218,7 +214,7 @@ func TestTokenCoverageCountsTurnsWithUsage(t *testing.T) {
 		turn := fmt.Sprintf("turn-%d", i)
 		spans = append(spans, tracerapi.Span{ID: turn, ParentID: "root"}, tracerapi.Span{ID: turn + "-native", ParentID: turn})
 		turns = append(turns, tracerapi.Turn{ID: turn, SpanID: turn})
-		if i%2 == 0 || i == 7 { // the reviewer's turns 2, 4, 6 and 7
+		if i%2 == 0 || i == 7 {
 			usage = append(usage, tracerapi.Usage{SpanID: turn + "-native"}, tracerapi.Usage{SpanID: turn})
 		}
 	}
@@ -235,9 +231,6 @@ func TestTokenCoverageCountsTurnsWithUsage(t *testing.T) {
 	}
 }
 
-// #125: a turn whose usage is partial (an interrupted turn, or a report with
-// unattributed usage) is not covered, even beside complete usage of the turn;
-// usage that is only partial still makes the coverage PARTIAL, not UNAVAILABLE.
 func TestTokenCoverageDoesNotCountPartialUsage(t *testing.T) {
 	spans := []tracerapi.Span{
 		{ID: "turn-1"}, {ID: "turn-1-model", ParentID: "turn-1"},

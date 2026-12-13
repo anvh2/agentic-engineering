@@ -91,8 +91,6 @@ function importPage(pack?:KnowledgePack):string {
  '<div data-knowledge-pane="json" hidden><label for="knowledge-json-input">Self-contained JSON pack</label><textarea id="knowledge-json-input" rows="10" spellcheck="false"></textarea><div class="kn-import-buttons">'+button("Import JSON","data-knowledge-json")+'</div></div>'+
  '<p data-knowledge-source-status role="status" aria-live="polite"></p><small>GitHub sources are read-only. Changes are saved only as local drafts.</small></div>';
 }
-// Documents saved in this application and given to every agent, independent of
-// the knowledge source.
 function globalDocuments(ctx:ViewContext):string {
  const names=Object.keys(ctx.state.knowledge).sort();
  if(!names.length)return emptyState("No global documents","Documents saved in this application and given to every agent appear here.","","book");

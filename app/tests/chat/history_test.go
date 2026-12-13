@@ -24,8 +24,6 @@ import (
 
 const agentID = "00000000-0000-4000-8000-000000000001"
 
-// fakeClaude answers the version and login probes a chat target runs; prompts
-// go through the scripted ACP transport and never reach it.
 func fakeClaude(t *testing.T) string {
 	t.Helper()
 	script := `#!/bin/sh
@@ -169,8 +167,6 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 	}
 }
 
-// scriptedACP answers every prompt with "Looking.". A prompt containing HANG
-// creates the started file and waits to be stopped, as a long native turn does.
 type scriptedACP struct{ started string }
 
 func (a scriptedACP) Run(ctx context.Context, prompt acpclient.Prompt, emit func(acpclient.Update), onStart func(acpclient.Start)) (acpclient.Result, error) {
@@ -190,14 +186,10 @@ func (a scriptedACP) Run(ctx context.Context, prompt acpclient.Prompt, emit func
 
 func (scriptedACP) Close() error { return nil }
 
-// recordingACP stands in for the ACP pool: it keeps a session per conversation
-// until told to forget it, and records what each prompt would send.
 type recordingACP struct {
-	live map[string]bool
-	sent []string
-	// resumes lists the session each new adapter was asked to continue.
-	resumes []string
-	// failResumed makes a resumed session fail its prompt.
+	live        map[string]bool
+	sent        []string
+	resumes     []string
 	failResumed bool
 }
 
@@ -256,7 +248,6 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 	binary, root := fakeClaude(t), knowledgePack(t)
 	role := "Developer"
 	var activity []string
-	// Every call uses a new service over the same database, and the given pool.
 	ask := func(pool *recordingACP, text string) chatapi.Result {
 		t.Helper()
 		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
@@ -277,7 +268,6 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 			},
 		})
 	}
-	// A new pool has no live session, as after a restart or an idle timeout.
 	restart := func() *recordingACP { return &recordingACP{live: map[string]bool{}} }
 	remembers := func(sent string) bool { return strings.Contains(sent, "Earlier conversation") }
 
@@ -294,7 +284,6 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 		t.Fatalf("the harness session must be resumed with only the follow-up: %q %q", restarted.resumes[0], restarted.sent[0])
 	}
 
-	// A resumed session that fails is forgotten; the next one gets the recap.
 	broken := restart()
 	broken.failResumed = true
 	if result := ask(broken, "Still there?"); result.Error == "" {
@@ -317,7 +306,6 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 		t.Fatalf("activity = %q", activity)
 	}
 
-	// A session created for another role is never resumed.
 	role = "Reviewer"
 	changed := restart()
 	ask(changed, "As reviewer now.")

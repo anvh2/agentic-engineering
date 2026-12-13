@@ -1,6 +1,3 @@
-// Package execfixture drives issue executions end to end with agentmock in
-// place of the native CLIs: real SQLite, real Git worktrees, the real turn
-// runner and, optionally, the real MCP transport.
 package execfixture
 
 import (
@@ -57,61 +54,37 @@ import (
 
 const waitTimeout = 60 * time.Second
 
-// Options describe one fixture. Zero values give a Claude assignee, a Codex
-// reviewer, two repositories in isolated worktrees and the in-process
-// collaboration transport.
 type Options struct {
-	AssigneeHarness string
-	ReviewerHarness string
-	AssigneeEffort  string
-	ReviewerEffort  string
-	Policy          workmodel.WorkspacePolicy
-	// MCP serves the real loopback MCP endpoint and makes mock agents use it.
-	MCP       bool
-	Heartbeat time.Duration
-	// Limits bound each native turn; zero fields keep the defaults.
-	Limits workflow.TurnLimits
-	// WriteEvents replaces the event persistence, to inject failures.
-	WriteEvents func(context.Context, []wfmodel.ExecutionEvent) error
-	// Tracer records execution telemetry; nil leaves tracing off.
-	Tracer *tracing.Recorder
-	// Title and Description replace the default issue text. Knowledge
-	// selection reads the title and description, so they steer on-demand discovery.
+	AssigneeHarness    string
+	ReviewerHarness    string
+	AssigneeEffort     string
+	ReviewerEffort     string
+	Policy             workmodel.WorkspacePolicy
+	MCP                bool
+	Heartbeat          time.Duration
+	Limits             workflow.TurnLimits
+	WriteEvents        func(context.Context, []wfmodel.ExecutionEvent) error
+	Tracer             *tracing.Recorder
 	Title, Description string
-	// Languages are applied to both Team agents; standards for a language are
-	// only discoverable by agents that work in it.
-	Languages []string
-	// Knowledge replaces the default one-document pack.
-	Knowledge []KnowledgeDoc
-	// Settings wraps the desktop settings reader, to inject read failures.
-	Settings func(next func(context.Context) (configuration.DesktopSettings, error)) func(context.Context) (configuration.DesktopSettings, error)
-	// Store wraps the issue-facing collaboration service for error-path tests.
-	Runtime func(workflow.Runtime) workflow.Runtime
-	// Durable wraps the execution checkpoint store, to inject write failures.
-	Durable func(workflow.Records) workflow.Records
-	// Delivery turns on Delivery Management with these boundaries. Nil leaves
-	// acceptance without delivery.
-	Delivery *Delivery
-	// RolePreferences supplies explicit role launch overrides, as the
-	// Environment Doctor's role preferences would. Nil keeps native defaults.
-	RolePreferences runtimeapi.RolePreferences
+	Languages          []string
+	Knowledge          []KnowledgeDoc
+	Settings           func(next func(context.Context) (configuration.DesktopSettings, error)) func(context.Context) (configuration.DesktopSettings, error)
+	Runtime            func(workflow.Runtime) workflow.Runtime
+	Durable            func(workflow.Records) workflow.Records
+	Delivery           *Delivery
+	RolePreferences    runtimeapi.RolePreferences
 }
 
-// Delivery names the boundaries of Delivery Management. A nil Git is the real
-// Git; the provider is always supplied, never a real remote.
 type Delivery struct {
 	Git      delivery.Git
 	Provider delivery.Provider
 }
 
-// KnowledgeDoc is one document of a fixture knowledge pack.
 type KnowledgeDoc struct {
 	ID, Path, Kind, Load, Status, Body string
 	Roles, Languages, Capabilities     []string
 }
 
-// Seed identifies a fixture's durable records so that another process, or a
-// restarted application, can open the same data.
 type Seed struct {
 	Dir       string          `json:"dir"`
 	Repos     []string        `json:"repos"`
@@ -127,7 +100,6 @@ type seededOptions struct {
 	ReviewerHarness string `json:"reviewerHarness"`
 }
 
-// Fixture is one running application instance over a seeded directory.
 type Fixture struct {
 	Seed
 
@@ -135,16 +107,13 @@ type Fixture struct {
 	Core          coretest.Services
 	Service       *workflow.Service
 	Conversations *collaboration.Conversations
-	// Launcher previews launches with the same settings and preferences.
-	Launcher *runtime.Launcher
-	// Projects and Work are the board modules over the same store.
-	Projects *project.Service
-	Work     *work.Service
-	// Deliveries is nil unless Options.Delivery is set.
-	Deliveries *delivery.Service
-	Agents     *team.Registry
-	Claude     *agentmock.Adapter
-	Codex      *agentmock.Adapter
+	Launcher      *runtime.Launcher
+	Projects      *project.Service
+	Work          *work.Service
+	Deliveries    *delivery.Service
+	Agents        *team.Registry
+	Claude        *agentmock.Adapter
+	Codex         *agentmock.Adapter
 
 	options  Options
 	runner   *execruntime.Runner
@@ -156,17 +125,12 @@ type Fixture struct {
 	resolve func(harness, model string) (string, error)
 }
 
-// New seeds a temporary directory and opens the application over it.
 func New(t *testing.T, options Options) *Fixture {
 	t.Helper()
 	seed := Create(t, t.TempDir(), options)
 	return Open(t, seed, options)
 }
 
-// PassthroughLoginShell makes the shell whose PATH the Codex preflight probes
-// print the PATH it receives. Scenarios then do not depend on a developer
-// machine's /etc/paths.d reordering the toolchain; a scenario that tests the
-// reordering sets its own SHELL afterwards.
 func PassthroughLoginShell(t *testing.T) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "shell")
@@ -176,10 +140,8 @@ func PassthroughLoginShell(t *testing.T) {
 	t.Setenv("SHELL", path)
 }
 
-// Create writes repositories, knowledge, Team, project and issue records.
 func Create(t *testing.T, dir string, options Options) Seed {
 	t.Helper()
-	// Git reports canonical paths, and macOS temporary directories are links.
 	dir, err := filepath.EvalSymlinks(dir)
 	must(t, "resolve fixture directory", err)
 	if options.AssigneeHarness == "" {
@@ -251,8 +213,6 @@ func Create(t *testing.T, dir string, options Options) Seed {
 	return seed
 }
 
-// Open starts an application instance over seeded data, recovering whatever a
-// previous instance left behind.
 func Open(t *testing.T, seed Seed, options Options) *Fixture {
 	t.Helper()
 	PassthroughLoginShell(t)
@@ -370,8 +330,6 @@ func (f *Fixture) start(t *testing.T) {
 	f.Launcher = runtime.NewLauncher(f.settingsReader(), f.options.RolePreferences)
 	f.Projects = project.New(f.DB, log)
 	f.Work = work.New(f.DB, f.Service, log)
-	// The application wires the runner's message observer to the issue service
-	// (cmd/issues.go); tests must run the same wiring.
 	f.runner.OnMessage(f.Service.ObjectiveChanged)
 	if f.Deliveries != nil {
 		f.Deliveries.Hold(f.Service.Quarantined()...)
@@ -387,7 +345,6 @@ func (f *Fixture) settingsReader() func(context.Context) (configuration.DesktopS
 	return f.options.Settings(f.DB.DesktopSettings)
 }
 
-// SetBudget saves the Director's budget the way the settings screen does.
 func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement configuration.BudgetEnforcement) {
 	t.Helper()
 	must(t, "save budget", f.DB.SaveDesktopSettings(context.Background(),
@@ -398,21 +355,18 @@ func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement configuration
 		}))
 }
 
-// SetNativeProfile saves the native harness profile the way the settings screen does.
 func (f *Fixture) SetNativeProfile(t *testing.T, profile configuration.NativeProfile) {
 	t.Helper()
 	must(t, "save native profile", f.DB.SaveDesktopSettings(context.Background(),
 		configuration.DesktopSettings{Currency: configuration.CurrencyUSD, NativeProfile: profile}))
 }
 
-// SetResolver replaces the harness preflight.
 func (f *Fixture) SetResolver(resolve func(harness, model string) (string, error)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.resolve = resolve
 }
 
-// Close shuts the instance down in the application's order.
 func (f *Fixture) Close(t *testing.T) {
 	t.Helper()
 	if !f.open {
@@ -445,18 +399,14 @@ func (f *Fixture) Close(t *testing.T) {
 	}
 }
 
-// Restart closes the instance and opens a new one over the same data. The mock
-// adapters keep their recorded specs and queued responses.
 func (f *Fixture) Restart(t *testing.T) {
 	t.Helper()
 	f.Close(t)
 	f.start(t)
 }
 
-// AssigneeAdapter is the mock adapter of the assignee's harness.
 func (f *Fixture) AssigneeAdapter() *agentmock.Adapter { return f.adapter(f.Harnesses.AssigneeHarness) }
 
-// ReviewerAdapter is the mock adapter of the reviewer's harness.
 func (f *Fixture) ReviewerAdapter() *agentmock.Adapter { return f.adapter(f.Harnesses.ReviewerHarness) }
 
 func (f *Fixture) adapter(harness string) *agentmock.Adapter {
@@ -466,7 +416,6 @@ func (f *Fixture) adapter(harness string) *agentmock.Adapter {
 	return f.Claude
 }
 
-// Start begins or retries the issue.
 func (f *Fixture) Start(t *testing.T) workflowapi.Execution {
 	t.Helper()
 	view, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID})
@@ -474,13 +423,11 @@ func (f *Fixture) Start(t *testing.T) workflowapi.Execution {
 	return view
 }
 
-// View returns the issue's current execution.
 func (f *Fixture) View(t *testing.T) workflowapi.Execution {
 	t.Helper()
 	return f.ViewIssue(t, f.IssueID)
 }
 
-// ViewIssue returns the current execution of any issue of the fixture.
 func (f *Fixture) ViewIssue(t *testing.T, issueID string) workflowapi.Execution {
 	t.Helper()
 	view, err := f.Service.Get(context.Background(), issueID)
@@ -488,7 +435,6 @@ func (f *Fixture) ViewIssue(t *testing.T, issueID string) workflowapi.Execution 
 	return view
 }
 
-// StartIssue begins or retries any issue of the fixture.
 func (f *Fixture) StartIssue(t *testing.T, issueID string, fresh bool) workflowapi.Execution {
 	t.Helper()
 	view, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: issueID, Fresh: fresh})
@@ -496,13 +442,11 @@ func (f *Fixture) StartIssue(t *testing.T, issueID string, fresh bool) workflowa
 	return view
 }
 
-// Wait blocks until no worker runs the issue and checks the phase it ended in.
 func (f *Fixture) Wait(t *testing.T, want workflowapi.Phase) workflowapi.Execution {
 	t.Helper()
 	return f.WaitIssue(t, f.IssueID, want)
 }
 
-// WaitIssue is Wait for any issue of the fixture.
 func (f *Fixture) WaitIssue(t *testing.T, issueID string, want workflowapi.Phase) workflowapi.Execution {
 	t.Helper()
 	deadline := time.Now().Add(waitTimeout)
@@ -521,7 +465,6 @@ func (f *Fixture) WaitIssue(t *testing.T, issueID string, want workflowapi.Phase
 	}
 }
 
-// IssueStatus is the board status of the fixture issue.
 func (f *Fixture) IssueStatus(t *testing.T) workmodel.Status {
 	t.Helper()
 	issue, err := f.DB.WorkingIssue(context.Background(), f.IssueID)
@@ -529,9 +472,6 @@ func (f *Fixture) IssueStatus(t *testing.T) workmodel.Status {
 	return issue.Status
 }
 
-// RunConfiguration is the agent configuration a native run launched with,
-// read from the records that hold it: the participant, its session and the
-// execution run.
 func (f *Fixture) RunConfiguration(t *testing.T, turnID string) map[string]any {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
@@ -548,15 +488,12 @@ func (f *Fixture) RunConfiguration(t *testing.T, turnID string) map[string]any {
 	return decoded
 }
 
-// Lifecycle is the stored state of an objective and of its sessions.
 type Lifecycle struct {
 	Status   string
-	Sessions map[string]int // session state -> count
+	Sessions map[string]int
 	Turns    int
 }
 
-// ObjectiveLifecycle reads an objective's status, the states of its sessions and
-// how many turns it still holds, through a separate read-only connection.
 func (f *Fixture) ObjectiveLifecycle(t *testing.T, objectiveID string) Lifecycle {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
@@ -579,8 +516,6 @@ func (f *Fixture) ObjectiveLifecycle(t *testing.T, objectiveID string) Lifecycle
 	return out
 }
 
-// ReopenObjective rewrites an objective and its sessions as an earlier app
-// version left them (ACTIVE), to test that recovery settles them again.
 func (f *Fixture) ReopenObjective(t *testing.T, objectiveID string) {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
@@ -592,7 +527,6 @@ func (f *Fixture) ReopenObjective(t *testing.T, objectiveID string) {
 	must(t, "reopen objective", err)
 }
 
-// InitRepository creates a Git repository with one commit.
 func InitRepository(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	must(t, "create repository", os.MkdirAll(dir, 0o700))
@@ -605,7 +539,6 @@ func InitRepository(t *testing.T, dir string, files map[string]string) {
 	Git(t, dir, "-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--quiet", "-m", "init")
 }
 
-// Git runs a Git command in dir and returns its output.
 func Git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	command := exec.Command("git", args...)

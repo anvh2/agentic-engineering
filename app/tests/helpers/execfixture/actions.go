@@ -27,21 +27,15 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
-// Collaborator is the collaboration surface one mock turn uses, with the same
-// operations a native agent reaches through MCP.
 type Collaborator interface {
 	Objective(context.Context) (runtimeapi.ObjectiveView, error)
 	Send(ctx context.Context, to, body, key string) error
 	Review(ctx context.Context, verdict collmodel.Verdict, summary, verification string) error
-	// Messages reads the bodies of every message addressed to the agent.
 	Messages(ctx context.Context) ([]string, error)
-	// Unread reads only the messages not fetched before, as an agent that
-	// omits the after argument does.
 	Unread(ctx context.Context) ([]string, error)
 	Close() error
 }
 
-// Collaborate authenticates the turn on the configured transport.
 func (f *Fixture) Collaborate(ctx context.Context, spec agent.TurnSpec) (Collaborator, error) {
 	if !f.options.MCP {
 		principal, err := f.Core.Authenticate(ctx, spec.Token)
@@ -175,8 +169,6 @@ func (r *remote) Unread(ctx context.Context) ([]string, error) {
 
 func (r *remote) Close() error { return r.session.Close() }
 
-// WithCollaborator runs work as the turn's agent, over the same transport the
-// native CLI would use.
 func (f *Fixture) WithCollaborator(ctx context.Context, spec agent.TurnSpec, work func(Collaborator) error) error {
 	return f.with(ctx, spec, work)
 }
@@ -195,8 +187,6 @@ func key(spec agent.TurnSpec, purpose string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// WriteFiles writes "<repository index>/<name>" entries into the turn's
-// worktrees: the working directory first, then the additional directories.
 func WriteFiles(spec agent.TurnSpec, files map[string]string) error {
 	directories := append([]string{spec.Workdir}, spec.AddDirs...)
 	for path, content := range files {
@@ -215,8 +205,6 @@ func WriteFiles(spec agent.TurnSpec, files map[string]string) error {
 	return nil
 }
 
-// Implement is an assignee turn that edits files. Its final response is the
-// handoff.
 func (f *Fixture) Implement(files map[string]string, usage ...agent.Usage) agentmock.Response {
 	return agentmock.Response{
 		Result: agent.TurnResult{FinalText: "Updated the files and checked them.", Usage: usage},
@@ -226,8 +214,6 @@ func (f *Fixture) Implement(files map[string]string, usage ...agent.Usage) agent
 	}
 }
 
-// Review is a reviewer turn that records a verdict. Events are the commands the
-// harness reported before the verdict.
 func (f *Fixture) Review(verdict collmodel.Verdict, verification string, events []agent.Event, usage ...agent.Usage) agentmock.Response {
 	return agentmock.Response{
 		Events: events,
@@ -240,7 +226,6 @@ func (f *Fixture) Review(verdict collmodel.Verdict, verification string, events 
 	}
 }
 
-// Reply is a turn that only answers the Director.
 func (f *Fixture) Reply(body string) agentmock.Response {
 	return agentmock.Response{
 		Do: func(ctx context.Context, spec agent.TurnSpec) error {
@@ -251,13 +236,10 @@ func (f *Fixture) Reply(body string) agentmock.Response {
 	}
 }
 
-// Idle is a turn that ends successfully without doing anything.
 func (f *Fixture) Idle() agentmock.Response {
 	return agentmock.Response{Do: func(context.Context, agent.TurnSpec) error { return nil }}
 }
 
-// Hang writes files and then runs until the turn is cancelled. Started closes
-// once the partial work is on disk.
 func (f *Fixture) Hang(files map[string]string, started chan<- agent.TurnSpec) agentmock.Response {
 	return agentmock.Response{
 		Do: func(ctx context.Context, spec agent.TurnSpec) error {
@@ -271,8 +253,6 @@ func (f *Fixture) Hang(files map[string]string, started chan<- agent.TurnSpec) a
 	}
 }
 
-// Passed builds a verification report that passes the numbered criteria. A
-// command cites the check the reviewer ran for that criterion.
 func Passed(commands ...string) string {
 	type result struct {
 		ID       string `json:"id"`

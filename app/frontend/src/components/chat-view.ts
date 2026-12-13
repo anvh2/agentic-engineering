@@ -5,12 +5,10 @@ import {messageTime,messageTimeTitle} from "../services/message-time";
 import {parseReviewMessage,verdictLabel,type ParsedReview} from "../work/reviewMessage";
 import type {Agent} from "../types";
 import {agentLabel} from "../services/agent-connection";
-// A reviewer's verdict is shown as the same evidence table as in the issue's activity.
 function renderReview(review:ParsedReview){
  return '<div class="group-body wk-review" data-review-evidence><p>'+escapeHTML(verdictLabel(review.verdict))+'</p><div class="markdown">'+renderMarkdown(review.findings)+'</div><small>Reviewer verification</small><pre>'+escapeHTML(review.verification)+'</pre></div>';
 }
 function renderBlocks(body:string,blocks:ChatBlock[]=[],markdown=false){
- // Only stored issue messages use Markdown; direct chat text stays as written.
  const review=markdown&&!blocks.length?parseReviewMessage(body):undefined;
  if(review)return renderReview(review);
  return blocks.length?blocks.map(b=>b.kind==="text"?'<div class="group-body">'+escapeHTML(b.text)+'</div>':'<details data-tool-id="'+escapeHTML(b.id)+'" style="margin:6px 0;color:var(--subtle)"><summary style="cursor:pointer;font-size:12px;overflow-wrap:anywhere">'+(b.status==="completed"?"✓":b.status==="failed"?"×":"◌")+' '+escapeHTML(b.label||"Tool call")+' · '+escapeHTML(b.status)+'</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;font-size:11px">'+escapeHTML(b.output||"No output reported")+'</pre></details>').join(""):'<div class="group-body'+(markdown?' markdown':'')+'">'+(markdown?renderMarkdown(body):escapeHTML(body))+'</div>';

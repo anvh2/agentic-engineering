@@ -29,15 +29,13 @@ type eventRequest struct {
 	barrier chan error
 }
 
-// EventWriter owns the bounded streaming queue. Enqueue applies backpressure.
-// A terminal caller waits at a barrier before committing the run outcome.
 type EventWriter struct {
 	mu     sync.RWMutex
 	closed bool
 	queue  chan eventRequest
 	done   chan struct{}
 	failed chan struct{}
-	result error // Published by closing failed or done.
+	result error
 }
 
 func StartEventWriter(ctx context.Context, cfg EventConfig, write func(context.Context, []wfmodel.ExecutionEvent) error) (*EventWriter, error) {
@@ -49,7 +47,6 @@ func StartEventWriter(ctx context.Context, cfg EventConfig, write func(context.C
 		done:   make(chan struct{}),
 		failed: make(chan struct{}),
 	}
-	// The composition root drains this writer after cancelling the producers.
 	go w.run(context.WithoutCancel(ctx), cfg, write)
 	return w, nil
 }
@@ -109,8 +106,6 @@ func (w *EventWriter) submit(ctx context.Context, request eventRequest) error {
 
 func (w *EventWriter) run(ctx context.Context, cfg EventConfig, write func(context.Context, []wfmodel.ExecutionEvent) error) {
 	defer close(w.done)
-	// The timer runs only while an event waits, so an idle writer never wakes
-	// up.
 	timer := time.NewTimer(cfg.Interval)
 	timer.Stop()
 	defer timer.Stop()

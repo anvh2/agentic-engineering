@@ -1,5 +1,3 @@
-// Package sqlite opens the V2 SQLite database and applies embedded,
-// forward-only migrations. It owns the application's SQL and SQLite connection lifecycle.
 package sqlite
 
 import (
@@ -12,13 +10,11 @@ import (
 	"strconv"
 	"strings"
 
-	_ "modernc.org/sqlite" // pure-Go driver: no extra cgo or system library in the DMG
+	_ "modernc.org/sqlite"
 
 	schema "github.com/anvh2/agentic-engineering/app/db"
 )
 
-// ErrNewerSchema means the database was written by a newer app version.
-// Opening it would risk silent data loss, so it is refused.
 type migration struct {
 	version      int
 	name         string
@@ -64,7 +60,6 @@ func loadMigrations() ([]migration, error) {
 	return out, nil
 }
 
-// LatestVersion is the schema version this build migrates to.
 func LatestVersion() int {
 	ms, err := loadMigrations()
 	if err != nil {
@@ -73,10 +68,6 @@ func LatestVersion() int {
 	return len(ms)
 }
 
-// migrate brings the database to the latest version and verifies it. A newer
-// schema, a changed applied migration or a schema missing part of its history
-// is refused. Checksums of migrations applied before they were recorded are
-// stored only once the schema has been verified.
 func migrate(ctx context.Context, db *sql.DB, path string) error {
 	ms, err := loadMigrations()
 	if err != nil {
@@ -92,8 +83,6 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 	if current > len(ms) {
 		return fmt.Errorf("%w: database at version %d, application knows %d", ErrNewerSchema, current, len(ms))
 	}
-	// Versions are unique integer keys, so these bounds and the row count prove
-	// the ledger contains exactly 1 through current, including an empty ledger.
 	if first != 1 || count != current {
 		return fmt.Errorf("%w: migration history must contain every version from 1 to %d (first %d, %d records)", ErrSchemaDrift, current, first, count)
 	}

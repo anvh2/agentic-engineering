@@ -27,8 +27,6 @@ var (
 
 const maxFailureText = 300
 
-// sanitize turns an error into text safe to store and show: no credentials in
-// URLs, no provider tokens, bounded length.
 func sanitize(err error) string {
 	text := userinfo.ReplaceAllString(err.Error(), "$1://***@")
 	text = tokens.ReplaceAllString(text, "***")
@@ -39,8 +37,6 @@ func sanitize(err error) string {
 	return text
 }
 
-// classify decides whether a failed operation can be retried. Content that
-// changed after review can never be retried safely.
 func classify(err error) (delivery.RecoveryClass, string) {
 	if errors.Is(err, workspace.ErrSnapshotChanged) || errors.Is(err, workspace.ErrUnsafeName) {
 		return delivery.RecoveryReviewRequired, "The reviewed change is no longer what was reviewed. Run the issue again so the new change is reviewed."
@@ -59,9 +55,6 @@ func reviewedOf(r deliveryapi.RepositoryDelivery) workspace.Reviewed {
 
 func pointer[T any](value T) *T { return &value }
 
-// Drive runs delivery passes of a group until nothing more can progress
-// without the Director. A failure of one repository is recorded on it and never
-// stops its siblings.
 func (s *Service) Drive(ctx context.Context, groupUID string) error {
 	logger := s.log.WithName("Service.Drive").WithValues("group", groupUID)
 	issueUID := ""
@@ -94,8 +87,6 @@ func (s *Service) Drive(ctx context.Context, groupUID string) error {
 	return nil
 }
 
-// runRepositories advances every repository that has work, in parallel up to
-// the configured bound. Repositories are independent, so none waits for another.
 func (s *Service) runRepositories(ctx context.Context, group deliveryapi.Group) (bool, error) {
 	var (
 		wg       sync.WaitGroup
@@ -126,7 +117,6 @@ func (s *Service) runRepositories(ctx context.Context, group deliveryapi.Group) 
 	return moved, firstErr
 }
 
-// hasWork reports whether a repository can take a step now.
 func (s *Service) hasWork(r deliveryapi.RepositoryDelivery) bool {
 	switch r.Status {
 	case delivery.Pending, delivery.Preparing, delivery.Committing, delivery.Pushing:
@@ -136,8 +126,6 @@ func (s *Service) hasWork(r deliveryapi.RepositoryDelivery) bool {
 	}
 }
 
-// advance takes steps of one repository until it waits. Its state machine is
-// serialized by the repository's lock.
 func (s *Service) advance(ctx context.Context, groupUID, repositoryUID string) (bool, error) {
 	logger := s.log.WithName("Service.advance").WithValues("group", groupUID, "repository", repositoryUID)
 	unlock := s.lockRepository(repositoryUID)
@@ -183,7 +171,6 @@ func (s *Service) step(ctx context.Context, g deliveryapi.Group, r deliveryapi.R
 	}
 }
 
-// move writes one status change with its audit event.
 func (s *Service) move(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, to delivery.RepositoryStatus, set store.Fields, event deliveryapi.Event) (deliveryapi.RepositoryDelivery, error) {
 	logger := s.log.WithName("Service.move").WithValues("repository", r.Path, "from", r.Status, "to", to)
 	observed := store.Change{
@@ -202,8 +189,6 @@ func (s *Service) move(ctx context.Context, g deliveryapi.Group, r deliveryapi.R
 	return updated, nil
 }
 
-// fail records a failed repository. It preserves what completed elsewhere. A
-// cancelled context is a shutdown, not a failure of the delivery.
 func (s *Service) fail(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, class delivery.RecoveryClass, reason, next string) (stepResult, error) {
 	if err := ctx.Err(); err != nil {
 		return stepResult{}, err
@@ -213,7 +198,6 @@ func (s *Service) fail(ctx context.Context, g deliveryapi.Group, r deliveryapi.R
 	return stepResult{moved: true}, err
 }
 
-// block records a repository that cannot proceed until its blocker resolves.
 func (s *Service) block(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, class delivery.RecoveryClass, reason, next string) (stepResult, error) {
 	if err := ctx.Err(); err != nil {
 		return stepResult{}, err
@@ -223,14 +207,11 @@ func (s *Service) block(ctx context.Context, g deliveryapi.Group, r deliveryapi.
 	return stepResult{moved: true}, err
 }
 
-// failOperation closes an operation as failed and fails the repository.
 func (s *Service) failOperation(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, kind delivery.OperationKind, cause error) (stepResult, error) {
 	class, next := classify(cause)
 	return s.refuseOperation(ctx, g, r, kind, deliveryapi.Recovery{Class: class, Reason: sanitize(cause), NextAction: next})
 }
 
-// refuseOperation records a started operation as failed, with the recovery the
-// Director is offered.
 func (s *Service) refuseOperation(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, kind delivery.OperationKind, recovery deliveryapi.Recovery) (stepResult, error) {
 	if err := ctx.Err(); err != nil {
 		return stepResult{}, err
@@ -273,7 +254,6 @@ func (s *Service) finish(ctx context.Context, r deliveryapi.RepositoryDelivery, 
 	return nil
 }
 
-// start begins a pending repository under the group's policy.
 func (s *Service) start(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery) (stepResult, error) {
 	switch g.Policy {
 	case delivery.ExportPatches:
@@ -299,8 +279,6 @@ type exportIntent struct {
 	Path string `json:"path"`
 }
 
-// export writes the verified patch. It is idempotent: an interrupted export is
-// simply done again, and the file is checked against the reviewed digest.
 func (s *Service) export(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery) (stepResult, error) {
 	logger := s.log.WithName("Service.export").WithValues("repository", r.Path)
 	destination := s.patchPath(g.UID, r)
@@ -339,8 +317,6 @@ type commitIntent struct {
 	Message string    `json:"message"`
 }
 
-// commit creates the delivery commit. Its time and message are fixed by the
-// first start, so repeating it after an interruption yields the same commit.
 func (s *Service) commit(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery) (stepResult, error) {
 	logger := s.log.WithName("Service.commit").WithValues("repository", r.Path)
 	message := fmt.Sprintf("%s\n\nDelivered by Agentic Engineering from the reviewed snapshot %s.\n", g.Plan.Subject, r.SnapshotCommit)
@@ -390,7 +366,6 @@ type pullRequestIntent struct {
 	Head string `json:"head"`
 }
 
-// repositoryOf resolves a repository's remote and its provider repository.
 func (s *Service) repositoryOf(ctx context.Context, r deliveryapi.RepositoryDelivery) (workspace.Remote, remote.Repository, error) {
 	logger := s.log.WithName("Service.repositoryOf").WithValues("repository", r.Path)
 	origin, err := s.git.ResolveRemote(ctx, r.Path, r.TargetBranch)
@@ -406,9 +381,6 @@ func (s *Service) repositoryOf(ctx context.Context, r deliveryapi.RepositoryDeli
 	return origin, repository, nil
 }
 
-// publish pushes the delivery branch and opens the draft pull request. Both
-// steps reconcile with the remote before they act, so a repeat after a crash
-// finds the branch and the pull request instead of making new ones.
 func (s *Service) publish(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery) (stepResult, error) {
 	logger := s.log.WithName("Service.publish").WithValues("repository", r.Path)
 	if g.RemoteAuthorization != delivery.RemotePushAndDraftPR {

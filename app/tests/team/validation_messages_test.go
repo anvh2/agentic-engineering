@@ -19,7 +19,6 @@ import (
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
-// Each rejected field answers with its own public message (F07).
 func TestEachInvalidAgentAndBudgetValueHasItsOwnMessage(t *testing.T) {
 	ctx := context.Background()
 	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "team.db"))

@@ -11,8 +11,6 @@ import (
 	"github.com/go-logr/logr"
 )
 
-// D-11: a knowledge failure the Director can correct is reported as the
-// specific catalog error, not the generic one. Nothing here reaches the network.
 func TestKnowledgeErrorsSayWhatToCorrect(t *testing.T) {
 	session := &Session{}
 	session.Set(t.Context())

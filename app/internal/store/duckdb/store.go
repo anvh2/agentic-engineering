@@ -9,8 +9,6 @@ import (
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
-// Store operates on an already opened DuckDB connection. The caller owns the
-// driver registration, connection lifecycle, and explicit schema migration.
 type Store struct {
 	database *sql.DB
 }
@@ -22,9 +20,6 @@ func New(database *sql.DB) (*Store, error) {
 	return &Store{database: database}, nil
 }
 
-// Ingest writes a bounded batch in one transaction. No external calls or
-// publishing occur while the transaction is open. Replayed identical records
-// are accepted, but a changed payload under an existing UID is rejected.
 func (s *Store) Ingest(ctx context.Context, batch observability.Batch) (err error) {
 	if err := validateBatch(batch); err != nil {
 		return err

@@ -7,8 +7,6 @@ import (
 	configurationapi "github.com/anvh2/agentic-engineering/app/internal/service/configuration/api"
 )
 
-// mockStatus reports a signed-in harness without looking for or running a CLI,
-// so acceptance runs need neither an installation nor a login.
 func mockStatus(name string) (Status, bool) {
 	binary := "claude"
 	if name == "CODEX" {

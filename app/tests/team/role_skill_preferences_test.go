@@ -15,9 +15,6 @@ import (
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
-// Role skill preferences survive a restart: what Save stores is what a fresh
-// registry on the same database reads back, per role and harness, and an
-// empty save restores native defaults.
 func TestRoleSkillPreferencesPersistAcrossReopen(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "preferences.db")
@@ -65,9 +62,6 @@ func TestRoleSkillPreferencesPersistAcrossReopen(t *testing.T) {
 	}
 }
 
-// Invalid input is refused on save; a profile role that preferences cannot be
-// stored for reads as having none, so its turns inherit native defaults
-// instead of failing.
 func TestRoleSkillPreferencesValidation(t *testing.T) {
 	ctx := context.Background()
 	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "preferences.db"))
@@ -107,10 +101,6 @@ func TestRoleSkillPreferencesValidation(t *testing.T) {
 	}
 }
 
-// Codex cannot enforce a skill exclusion, so a Codex save may keep or remove
-// exclusions that were saved before the restriction, but never create one.
-// The saved set stays readable so the owner can see and clear it, and Claude
-// preferences are unaffected.
 func TestCodexExclusionsCanOnlyBeRemoved(t *testing.T) {
 	ctx := context.Background()
 	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "preferences.db"))
@@ -127,8 +117,6 @@ func TestCodexExclusionsCanOnlyBeRemoved(t *testing.T) {
 	if _, err := registry.Roles(ctx, map[string]string{"Reviewer": "Reviews", "Developer": "Builds"}); err != nil {
 		t.Fatal(err)
 	}
-	// Exclusions saved before Codex Exclude was disabled: written to the store
-	// directly because the service no longer creates them.
 	if err := store.SaveRoleSkillExclusions(ctx, "Reviewer", "CODEX", []string{"comfy", "comfy-build", "ui-ux-pro-max"}); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +135,6 @@ func TestCodexExclusionsCanOnlyBeRemoved(t *testing.T) {
 		t.Fatalf("saved Codex exclusions must stay visible: %v", got)
 	}
 
-	// A new exclusion is refused, alone or alongside kept ones, and nothing changes.
 	for name, names := range map[string][]string{
 		"new on top of saved":  {"comfy", "comfy-build", "ui-ux-pro-max", "find-skills"},
 		"new replacing saved":  {"find-skills"},
@@ -168,7 +155,6 @@ func TestCodexExclusionsCanOnlyBeRemoved(t *testing.T) {
 		t.Fatalf("a refused save created exclusions: %v", got)
 	}
 
-	// Removing one, keeping the rest, then clearing all, each persisted.
 	if err := registry.SaveRoleSkillPreferences(ctx, "Reviewer", "CODEX", []string{"comfy", "ui-ux-pro-max"}); err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +167,6 @@ func TestCodexExclusionsCanOnlyBeRemoved(t *testing.T) {
 	if got := read("Reviewer", "CODEX"); len(got) != 0 {
 		t.Fatalf("after clearing all: %v", got)
 	}
-	// Once cleared it can no longer be recreated.
 	if err := registry.SaveRoleSkillPreferences(ctx, "Reviewer", "CODEX", []string{"comfy"}); !errors.Is(err, erp.IssueInvalid) {
 		t.Fatalf("a cleared exclusion was recreated: %v", err)
 	}

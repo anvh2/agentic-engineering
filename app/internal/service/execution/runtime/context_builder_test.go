@@ -22,8 +22,6 @@ import (
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
-// openContextBuilderDB opens a fresh SQLite database and returns a
-// ContextBuilder backed by its coordination store.
 func openContextBuilderDB(t *testing.T) (*sql.DB, *storage.Store, *runtime.ContextBuilder) {
 	t.Helper()
 	ctx := context.Background()
@@ -40,8 +38,6 @@ func openContextBuilderDB(t *testing.T) (*sql.DB, *storage.Store, *runtime.Conte
 	return db, coord, runtime.NewContextBuilder(coord, knowledge.BuildKnowledgeContext)
 }
 
-// TestContextBuilderResolvesRoleInstructions verifies that the builder resolves
-// role instructions from SQLite and includes them in the preview.
 func TestContextBuilderResolvesRoleInstructions(t *testing.T) {
 	ctx := context.Background()
 	_, coord, builder := openContextBuilderDB(t)
@@ -80,8 +76,6 @@ func TestContextBuilderResolvesRoleInstructions(t *testing.T) {
 	}
 }
 
-// TestContextBuilderResolvesGlobalKnowledge verifies that global knowledge
-// documents from SQLite appear in the preview.
 func TestContextBuilderResolvesGlobalKnowledge(t *testing.T) {
 	ctx := context.Background()
 	_, coord, builder := openContextBuilderDB(t)
@@ -112,8 +106,6 @@ func TestContextBuilderResolvesGlobalKnowledge(t *testing.T) {
 	}
 }
 
-// TestContextBuilderResolvesKnowledgeRoot verifies that when the profile has
-// no KnowledgeRoot, the builder falls back to the persisted knowledge source.
 func TestContextBuilderResolvesKnowledgeRoot(t *testing.T) {
 	ctx := context.Background()
 	_, coord, builder := openContextBuilderDB(t)
@@ -141,8 +133,6 @@ func TestContextBuilderResolvesKnowledgeRoot(t *testing.T) {
 	}
 }
 
-// TestContextBuilderAppliesProjectConfiguration verifies that the project
-// profile and knowledge appear in the preview.
 func TestContextBuilderAppliesProjectConfiguration(t *testing.T) {
 	ctx := context.Background()
 	_, _, builder := openContextBuilderDB(t)
@@ -186,8 +176,6 @@ func TestContextBuilderAppliesProjectConfiguration(t *testing.T) {
 	}
 }
 
-// TestContextBuilderExcludesDrafts verifies that unpublished drafts from the
-// global_knowledge table are not injected into the preview bootstrap.
 func TestContextBuilderExcludesDrafts(t *testing.T) {
 	ctx := context.Background()
 	_, coord, builder := openContextBuilderDB(t)
@@ -197,7 +185,6 @@ func TestContextBuilderExcludesDrafts(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Drafts are stored under the DRAFT kind and must NOT appear in DOCUMENT queries.
 	if err := coord.SaveGlobalKnowledge(ctx, "DRAFT", map[string]string{
 		"Unpublished draft": "This draft must not be injected.",
 	}); err != nil {
@@ -225,8 +212,6 @@ func TestContextBuilderExcludesDrafts(t *testing.T) {
 	}
 }
 
-// TestContextBuilderPreviewIsReadOnly verifies that the preview does not
-// create any execution or write any run record.
 func TestContextBuilderPreviewIsReadOnly(t *testing.T) {
 	ctx := context.Background()
 	db, _, builder := openContextBuilderDB(t)
@@ -242,7 +227,6 @@ func TestContextBuilderPreviewIsReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// No execution or objective must have been created.
 	var count int
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM execution_participants").Scan(&count); err != nil {
 		t.Fatal(err)
@@ -252,8 +236,6 @@ func TestContextBuilderPreviewIsReadOnly(t *testing.T) {
 	}
 }
 
-// TestContextBuilderPreviewIsDeterministic verifies that two calls with
-// identical inputs produce structurally identical previews.
 func TestContextBuilderPreviewIsDeterministic(t *testing.T) {
 	ctx := context.Background()
 	_, coord, builder := openContextBuilderDB(t)
@@ -279,7 +261,6 @@ func TestContextBuilderPreviewIsDeterministic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// BuiltAt may differ; zero it for comparison.
 	p1.BuiltAt, p2.BuiltAt = "", ""
 	b1, _ := json.Marshal(p1)
 	b2, _ := json.Marshal(p2)
@@ -288,8 +269,6 @@ func TestContextBuilderPreviewIsDeterministic(t *testing.T) {
 	}
 }
 
-// TestContextBuilderWithKnowledgePackSelectsByRole verifies that bootstrap
-// knowledge is loaded when a knowledge root with a valid pack is configured.
 func TestContextBuilderWithKnowledgePackSelectsByRole(t *testing.T) {
 	root := buildKnowledgePackFixture(t)
 	ctx := context.Background()
@@ -313,7 +292,6 @@ func TestContextBuilderWithKnowledgePackSelectsByRole(t *testing.T) {
 	}
 }
 
-// buildKnowledgePackFixture creates a minimal valid knowledge pack in a temp dir.
 func buildKnowledgePackFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()

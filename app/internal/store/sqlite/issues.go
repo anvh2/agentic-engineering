@@ -17,9 +17,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// WorkingIssues reads authoritative columns and assembles comments in the
-// same read query. Migration 005 retained the legacy project references when
-// its original catalog was unavailable.
 func (s *Store) WorkingIssues(ctx context.Context) ([]workapi.Issue, error) {
 	return s.readWorkingIssues(ctx, "")
 }
@@ -94,7 +91,6 @@ func (s *Store) SaveWorkingIssue(ctx context.Context, issue workapi.Issue) error
 
 func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workapi.Issue) error {
 	db := bind(tx)
-	// A new issue has no row, so its current revision is zero.
 	var current workmodel.Issue
 	err := workmodel.NewIssueQuerySet(ctx, db).UIDEq(issue.ID).One(&current)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -104,8 +100,6 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workapi.Issue) err
 		return store.ErrStale
 	}
 	id, status := current.ID, current.Status
-	// Reject dangling relationships instead of recording a JSON-only value that
-	// disagrees with the authoritative foreign-key columns.
 	project, repository, err := issueProject(ctx, db, issue)
 	if err != nil {
 		return err
@@ -129,8 +123,6 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workapi.Issue) err
 		return store.ErrStale
 	}
 	if status == workmodel.Done && issue.Status == workmodel.Todo {
-		// Reopening changes only lifecycle; preserve the accepted execution and history.
-		// An execution that was not accepted is Done only through a recorded manual completion.
 		var pending bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM executions e WHERE e.issue_id = ? AND e.phase <> 'ACCEPTED'
 			AND NOT (e.phase IN ('FAILED', 'STOPPED', 'INTERRUPTED') AND EXISTS(SELECT 1 FROM issue_activities a WHERE a.issue_id = e.issue_id AND a.kind = ?)))`,
@@ -150,7 +142,6 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workapi.Issue) err
 	if err != nil {
 		return err
 	}
-	// The key of an issue never changes once it has one.
 	key := current.IssueKey
 	if key == "" {
 		key = issue.IssueKey
@@ -170,17 +161,12 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workapi.Issue) err
 	return insertActivity(ctx, tx, id, workapi.ActorDirector, statusChanged, string(status)+statusArrow+string(issue.Status))
 }
 
-// Activity kinds of the status history. A status change's summary is
-// "BEFORE -> AFTER"; a manual completion's is the Director's reason, possibly
-// empty, and it directly precedes the status change it explains.
 const (
 	statusChanged     = "STATUS_CHANGED"
 	completedManually = "COMPLETED_MANUALLY"
 	statusArrow       = " -> "
 )
 
-// statusHistory reads the status changes of one issue, in order, from the
-// activity rows of both kinds.
 func statusHistory(rows string) ([]workapi.StatusChange, error) {
 	var activities []struct {
 		Kind, Actor, Summary, At string
@@ -208,14 +194,9 @@ func statusHistory(rows string) ([]workapi.StatusChange, error) {
 			change.Override, change.Reason = true, *reason
 		}
 		reason = nil
-		// Rows written before actors were distinguished name the Director for
-		// every change. Only the runtime moves an issue into or out of In Review,
-		// or to Done without an override: a board save refuses both.
 		if !change.Override && (change.From == workmodel.InReview || change.To == workmodel.InReview || change.To == workmodel.Done) {
 			change.Actor = workapi.ActorRuntime
 		}
-		// The history is shown, not enforced: a row this code did not write
-		// is left out rather than failing the board.
 		if ok && change.From.Valid() && change.To.Valid() {
 			history = append(history, change)
 		}
@@ -223,10 +204,6 @@ func statusHistory(rows string) ([]workapi.StatusChange, error) {
 	return history, nil
 }
 
-// CompleteIssueManually is the Director's override that moves an issue to Done
-// from any other status. It is refused while a turn or an acceptance runs: the
-// caller stops the execution first. It writes only the issue and its activity
-// history: the execution, reviews, delivery and usage stay as they are.
 func (s *Store) CompleteIssueManually(ctx context.Context, uid string, revision int64, reason string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		var (
@@ -262,8 +239,6 @@ func assignIssueKey(ctx context.Context, tx *sql.Tx, issue *workapi.Issue) error
 	return nil
 }
 
-// issueAgents returns the internal keys of an issue's assignee and reviewer. A
-// UID no agent has is stored as unassigned.
 func issueAgents(ctx context.Context, db *gorm.DB, issue workapi.Issue) (assignee, reviewer *int64, err error) {
 	keys := make([]*int64, 2)
 	for i, uid := range []string{issue.Assignee, issue.Reviewer} {
@@ -282,8 +257,6 @@ func issueAgents(ctx context.Context, db *gorm.DB, issue workapi.Issue) (assigne
 	return keys[0], keys[1], nil
 }
 
-// issueProject resolves the project and the optional repository an issue names
-// to their keys. The project must exist and the repository must be linked to it.
 func issueProject(ctx context.Context, db *gorm.DB, issue workapi.Issue) (int64, *int64, error) {
 	var project projectmodel.Project
 	err := projectmodel.NewProjectQuerySet(ctx, db).UIDEq(issue.Project).One(&project)
@@ -337,7 +310,6 @@ func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue workapi.Issue, re
 		WorkspacePolicy: issue.WorkspacePolicy,
 		CommitPolicy:    issue.CommitPolicy,
 	}
-	// A new issue takes the table's first revision.
 	if err := row.Create(db.WithContext(ctx).Omit("revision")); err != nil {
 		return err
 	}

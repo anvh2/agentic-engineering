@@ -1,5 +1,3 @@
-// Visits every screen and tab of the application, checks that each renders
-// real content with no placeholder text or page errors, and takes a screenshot.
 import { writeFileSync } from "node:fs";
 const bad = /\bundefined\b|\bNaN\b|\[object Object\]|\bnull\b/;
 export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFor }) => {
@@ -48,8 +46,6 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   await visit("Insights / Executions", ["Insights", "Executions"]);
   await visit("Insights / Usage & Cost", ["Insights", "Usage & Cost"]);
   await visit("Settings", ["Settings"]);
-  // The knowledge flow graph is in the agent profile. It must say that it is a
-  // simulated preview, and Replay must animate it: edges go from dashed to solid.
   await click("Team"); await click("Agents"); await click("AAndrew"); await sleep(1500);
   const g0 = await evaluate(`({svg:document.querySelector('svg[aria-label*="simulated" i]')?.getAttribute("aria-label")||"",edges:document.querySelectorAll("[data-knowledge-edge]").length,solid:[...document.querySelectorAll("[data-knowledge-edge]")].filter(e=>e.getAttribute("stroke-dasharray")==="none").length,replay:!![...document.querySelectorAll("button")].find(b=>/Replay/.test(b.textContent))})`);
   const sawDifferent = new Set();

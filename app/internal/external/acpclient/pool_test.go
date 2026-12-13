@@ -26,7 +26,6 @@ func TestACPPoolKeyIsolation(t *testing.T) {
 	if acpPoolKey("CLAUDE", "/bin/claude", "/repo", "", "") != "" {
 		t.Fatal("one-shot execution must not be pooled")
 	}
-	// Verify that different models produce different keys
 	modelA := acpPoolKey("CLAUDE", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "sonnet")
 	modelB := acpPoolKey("CLAUDE", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "opus")
 	if modelA == modelB || modelA == a {
@@ -127,13 +126,9 @@ func TestACPPoolShutdownClosesOneShotSession(t *testing.T) {
 
 const (
 	fakeAdapterEnv = "AE_TEST_ACP_ADAPTER"
-	// resumeSupport selects the fake adapter's behaviour: supported, absent or
-	// failing.
-	resumeSupport = "AE_TEST_ACP_RESUME"
+	resumeSupport  = "AE_TEST_ACP_RESUME"
 )
 
-// TestFakeACPAdapter is not a test. It is the ACP adapter the resume test
-// launches in place of claude-agent-acp.
 func TestFakeACPAdapter(t *testing.T) {
 	if os.Getenv(fakeAdapterEnv) != "1" {
 		return
@@ -145,11 +140,11 @@ func TestFakeACPAdapter(t *testing.T) {
 }
 
 type fakeAdapter struct {
-	acp.Agent // unused operations
-	conn      *acp.AgentSideConnection
-	mode      string
-	model     string // the model selected on the session, empty when untouched
-	meta      string // the _meta the session was created or resumed with
+	acp.Agent
+	conn  *acp.AgentSideConnection
+	mode  string
+	model string
+	meta  string
 }
 
 func (a *fakeAdapter) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
@@ -160,7 +155,6 @@ func (a *fakeAdapter) Initialize(context.Context, acp.InitializeRequest) (acp.In
 	return response, nil
 }
 
-// Prompt echoes which session received which text.
 func (a *fakeAdapter) Prompt(ctx context.Context, request acp.PromptRequest) (acp.PromptResponse, error) {
 	echo := string(request.SessionId) + "|" + request.Prompt[0].Text.Text
 	if a.model != "" {
@@ -215,8 +209,6 @@ func TestACPSessionResume(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			// The adapter is looked up beside the native executable, and runs
-			// with a clean environment, so the script sets what it needs.
 			script := fmt.Sprintf("#!/bin/sh\n%s=1 %s=%s exec %q -test.run='^TestFakeACPAdapter$'\n",
 				fakeAdapterEnv, resumeSupport, tc.support, binary)
 			if err := os.WriteFile(filepath.Join(dir, "claude-agent-acp"), []byte(script), 0o700); err != nil {
@@ -248,7 +240,6 @@ func TestACPSessionResume(t *testing.T) {
 			if text != tc.want || result.SessionResumed != tc.resumed || started.Resumed != tc.resumed || started.Reused {
 				t.Fatalf("sent %q, resumed=%t, start=%+v", text, result.SessionResumed, started)
 			}
-			// A live pooled session needs no resume and receives the follow-up.
 			text = ""
 			again, err := pool.Run(ctx, prompt, func(update Update) { text += update.Text }, nil)
 			if err != nil || !again.SessionReused || again.SessionResumed || !strings.HasSuffix(text, "|follow up") {
@@ -258,7 +249,6 @@ func TestACPSessionResume(t *testing.T) {
 	}
 }
 
-// Stopping a chat ends its prompt even when the adapter does not read it.
 func TestCancelledPromptReturnsWhenTheAdapterIgnoresItsInput(t *testing.T) {
 	unread, stdin := io.Pipe()
 	stdout, adapter := io.Pipe()
@@ -328,9 +318,6 @@ func excluding(t *testing.T, skills ...string) agent.LaunchConfig {
 	return launch
 }
 
-// A Chat session gets the role's skill overrides through the adapter's
-// settings option, on a new session and on a resumed one; native defaults send
-// no _meta at all.
 func TestACPLaunchCarriesSkillOverrides(t *testing.T) {
 	dir := fakeAdapterDir(t, "CLAUDE", "")
 	text, err := runLaunch(t, newTestPool(t), dir, "CLAUDE", "", excluding(t, "comfy"))
@@ -347,8 +334,6 @@ func TestACPLaunchCarriesSkillOverrides(t *testing.T) {
 	}
 }
 
-// A live session keeps the skills it was created with, so a changed launch
-// configuration never reuses it.
 func TestACPLaunchChangeStartsANewSession(t *testing.T) {
 	dir := fakeAdapterDir(t, "CLAUDE", "")
 	pool := newTestPool(t)
@@ -363,8 +348,6 @@ func TestACPLaunchChangeStartsANewSession(t *testing.T) {
 	}
 }
 
-// No Codex ACP equivalent is verified: an exclusion is refused before any
-// adapter starts, never dropped.
 func TestACPLaunchRefusesUnenforceableOverrides(t *testing.T) {
 	dir := fakeAdapterDir(t, "CODEX", "codex")
 	pool := newTestPool(t)

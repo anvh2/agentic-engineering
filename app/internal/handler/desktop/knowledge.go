@@ -14,7 +14,6 @@ type GitRef struct {
 	Kind string `json:"kind"`
 }
 
-// KnowledgeSource is the Wails boundary for the knowledge service.
 type KnowledgeSource struct {
 	session *Session
 	source  *knowledge.Source
@@ -99,8 +98,6 @@ func (s *KnowledgeSource) ReadEntry(root, id string) (string, error) {
 	return text, nil
 }
 
-// knowledgeError translates a knowledge failure into the catalog error that
-// tells the Director what to correct. Other causes stay private.
 func knowledgeError(err error) error {
 	if errors.Is(err, knowledgeapi.ErrInvalidURL) {
 		return erp.KnowledgeInvalidURL

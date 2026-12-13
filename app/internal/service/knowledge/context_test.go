@@ -184,8 +184,6 @@ func TestBuildKnowledgeContextEnforcesBodyBudget(t *testing.T) {
 	}
 }
 
-// A full bootstrap budget defers the lowest-priority documents to the
-// on-demand index instead of failing or raising the limit.
 func TestBuildKnowledgeContextDefersDocumentsThatDoNotFit(t *testing.T) {
 	half := strings.Repeat("x", knowledgeBootstrapLimit/2+100)
 	root := writeKnowledgeFixture(t, []knowledgeapi.KnowledgeEntry{
@@ -229,7 +227,7 @@ func TestBuildKnowledgeContextDefersDocumentsThatDoNotFit(t *testing.T) {
 			}
 		}
 	}()
-	if len(got.Bootstrap) > knowledgeBootstrapLimit+512 { // headers are outside the body budget
+	if len(got.Bootstrap) > knowledgeBootstrapLimit+512 {
 		t.Fatalf("bootstrap is %d bytes", len(got.Bootstrap))
 	}
 	if !slices.Equal(got.Deferred, []string{"std.b"}) || !slices.Contains(got.Available, "std.b") || !strings.Contains(got.Index, "std.b") {
@@ -272,9 +270,6 @@ func TestBuildKnowledgeContextCancelled(t *testing.T) {
 	}
 }
 
-// Manifest-first loading injects only what binds every turn and lists the rest
-// from the manifest. The captured payload, not a counter, is what is asserted:
-// the bodies of the listed documents must be absent from it and reachable on disk.
 func TestBuildKnowledgeContextManifestFirstInjectsOnlyBindingContent(t *testing.T) {
 	root := writeKnowledgeFixture(t, []knowledgeapi.KnowledgeEntry{
 		{

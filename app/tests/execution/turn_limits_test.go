@@ -20,7 +20,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// failures are the native events of a command that fails the same way n times.
 func failures(n int) []agent.Event {
 	var events []agent.Event
 	for i := range n {
@@ -31,8 +30,6 @@ func failures(n int) []agent.Event {
 	return events
 }
 
-// A turn that passes a limit is stopped once, keeps its partial work, loses its
-// credential, and waits for the Director, who can continue it.
 func TestATurnThatPassesALimitWaitsForTheDirector(t *testing.T) {
 	for name, test := range map[string]struct {
 		limits workflow.TurnLimits
@@ -51,7 +48,6 @@ func TestATurnThatPassesALimitWaitsForTheDirector(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{Description: testCriteria, MCP: true, Limits: test.limits})
 			hang := f.Hang(map[string]string{"0/partial.txt": "partial\n"}, make(chan agent.TurnSpec, 1))
-			// The work is on disk before the harness reports what it ran.
 			hang.Observe = func(_ context.Context, spec agent.TurnSpec) ([]agent.Event, error) {
 				return test.events, execfixture.WriteFiles(spec, map[string]string{"0/partial.txt": "partial\n"})
 			}
@@ -91,7 +87,6 @@ func TestATurnThatPassesALimitWaitsForTheDirector(t *testing.T) {
 	}
 }
 
-// A Stop that arrives first stays the Director's Stop.
 func TestAStoppedTurnIsNotReportedAsALimit(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Limits: workflow.TurnLimits{Duration: time.Minute}})
 	started := make(chan agent.TurnSpec, 1)

@@ -23,8 +23,6 @@ func fingerprint(input any) (string, error) {
 	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }
 
-// allowedAttributeKeys lists identifier-valued metadata. Prompts, paths, tool
-// output and source code never belong here; sizes and counts are numerals.
 var allowedAttributeKeys = map[string]struct{}{
 	"model": {}, "provider": {}, "harness": {}, "phase": {}, "status": {}, "operation": {},
 	"error_code": {}, "component_key": {}, "version": {}, "load_policy": {},
@@ -34,34 +32,24 @@ var allowedAttributeKeys = map[string]struct{}{
 	"index_bytes": {}, "selected_documents": {}, "available_documents": {}, "injected_documents": {},
 	"native_requests": {}, "tool_calls": {}, "mcp_request_bytes": {}, "mcp_response_bytes": {},
 	"knowledge_reads": {}, "repeated_knowledge_reads": {}, "turn_id": {}, "native_session": {},
-	// Loss markers and provider-telemetry evidence: identifiers and counts only.
 	"dropped": {}, "failed": {}, "abandoned": {}, "evidence": {}, "signal": {}, "correlation": {},
 	"request_id": {}, "input_tokens": {}, "output_tokens": {}, "cache_read_tokens": {},
 	"cache_creation_tokens": {}, "reasoning_tokens": {}, "reason": {},
 	"injected_bootstrap_bytes": {}, "prompt_bytes": {}, "context_fingerprint": {},
-	// Failure location: identifiers only.
 	"failed_phase": {}, "requirement": {}, "repository": {},
-	// Why a run ended and which turn limit stopped a turn.
 	"cause": {}, "limit": {},
-	// Per-request and per-tool native evidence: provider IDs, counts, sizes,
-	// digests and derived states. Never prompts, tool input or tool output.
 	"message_id": {}, "ordinal": {}, "prompt_tokens": {}, "prompt_growth_tokens": {}, "cache_state": {},
 	"cache_state_evidence": {}, "tool": {}, "tool_use_id": {}, "request_ordinal": {}, "completed": {},
 	"is_error": {}, "result_bytes": {}, "result_sha256_8": {}, "large_result": {}, "latency_ms": {},
 	"request_granularity": {}, "requests_observed": {}, "max_prompt_tokens": {}, "cache_breaks": {},
 	"large_tool_results": {}, "first_request_cache_state": {}, "resume_cache_cold": {}, "native_id_dedup": {}, "reconciled": {},
 	"output_evidence": {},
-	// Configured, requested and effective model and reasoning effort.
 	"requested_model": {}, "effective_model": {}, "check": {}, "binary_version": {},
 	"configured_effort": {}, "requested_effort": {}, "effective_effort": {}, "model_check": {}, "effort_check": {},
-	// Native context compaction reports.
 	"trigger": {}, "pre_tokens": {}, "native_compactions": {},
-	// Review blocker classification: kinds and criterion IDs.
 	"classification": {}, "criteria": {}, "rounds_used": {}, "blocker_classes": {},
-	// Budget decisions: modes, coverage and integer micro-USD amounts.
 	"decision": {}, "enforcement": {}, "coverage": {}, "enforcement_guarantee": {}, "limit_micro_usd": {},
 	"spend_micro_usd": {}, "reported_records": {}, "unreported_records": {}, "turns_without_usage": {},
-	// Execution configuration snapshot.
 	"assignee_model": {}, "assignee_effort": {}, "reviewer_harness": {}, "reviewer_model": {}, "reviewer_effort": {},
 	"app_revision": {}, "app_dirty": {}, "app_vcs_known": {}, "native_profile": {},
 }
@@ -79,8 +67,6 @@ func safeAttributes(attributes map[string]string) (string, error) {
 				return "", errors.New("invalid telemetry metadata length")
 			}
 			for _, char := range value {
-				// ',' joins identifier lists such as criterion IDs; there is
-				// still no whitespace, so prose cannot be stored.
 				if !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:/,-", char) {
 					return "", errors.New("telemetry metadata requires an identifier")
 				}
@@ -101,7 +87,6 @@ func safeAttributes(attributes map[string]string) (string, error) {
 
 func validateText(value string) error { return observability.ValidateText(value) }
 
-// validEnumKey permits extensible enum values without accepting display labels.
 func validEnumKey(value string) bool {
 	if value == "" || len(value) > 80 || value[0] < 'A' || value[0] > 'Z' {
 		return false
@@ -268,8 +253,6 @@ func validateBatch(batch observability.Batch) error {
 }
 
 func insertImmutable(ctx context.Context, transaction *sql.Tx, uid string, payload any, insertSQL string, selectSQL string, args ...any) (int64, error) {
-	// Include resolved foreign keys in the fingerprint so a UID cannot be
-	// silently replayed into another trace or parent.
 	checksum, err := fingerprint(args)
 	if err != nil {
 		return 0, err
@@ -308,7 +291,6 @@ func insertImmutable(ctx context.Context, transaction *sql.Tx, uid string, paylo
 	return id, nil
 }
 
-// matchesLegacyUsage preserves exact replay of usage written before migration 003.
 func matchesLegacyUsage(checksum string, payload any, args []any) (bool, error) {
 	usage, ok := payload.(observability.SpanUsage)
 	if !ok || usage.ProviderRequestID != "" || len(args) != 13 {
@@ -318,7 +300,6 @@ func matchesLegacyUsage(checksum string, payload any, args []any) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-	// Preserve the original struct field order used by the legacy hash.
 	data = []byte(strings.Replace(string(data), `"ProviderRequestID":"",`, "", 1))
 	legacy, err := fingerprint(struct {
 		Payload    json.RawMessage

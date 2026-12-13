@@ -83,7 +83,6 @@ func TestCancellationRevokesTurn(t *testing.T) {
 	}
 }
 
-// scripted answers each turn with the next step and records the specs it got.
 type scripted struct {
 	steps []func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error)
 	specs []agent.TurnSpec
@@ -110,11 +109,6 @@ func confirmed(spec agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, e
 	return agent.TurnResult{NativeSessionID: native, FinalText: "done"}, nil
 }
 
-// A resumed turn that failed before the harness ran (here a spawn failure)
-// says nothing about the native session: the next turn resumes it instead of
-// starting over. A harness that ran and exited without confirming the session
-// (an expired or unknown session) retires it, and the next turn starts a new
-// native session with the bootstrap.
 func TestSessionSurvivesFailuresBeforeTheHarnessRanButNotRejectedResumes(t *testing.T) {
 	ctx := context.Background()
 	fixture := coretest.New(t)
@@ -127,12 +121,10 @@ func TestSessionSurvivesFailuresBeforeTheHarnessRanButNotRejectedResumes(t *test
 			confirmed,
 			func(_ agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, error) {
 				emit(agent.Event{Seq: 1, Type: "stderr", Raw: []byte(`{"type":"stderr"}`)})
-				return agent.TurnResult{ExitCode: 1}, nil // the harness refused the resume
+				return agent.TurnResult{ExitCode: 1}, nil
 			},
 			confirmed,
 			func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error) {
-				// Started, then lost before writing anything: zero events does not
-				// prove the turn never reached the native session.
 				return agent.TurnResult{}, errors.New("run claude: stream closed")
 			},
 			confirmed,
@@ -169,8 +161,6 @@ func TestSessionSurvivesFailuresBeforeTheHarnessRanButNotRejectedResumes(t *test
 	}
 }
 
-// ResumesSession answers by BeginTurn's own rule, so a caller sends a delta
-// that relies on the session's memory only when the session will be resumed.
 func TestResumesSessionFollowsTheTurnRule(t *testing.T) {
 	ctx := context.Background()
 	fixture := coretest.New(t)

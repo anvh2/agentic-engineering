@@ -17,8 +17,6 @@ func (s *Store) GetParticipantDetail(ctx context.Context, participantID string) 
 	return participantDetail(row)
 }
 
-// ListParticipantDetails is a trusted desktop read, not a discoverable MCP
-// tool. Workdirs are never accepted from bearer-token-authenticated agents.
 func (s *Store) ListParticipantDetails(ctx context.Context, objectiveID string) ([]runtimeapi.ParticipantDetail, error) {
 	rows, err := s.participantRows(ctx, objectiveID)
 	if err != nil {
@@ -35,7 +33,6 @@ func (s *Store) ListParticipantDetails(ctx context.Context, objectiveID string) 
 	return records, nil
 }
 
-// participantRows returns a generation's participants by username.
 func (s *Store) participantRows(ctx context.Context, objectiveID string) ([]runtimemodel.Participant, error) {
 	var rows []runtimemodel.Participant
 	err := runtimemodel.NewParticipantQuerySet(ctx, s.orm).GenerationEq(objectiveID).OrderAscByUsername().All(&rows)

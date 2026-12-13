@@ -1,5 +1,3 @@
-// Chat usage is shown apart from issue executions, and an unknown cost is never
-// a figure (#199). Run from app/frontend: node tests/chat-usage.test.mjs
 import assert from "node:assert/strict";
 import {mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -20,7 +18,6 @@ try{
  assert.equal(chatCostLabel(codex),"Not reported","a harness that reports no cost shows none, not $0");
  assert.match(chatCostLabel({...claude,costReplies:1}),/1 of 3 replies reported a cost/);
 
- // Before anything loads, or with no chat usage, nothing is drawn.
  assert.equal(hasChatUsage(),false);
  assert.equal(renderChatUsage(),"");
 

@@ -18,7 +18,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// reviewDoing is a review turn that also does something to its worktree.
 func reviewDoing(f *execfixture.Fixture, work func(agent.TurnSpec) error) agentmock.Response {
 	review := f.Review(collmodel.VerdictApproved, "read the diff", nil)
 	record := review.Do
@@ -62,8 +61,6 @@ func TestParticipantsShareOneWorktreePerRepository(t *testing.T) {
 	}
 }
 
-// Whatever a reviewer changes, its verdict does not count, the files stay as
-// they are, and the Developer decides about them before a new review.
 func TestChangeDuringReviewDiscardsTheVerdict(t *testing.T) {
 	for _, tc := range []struct {
 		name, file string
@@ -137,8 +134,6 @@ func TestCommitDuringReviewIsRefused(t *testing.T) {
 	}
 }
 
-// A review that is stopped after it changed something is not resumed on the
-// changed content as if the assignee had handed that off.
 func TestStoppedReviewThatChangedFilesReturnsToTheDeveloper(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{})
 	started := make(chan agent.TurnSpec, 1)

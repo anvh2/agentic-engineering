@@ -20,8 +20,6 @@ import (
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
-// Get returns the issue's full view. An issue never executed in this app
-// session has an empty view with no phase.
 func (s *Service) Get(ctx context.Context, issueID string) (workflowapi.Execution, error) {
 	if view, aside := s.quarantined[issueID]; aside {
 		return view, nil
@@ -41,7 +39,6 @@ func (s *Service) Get(ctx context.Context, issueID string) (workflowapi.Executio
 	return s.hydrate(ctx, view, history, true)
 }
 
-// IssueState reports the live lifecycle state the Tracer reads traces against.
 func (s *Service) IssueState(issueID string) observabilityapi.IssueState {
 	if view, aside := s.quarantined[issueID]; aside {
 		return issueState(view)
@@ -71,8 +68,6 @@ func issueState(view workflowapi.Execution) observabilityapi.IssueState {
 	}
 }
 
-// List returns every execution with runs and usage but without patches,
-// commands, activity or messages.
 func (s *Service) List(ctx context.Context) ([]workflowapi.Execution, error) {
 	s.mu.Lock()
 	views := make([]workflowapi.Execution, 0, len(s.executions))
@@ -93,7 +88,7 @@ func (s *Service) List(ctx context.Context) ([]workflowapi.Execution, error) {
 	sort.Slice(views, func(i, j int) bool { return views[i].IssueKey < views[j].IssueKey })
 	for i := range views {
 		if views[i].Phase == workflowapi.PhaseQuarantined {
-			continue // there is nothing readable to add
+			continue
 		}
 		full, err := s.hydrate(ctx, views[i], histories[views[i].IssueID], false)
 		if err != nil {
@@ -105,12 +100,6 @@ func (s *Service) List(ctx context.Context) ([]workflowapi.Execution, error) {
 	return views, nil
 }
 
-// ObjectiveChanged notifies the view of the issue that owns an objective. It is
-// the collaboration runtime's message observer, which runs after a message
-// commits and may run on a goroutine that holds s.mu (a Director comment
-// inserts its message under s.mu). It therefore never takes s.mu and never
-// blocks: the view is refreshed by refreshObjectives. Durable state is
-// unaffected; only the "changed" signal to the desktop is deferred.
 func (s *Service) ObjectiveChanged(objectiveID string) {
 	s.changedMu.Lock()
 	s.changedObjectives[objectiveID] = struct{}{}
@@ -121,9 +110,6 @@ func (s *Service) ObjectiveChanged(objectiveID string) {
 	}
 }
 
-// refreshObjectives stamps and announces the views whose objectives received
-// messages. Signals are coalesced: every objective recorded before a wake is
-// refreshed by it. It runs until the service closes.
 func (s *Service) refreshObjectives() {
 	defer s.finishWorker()
 	for {
@@ -146,11 +132,6 @@ func (s *Service) refreshObjectives() {
 	}
 }
 
-// hydrate adds the durable collaboration records to a view. Runs and usage of
-// objectives abandoned by fresh starts are included. The Working view retains
-// only current objective messages, tasks and reviews; the conversation across
-// objectives is read on demand with Conversation, never embedded here. A
-// listing skips messages: it does not show them.
 func (s *Service) hydrate(ctx context.Context, view workflowapi.Execution, history []string, withMessages bool) (workflowapi.Execution, error) {
 	var earlier []runtimeapi.TurnSummary
 	for _, objectiveID := range history {
@@ -195,7 +176,6 @@ func (s *Service) hydrate(ctx context.Context, view workflowapi.Execution, histo
 	return view, nil
 }
 
-// applyTurns completes the view's runs from their durable turn records.
 func applyTurns(view *workflowapi.Execution, turns []runtimeapi.TurnSummary) {
 	byTurn := make(map[string]runtimeapi.TurnSummary, len(turns))
 	usage := make(map[string][]workflowapi.Usage, len(turns))
@@ -273,7 +253,6 @@ func usageView(u observabilityapi.TurnUsageSummary) workflowapi.Usage {
 	return out
 }
 
-// cloneLocked returns a copy that shares no memory with the execution.
 func (s *Service) cloneLocked(e *execution) workflowapi.Execution {
 	view := e.view
 	view.Active = e.running

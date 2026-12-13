@@ -229,8 +229,6 @@ func TestMigrationFromReleasedSchema(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM issue_comments").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("legacy comments not imported: count=%d err=%v", count, err)
 	}
-	// The legacy run's agent, named only by its snapshot, stays attributed
-	// after migration 042 drops the snapshots; the original profile stays.
 	var agentID string
 	if err := db.QueryRowContext(ctx, "SELECT agent_id FROM participants WHERE id = 'legacy-participant'").Scan(&agentID); err != nil || agentID != "00000000-0000-4000-8000-000000000011" {
 		t.Fatalf("legacy run attribution: %q, %v", agentID, err)

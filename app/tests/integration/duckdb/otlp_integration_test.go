@@ -26,7 +26,6 @@ import (
 	logsdata "go.opentelemetry.io/proto/otlp/logs/v1"
 )
 
-// flakyStore fails the first N persistence attempts, as a full disk would.
 type flakyStore struct {
 	*duckdb.Store
 	failures atomic.Int64
@@ -87,7 +86,6 @@ func TestProviderTelemetryPersistsThroughTheStoreAndLossReadsAsPartial(t *testin
 			}},
 		}
 	}
-	// First export hits a failing disk: the fragment is lost, not pending.
 	flaky.failures.Store(1)
 	if err := ingestor.IngestLogs(record("api_request", "req-1", time.Now())); err != nil {
 		t.Fatal(err)
@@ -96,7 +94,6 @@ func TestProviderTelemetryPersistsThroughTheStoreAndLossReadsAsPartial(t *testin
 	if err := recorder.Flush(t.Context()); !errors.As(err, &incomplete) || incomplete.Failed != 1 {
 		t.Fatalf("flush must not claim persistence for a failed write: %v", err)
 	}
-	// The disk recovers; the next export persists and carries the loss marker.
 	if err := ingestor.IngestLogs(record("api_request", "req-2", time.Now().Add(time.Millisecond))); err != nil {
 		t.Fatal(err)
 	}
@@ -219,9 +216,6 @@ func TestProviderReplayBeyondRecentUIDWindowUsesDurableDedup(t *testing.T) {
 	}
 }
 
-// Provider telemetry redelivered after the application restarted (new store
-// connection, recorder and ingestor) must still be stored once: the durable
-// boundary is the store's UID uniqueness, not any in-memory window.
 func TestProviderReplayAfterRestartIsStoredOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "restart.duckdb")
 	info := tracing.AttemptInfo{
@@ -232,8 +226,6 @@ func TestProviderReplayAfterRestartIsStoredOnce(t *testing.T) {
 		Name:         "Replay",
 	}
 	base := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
-	// The harness keeps the traceparent it was launched with, so a redelivery
-	// carries the first process's trace and span IDs.
 	var traceID, spanID []byte
 	deliver := func(redelivered uint64, indexes ...int) {
 		store, closeStore := reopen(t, path)
@@ -289,7 +281,7 @@ func TestProviderReplayAfterRestartIsStoredOnce(t *testing.T) {
 		first[i] = i
 	}
 	deliver(0, first...)
-	deliver(3, 0, 299, 599) // redelivered by the harness after a restart
+	deliver(3, 0, 299, 599)
 
 	store, closeStore := reopen(t, path)
 	defer closeStore()

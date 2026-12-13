@@ -15,39 +15,27 @@ import (
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
-// How a repeated rejection of unchanged content is escalated.
 const (
-	// EscalationDisputed: the assignee disputed the findings and the reviewer
-	// kept them after weighing the dispute.
 	EscalationDisputed = "DISPUTED"
-	// EscalationStalled: the assignee neither changed the content nor disputed
-	// the findings on the same content.
-	EscalationStalled = "STALLED"
+	EscalationStalled  = "STALLED"
 )
 
-// Bounds of the agent text the runtime quotes back to the Director.
 const (
 	maxQuotedFindings = 1200
 	maxQuotedLine     = 400
 	maxQuotedLines    = 5
 	maxSummaryFiles   = 10
 	maxSummaryText    = 6000
-	// disputeMarker starts a line of the assignee's handoff that contests a
-	// finding. The revise prompt asks for it; it is the only signal of a dispute
-	// the runtime reads.
-	disputeMarker = "DISPUTE:"
+	disputeMarker     = "DISPUTE:"
 )
 
-// summaryInputs is what the execution summary reads from the store: the review
-// and message text are not kept in memory.
 type summaryInputs struct {
 	usage    string
-	findings string   // the latest review requesting changes, bounded
-	handoff  string   // the assignee's answer to an escalated rejection, bounded
-	dispute  []string // its DISPUTE lines
+	findings string
+	handoff  string
+	dispute  []string
 }
 
-// repeatedRejection escalates a second rejection of unchanged content.
 func repeatedRejection(disputed bool) string {
 	if disputed {
 		return EscalationDisputed
@@ -55,7 +43,6 @@ func repeatedRejection(disputed bool) string {
 	return EscalationStalled
 }
 
-// disputeLines returns the lines of a handoff that contest a finding.
 func disputeLines(body string) []string {
 	var lines []string
 	for line := range strings.Lines(body) {
@@ -67,8 +54,6 @@ func disputeLines(body string) []string {
 	return lines
 }
 
-// assigneeEvidence counts the passing test commands the assignee's turns ran
-// after the given number of runs.
 func assigneeEvidence(view workflowapi.Execution, since int) int {
 	turns := map[string]bool{}
 	for _, run := range view.Runs[min(since, len(view.Runs)):] {
@@ -85,7 +70,6 @@ func assigneeEvidence(view workflowapi.Execution, since int) int {
 	return n
 }
 
-// quote bounds agent text quoted in a runtime record.
 func quote(text string, limit int) string {
 	text = strings.TrimSpace(text)
 	if len(text) <= limit {
@@ -94,7 +78,6 @@ func quote(text string, limit int) string {
 	return strings.ToValidUTF8(text[:limit], "") + "…"
 }
 
-// escalationText is the Execution Log entry of an escalated rejection.
 func escalationText(r rejection) string {
 	if r.Escalated == EscalationDisputed {
 		return "Escalated to the Director: the assignee disputed the findings and the reviewer rejected the unchanged change again. No further round was started"
@@ -102,10 +85,6 @@ func escalationText(r rejection) string {
 	return "Escalated to the Director: the reviewer rejected the unchanged change again. No further round was started"
 }
 
-// summarizeLocked records the execution summary for the current outcome once.
-// The key ignores the number of runs, so answering the Director without
-// changing the approved result does not repeat it; a retry is a new attempt
-// and a new outcome. The key is persisted, so recovery does not repeat it.
 func (s *Service) summarizeLocked(e *execution, in summaryInputs) {
 	key := fmt.Sprintf("%d|%s|%s|%s", e.view.Attempt, e.view.Phase, e.view.Error, e.view.ApprovedReview)
 	if e.summarized == key {
@@ -115,10 +94,6 @@ func (s *Service) summarizeLocked(e *execution, in summaryInputs) {
 	s.recordLocked(e, "summary", "Runtime", executionSummary(e.view, e.rejection, s.maxRounds, in))
 }
 
-// readSummaryInputs reads what the summary needs from the store, outside the
-// Service lock, the way a view is hydrated: provider usage of the execution's
-// runs, the latest blocking review and, for an escalation, the assignee's
-// answer. A read that fails leaves its part marked unavailable.
 func (s *Service) readSummaryInputs(ctx context.Context, e *execution) summaryInputs {
 	s.mu.Lock()
 	view := workflowapi.Execution{Attempt: e.view.Attempt, Runs: slices.Clone(e.view.Runs)}
@@ -151,7 +126,6 @@ func (s *Service) readSummaryInputs(ctx context.Context, e *execution) summaryIn
 	return in
 }
 
-// recordedUsage totals the provider usage the turn store holds for the runs.
 func (s *Service) recordedUsage(ctx context.Context, view workflowapi.Execution, objectives []string) string {
 	known := make(map[string]bool, len(view.Runs))
 	for _, run := range view.Runs {
@@ -173,9 +147,6 @@ func (s *Service) recordedUsage(ctx context.Context, view workflowapi.Execution,
 	return usageSummary(currentRuns(view))
 }
 
-// executionSummary explains an outcome from persisted execution data only: no
-// model writes it. The Activity view shows it on one line, so its parts are
-// sentences.
 func executionSummary(view workflowapi.Execution, last *rejection, maxRounds int, in summaryInputs) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Execution summary, attempt %d. ", view.Attempt)
@@ -200,8 +171,6 @@ func executionSummary(view workflowapi.Execution, last *rejection, maxRounds int
 	return quote(b.String(), maxSummaryText)
 }
 
-// stoppedOutcome describes a STOPPED run by its recorded cause. Only an
-// owner stop is attributed to the Director.
 func stoppedOutcome(cause workflowapi.Cause) string {
 	switch cause {
 	case workflowapi.CauseOwnerStop:
@@ -298,8 +267,6 @@ func nextAction(view workflowapi.Execution) string {
 	return cmp.Or(view.Error, "read the Execution Log, then retry or start fresh")
 }
 
-// usageSummary totals the provider-reported usage of the runs. Runs without a
-// report are not estimated: the totals are then a lower bound and say so.
 func usageSummary(runs []workflowapi.Run) string {
 	a := aggregate(runs)
 	if a.Reported == 0 && a.Partial == 0 {
@@ -323,7 +290,6 @@ func value(n *int64) int64 {
 	return *n
 }
 
-// sentence quotes agent text on one line and ends it as a sentence.
 func sentence(text string) string {
 	text = strings.Join(strings.Fields(quote(text, maxQuotedFindings)), " ")
 	if text == "" || strings.HasSuffix(text, ".") || strings.HasSuffix(text, "…") {

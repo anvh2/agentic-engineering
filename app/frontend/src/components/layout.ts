@@ -10,7 +10,6 @@ import { renderPage } from "../pages";
 import { renderDialog } from "./dialog";
 import { workspace } from "../pages/knowledge-workspace";
 import { knowledgeDisplayName } from "../services/knowledge-source";
-// Product domains, not runtime components. Keep page IDs stable for existing handlers.
 const groups = [
  {name:"Home", pages:["Overview","Projects"]},
  {name:"Work", pages:["Objectives"]},

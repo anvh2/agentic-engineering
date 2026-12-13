@@ -6,8 +6,6 @@ import (
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 )
 
-// attributeLegacyRuns uses the durable turn-to-attempt relation. A missing
-// relation stays unknown rather than assigning an invented historical label.
 func attributeLegacyRuns(view *workflowapi.Execution, attempts map[string]int) {
 	for i := range view.Runs {
 		if view.Runs[i].Attempt == 0 {
@@ -16,18 +14,14 @@ func attributeLegacyRuns(view *workflowapi.Execution, attempts map[string]int) {
 	}
 }
 
-// belongsToAttempt reports whether a run counts toward the view's current
-// attempt. An un-attributed run cannot be called current.
 func belongsToAttempt(run workflowapi.Run, attempt int) bool {
 	return run.Attempt == attempt
 }
 
-// currentRuns returns the runs of the view's current attempt.
 func currentRuns(view workflowapi.Execution) []workflowapi.Run {
 	return slices.DeleteFunc(slices.Clone(view.Runs), func(r workflowapi.Run) bool { return !belongsToAttempt(r, view.Attempt) })
 }
 
-// applyScope marks each run as current or historical and totals both scopes.
 func applyScope(view *workflowapi.Execution) {
 	var current, historical []workflowapi.Run
 	for i := range view.Runs {

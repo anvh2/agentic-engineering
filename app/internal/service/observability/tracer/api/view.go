@@ -1,50 +1,36 @@
 package tracer
 
-// Reasons an attempt view is empty.
 const (
 	ReasonUnavailable = "STORAGE_UNAVAILABLE"
 	ReasonNoTelemetry = "NO_TELEMETRY"
 	ReasonNoAttempt   = "NO_SUCH_ATTEMPT"
 )
 
-// SchemaVersion changes whenever the view contract does.
 const SchemaVersion = 2
 
-// Persistence is what the recorder knows about one trace's writes. Pending
-// fragments were accepted but are not yet committed.
 type Persistence struct{ Dropped, Failed, Abandoned, Pending uint64 }
 
-// Observability describes the telemetry pipeline itself, not one trace. It is
-// how a degraded or absent pipeline becomes visible instead of silent.
 type Observability struct {
-	// State is ACTIVE, DEGRADED or UNAVAILABLE. DEGRADED means executions run
-	// normally but some telemetry is not being collected; Reasons says which.
-	State   string   `json:"state"`
-	Reasons []string `json:"reasons"`
-	// Providers says per harness whether provider telemetry is ENABLED or NOT_CONFIGURED.
-	Providers map[string]string `json:"providers"`
-	// Provider telemetry (OTLP) counters since this process started.
-	Admitted     uint64 `json:"admitted"`
-	Rejected     uint64 `json:"rejected"`
-	Duplicates   uint64 `json:"duplicates"`
-	Uncorrelated uint64 `json:"uncorrelated"`
-	// Recorder counters since this process started.
-	Persisted uint64 `json:"persisted"`
-	Pending   uint64 `json:"pending"`
-	Failed    uint64 `json:"failed"`
-	Dropped   uint64 `json:"dropped"`
-	Abandoned uint64 `json:"abandoned"`
+	State        string            `json:"state"`
+	Reasons      []string          `json:"reasons"`
+	Providers    map[string]string `json:"providers"`
+	Admitted     uint64            `json:"admitted"`
+	Rejected     uint64            `json:"rejected"`
+	Duplicates   uint64            `json:"duplicates"`
+	Uncorrelated uint64            `json:"uncorrelated"`
+	Persisted    uint64            `json:"persisted"`
+	Pending      uint64            `json:"pending"`
+	Failed       uint64            `json:"failed"`
+	Dropped      uint64            `json:"dropped"`
+	Abandoned    uint64            `json:"abandoned"`
 }
 
-// Telemetry completeness values.
 const (
 	CompletenessComplete    = "COMPLETE"
 	CompletenessPartial     = "PARTIAL"
 	CompletenessUnavailable = "UNAVAILABLE"
 )
 
-// Completeness says whether the stored trace can be read as the whole story.
-// A partial trace always carries the reasons; it is never shown as complete.
 type Completeness struct {
 	Status  string   `json:"status"`
 	Reasons []string `json:"reasons"`
@@ -57,8 +43,7 @@ type View struct {
 	Issue         IssueInfo        `json:"issue"`
 	Attempts      []AttemptSummary `json:"attempts"`
 	Attempt       *Attempt         `json:"attempt"`
-	// Pipeline is nil when the process has no telemetry pipeline to describe.
-	Pipeline *Observability `json:"pipeline"`
+	Pipeline      *Observability   `json:"pipeline"`
 }
 
 type IssueInfo struct {
@@ -92,19 +77,15 @@ type Totals struct {
 	CacheCreationTokens *int64 `json:"cacheCreationTokens"`
 	OutputTokens        *int64 `json:"outputTokens"`
 	ReasoningTokens     *int64 `json:"reasoningTokens"`
-	// CostMicroUSD is the sum of priced records only; see CostCoverage.
-	CostMicroUSD *int64 `json:"costMicroUsd"`
-	CostCoverage string `json:"costCoverage"` // COMPLETE, PARTIAL or UNAVAILABLE
-	Simulated    bool   `json:"simulated"`    // AgentMock usage, never provider billing
+	CostMicroUSD        *int64 `json:"costMicroUsd"`
+	CostCoverage        string `json:"costCoverage"`
+	Simulated           bool   `json:"simulated"`
 }
 
-// TokenCoverage says how many agent turns of an attempt have provider usage.
-// Totals over a PARTIAL set are a lower bound, never the attempt's usage
-// (AEP-08 Attempt 2 showed 8,153,346 tokens from the Codex turns alone).
 type TokenCoverage struct {
 	Covered int    `json:"covered"`
 	Turns   int    `json:"turns"`
-	Status  string `json:"status"` // COMPLETE, PARTIAL or UNAVAILABLE
+	Status  string `json:"status"`
 }
 
 type Attempt struct {
@@ -157,7 +138,7 @@ type Usage struct {
 	OutputTokens        *int64 `json:"outputTokens"`
 	ReasoningTokens     *int64 `json:"reasoningTokens"`
 	CostMicroUSD        *int64 `json:"costMicroUsd"`
-	CostKind            string `json:"costKind"` // REPORTED, ESTIMATED or UNAVAILABLE
+	CostKind            string `json:"costKind"`
 	Simulated           bool   `json:"simulated"`
 }
 
@@ -166,7 +147,7 @@ type ContextItem struct {
 	SpanID          string `json:"spanId"`
 	Key             string `json:"key"`
 	Kind            string `json:"kind"`
-	Action          string `json:"action"` // AVAILABLE, SELECTED, INJECTED or RETRIEVED
+	Action          string `json:"action"`
 	LoadPolicy      string `json:"loadPolicy"`
 	Bytes           *int64 `json:"bytes"`
 	EstimatedTokens *int64 `json:"estimatedTokens"`
@@ -217,8 +198,6 @@ type Configuration struct {
 	Metadata    map[string]string `json:"metadata"`
 }
 
-// Budget is the historical snapshot. SQLite settings remain the only budget
-// authority, and the budget only warns.
 type Budget struct {
 	Currency      string `json:"currency"`
 	LimitMicroUSD *int64 `json:"limitMicroUsd"`

@@ -13,7 +13,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
 
-// guarded drives a turnGuard with a harness's native events.
 type guarded struct {
 	guard    *turnGuard
 	ctx      context.Context
@@ -55,7 +54,6 @@ func (g *guarded) run(command, output string, failed bool) {
 	g.result(g.use("Bash", map[string]any{"command": command}), output, failed)
 }
 
-// wantStop ends the guard and checks which limit, if any, stopped the turn.
 func (g *guarded) wantStop(t *testing.T, want error) {
 	t.Helper()
 	cancelled := g.ctx.Err() != nil
@@ -111,7 +109,6 @@ func TestTurnGuardTime(t *testing.T) {
 			},
 			want: erp.TurnSilent,
 		},
-		// Codex can run a command its stream does not show.
 		"a harness whose silence proves nothing": {
 			kind: agent.Codex,
 			work: func(*guarded) { time.Sleep(3 * limits.Silence) },
@@ -136,8 +133,6 @@ func TestTurnGuardTime(t *testing.T) {
 				time.Sleep(2 * limits.Duration)
 			},
 		},
-		// Benchmark V1, T03-C1 (#185): 43 minutes of work, a result, 20 minutes
-		// of waiting for a background test run, and then 40 seconds of work.
 		"a turn that waits for a background command and works on": {
 			kind: agent.Claude,
 			work: func(g *guarded) {
@@ -219,7 +214,6 @@ func TestTurnGuardRepetition(t *testing.T) {
 				g.run("golangci-lint run ./...", missing, true)
 			},
 		},
-		// Recorded in a successful run: each failure followed another edit.
 		"edits in between": {
 			work: func(g *guarded) {
 				for range 6 {

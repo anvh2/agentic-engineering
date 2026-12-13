@@ -47,9 +47,6 @@ func TestSelectKnowledgeAppliesLoadRoleAndLanguage(t *testing.T) {
 	}
 }
 
-// This is the authoritative engineering-knowledge/main manifest at a804093.
-// A normal implementation issue must not hide assigned testing or delivery
-// standards merely because its prose omits their capability names.
 func TestAssignedStandardsRemainDiscoverableWithAuthoritativeManifest(t *testing.T) {
 	raw, err := os.ReadFile("testdata/engineering-knowledge-manifest.json")
 	if err != nil {

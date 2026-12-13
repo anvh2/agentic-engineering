@@ -1,5 +1,3 @@
-// File-first source adapter. GitHub is cloned through the user's native Git credentials.
-// No MCP, network requests from the frontend, or model calls are required.
 export interface KnowledgeEntry {
  group?:string; capabilities?:string[];
  id:string; title?:string; description?:string; path:string; kind:string; load?:string; status?:string; roles?:string[]; languages?:string[]; sha256?:string; bytes:number; tokens:number;
@@ -60,10 +58,6 @@ export function knowledgeApplicable(e:KnowledgeEntry,role:string,languages:strin
  const langs=e.languages?.map(v=>v.toLowerCase())??[];
  return (!roles.length||roles.includes(role.toLowerCase())) && (!langs.length||languages.some(l=>langs.includes(l.toLowerCase())));
 }
-// Manifest metadata is authoritative. Bootstrap applies by role and language;
-// on-demand material is included only when explicitly assigned to the agent.
-// A custom role's instructions come from SQLite, so its turns leave out the
-// pack's role documents (ownInstructions).
 export function knowledgeForAgent(pack:KnowledgePack|undefined,role:string,assigned:string[],languages:string[]=[],assignedGroups:string[]=[],ownInstructions=false):KnowledgeEntry[]{
  if(!pack)return [];
  const selected=new Set(assigned);

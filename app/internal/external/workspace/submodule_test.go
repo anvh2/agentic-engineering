@@ -9,12 +9,11 @@ import (
 	"testing"
 )
 
-// submoduleFixture is a worktree of a repository with one submodule, lib.
 type submoduleFixture struct {
 	*testing.T
 	root     string
 	checkout Checkout
-	commit   string // the commit recorded for lib
+	commit   string
 }
 
 func newSubmoduleFixture(t *testing.T) *submoduleFixture {
@@ -47,20 +46,16 @@ func (f *submoduleFixture) sh(dir, script string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// populate initializes the submodule at its recorded commit.
 func (f *submoduleFixture) populate() {
 	f.Helper()
 	f.sh(f.checkout.Dir, "rm -rf lib; cp -R '"+f.root+"/seed' lib")
 }
 
-// entry returns what a tree records at path.
 func (f *submoduleFixture) entry(tree, path string) string {
 	f.Helper()
 	return f.sh(f.checkout.Dir, "git ls-tree "+tree+" -- "+path)
 }
 
-// A submodule's metadata is written by the participant, so what it configures
-// must never run in the application.
 func TestSubmoduleConfigurationIsNeverRun(t *testing.T) {
 	for _, content := range []struct{ name, change string }{
 		{"changed", "echo two > file"},
@@ -172,13 +167,9 @@ func TestSubmodulesAreCapturedExactly(t *testing.T) {
 	})
 }
 
-// A submodule can contain submodules, whose files Git also compares only by
-// running a command inside them.
 func TestNestedSubmodulesAreVerified(t *testing.T) {
 	nested := func(t *testing.T) *submoduleFixture {
 		f := newSubmoduleFixture(t)
-		// lib records the seed repository again at inner, and is recorded itself
-		// at that commit. Both are initialized.
 		f.populate()
 		f.commit = f.sh(f.checkout.Dir+"/lib", `git update-index --add --cacheinfo 160000,`+f.commit+`,inner
 git commit -qm inner; cp -R '`+f.root+`/seed' inner; git rev-parse HEAD`)
@@ -213,7 +204,6 @@ git config core.fsmonitor "touch '`+marker+`'"`)
 	}
 }
 
-// A submodule whose commit cannot be read must not be recorded as unchanged.
 func TestUnreadableSubmoduleIsNotCaptured(t *testing.T) {
 	f := newSubmoduleFixture(t)
 	f.populate()

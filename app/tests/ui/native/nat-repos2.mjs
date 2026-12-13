@@ -3,7 +3,6 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   await click("Home"); await click("Projects"); await sleep(800);
   await click("AEAgentic Engineering — M1*"); await sleep(1200);
   await click("Repositories"); await sleep(800);
-  // The macOS folder picker cannot be driven; return the path it would return.
   console.log("override", await evaluate(`(()=>{const c=window.go?.cmd?.HarnessConsole;if(!c)return false;c.BrowseRepository=async()=>${JSON.stringify(process.env.HOME + "/ae-m1-acceptance")};return true})()`));
   await click("+ Add folder"); await sleep(3000);
   console.log((await text()).replace(/\s+/g, " ").slice(0, 700));

@@ -1,6 +1,3 @@
-// Renders the Execution tab from a run view. It holds what the removed
-// Execution Report showed: usage with its coverage, the budget comparison and
-// the persisted summary. Run from app/frontend.
 import assert from "node:assert/strict";
 import {mkdtemp,rm,writeFile} from "node:fs/promises";
 import {join,dirname} from "node:path";
@@ -35,15 +32,12 @@ export const log=run=>renderToStaticMarkup(<AgentLog run={run} duty="assignee">D
  assert.match(shown,/View trace/);
  assert.doesNotMatch(shown,/View report/);
 
- // Unreported usage is unknown, not zero, and is no budget comparison.
  const unknown=text(status({...run,runs:[turn("t3",true,[])]},1000));
  assert.match(unknown,/Non-cache-read tokens: Unavailable · Peak request context: Unavailable · Cache hit rate: Unavailable · Est\. cost: Unavailable/);
- // A run's detail keeps every component and the cumulative processed figure.
  assert.match(text(log(run)),/600 uncached · 100 cache read · 500 cache creation · 340 out[\s\S]*1,540 cumulative processed/);
  assert.match(unknown,/Budget: \$10\.0000 limit; no run reported a cost/);
  assert.doesNotMatch(text(status(undefined,1000)),/This attempt|Budget:|Execution summary/);
 
- // Earlier attempts and their errors stay listed.
  assert.match(text(log(run)),/attempt 1[\s\S]*earlier failure/);
 }finally{await rm(dir,{recursive:true,force:true})}
 console.log("execution status: ok");

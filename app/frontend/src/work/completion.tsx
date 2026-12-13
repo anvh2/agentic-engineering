@@ -1,4 +1,3 @@
-// The Director's confirmation for moving an issue to Done by override.
 import {useState} from "react";
 import {AlertTriangle,X} from "lucide-react";
 import {cancelCompletion,completeManually,type Execution} from "../services/issue-runtime";

@@ -65,7 +65,6 @@ func TestCriteriaMigrationMergeAndSecondStart(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			// Both old import APIs merge the same payload, including exact whitespace.
 			var imported workapi.Issue
 			if err := json.Unmarshal(raw, &imported); err != nil || imported.Description != c.want {
 				t.Fatalf("legacy decode: %+v %v", imported, err)
@@ -127,8 +126,6 @@ func (f *deliveryFixture) completeManually(reason string) error {
 	return f.db.CompleteIssueManually(f.ctx, issueUID, f.issue().Revision, reason)
 }
 
-// withoutTimes drops the timestamps so a history compares by content; each
-// entry must still have one.
 func withoutTimes(t *testing.T, history []workapi.StatusChange) []workapi.StatusChange {
 	t.Helper()
 	out := make([]workapi.StatusChange, len(history))
@@ -142,9 +139,6 @@ func withoutTimes(t *testing.T, history []workapi.StatusChange) []workapi.Status
 	return out
 }
 
-// The AEP-28 case: an accepted execution whose delivery did not complete. The
-// Director's override moves the issue to Done and leaves the execution and the
-// delivery as recorded; a delivery that completes later does not move it again.
 func TestManualDoneOverridesAnIncompleteDeliveryAndKeepsItsRecords(t *testing.T) {
 	f := newDeliveryFixture(t)
 	group := f.accept(f.plan(delivery.LocalCommits, 1))
@@ -192,8 +186,6 @@ func TestManualDoneOverridesAnIncompleteDeliveryAndKeepsItsRecords(t *testing.T)
 		t.Fatalf("completions = %+v", issue.Completions)
 	}
 
-	// The delivery is retried and completes: its record says so, the issue
-	// stays Done and gains no second entry.
 	for _, step := range [][3]any{
 		{first.UID, delivery.Failed, delivery.Pending}, {first.UID, delivery.Pending, delivery.Completed},
 		{second.UID, delivery.Pending, delivery.Completed},
@@ -210,9 +202,6 @@ func TestManualDoneOverridesAnIncompleteDeliveryAndKeepsItsRecords(t *testing.T)
 	}
 }
 
-// A result in review can be moved to Done without accepting it. The execution
-// keeps its phase; its later checkpoints, as when an acceptance is retried, no
-// longer move a Done issue.
 func TestManualDoneOfAResultInReviewKeepsTheExecutionPhase(t *testing.T) {
 	f := newDeliveryFixture(t)
 	const reason = "Verified by hand"
@@ -233,7 +222,6 @@ func TestManualDoneOfAResultInReviewKeepsTheExecutionPhase(t *testing.T) {
 	if len(history) != 3 || last.From != workmodel.InReview || last.To != workmodel.Done || !last.Override || last.Reason != reason || last.Actor != workapi.ActorDirector {
 		t.Fatalf("history = %+v", history)
 	}
-	// Reopening is the Director's and is recorded as such.
 	reopened := f.issue()
 	reopened.Status = workmodel.Todo
 	if err := f.db.SaveWorkingIssue(f.ctx, reopened); err != nil {
@@ -266,7 +254,6 @@ func TestManualDoneIsRefusedWhileATurnRunsOrWhenAlreadyDone(t *testing.T) {
 	}
 }
 
-// Older rows name the Director for every change, including the runtime's.
 func TestStatusHistoryAttributesRuntimeOnlyChangesOfOlderRows(t *testing.T) {
 	rows := `[
 		{"kind":"STATUS_CHANGED","actor":"Director","summary":"TODO -> IN_PROGRESS","at":"t1"},
@@ -300,8 +287,6 @@ func TestStatusHistoryAttributesRuntimeOnlyChangesOfOlderRows(t *testing.T) {
 	}
 }
 
-// A save keeps the issue's first key, stores an unknown assignee as nobody and
-// counts revisions; a repeated comment is recorded once.
 func TestSaveWorkingIssueAssignsAgentsAndKeepsTheKey(t *testing.T) {
 	ctx := context.Background()
 	db := reopenTeam(t, filepath.Join(t.TempDir(), "issues.sqlite"), nil)

@@ -18,7 +18,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// failingAfter lets the first n settings reads through and fails every later one.
 func failingAfter(n int32) func(func(context.Context) (configuration.DesktopSettings, error)) func(context.Context) (configuration.DesktopSettings, error) {
 	var reads atomic.Int32
 	return func(next func(context.Context) (configuration.DesktopSettings, error)) func(context.Context) (configuration.DesktopSettings, error) {
@@ -31,8 +30,6 @@ func failingAfter(n int32) func(func(context.Context) (configuration.DesktopSett
 	}
 }
 
-// A budget that cannot be read may be a hard budget. The turn must not start,
-// the reason must be recorded, and nothing may be reported as measured.
 func TestUnreadableBudgetSettingsStopTheTurnInsteadOfFailingOpen(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Settings: failingAfter(0)})
 	f.AssigneeAdapter().Queue(f.Implement(change))
@@ -63,10 +60,7 @@ func TestHardBudgetRejectsHarnessWithoutCostOrNativeCapBeforeFirstTurn(t *testin
 	}
 }
 
-// Once this execution has read a warn-only budget, a later read failure cannot
-// turn it into a hard one, so it keeps running and says the budget was not read.
 func TestUnreadableSettingsKeepRunningUnderAKnownWarnOnlyBudget(t *testing.T) {
-	// Reads: attempt trace start (1), first turn gate (2); the review gate fails.
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Settings: failingAfter(2)})
 	f.SetBudget(t, 4000, configuration.BudgetEnforcementWarn)
 	f.AssigneeAdapter().Queue(f.Implement(change))
@@ -78,8 +72,6 @@ func TestUnreadableSettingsKeepRunningUnderAKnownWarnOnlyBudget(t *testing.T) {
 	}
 }
 
-// The budget policy is persisted for every attempt, including when no budget is
-// set, so a trace can always say which policy applied.
 func TestBudgetPolicyIsRecordedForEveryAttemptEvenWithoutABudget(t *testing.T) {
 	sink := &batchSink{}
 	recorder, err := tracing.New(sink, tracing.Config{})

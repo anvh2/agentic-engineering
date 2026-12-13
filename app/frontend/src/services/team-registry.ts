@@ -3,16 +3,13 @@ import {team} from "../wailsjs/go/models";
 import type {AppState} from "../types";
 import {nativeRuntime} from "./issue-runtime";
 
-/** Deactivated agents: out of the Team and assignment lists, history kept. */
 let inactive: team.Profile[] = [];
 export const inactiveAgents = (): team.Profile[] => inactive;
 
-/** Recorded native runs per agent; undefined until they have been read. */
 let activity: Map<string, team.AgentActivity> | undefined;
 let activityKey = "";
 export const agentActivity = (id: string) => activity && {runs: activity.get(id)?.runs ?? 0, lastActive: activity.get(id)?.lastActive ?? ""};
 
-/** Reads the run summary again. Resolves true when what is shown has changed. */
 export async function loadAgentActivity(): Promise<boolean> {
   if (!nativeRuntime()) return false;
   let next: Map<string, team.AgentActivity> | undefined;
@@ -78,7 +75,6 @@ export async function setAgentActive(id: string, active: boolean): Promise<void>
   await SetTeamAgentActive(id, active);
 }
 
-/** Deletes an agent with no issues, runs or chats on record; others must be deactivated. */
 export async function deleteAgent(id: string): Promise<void> {
   if (!nativeRuntime()) return;
   await DeleteTeamAgent(id);

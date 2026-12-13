@@ -11,8 +11,6 @@ import (
 
 func tokenCount(n int64) *int64 { return &n }
 
-// attemptHistory is the AEP-08 shape: attempt 1 ran one turn, attempt 2 seven
-// (four with usage) and attempt 3 two, both with usage.
 func attemptHistory() workflowapi.Execution {
 	usage := func(in, out int64) []workflowapi.Usage {
 		return []workflowapi.Usage{{InputTokens: tokenCount(in), CacheRead: tokenCount(in / 2), Output: tokenCount(out)}}
@@ -90,8 +88,6 @@ func TestSummaryCountsOnlyTheCurrentAttempt(t *testing.T) {
 	}
 }
 
-// The persisted execution_runs relation distinguishes attempts even across
-// retries and fresh starts. Missing evidence remains unknown.
 func TestLegacyRunsUseDurableAttemptProvenance(t *testing.T) {
 	view := workflowapi.Execution{Attempt: 3, FirstAttempt: 3}
 	for i := 0; i < 10; i++ {
@@ -120,7 +116,7 @@ func TestLegacyRunsUseDurableAttemptProvenance(t *testing.T) {
 	if summary := executionSummary(view, nil, 3, summaryInputs{}); !strings.Contains(summary, "Earlier or unattributed attempts: 9 turns") {
 		t.Fatalf("unknown provenance was presented as a known earlier attempt: %s", summary)
 	}
-	attributeLegacyRuns(&view, nil) // idempotent: attributed runs are not moved
+	attributeLegacyRuns(&view, nil)
 	applyScope(&view)
 	if view.Metrics.Current.Turns != 1 {
 		t.Fatalf("attribution is not stable: %+v", view.Metrics)
@@ -142,8 +138,6 @@ func TestRetryWithinWorktreesScopesTheNewAttempt(t *testing.T) {
 	}
 }
 
-// #125: a turn with partial usage is not counted as reporting its usage. Its
-// tokens still enter the totals, which then say they are a lower bound.
 func TestUsageSummaryCountsPartialTurnsSeparately(t *testing.T) {
 	n := func(v int64) *int64 { return &v }
 	runs := []workflowapi.Run{

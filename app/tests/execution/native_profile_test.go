@@ -12,8 +12,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// The lean profile reaches both harnesses, it is recorded per run, and the
-// default leaves every turn exactly as before.
 func TestLeanProfileAppliesToBothHarnessesAndIsRecordedPerRun(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "CLAUDE", ReviewerHarness: "CODEX", Description: testCriteria})
 	f.SetNativeProfile(t, configuration.NativeProfileLean)

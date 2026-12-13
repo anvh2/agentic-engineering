@@ -10,10 +10,8 @@ import (
 	"strings"
 )
 
-// ErrInvalidPlan means a delivery plan cannot be built or does not hold.
 var ErrInvalidPlan = errors.New("invalid delivery plan")
 
-// PlanRepository is one changed repository bound to its reviewed snapshot.
 type PlanRepository struct {
 	ID             string `json:"id"`
 	Name           string `json:"name"`
@@ -25,20 +23,13 @@ type PlanRepository struct {
 	DeliveryBranch string `json:"deliveryBranch"`
 }
 
-// Plan is the reviewed delivery of one attempt. Its Revision binds the
-// Director's acceptance to exactly these snapshots and branches. Repositories
-// are independent: each one delivers on its own.
 type Plan struct {
-	Policy Policy `json:"policy"`
-	// Subject is the issue key and title that name the delivery commits and
-	// pull requests.
+	Policy       Policy           `json:"policy"`
 	Subject      string           `json:"subject"`
 	Repositories []PlanRepository `json:"repositories"`
 	Revision     string           `json:"revision"`
 }
 
-// BuildPlan validates the attempt's changed repositories against the
-// project's linked ones and fixes their order by path.
 func BuildPlan(policy Policy, subject string, changed []PlanRepository, linked []string) (Plan, error) {
 	if !policy.Valid() {
 		return Plan{}, fmt.Errorf("%w: unknown policy %q", ErrInvalidPlan, policy)
@@ -74,7 +65,6 @@ func (p Plan) revision() (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// Matches reports whether the plan still has the revision the Director reviewed.
 func (p Plan) Matches(revision string) bool {
 	return revision != "" && p.Revision == revision
 }

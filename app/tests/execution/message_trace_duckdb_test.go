@@ -18,8 +18,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// A Director message after review starts another turn in the same attempt. The
-// attempt's trace must keep every fragment, for each participant it addresses.
 func TestDirectorMessageAfterReviewKeepsTelemetryCompleteDuckDB(t *testing.T) {
 	store, closeStore := openTraceStore(t, filepath.Join(t.TempDir(), "message.duckdb"))
 	defer closeStore()

@@ -14,18 +14,15 @@ import (
 )
 
 const (
-	maxFileBytes  = 1 << 30 // 1 GiB per extracted file
-	maxTotalBytes = 2 << 30 // 2 GiB per archive
+	maxFileBytes  = 1 << 30
+	maxTotalBytes = 2 << 30
 )
 
-// extractOptions selects what is unpacked from an archive.
 type extractOptions struct {
 	strip int
 	only  []string
 }
 
-// entryName maps an archive entry to its install-relative name. ok is false
-// when the entry is skipped; an unsafe name is an error.
 func (o extractOptions) entryName(raw string) (name string, ok bool, err error) {
 	raw = strings.ReplaceAll(raw, "\\", "/")
 	for _, part := range strings.Split(raw, "/") {
@@ -53,8 +50,6 @@ func (o extractOptions) entryName(raw string) (name string, ok bool, err error) 
 	return "", false, nil
 }
 
-// extract unpacks archive into dst. Paths are confined to dst, links are not
-// followed or created, and sizes are capped.
 func extract(archive string, format Format, dst string, o extractOptions) error {
 	switch format {
 	case FormatZip:
@@ -161,8 +156,6 @@ func extractTarGz(archive, dst string, o extractOptions) (err error) {
 	}
 }
 
-// writeFile creates name below dst. The owner can always read and write it;
-// the execute bit follows the archive.
 func writeFile(dst, name string, src io.Reader, perm os.FileMode) (int64, error) {
 	target := filepath.Join(dst, filepath.FromSlash(name))
 	if rel, err := filepath.Rel(dst, target); err != nil || strings.HasPrefix(rel, "..") {

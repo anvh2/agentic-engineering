@@ -22,14 +22,11 @@ import (
 
 const maxEventSummary = 1000
 
-// rowReader reads through a transaction or the pool.
 type rowReader interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-// SaveDeliveryPlan stores the plan as a PLANNED group, replacing an earlier
-// PLANNED one of the same attempt.
 func (s *Store) SaveDeliveryPlan(ctx context.Context, issueUID string, attempt int, group deliveryapi.Group) error {
 	plan, err := json.Marshal(group.Plan)
 	if err != nil {
@@ -74,7 +71,6 @@ func deletePlannedGroup(ctx context.Context, tx *sql.Tx, groupID int64) error {
 	return nil
 }
 
-// groupOfAttempt selects the delivery group of an attempt; it has at most one.
 func groupOfAttempt(ctx context.Context, tx *sql.Tx, attemptID int64) delivery.DeliveryQuerySet {
 	return delivery.NewDeliveryQuerySet(ctx, bind(tx)).AttemptIDEq(attemptID)
 }
@@ -95,7 +91,6 @@ func insertDeliveryPlan(ctx context.Context, tx *sql.Tx, attemptID, issueID int6
 		CreatedAt:           now,
 		UpdatedAt:           now,
 	}
-	// A new delivery takes the table's first version.
 	if err := row.Create(db.WithContext(ctx).Omit("version")); err != nil {
 		return err
 	}
@@ -131,11 +126,6 @@ func insertDeliveryPlan(ctx context.Context, tx *sql.Tx, attemptID, issueID int6
 	return nil
 }
 
-// activateDelivery activates the PLANNED group of an attempt inside the
-// transaction that records the attempt as ACCEPTED. It reports whether the
-// attempt has a group and whether that group is already complete, which is
-// when the issue may become Done. A policy that publishes nothing completes
-// here, so existing acceptance behaviour is unchanged.
 func activateDelivery(ctx context.Context, tx *sql.Tx, attemptID int64) (found, completed bool, err error) {
 	var group delivery.Delivery
 	err = groupOfAttempt(ctx, tx, attemptID).One(&group)
@@ -154,7 +144,6 @@ func activateDelivery(ctx context.Context, tx *sql.Tx, attemptID int64) (found, 
 	if err != nil {
 		return true, false, err
 	}
-	// With nothing to deliver, any policy is already satisfied.
 	if policy != delivery.KeepIsolated && repositories > 0 {
 		if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET status = 'PENDING', accepted_at = ?, updated_at = ?, version = version + 1
 			WHERE id = ?`, now, now, groupID); err != nil {
@@ -198,9 +187,6 @@ func insertDeliveryEvent(ctx context.Context, tx *sql.Tx, groupID, repositoryID 
 	return err
 }
 
-// ChangeRepository applies one atomic change: transition check, columns,
-// audit event, the group's derived status and, when the group completes, the
-// issue's move from In Review to Done.
 func (s *Store) ChangeRepository(ctx context.Context, change store.Change) (deliveryapi.RepositoryDelivery, error) {
 	var result deliveryapi.RepositoryDelivery
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
@@ -230,7 +216,6 @@ func (s *Store) ChangeRepository(ctx context.Context, change store.Change) (deli
 		if err := writeRepository(ctx, tx, id, current.Version, applyFields(current, change)); err != nil {
 			return err
 		}
-		// A change with no event kind is a silent update.
 		event := change.Event
 		event.Status = string(change.To)
 		if event.Kind != "" {
@@ -281,7 +266,6 @@ func applyFields(current deliveryapi.RepositoryDelivery, change store.Change) de
 }
 
 func writeRepository(ctx context.Context, tx *sql.Tx, id, version int64, next deliveryapi.RepositoryDelivery) error {
-	// The write applies only to the version that was read.
 	rows := delivery.NewDeliveryRepositoryQuerySet(ctx, bind(tx)).IDEq(id).VersionEq(version)
 	return singleUpdate(rows.GetUpdater().
 		SetStatus(next.Status).SetRecoveryClass(next.Recovery.Class).SetRecoveryRevision(next.Recovery.Revision).
@@ -290,8 +274,6 @@ func writeRepository(ctx context.Context, tx *sql.Tx, id, version int64, next de
 		SetPRHead(next.PullRequest.Head).SetCompletedAt(optional(next.CompletedAt)).SetVersion(version + 1).SetUpdatedAt(utcNow()).UpdateNum())
 }
 
-// settleGroup derives the group status from its repositories. The completion
-// of the whole group is the only thing that moves the issue to Done.
 func settleGroup(ctx context.Context, tx *sql.Tx, groupID int64) error {
 	db := bind(tx)
 	var repositories []delivery.DeliveryRepository
@@ -338,8 +320,6 @@ func settleGroup(ctx context.Context, tx *sql.Tx, groupID int64) error {
 	return updateIssueLifecycle(ctx, tx, issueID, workmodel.InReview, workmodel.Done, workapi.ActorRuntime)
 }
 
-// writeRepositoryState replaces one of the JSON state columns of a repository
-// delivery, inside the transaction that read it.
 func writeRepositoryState(ctx context.Context, tx *sql.Tx, id int64, column string, state any) error {
 	document, err := json.Marshal(state)
 	if err != nil {
@@ -348,12 +328,10 @@ func writeRepositoryState(ctx context.Context, tx *sql.Tx, id int64, column stri
 	return singleWrite(tx.ExecContext(ctx, `UPDATE delivery_repositories SET `+column+` = ? WHERE id = ?`, string(document), id))
 }
 
-// repositoryRow selects a repository delivery by its public ID.
 func repositoryRow(ctx context.Context, tx *sql.Tx, uid string) delivery.DeliveryRepositoryQuerySet {
 	return delivery.NewDeliveryRepositoryQuerySet(ctx, bind(tx)).UIDEq(uid)
 }
 
-// operations reads the operation ledger of a repository delivery.
 func operations(ctx context.Context, tx *sql.Tx, uid string) (delivery.DeliveryRepository, map[delivery.OperationKind]delivery.OperationState, error) {
 	var repository delivery.DeliveryRepository
 	if err := repositoryRow(ctx, tx, uid).One(&repository); err != nil {
@@ -363,9 +341,6 @@ func operations(ctx context.Context, tx *sql.Tx, uid string) (delivery.DeliveryR
 	return repository, ledger, json.Unmarshal([]byte(repository.Operations), &ledger)
 }
 
-// StartOperation records the intent of an operation, or returns the record an
-// earlier start left. The original intent is kept, so a retry repeats exactly
-// what was first decided (for example the commit time).
 func (s *Store) StartOperation(ctx context.Context, repositoryUID string, kind delivery.OperationKind, intent json.RawMessage) (deliveryapi.Operation, error) {
 	operation := deliveryapi.Operation{Kind: kind}
 	if len(intent) == 0 {
@@ -397,8 +372,6 @@ func (s *Store) StartOperation(ctx context.Context, repositoryUID string, kind d
 	return operation, err
 }
 
-// FinishOperation records the outcome of a started operation. Recording the
-// same outcome again is a no-op; recording a different one is stale.
 func (s *Store) FinishOperation(ctx context.Context, repositoryUID string, kind delivery.OperationKind, status delivery.OperationStatus, result json.RawMessage, failure string) error {
 	if status != delivery.OperationSucceeded && status != delivery.OperationFailed {
 		return fmt.Errorf("an operation finishes as SUCCEEDED or FAILED, not %s", status)
@@ -430,8 +403,6 @@ func (s *Store) FinishOperation(ctx context.Context, repositoryUID string, kind 
 	})
 }
 
-// PendingOperations returns operations whose outcome was never recorded, in
-// the order they were first started.
 func (s *Store) PendingOperations(ctx context.Context) ([]store.PendingOperation, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.uid, g.uid, o.key FROM delivery_repositories r, json_each(r.operations) o
 		JOIN deliveries g ON g.id = r.group_id
@@ -450,7 +421,6 @@ func (s *Store) PendingOperations(ctx context.Context) ([]store.PendingOperation
 	return result, finishRows(rows, "close pending operations", rows.Err())
 }
 
-// DeliveryEvents returns the newest limit events of a group, oldest first.
 func (s *Store) DeliveryEvents(ctx context.Context, groupUID string, limit int) ([]deliveryapi.Event, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT * FROM (
 		SELECT e.seq, g.uid, coalesce(r.uid, ''), coalesce(r.path, ''), e.kind, e.status, e.actor, e.summary, e.created_at
@@ -477,7 +447,6 @@ const groupSelect = `SELECT g.id, g.uid, i.uid, coalesce(p.uid, ''), a.number, g
 	FROM deliveries g JOIN issues i ON i.id = g.issue_id JOIN execution_attempts a ON a.id = g.attempt_id
 	LEFT JOIN projects p ON p.id = i.project_id `
 
-// DeliveryGroup returns one group by its public ID.
 func (s *Store) DeliveryGroup(ctx context.Context, groupUID string) (deliveryapi.Group, error) {
 	groups, err := readGroups(ctx, s.db, "WHERE g.uid = ?", groupUID)
 	if err != nil {
@@ -489,8 +458,6 @@ func (s *Store) DeliveryGroup(ctx context.Context, groupUID string) (deliveryapi
 	return groups[0], nil
 }
 
-// IssueDelivery returns an issue's group of the attempt; attempt 0 selects the
-// latest activated one.
 func (s *Store) IssueDelivery(ctx context.Context, issueUID string, attempt int) (deliveryapi.Group, error) {
 	groups, err := readGroups(ctx, s.db, `WHERE i.uid = ? AND g.status <> 'PLANNED' AND (? = 0 OR a.number = ?)
 		ORDER BY a.number DESC LIMIT 1`, issueUID, attempt, attempt)
@@ -503,13 +470,11 @@ func (s *Store) IssueDelivery(ctx context.Context, issueUID string, attempt int)
 	return groups[0], nil
 }
 
-// IssueDeliveries returns activated groups older than beforeAttempt, newest first.
 func (s *Store) IssueDeliveries(ctx context.Context, issueUID string, beforeAttempt, limit int) ([]deliveryapi.Group, error) {
 	return readGroups(ctx, s.db, `WHERE i.uid = ? AND g.status <> 'PLANNED' AND (? = 0 OR a.number < ?)
 		ORDER BY a.number DESC LIMIT ?`, issueUID, beforeAttempt, beforeAttempt, limit)
 }
 
-// ProjectDeliveries returns the latest activated group of each issue of a project.
 func (s *Store) ProjectDeliveries(ctx context.Context, projectID string) ([]deliveryapi.Group, error) {
 	return readGroups(ctx, s.db, `WHERE p.uid = ? AND g.status <> 'PLANNED' AND g.id = (
 		SELECT g2.id FROM deliveries g2 JOIN execution_attempts a2 ON a2.id = g2.attempt_id
@@ -517,7 +482,6 @@ func (s *Store) ProjectDeliveries(ctx context.Context, projectID string) ([]deli
 		ORDER BY i.issue_key`, projectID)
 }
 
-// OpenDeliveries returns activated groups that are not completed.
 func (s *Store) OpenDeliveries(ctx context.Context) ([]deliveryapi.Group, error) {
 	return readGroups(ctx, s.db, "WHERE g.status NOT IN ('PLANNED', 'COMPLETED') ORDER BY g.id")
 }
@@ -559,7 +523,6 @@ const repositorySelect = `SELECT r.uid, g.uid, rp.uid, r.path, r.base_commit, r.
 	r.patch_path, r.delivery_commit, r.pr_number, r.pr_url, r.pr_head, r.version, coalesce(r.completed_at, '')
 	FROM delivery_repositories r JOIN deliveries g ON g.id = r.group_id JOIN repositories rp ON rp.id = r.repository_id `
 
-// readRepositories reads repository deliveries in path order.
 func readRepositories(ctx context.Context, q rowReader, where string, args ...any) ([]deliveryapi.RepositoryDelivery, error) {
 	rows, err := q.QueryContext(ctx, repositorySelect+where+" ORDER BY r.path", args...)
 	if err != nil {

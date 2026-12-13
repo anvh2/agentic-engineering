@@ -25,13 +25,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/healthfix"
 )
 
-// The Health Service scenario. A Go backend and a JavaScript frontend live in
-// two disposable Git repositories. The mock Developer writes real code and runs
-// the real `go test` and `node --test` in its worktrees; the mock Reviewer
-// inspects the submitted snapshot in its own worktrees, runs the same commands
-// itself and decides from what it finds. Nothing in the application decides the
-// outcome: SQLite, Git, worktrees, the runner, MCP and the review gates are real.
-
 const (
 	healthCriteria = healthfix.Criteria
 	goTest         = healthfix.GoTest
@@ -40,7 +33,6 @@ const (
 
 type healthScenario struct{ f *execfixture.Fixture }
 
-// newHealth seeds the two repositories and opens the application over them.
 func newHealth(t *testing.T) healthScenario {
 	t.Helper()
 	opts := execfixture.Options{Description: healthCriteria, MCP: true}
@@ -67,8 +59,6 @@ func run(dir, name string, args ...string) (string, bool) {
 	return string(out), err == nil
 }
 
-// develop writes the change and runs both test suites in the Developer's own
-// worktrees. A failing suite fails the turn, as a real developer would stop.
 func (h healthScenario) develop(status string) agentmock.Response {
 	return agentmock.Response{
 		Result: agent.TurnResult{
@@ -93,8 +83,6 @@ func (h healthScenario) develop(status string) agentmock.Response {
 	}
 }
 
-// revise reads the Reviewer's findings over MCP, as the revision prompt tells
-// it to, and corrects the status value only if the findings ask for that.
 func (h healthScenario) revise(feedback *[]string) agentmock.Response {
 	fixed := h.develop("ok")
 	return agentmock.Response{
@@ -118,8 +106,6 @@ func (h healthScenario) revise(feedback *[]string) agentmock.Response {
 
 var okContract = regexp.MustCompile(`"status":\s*"ok"`)
 
-// review runs the suites in the reviewer's worktrees, reads the contract from
-// the submitted source and returns a verdict that follows from both.
 func (h healthScenario) review(kind agent.Kind) agentmock.Response {
 	var contractOK bool
 	return agentmock.Response{
@@ -151,8 +137,6 @@ func (h healthScenario) review(kind agent.Kind) agentmock.Response {
 	}
 }
 
-// E2E-06 Full lifecycle on the Health Service, including delivery to both
-// repositories and the Director's acceptance (E2E-12).
 func TestE2E06HealthServiceLifecycle(t *testing.T) {
 	h := newHealth(t)
 	f := h.f
@@ -186,7 +170,6 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 			t.Fatalf("delivery evidence for %s: %+v", r.Name, r)
 		}
 	}
-	// The reviewer's worktrees were left unchanged and the checkouts untouched.
 	for _, repo := range f.Repos {
 		if status := execfixture.Git(t, repo, "status", "--porcelain"); strings.TrimSpace(status) != "" {
 			t.Fatalf("checkout %s changed before acceptance:\n%s", repo, status)
@@ -196,15 +179,12 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 		t.Fatalf("board status = %s", f.IssueStatus(t))
 	}
 
-	// The Director accepts; the issue is Done and a second click changes nothing.
 	f.Restart(t)
 	accepted, err := f.Service.Accept(context.Background(), f.IssueID, "Reviewed the diff and both test runs.")
 	if err != nil || accepted.Phase != workflowapi.PhaseAccepted || f.IssueStatus(t) != workmodel.Done {
 		t.Fatalf("accept: %v %s", err, accepted.Phase)
 	}
 
-	// Deliver exactly what was reviewed: apply each patch to its checkout and
-	// run the suites there, not in a worktree.
 	for i, r := range accepted.Repositories {
 		patch, err := os.ReadFile(r.PatchPath)
 		if err != nil {
@@ -228,18 +208,15 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 	}
 }
 
-// E2E-07 Independent review finds a defect that the Developer's own tests do
-// not, the runtime sends the work back, the Developer revises without the
-// Director, and only the corrected snapshot is approved.
 func TestE2E07ReviewFindsDefectAndRevisionIsAutonomous(t *testing.T) {
 	h := newHealth(t)
 	f := h.f
-	f.AssigneeAdapter().Queue(h.develop("OK")) // self-consistent defect: its own tests pass
+	f.AssigneeAdapter().Queue(h.develop("OK"))
 	f.ReviewerAdapter().Queue(h.review(agent.Codex))
 	var feedback []string
 	f.AssigneeAdapter().Queue(h.revise(&feedback))
 	f.ReviewerAdapter().Queue(h.review(agent.Codex))
-	f.Start(t) // the only Director action until review is complete
+	f.Start(t)
 	view := f.Wait(t, workflowapi.PhaseInReview)
 
 	purposes := []string{}
@@ -256,23 +233,18 @@ func TestE2E07ReviewFindsDefectAndRevisionIsAutonomous(t *testing.T) {
 	if !strings.Contains(view.Reviews[0].Summary, "lower case") {
 		t.Fatalf("feedback not recorded: %+v", view.Reviews[0])
 	}
-	// The approved snapshot holds the corrected code, not the defective one.
 	if patch := view.Repositories[0].Patch; !strings.Contains(patch, `"status": "ok"`) || strings.Contains(patch, `"OK"`) {
 		t.Fatalf("approved snapshot still holds the defect:\n%s", patch)
 	}
-	// The revision resumed the Developer's own session and read the findings
-	// from the Reviewer over MCP rather than from the Director.
 	if view.Runs[2].NativeSessionID != view.Runs[0].NativeSessionID {
 		t.Fatalf("revision did not resume the session: %+v", view.Runs)
 	}
 	if !strings.Contains(strings.Join(feedback, "\n"), "lower case") {
 		t.Fatalf("Developer read %q", feedback)
 	}
-	// Nothing finished by itself: the issue waits in review for the Director.
 	if f.IssueStatus(t) != workmodel.InReview || view.Phase == workflowapi.PhaseAccepted {
 		t.Fatalf("board status = %s", f.IssueStatus(t))
 	}
-	// Review history survives a restart and is not overwritten.
 	f.Restart(t)
 	if again := f.View(t); len(again.Reviews) != 2 || again.Reviews[0].Verdict != collmodel.VerdictChangesRequested {
 		t.Fatalf("review history after restart: %+v", again.Reviews)

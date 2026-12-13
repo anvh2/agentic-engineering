@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// fakeClaude answers the initialize request the way Claude Code does, then
-// waits for its input to end like the real CLI.
 func fakeClaude(t *testing.T, reply string) string {
 	t.Helper()
 	script := "#!/bin/sh\nread request\ncat <<'REPLY'\n" + reply + "\nREPLY\ncat >/dev/null\n"

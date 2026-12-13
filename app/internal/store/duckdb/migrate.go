@@ -1,5 +1,3 @@
-// Package duckdb owns the embedded analytical store for execution telemetry.
-// It has no dependency on the application's SQLite business state.
 package duckdb
 
 import (
@@ -63,9 +61,6 @@ func migrations() ([]migration, error) {
 	return result, nil
 }
 
-// ApplyMigrations is an explicit, forward-only operation. The desktop startup
-// does not call it. The caller must snapshot an existing database before an
-// upgrade, then call this with exclusive access to the DuckDB file.
 func ApplyMigrations(ctx context.Context, database *sql.DB) error {
 	if database == nil {
 		return errors.New("DuckDB connection is required")
@@ -74,7 +69,6 @@ func ApplyMigrations(ctx context.Context, database *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	// Migration metadata is separate from the application's SQLite metadata.
 	_, err = database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version INTEGER PRIMARY KEY,
 		name VARCHAR NOT NULL,
@@ -142,8 +136,6 @@ func applyOne(ctx context.Context, database *sql.DB, next migration) (err error)
 	return tx.Commit()
 }
 
-// splitStatements recognizes quoted literals and SQL line comments. Migration
-// SQL is trusted, reviewed DDL; this is not a parser for arbitrary user SQL.
 func splitStatements(script string) []string {
 	var (
 		statements  []string
@@ -163,7 +155,6 @@ func splitStatements(script string) []string {
 		if quoted != 0 {
 			if char == quoted {
 				if i+1 < len(runes) && runes[i+1] == quoted {
-					// Skip the escaped quote pair without closing the literal.
 					i++
 					continue
 				}

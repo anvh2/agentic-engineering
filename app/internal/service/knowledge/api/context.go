@@ -3,27 +3,19 @@ package knowledge
 import "context"
 
 type KnowledgeContextRequest struct {
-	// MaterializeDir is an application-owned directory kept for a logical
-	// session. Empty uses a disposable directory for standalone previews.
-	MaterializeDir string `json:"-"`
-	RepositoryDir  string `json:"repositoryDir"`
-	// LanguageDirs are further repositories whose markers add to Languages.
-	LanguageDirs   []string `json:"-"`
-	AgentID        string   `json:"agentId"`
-	Root           string   `json:"root"`
-	Role           string   `json:"role"`
-	Languages      []string `json:"languages"`
-	Assigned       []string `json:"assigned"`
-	AssignedGroups []string `json:"assignedGroups"`
-	Task           string   `json:"task"`
-	Phase          string   `json:"phase,omitempty"`
-	// SkipRoleDocuments omits role definition documents because the caller
-	// already supplies the role instructions from SQLite.
-	SkipRoleDocuments bool `json:"skipRoleDocuments,omitempty"`
-	// ManifestFirst injects only Engineering DNA, the role and approved binding
-	// documents; every other bootstrap document is advertised from the manifest
-	// (identifier, title, description, path) and read on demand.
-	ManifestFirst bool `json:"manifestFirst,omitempty"`
+	MaterializeDir    string   `json:"-"`
+	RepositoryDir     string   `json:"repositoryDir"`
+	LanguageDirs      []string `json:"-"`
+	AgentID           string   `json:"agentId"`
+	Root              string   `json:"root"`
+	Role              string   `json:"role"`
+	Languages         []string `json:"languages"`
+	Assigned          []string `json:"assigned"`
+	AssignedGroups    []string `json:"assignedGroups"`
+	Task              string   `json:"task"`
+	Phase             string   `json:"phase,omitempty"`
+	SkipRoleDocuments bool     `json:"skipRoleDocuments,omitempty"`
+	ManifestFirst     bool     `json:"manifestFirst,omitempty"`
 }
 
 type KnowledgeTraceEvent struct {
@@ -54,10 +46,7 @@ type KnowledgeContext struct {
 	Events          []KnowledgeTraceEvent `json:"events"`
 	Loaded          []string              `json:"loaded"`
 	Available       []string              `json:"available"`
-	// Deferred lists bootstrap documents moved to the on-demand index because
-	// the 24 KB bootstrap budget was full.
-	Deferred []string `json:"deferred,omitempty"`
+	Deferred        []string              `json:"deferred,omitempty"`
 }
 
-// Loader builds the knowledge context of one execution or conversation.
 type Loader func(context.Context, KnowledgeContextRequest) (KnowledgeContext, error)

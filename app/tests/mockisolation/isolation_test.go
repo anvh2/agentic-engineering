@@ -20,8 +20,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 )
 
-// tripwire installs executables named like every native entry point. Running any
-// of them leaves a marker, which fails the test.
 func tripwire(t *testing.T) (dir string) {
 	t.Helper()
 	dir = t.TempDir()

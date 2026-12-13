@@ -12,19 +12,16 @@ import (
 	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 )
 
-// The row of the knowledge table that is not a document.
 const (
 	sourceType = "SOURCE"
 	sourceName = "selected"
 )
 
-// knowledgeUpsert makes a write replace the content of an existing document.
 var knowledgeUpsert = clause.OnConflict{
 	Columns:   []clause.Column{{Name: "type"}, {Name: "name"}},
 	DoUpdates: clause.AssignmentColumns([]string{"content"}),
 }
 
-// GlobalKnowledge returns the global documents of one kind by name.
 func (s *Store) GlobalKnowledge(ctx context.Context, kind knowledgemodel.Kind) (map[string]string, error) {
 	var records []knowledgemodel.Document
 	if err := knowledgemodel.NewDocumentQuerySet(ctx, s.orm).TypeEq(string(kind)).OrderAscByName().All(&records); err != nil {
@@ -37,7 +34,6 @@ func (s *Store) GlobalKnowledge(ctx context.Context, kind knowledgemodel.Kind) (
 	return documents, nil
 }
 
-// SaveGlobalKnowledge stores the documents of one kind in one transaction.
 func (s *Store) SaveGlobalKnowledge(ctx context.Context, kind knowledgemodel.Kind, documents map[string]string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		db := bind(tx)
@@ -51,12 +47,10 @@ func (s *Store) SaveGlobalKnowledge(ctx context.Context, kind knowledgemodel.Kin
 	})
 }
 
-// DeleteGlobalKnowledge removes one document; removing a missing one succeeds.
 func (s *Store) DeleteGlobalKnowledge(ctx context.Context, kind knowledgemodel.Kind, name string) error {
 	return knowledgemodel.NewDocumentQuerySet(ctx, s.orm).TypeEq(string(kind)).NameEq(name).Delete()
 }
 
-// KnowledgeSource returns the selected knowledge source, zero when none is.
 func (s *Store) KnowledgeSource(ctx context.Context) (knowledgemodel.Source, error) {
 	var record knowledgemodel.Document
 	err := knowledgemodel.NewDocumentQuerySet(ctx, s.orm).TypeEq(sourceType).NameEq(sourceName).One(&record)
@@ -70,7 +64,6 @@ func (s *Store) KnowledgeSource(ctx context.Context) (knowledgemodel.Source, err
 	return source, json.Unmarshal([]byte(record.Content), &source)
 }
 
-// SaveKnowledgeSource records the selected knowledge source.
 func (s *Store) SaveKnowledgeSource(ctx context.Context, source knowledgemodel.Source) error {
 	return putKnowledgeSource(ctx, s.orm, source)
 }

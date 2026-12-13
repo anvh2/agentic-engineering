@@ -1,22 +1,14 @@
-// First-run readiness from the status data the app already has: whether each
-// harness is installed, signed in and ready to run, and what to do when it is not.
-// Pure, so the Overview and its test share it. It never starts a harness.
 import type { AgentStatus } from "./agent-connection";
 
 export interface HarnessReadiness {
  name:string;
  ready:boolean;
- /** Short state shown beside the harness name. */
  headline:string;
- /** What to do next; empty when the harness is ready or still being checked. */
  guidance:string;
- /** The Terminal command that fixes it, when there is one. */
  command?:string;
- /** Whether checking again can change the answer. */
  canRecheck:boolean;
 }
 
-/** The native CLI's own commands (`claude auth --help`, `codex login --help`). */
 const login:Record<string,{product:string;signIn:string;status:string}>={
  CLAUDE:{product:"Claude Code",signIn:"claude auth login",status:"claude auth status"},
  CODEX:{product:"Codex CLI",signIn:"codex login",status:"codex login status"},
@@ -49,11 +41,9 @@ export function harnessReadiness(status:Pick<AgentStatus,"name"|"state"|"authent
  return {...base,ready:true,headline:"Ready",guidance:"",canRecheck:true};
 }
 
-/** Suggested per-issue budget for a first run; a recommendation only, never applied by itself. */
 export const SUGGESTED_BUDGET_USD=10;
 
 export interface BudgetGuidance {
- /** True when a budget is already set; nothing is suggested then. */
  configured:boolean;
  text:string;
 }
