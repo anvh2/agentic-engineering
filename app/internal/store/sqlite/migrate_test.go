@@ -375,8 +375,8 @@ var businessTables = []string{
 	"executions", "execution_attempts", "execution_events", // execution/workflow
 	"execution_participants", "execution_sessions", "execution_turns", // execution/runtime
 	"delivery_groups", "repository_deliveries", "delivery_gates", "delivery_operations", "delivery_events", // delivery
-	"usage_records",                        // observability
-	"desktop_settings", "harness_settings", // configuration
+	"usage_records", // observability
+	"settings",      // configuration
 }
 
 func tablesIn(t *testing.T, db *sql.DB) []string {
@@ -443,7 +443,7 @@ func TestUpgradeStoresTheHarnessAsAnEnum(t *testing.T) {
 		`INSERT INTO chat_usage(message_id, provider, source, input_tokens, created_at) VALUES (2, 'Claude', 'ACP', 10, '2026-12-01T00:00:02Z')`)
 	for query, want := range map[string]string{
 		`SELECT group_concat(harness, ',') FROM (SELECT harness FROM agents ORDER BY id)`: "CLAUDE,CODEX",
-		`SELECT harness FROM harness_settings`:                                            "CODEX",
+		`SELECT value FROM settings WHERE key = 'harness_paths'`:                          `{"CODEX":"/opt/codex"}`,
 		`SELECT harness FROM chat_conversations WHERE id = 2`:                             "CLAUDE",
 		`SELECT provider FROM chat_usage`:                                                 "CLAUDE",
 		`SELECT count(*) FROM chat_messages`:                                              "2",
@@ -454,9 +454,6 @@ func TestUpgradeStoresTheHarnessAsAnEnum(t *testing.T) {
 		if err := db.QueryRow(query).Scan(&got); err != nil || got != want {
 			t.Errorf("%s = %q, want %q (%v)", query, got, want, err)
 		}
-	}
-	if _, err := db.Exec(`INSERT INTO harness_settings(harness, executable_path) VALUES ('Claude', '')`); err == nil {
-		t.Error("the database accepted a harness that is not an enum value")
 	}
 }
 
@@ -495,7 +492,7 @@ func TestUpgradeGivesProjectsAndRepositoriesAnInternalKey(t *testing.T) {
 		`SELECT count(*) FROM project_repositories`:                                                               "2",
 		`SELECT r.uid FROM repository_deliveries d JOIN repositories r ON r.id = d.repository_id`:                 "r2",
 		`SELECT p.uid FROM chat_conversations c JOIN projects p ON p.id = c.project_id WHERE c.harness = 'CODEX'`: "p1",
-		`SELECT p.uid FROM desktop_settings d JOIN projects p ON p.id = d.selected_project_id`:                    "p2",
+		`SELECT json_extract(value, '$') FROM settings WHERE key = 'selected_project'`:                            "p2",
 		`SELECT count(*) FROM pragma_foreign_key_check`:                                                           "0",
 	} {
 		var got string

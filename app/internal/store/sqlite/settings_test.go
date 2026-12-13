@@ -198,13 +198,6 @@ func TestBudgetUpgradeKeepsCents(t *testing.T) {
 	}) {
 		t.Fatalf("upgraded budget = %+v, %v", got, err)
 	}
-	var columns int
-	if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('desktop_settings') WHERE name IN ('approval', 'budget')").Scan(&columns); err != nil {
-		t.Fatal(err)
-	}
-	if columns != 0 {
-		t.Fatal("the duplicate budget and approval columns remain")
-	}
 }
 
 func TestExecutionRequestIDIsUnique(t *testing.T) {
@@ -234,9 +227,6 @@ func TestBudgetEnforcementDefaultsToWarnAndRejectsUnknownModes(t *testing.T) {
 	got, err := NewStore(db).DesktopSettings(context.Background())
 	if err != nil || got.BudgetEnforcement != configuration.BudgetEnforcementWarn || got.BudgetCents != 500 {
 		t.Fatalf("an upgraded database must keep warning-only behaviour: %+v, %v", got, err)
-	}
-	if _, err := db.Exec("UPDATE desktop_settings SET budget_enforcement = 'STRICT'"); err == nil {
-		t.Fatal("an unknown enforcement mode must be refused by the schema")
 	}
 }
 
@@ -270,13 +260,10 @@ func TestSettingsMigrationCarriesBudgetPathsAndSelection(t *testing.T) {
 	if selected, err := repo.SelectedProject(ctx); err != nil || selected != "project-1" {
 		t.Fatalf("selected = %q, %v", selected, err)
 	}
-	for _, retired := range []string{"desktop_preferences", "desktop_imports", "settings"} {
+	for _, retired := range []string{"desktop_preferences", "desktop_imports", "desktop_settings", "harness_settings"} {
 		if n := count(t, db, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, retired); n != 0 {
 			t.Errorf("table %s still exists", retired)
 		}
-	}
-	if n := count(t, db, `SELECT count(*) FROM pragma_table_info('desktop_settings') WHERE name IN ('currency', 'persistent_sessions')`); n != 0 {
-		t.Errorf("desktop_settings still has %d unused columns", n)
 	}
 }
 
@@ -319,24 +306,35 @@ func TestSavingSettingsKeepsTheSelectionAndTheSelectionKeepsTheSettings(t *testi
 		t.Fatal(err)
 	}
 	got, err := db.DesktopSettings(ctx)
-	if err != nil || got.BudgetCents != 700 || got.SelectedProjectID != nil {
+	if err != nil || got.BudgetCents != 700 {
 		t.Fatalf("settings after selecting every project = %+v, %v", got, err)
 	}
 }
 
-func TestSettingsRefuseUnknownValues(t *testing.T) {
-	db := upgradeFrom(t, 44)
-	for _, statement := range []string{
-		`INSERT INTO desktop_settings(id) VALUES (2)`,
-		`UPDATE desktop_settings SET budget_cents = -1`,
-		`UPDATE desktop_settings SET budget_enforcement = 'STRICT'`,
-		`UPDATE desktop_settings SET native_profile = 'MINIMAL'`,
-		`UPDATE desktop_settings SET knowledge_loading = 'ALL'`,
-		`UPDATE desktop_settings SET selected_project_id = 999`,
-	} {
-		if _, err := db.Exec(statement); err == nil {
-			t.Errorf("accepted: %s", statement)
-		}
+// The table holds JSON documents and nothing else; what a document may say is
+// the service's business. A selection of a project that was deleted afterwards
+// reads as every project.
+func TestSettingsHoldOnlyJSONAndAStaleSelectionMeansEveryProject(t *testing.T) {
+	ctx := context.Background()
+	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "documents.sqlite"), DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.db.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES ('desktop', '{')`); err == nil {
+		t.Error("the database accepted a value that is not JSON")
+	}
+	if _, err := db.db.ExecContext(ctx, `INSERT INTO projects(uid, name, created_at) VALUES ('project-1', 'P', '2026-12-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveSelectedProject(ctx, "project-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.ExecContext(ctx, `DELETE FROM projects`); err != nil {
+		t.Fatal(err)
+	}
+	if selected, err := db.SelectedProject(ctx); err != nil || selected != "" {
+		t.Fatalf("selection of a deleted project = %q, %v", selected, err)
 	}
 }
 

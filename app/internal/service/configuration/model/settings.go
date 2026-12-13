@@ -1,5 +1,22 @@
 package configuration
 
+// DesktopSettings is the "desktop" document of the settings table. The budget
+// is the estimated cost one issue may reach, in minor units of Currency; zero
+// means no budget. It is compared with harness-reported estimates. Under WARN
+// the Director is told and nothing stops; under HARD the runtime refuses to
+// start the next turn once the reported estimate reaches the budget.
+type DesktopSettings struct {
+	BudgetCents int64 `json:"budgetCents"`
+	// Currency is not stored: every budget is in CurrencyUSD.
+	Currency string `json:"currency"`
+	// BudgetEnforcement left empty means WARN.
+	BudgetEnforcement BudgetEnforcement `json:"budgetEnforcement"`
+	// NativeProfile left empty means NATIVE.
+	NativeProfile NativeProfile `json:"nativeProfile"`
+	// KnowledgeLoading left empty means MANIFEST_FIRST.
+	KnowledgeLoading KnowledgeLoading `json:"knowledgeLoading"`
+}
+
 const (
 	// CurrencyUSD is the only supported budget currency; harness cost
 	// estimates are reported in it.
