@@ -1,7 +1,7 @@
 // First-run readiness is derived from existing status data and states what to do next.
 // Run from app/frontend: node tests/readiness.test.mjs
 import assert from "node:assert/strict";
-import {mkdtemp,rm} from "node:fs/promises";
+import {mkdtemp,readFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join,dirname} from "node:path";
 import {fileURLToPath,pathToFileURL} from "node:url";
@@ -36,6 +36,11 @@ try{
   assert.equal(r.ready,false);
   assert.equal(r.guidance,"");
  }
+
+ // The Overview shows the readiness rows above its empty state, so only a page
+ // that is nothing but an empty state may drop the page padding.
+ const style=await readFile(join(root,"src/style.css"),"utf8");
+ assert.doesNotMatch(style,/\.page-content:has\(>\s*\.ae-empty\)/);
 
  // Budget guidance is a recommendation; a set budget is never overridden.
  assert.equal(SUGGESTED_BUDGET_USD,10);

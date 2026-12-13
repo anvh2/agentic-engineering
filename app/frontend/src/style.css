@@ -236,7 +236,7 @@ input,textarea,select{background:#161619;border-color:#343439}textarea{resize:ve
 .desktop-shell>.section-sidebar{flex:0 0 184px;min-width:0}
 .desktop-shell>main{flex:1 1 0;min-width:0;display:flex;flex-direction:column}
 .desktop-shell>main>.page-content{flex:1 0 auto;min-width:0;width:100%;box-sizing:border-box}
-.desktop-shell>main>.page-content:has(> .ae-empty),.desktop-shell>main.issues-page>.page-content{display:flex;flex:1 1 0;min-height:0;flex-direction:column;padding:0}
+.desktop-shell>main>.page-content:has(> .ae-empty:only-child),.desktop-shell>main.issues-page>.page-content{display:flex;flex:1 1 0;min-height:0;flex-direction:column;padding:0}
 .issues-page #work-root{display:flex;flex:1 1 0;flex-direction:column;min-width:0;min-height:0;width:100%;max-width:none;align-self:stretch}
 .issues-page #work-root>.wk-shell{flex:1 1 0;width:100%;min-height:0;min-width:0}
 .desktop-shell .ae-empty{flex:1 1 auto;width:100%;max-width:none;min-height:0;align-self:stretch;margin:0;padding:24px;overflow:auto}
