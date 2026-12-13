@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -143,6 +144,9 @@ func Create(ctx context.Context, repository Repository, label string) (Checkout,
 	if resolved != parent {
 		return checkout, errors.New("worktree directory resolves outside its canonical path")
 	}
+	if err := ignoreWorktrees(ctx, root); err != nil {
+		return checkout, err
+	}
 	// Reserve a unique name; git creates the directory itself.
 	dir, err := os.MkdirTemp(parent, label+"-*")
 	if err != nil {
@@ -161,6 +165,51 @@ func Create(ctx context.Context, repository Repository, label string) (Checkout,
 	}
 	checkout.GitDir = strings.TrimSpace(gitDir)
 	return checkout, nil
+}
+
+// worktreesExclude is the line that keeps the worktree directory out of the
+// canonical checkout's status.
+const worktreesExclude = "/.worktrees/"
+
+// ignoreWorktrees keeps .worktrees out of the status of the canonical checkout
+// without touching a tracked file: unless Git already ignores it, the line goes
+// into the repository's local exclude file, which is never committed.
+func ignoreWorktrees(ctx context.Context, root string) error {
+	if _, err := run(ctx, nil, "-C", root, "check-ignore", "-q", "--", ".worktrees/probe"); err == nil {
+		return nil
+	}
+	located, err := run(ctx, nil, "-C", root, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+	if err != nil {
+		return fmt.Errorf("locate the local exclude file: %w", err)
+	}
+	file := strings.TrimSpace(located)
+	current, err := os.ReadFile(file)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read the local exclude file: %w", err)
+	}
+	if slices.Contains(strings.Split(string(current), "\n"), worktreesExclude) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return fmt.Errorf("create the local exclude directory: %w", err)
+	}
+	line := worktreesExclude + "\n"
+	if len(current) > 0 && !strings.HasSuffix(string(current), "\n") {
+		line = "\n" + line
+	}
+	out, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return fmt.Errorf("open the local exclude file: %w", err)
+	}
+	_, err = out.WriteString(line)
+	if err != nil {
+		_ = out.Close()
+		return fmt.Errorf("write the local exclude file: %w", err)
+	}
+	if err := out.Close(); err != nil {
+		return fmt.Errorf("write the local exclude file: %w", err)
+	}
+	return nil
 }
 
 // BindCurrent selects the exact clean checkout requested by the Director.

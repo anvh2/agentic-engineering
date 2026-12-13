@@ -156,3 +156,69 @@ func TestSnapshotsShowWhatIsStored(t *testing.T) {
 		}
 	}
 }
+
+// A worktree directory must not show as untracked in the checkout it was made
+// from, and the repository's tracked files are not the way to hide it.
+func TestCreateKeepsWorktreesOutOfTheCanonicalStatusWithoutTrackedChanges(t *testing.T) {
+	ctx := context.Background()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := run(ctx, nil, append([]string{"-C", dir}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	git("init", "--quiet")
+	git("-c", "user.name=Fixture", "-c", "user.email=test@localhost", "commit", "--quiet", "--allow-empty", "-m", "base")
+	repo := Repository{Name: "fixture", Path: dir}
+	for range 2 {
+		if _, err := Create(ctx, repo, "assignee"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if status := git("status", "--porcelain=v1", "--untracked-files=all"); status != "" {
+		t.Fatalf("status of the canonical checkout = %q, want clean", status)
+	}
+	exclude, err := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude"))
+	if err != nil || strings.Count(string(exclude), worktreesExclude) != 1 {
+		t.Fatalf("local exclude = %q, %v; want the worktree line once", exclude, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".gitignore")); !os.IsNotExist(err) {
+		t.Fatalf("a tracked .gitignore was created: %v", err)
+	}
+}
+
+// A repository that already ignores .worktrees is left as it is.
+func TestCreateLeavesTheLocalExcludeAloneWhenWorktreesAreAlreadyIgnored(t *testing.T) {
+	ctx := context.Background()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := run(ctx, nil, append([]string{"-C", dir}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	git("init", "--quiet")
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".worktrees/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".gitignore")
+	git("-c", "user.name=Fixture", "-c", "user.email=test@localhost", "commit", "--quiet", "-m", "base")
+	if _, err := Create(ctx, Repository{Name: "fixture", Path: dir}, "assignee"); err != nil {
+		t.Fatal(err)
+	}
+	exclude, err := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude"))
+	if err == nil && strings.Contains(string(exclude), worktreesExclude) {
+		t.Fatalf("local exclude %q repeats what .gitignore already says", exclude)
+	}
+}
