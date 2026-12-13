@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
@@ -17,9 +19,6 @@ import (
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 	"github.com/go-logr/logr"
 
-	model "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
-
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
@@ -96,14 +95,14 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 		}
 	}
 	db, service := open()
-	profile := team.Profile{
+	profile := teamapi.Profile{
 		ID:       agentID,
 		Name:     "Emma",
 		Username: "emma",
 		Role:     "Developer",
 		Harness:  "CLAUDE",
 	}
-	if err := db.SaveTeamAgents(ctx, []team.Profile{profile}); err != nil {
+	if err := db.SaveTeamAgents(ctx, []teamapi.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
 	started := filepath.Join(dir, "hanging")
@@ -149,7 +148,7 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 
 	db, service = open()
 	defer closeAll(db, service)
-	conversation, err := service.Conversation(ctx, model.Key{AgentID: agentID})
+	conversation, err := service.Conversation(ctx, chatapi.Key{AgentID: agentID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +163,7 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 	if conversation.Messages[1].Error != "" || conversation.Messages[3].Error == "" || len(conversation.Messages[1].Blocks) != 1 {
 		t.Fatalf("replies = %+v", conversation.Messages)
 	}
-	history, err := service.Conversation(ctx, model.Key{Harness: "CLAUDE"})
+	history, err := service.Conversation(ctx, chatapi.Key{Harness: "CLAUDE"})
 	if err != nil || len(history.Messages) != 2 || history.Messages[0].Body != "console question" {
 		t.Fatalf("console history = %+v, %v", history.Messages, err)
 	}
@@ -244,14 +243,14 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	profile := team.Profile{
+	profile := teamapi.Profile{
 		ID:       agentID,
 		Name:     "Emma",
 		Username: "emma",
 		Role:     "Developer",
 		Harness:  "CLAUDE",
 	}
-	if err := db.SaveTeamAgents(ctx, []team.Profile{profile}); err != nil {
+	if err := db.SaveTeamAgents(ctx, []teamapi.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
 	binary, root := fakeClaude(t), knowledgePack(t)

@@ -10,12 +10,12 @@ import (
 	"strings"
 	"time"
 
+	store "github.com/anvh2/agentic-engineering/app/internal/store"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 
@@ -266,7 +266,7 @@ func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 		// an earlier objective already holds the request, this returns that
 		// message and the new sessions still receive the comment below.
 		message, err := s.mailbox.PostIssueMessage(ctx, objectiveID, to, comment.Body, comment.ID,
-			collmodel.MessageBinding{IssueUID: e.request.IssueID, Attempt: cmp.Or(comment.Attempt, attempt)})
+			store.MessageBinding{IssueUID: e.request.IssueID, Attempt: cmp.Or(comment.Attempt, attempt)})
 		if err != nil {
 			logger.Error(err, "Store.PostIssueMessage")
 			return fmt.Errorf("deliver Director comment: %w", err)

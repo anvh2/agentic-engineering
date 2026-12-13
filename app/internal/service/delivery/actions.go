@@ -5,28 +5,30 @@ import (
 	"errors"
 	"strconv"
 
+	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 // current loads the issue's latest delivery group and one of its repositories.
-func (s *Service) current(ctx context.Context, issueUID, path string) (delivery.Group, delivery.RepositoryDelivery, error) {
+func (s *Service) current(ctx context.Context, issueUID, path string) (deliveryapi.Group, deliveryapi.RepositoryDelivery, error) {
 	logger := s.log.WithName("Service.current").WithValues("issue", issueUID)
 	if s.isHeld(issueUID) {
-		return delivery.Group{}, delivery.RepositoryDelivery{}, erp.IssueRecordUnreadable
+		return deliveryapi.Group{}, deliveryapi.RepositoryDelivery{}, erp.IssueRecordUnreadable
 	}
 	group, err := s.store.IssueDelivery(ctx, issueUID, 0)
 	if errors.Is(err, store.ErrMissing) {
-		return delivery.Group{}, delivery.RepositoryDelivery{}, erp.DeliveryNotFound
+		return deliveryapi.Group{}, deliveryapi.RepositoryDelivery{}, erp.DeliveryNotFound
 	}
 	if err != nil {
 		logger.Error(err, "Store.IssueDelivery")
-		return delivery.Group{}, delivery.RepositoryDelivery{}, err
+		return deliveryapi.Group{}, deliveryapi.RepositoryDelivery{}, err
 	}
 	repository, ok := group.Repository(path)
 	if !ok {
-		return delivery.Group{}, delivery.RepositoryDelivery{}, erp.DeliveryNotFound
+		return deliveryapi.Group{}, deliveryapi.RepositoryDelivery{}, erp.DeliveryNotFound
 	}
 	return group, repository, nil
 }
@@ -52,13 +54,13 @@ func (s *Service) Retry(ctx context.Context, issueUID, path, revision string) er
 	if (repository.Status != delivery.Failed && repository.Status != delivery.Blocked) || !repository.Recovery.RetryAllowed() || repository.Recovery.Revision != expected {
 		return erp.DeliveryRetryRefused
 	}
-	change := delivery.Change{
+	change := store.Change{
 		UID:                      repository.UID,
 		From:                     repository.Status,
 		To:                       delivery.Pending,
 		ExpectedRecoveryRevision: &expected,
-		Set:                      delivery.Fields{Recovery: &delivery.Recovery{Class: delivery.RecoveryNone}},
-		Event: delivery.Event{
+		Set:                      store.Fields{Recovery: &deliveryapi.Recovery{Class: delivery.RecoveryNone}},
+		Event: deliveryapi.Event{
 			Kind:    "RETRY_REQUESTED",
 			Actor:   delivery.ActorDirector,
 			Summary: "Retrying the reviewed delivery of " + repository.Path + ". No agent is started.",

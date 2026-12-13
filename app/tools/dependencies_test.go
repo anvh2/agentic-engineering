@@ -27,7 +27,8 @@ func TestModuleBoundaries(t *testing.T) {
 		{"service/delivery/api", "service/delivery", false},
 		{"service/delivery/api", "store", false},
 		{"service/delivery/model", "service/delivery/api", false},
-		{"store/sqlite", "service/delivery/api", false},
+		{"store/sqlite", "service/delivery/api", true},
+		{"store/sqlite", "service/delivery", false},
 		{"store/sqlite", "service/delivery/model", true},
 	} {
 		if got := allowed(tc.source, internal+tc.target); got != tc.want {

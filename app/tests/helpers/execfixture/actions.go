@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
@@ -28,7 +30,7 @@ import (
 // Collaborator is the collaboration surface one mock turn uses, with the same
 // operations a native agent reaches through MCP.
 type Collaborator interface {
-	Objective(context.Context) (runtimemodel.ObjectiveView, error)
+	Objective(context.Context) (runtimeapi.ObjectiveView, error)
 	Send(ctx context.Context, to, body, key string) error
 	Review(ctx context.Context, verdict collmodel.Verdict, summary, verification string) error
 	// Messages reads the bodies of every message addressed to the agent.
@@ -70,10 +72,10 @@ func (b bearer) RoundTrip(request *http.Request) (*http.Response, error) {
 
 type direct struct {
 	service   coretest.Services
-	principal runtimemodel.Principal
+	principal runtimeapi.Principal
 }
 
-func (d *direct) Objective(ctx context.Context) (runtimemodel.ObjectiveView, error) {
+func (d *direct) Objective(ctx context.Context) (runtimeapi.ObjectiveView, error) {
 	return d.service.GetObjective(ctx, d.principal)
 }
 
@@ -133,8 +135,8 @@ func (r *remote) call(ctx context.Context, name string, arguments map[string]any
 	return json.Unmarshal(raw, out)
 }
 
-func (r *remote) Objective(ctx context.Context) (runtimemodel.ObjectiveView, error) {
-	var view runtimemodel.ObjectiveView
+func (r *remote) Objective(ctx context.Context) (runtimeapi.ObjectiveView, error) {
+	var view runtimeapi.ObjectiveView
 	err := r.call(ctx, "get_objective", map[string]any{}, &view)
 	return view, err
 }

@@ -35,7 +35,7 @@ func TestEnginePersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	batch := fixtures.Batch()
-	batch.Usage = []observability.Usage{{
+	batch.Usage = []observability.SpanUsage{{
 		UID:        "usage-1",
 		SpanUID:    "span-1",
 		Provider:   "CLAUDE",
@@ -56,7 +56,7 @@ func TestEnginePersistence(t *testing.T) {
 		t.Fatalf("incorrect replay or cost coverage: %+v", summary)
 	}
 	batch.Spans[0].Name = "changed intent"
-	if err := store.Ingest(ctx, batch); !errors.Is(err, duckdb.ErrConflictingReplay) {
+	if err := store.Ingest(ctx, batch); !errors.Is(err, observability.ErrConflictingReplay) {
 		t.Fatalf("expected conflicting replay, got %v", err)
 	}
 	spans, err := store.ListSpans(ctx, batch.Trace.UID, 100)
@@ -81,7 +81,7 @@ func TestUsageAttribution(t *testing.T) {
 	}
 	batch := fixtures.Batch()
 	cache, cost := int64(1200), int64(250)
-	batch.Usage = []observability.Usage{{
+	batch.Usage = []observability.SpanUsage{{
 		UID:             "usage-1",
 		SpanUID:         "span-1",
 		Provider:        "CLAUDE",
@@ -113,7 +113,7 @@ func TestUsageAttribution(t *testing.T) {
 		if kind == "MODEL" {
 			candidate.Spans[0].Source = "INFERRED"
 		}
-		candidate.Usage = append([]observability.Usage(nil), batch.Usage...)
+		candidate.Usage = append([]observability.SpanUsage(nil), batch.Usage...)
 		candidate.Usage[0].SpanUID = candidate.Spans[0].UID
 		candidate.Usage[0].UID = "invalid-usage-" + kind
 		if err := store.Ingest(ctx, candidate); err == nil {
@@ -142,7 +142,7 @@ func TestCanonicalReplayAndProviderRequest(t *testing.T) {
 	}
 	batch := fixtures.Batch()
 	batch.Spans[0].Attributes = nil
-	batch.Usage = []observability.Usage{{
+	batch.Usage = []observability.SpanUsage{{
 		UID:               "usage-canonical",
 		SpanUID:           "span-1",
 		Provider:          "CLAUDE",

@@ -625,7 +625,7 @@ func appendBatch(a, b observability.Batch) observability.Batch {
 	a.Spans = append(append([]observability.Span(nil), a.Spans...), b.Spans...)
 	a.Turns = append(append([]observability.AgentTurn(nil), a.Turns...), b.Turns...)
 	a.Events = append(append([]observability.Event(nil), a.Events...), b.Events...)
-	a.Usage = append(append([]observability.Usage(nil), a.Usage...), b.Usage...)
+	a.Usage = append(append([]observability.SpanUsage(nil), a.Usage...), b.Usage...)
 	a.Context = append(append([]observability.ContextComponent(nil), a.Context...), b.Context...)
 	a.Knowledge = append(append([]observability.KnowledgeAccess(nil), a.Knowledge...), b.Knowledge...)
 	a.Acceptance = append(append([]observability.AcceptanceEvidence(nil), a.Acceptance...), b.Acceptance...)

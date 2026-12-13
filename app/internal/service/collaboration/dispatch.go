@@ -3,11 +3,10 @@ package collaboration
 import (
 	"context"
 
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -26,9 +25,9 @@ func (s *Service) UnreadMessages(ctx context.Context, participantID string, maxB
 	if maxBytes <= 0 || maxBytes > collaborationapi.MaxReadPageBytes {
 		maxBytes = collaborationapi.MaxReadPageBytes
 	}
-	page := collaborationapi.MessagePage{Messages: []collmodel.Message{}}
+	page := collaborationapi.MessagePage{Messages: []collaborationapi.Message{}}
 	err := s.tx(ctx, func(tx store.Tx) error {
-		page = collaborationapi.MessagePage{Messages: []collmodel.Message{}} // retries of the callback start over
+		page = collaborationapi.MessagePage{Messages: []collaborationapi.Message{}} // retries of the callback start over
 		p, err := tx.FindTurnParticipant(ctx, participantID)
 		if err != nil {
 			return err
@@ -37,7 +36,7 @@ func (s *Service) UnreadMessages(ctx context.Context, participantID string, maxB
 		if err != nil {
 			return err
 		}
-		messages, err := tx.ListInbox(ctx, runtimemodel.Principal{
+		messages, err := tx.ListInbox(ctx, runtimeapi.Principal{
 			ParticipantID: participantID,
 			ObjectiveID:   p.ObjectiveID,
 			Username:      p.Username,

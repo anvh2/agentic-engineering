@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/ident"
 	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
@@ -21,28 +23,28 @@ import (
 // to the assignee as a message, atomically. Only a live turn of the reviewer
 // may call it, and only while submitted work exists. A verdict is never
 // acceptance: that stays with the Director.
-func (s *Service) SubmitReview(ctx context.Context, p runtimemodel.Principal, in collaborationapi.SubmitReviewInput) (collmodel.Review, error) {
+func (s *Service) SubmitReview(ctx context.Context, p runtimeapi.Principal, in collaborationapi.SubmitReviewInput) (collaborationapi.Review, error) {
 	// Agents and older callers wrote lower case; the canonical form is UPPER_SNAKE_CASE (DB-20).
 	in.Verdict = collmodel.Verdict(strings.ToUpper(strings.TrimSpace(string(in.Verdict))))
 	if in.Verdict != collmodel.VerdictApproved && in.Verdict != collmodel.VerdictChangesRequested {
-		return collmodel.Review{}, erp.Invalidf("verdict must be %q or %q", collmodel.VerdictApproved, collmodel.VerdictChangesRequested)
+		return collaborationapi.Review{}, erp.Invalidf("verdict must be %q or %q", collmodel.VerdictApproved, collmodel.VerdictChangesRequested)
 	}
 	if err := validateBody(in.Summary, collaborationapi.MaxSummaryBytes, "review summary"); err != nil {
-		return collmodel.Review{}, err
+		return collaborationapi.Review{}, err
 	}
 	if err := validateBody(in.Verification, collaborationapi.MaxSummaryBytes, "review verification"); err != nil {
-		return collmodel.Review{}, err
+		return collaborationapi.Review{}, err
 	}
 	if p.Duty != runtimemodel.DutyReviewer {
-		return collmodel.Review{}, erp.Forbidden
+		return collaborationapi.Review{}, erp.Forbidden
 	}
 	payload, err := json.Marshal(in)
 	if err != nil {
-		return collmodel.Review{}, s.translate(ctx, "encode review replay key", err)
+		return collaborationapi.Review{}, s.translate(ctx, "encode review replay key", err)
 	}
 	// A turn can submit distinct verdicts. An exact replay uses the original
 	// primary key and does not create another review or notification.
-	review := collmodel.Review{
+	review := collaborationapi.Review{
 		ID:           "rev_" + ident.SHA256(p.TurnID+"\x00"+string(payload)),
 		ObjectiveID:  p.ObjectiveID,
 		Reviewer:     p.Username,
@@ -85,8 +87,8 @@ func (s *Service) SubmitReview(ctx context.Context, p runtimemodel.Principal, in
 		if err != nil {
 			return err
 		}
-		message := collmodel.MessageInsert{
-			Message: collmodel.Message{
+		message := store.MessageInsert{
+			Message: collaborationapi.Message{
 				ID:          messageID,
 				ObjectiveID: p.ObjectiveID,
 				From:        p.Username,
@@ -104,7 +106,7 @@ func (s *Service) SubmitReview(ctx context.Context, p runtimemodel.Principal, in
 		return err
 	})
 	if err != nil {
-		return collmodel.Review{}, s.translate(ctx, "submit review", err)
+		return collaborationapi.Review{}, s.translate(ctx, "submit review", err)
 	}
 	if created {
 		s.notifyMessage(p.ObjectiveID)
@@ -113,7 +115,7 @@ func (s *Service) SubmitReview(ctx context.Context, p runtimemodel.Principal, in
 }
 
 // ListReviews is a trusted desktop read in submission order.
-func (s *Service) ListReviews(ctx context.Context, objectiveID string) ([]collmodel.Review, error) {
+func (s *Service) ListReviews(ctx context.Context, objectiveID string) ([]collaborationapi.Review, error) {
 	out, err := s.store.ListReviews(ctx, objectiveID)
 	return out, s.translate(ctx, "list reviews", err)
 }

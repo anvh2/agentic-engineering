@@ -18,7 +18,7 @@ import (
 
 // handoffObjective is an issue execution's objective, with a running turn of
 // each participant.
-func handoffObjective(t *testing.T, f *fixture) (objective runtimeapi.ObjectiveRecord, assignee, reviewer runtimemodel.Principal, turns [2]string) {
+func handoffObjective(t *testing.T, f *fixture) (objective runtimeapi.CreatedObjective, assignee, reviewer runtimeapi.Principal, turns [2]string) {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -45,7 +45,7 @@ func TestHandOffMessagesTheReviewerOncePerTurnAndOpensTheReview(t *testing.T) {
 	ctx := context.Background()
 	objective, assignee, reviewer, turns := handoffObjective(t, f)
 	turn := turns[0]
-	messages := func() []collmodel.Message {
+	messages := func() []collaborationapi.Message {
 		t.Helper()
 		sent, err := f.svc.ListMessages(ctx, objective.ID, 0, 0)
 		if err != nil {

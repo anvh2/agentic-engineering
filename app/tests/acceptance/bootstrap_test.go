@@ -3,11 +3,13 @@ package acceptance_test
 import (
 	"context"
 	"encoding/json"
-	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
@@ -115,7 +117,7 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	if _, result, err := a.library.SyncKnowledgeSource(ctx, knowledgemodel.Source{Root: pack, Ref: "main"}); err != nil || result.Added != 2 {
 		t.Fatalf("sync: %v %+v", err, result)
 	}
-	profiles := []teammodel.Profile{
+	profiles := []teamapi.Profile{
 		{
 			ID:            "00000000-0000-4000-8000-0000000000a1",
 			Name:          "Andrew",
@@ -142,7 +144,7 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	// Usernames are unique identifiers.
 	dup := profiles[1]
 	dup.ID, dup.Name = "00000000-0000-4000-8000-0000000000a3", "Other"
-	if err := a.registry.Save(ctx, []teammodel.Profile{dup}); err == nil {
+	if err := a.registry.Save(ctx, []teamapi.Profile{dup}); err == nil {
 		t.Fatal("a second agent with the same username must be refused")
 	}
 

@@ -6,24 +6,25 @@ import (
 	"slices"
 	"strings"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/go-logr/logr"
 
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 // Agents lists the configured Team profiles.
 type Agents interface {
-	List(context.Context) ([]teammodel.Profile, error)
+	List(context.Context) ([]teamapi.Profile, error)
 }
 
 // Projects reads a configured project.
 type Projects interface {
-	WorkingProject(context.Context, string) (projectmodel.Project, error)
+	WorkingProject(context.Context, string) (projectapi.Project, error)
 }
 
 // Previews composes, without creating an execution or launching an agent, the
@@ -52,7 +53,7 @@ func (p *Previews) Context(ctx context.Context, agentID, projectID string) (runt
 	if err != nil {
 		return runtimeapi.ExecutionContextPreview{}, err
 	}
-	index := slices.IndexFunc(agents, func(a teammodel.Profile) bool { return a.ID == agentID })
+	index := slices.IndexFunc(agents, func(a teamapi.Profile) bool { return a.ID == agentID })
 	if index < 0 {
 		return runtimeapi.ExecutionContextPreview{}, erp.IssueNotFound
 	}

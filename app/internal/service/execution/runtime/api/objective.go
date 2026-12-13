@@ -31,8 +31,8 @@ type ObjectiveInput struct {
 	Participants []ParticipantInput
 }
 
-// ObjectiveRecord is the trusted view returned on creation.
-type ObjectiveRecord struct {
+// CreatedObjective is the trusted view returned on creation.
+type CreatedObjective struct {
 	ID           string
 	Participants map[string]string // handle -> participant id
 }

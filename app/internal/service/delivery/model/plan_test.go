@@ -7,10 +7,10 @@ import (
 	"testing"
 )
 
-func repositories(ids ...string) []Repository {
-	result := make([]Repository, 0, len(ids))
+func repositories(ids ...string) []PlanRepository {
+	result := make([]PlanRepository, 0, len(ids))
 	for _, id := range ids {
-		repository := Repository{
+		repository := PlanRepository{
 			ID:             id,
 			Name:           id,
 			Path:           "/work/" + id,
@@ -51,15 +51,15 @@ func TestBuildPlanOrdersRepositoriesByPathAndBindsARevision(t *testing.T) {
 func TestBuildPlanRefusesWhatCannotBeDelivered(t *testing.T) {
 	tests := map[string]struct {
 		policy  Policy
-		changed []Repository
+		changed []PlanRepository
 		linked  []string
 		want    string
 	}{
 		"unknown policy":     {Policy("MERGE_IT"), repositories("a"), []string{"a"}, "unknown policy"},
 		"not linked":         {LocalCommits, repositories("a", "ghost"), []string{"a"}, "not linked to the project"},
 		"duplicate":          {LocalCommits, append(repositories("a"), repositories("a")...), []string{"a"}, "unique IDs and paths"},
-		"missing path":       {LocalCommits, []Repository{{ID: "a"}}, []string{"a"}, "unique IDs and paths"},
-		"missing identifier": {LocalCommits, []Repository{{Path: "/work/a"}}, []string{"a"}, "unique IDs and paths"},
+		"missing path":       {LocalCommits, []PlanRepository{{ID: "a"}}, []string{"a"}, "unique IDs and paths"},
+		"missing identifier": {LocalCommits, []PlanRepository{{Path: "/work/a"}}, []string{"a"}, "unique IDs and paths"},
 	}
 	for name, c := range tests {
 		t.Run(name, func(t *testing.T) {

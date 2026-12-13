@@ -4,13 +4,12 @@ import (
 	"context"
 	"errors"
 
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	"github.com/go-logr/logr"
 
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -21,9 +20,9 @@ const (
 
 // ConversationStore is what reading an issue conversation needs.
 type ConversationStore interface {
-	WorkingIssue(context.Context, string) (workmodel.Issue, error)
-	ConversationMessages(context.Context, collmodel.ConversationQuery) ([]collmodel.ConversationMessage, bool, error)
-	ConversationAttempts(ctx context.Context, issueUID string) ([]collmodel.ConversationAttempt, error)
+	WorkingIssue(context.Context, string) (workapi.Issue, error)
+	ConversationMessages(context.Context, collaborationapi.ConversationQuery) ([]collaborationapi.ConversationMessage, bool, error)
+	ConversationAttempts(ctx context.Context, issueUID string) ([]collaborationapi.ConversationAttempt, error)
 }
 
 // Conversations reads the continuous conversation of an issue, which spans
@@ -66,7 +65,7 @@ func (c *Conversations) Page(ctx context.Context, projectID, issueID string, att
 		logger.Error(err, "Store.ConversationAttempts")
 		return collaborationapi.ConversationPage{}, erp.IssueExecutionFailed
 	}
-	query := collmodel.ConversationQuery{
+	query := collaborationapi.ConversationQuery{
 		IssueUID:  issueID,
 		Attempt:   attempt,
 		BeforeSeq: beforeSeq,
@@ -81,8 +80,8 @@ func (c *Conversations) Page(ctx context.Context, projectID, issueID string, att
 		IssueID:  issueID,
 		Attempt:  attempt,
 		HasMore:  hasMore,
-		Attempts: append([]collmodel.ConversationAttempt{}, attempts...),
-		Messages: append([]collmodel.ConversationMessage{}, messages...),
+		Attempts: append([]collaborationapi.ConversationAttempt{}, attempts...),
+		Messages: append([]collaborationapi.ConversationMessage{}, messages...),
 	}
 	return page, nil
 }

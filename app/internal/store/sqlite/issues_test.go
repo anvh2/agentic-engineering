@@ -9,8 +9,13 @@ import (
 	"reflect"
 	"testing"
 
+	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -61,7 +66,7 @@ func TestCriteriaMigrationMergeAndSecondStart(t *testing.T) {
 				}
 			}
 			// Both old import APIs merge the same payload, including exact whitespace.
-			var imported workmodel.Issue
+			var imported workapi.Issue
 			if err := json.Unmarshal(raw, &imported); err != nil || imported.Description != c.want {
 				t.Fatalf("legacy decode: %+v %v", imported, err)
 			}
@@ -108,7 +113,7 @@ func TestCriteriaMigrationFailureRollsBackAllWrites(t *testing.T) {
 	}
 }
 
-func (f *deliveryFixture) issue() workmodel.Issue {
+func (f *deliveryFixture) issue() workapi.Issue {
 	f.t.Helper()
 	issue, err := f.db.WorkingIssue(f.ctx, issueUID)
 	if err != nil {
@@ -124,9 +129,9 @@ func (f *deliveryFixture) completeManually(reason string) error {
 
 // withoutTimes drops the timestamps so a history compares by content; each
 // entry must still have one.
-func withoutTimes(t *testing.T, history []workmodel.StatusChange) []workmodel.StatusChange {
+func withoutTimes(t *testing.T, history []workapi.StatusChange) []workapi.StatusChange {
 	t.Helper()
-	out := make([]workmodel.StatusChange, len(history))
+	out := make([]workapi.StatusChange, len(history))
 	for i, change := range history {
 		if change.At == "" {
 			t.Fatalf("status change %d has no time: %+v", i, change)
@@ -144,8 +149,8 @@ func TestManualDoneOverridesAnIncompleteDeliveryAndKeepsItsRecords(t *testing.T)
 	f := newDeliveryFixture(t)
 	group := f.accept(f.plan(delivery.LocalCommits, 1))
 	first, second := group.Repositories[0], group.Repositories[1]
-	blocked := delivery.Fields{
-		Recovery: &delivery.Recovery{Class: delivery.RecoveryRetryable, Reason: "pull request closed"},
+	blocked := store.Fields{
+		Recovery: &deliveryapi.Recovery{Class: delivery.RecoveryRetryable, Reason: "pull request closed"},
 	}
 	if _, err := f.change(first.UID, delivery.Pending, delivery.Failed, blocked); err != nil {
 		t.Fatal(err)
@@ -174,10 +179,10 @@ func TestManualDoneOverridesAnIncompleteDeliveryAndKeepsItsRecords(t *testing.T)
 	if saved, err := f.db.LoadExecutions(f.ctx); err != nil || len(saved) != 1 || saved[0].Phase != "ACCEPTED" {
 		t.Fatalf("execution = %+v, %v", saved, err)
 	}
-	want := []workmodel.StatusChange{
-		{From: workmodel.Todo, To: workmodel.InProgress, Actor: workmodel.ActorRuntime},
-		{From: workmodel.InProgress, To: workmodel.InReview, Actor: workmodel.ActorRuntime},
-		{From: workmodel.InReview, To: workmodel.Done, Actor: workmodel.ActorDirector, Override: true},
+	want := []workapi.StatusChange{
+		{From: workmodel.Todo, To: workmodel.InProgress, Actor: workapi.ActorRuntime},
+		{From: workmodel.InProgress, To: workmodel.InReview, Actor: workapi.ActorRuntime},
+		{From: workmodel.InReview, To: workmodel.Done, Actor: workapi.ActorDirector, Override: true},
 	}
 	issue := f.issue()
 	if got := withoutTimes(t, issue.History); !reflect.DeepEqual(got, want) {
@@ -193,7 +198,7 @@ func TestManualDoneOverridesAnIncompleteDeliveryAndKeepsItsRecords(t *testing.T)
 		{first.UID, delivery.Failed, delivery.Pending}, {first.UID, delivery.Pending, delivery.Completed},
 		{second.UID, delivery.Pending, delivery.Completed},
 	} {
-		if _, err := f.change(step[0].(string), step[1].(delivery.RepositoryStatus), step[2].(delivery.RepositoryStatus), delivery.Fields{}); err != nil {
+		if _, err := f.change(step[0].(string), step[1].(delivery.RepositoryStatus), step[2].(delivery.RepositoryStatus), store.Fields{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -225,7 +230,7 @@ func TestManualDoneOfAResultInReviewKeepsTheExecutionPhase(t *testing.T) {
 	}
 	history := f.issue().History
 	last := history[len(history)-1]
-	if len(history) != 3 || last.From != workmodel.InReview || last.To != workmodel.Done || !last.Override || last.Reason != reason || last.Actor != workmodel.ActorDirector {
+	if len(history) != 3 || last.From != workmodel.InReview || last.To != workmodel.Done || !last.Override || last.Reason != reason || last.Actor != workapi.ActorDirector {
 		t.Fatalf("history = %+v", history)
 	}
 	// Reopening is the Director's and is recorded as such.
@@ -235,7 +240,7 @@ func TestManualDoneOfAResultInReviewKeepsTheExecutionPhase(t *testing.T) {
 		t.Fatal(err)
 	}
 	history = f.issue().History
-	if last := history[len(history)-1]; last.From != workmodel.Done || last.To != workmodel.Todo || last.Override || last.Actor != workmodel.ActorDirector {
+	if last := history[len(history)-1]; last.From != workmodel.Done || last.To != workmodel.Todo || last.Override || last.Actor != workapi.ActorDirector {
 		t.Fatalf("reopen = %+v", last)
 	}
 }
@@ -276,15 +281,15 @@ func TestStatusHistoryAttributesRuntimeOnlyChangesOfOlderRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []workmodel.StatusChange{
-		{From: workmodel.Todo, To: workmodel.InProgress, Actor: workmodel.ActorDirector, At: "t1"},
-		{From: workmodel.InProgress, To: workmodel.InReview, Actor: workmodel.ActorRuntime, At: "t2"},
-		{From: workmodel.InReview, To: workmodel.Done, Actor: workmodel.ActorRuntime, At: "t3"},
-		{From: workmodel.Done, To: workmodel.Todo, Actor: workmodel.ActorDirector, At: "t4"},
+	want := []workapi.StatusChange{
+		{From: workmodel.Todo, To: workmodel.InProgress, Actor: workapi.ActorDirector, At: "t1"},
+		{From: workmodel.InProgress, To: workmodel.InReview, Actor: workapi.ActorRuntime, At: "t2"},
+		{From: workmodel.InReview, To: workmodel.Done, Actor: workapi.ActorRuntime, At: "t3"},
+		{From: workmodel.Done, To: workmodel.Todo, Actor: workapi.ActorDirector, At: "t4"},
 		{
 			From:     workmodel.Todo,
 			To:       workmodel.Done,
-			Actor:    workmodel.ActorDirector,
+			Actor:    workapi.ActorDirector,
 			At:       "t5",
 			Override: true,
 			Reason:   "shipped elsewhere",
@@ -302,10 +307,10 @@ func TestSaveWorkingIssueAssignsAgentsAndKeepsTheKey(t *testing.T) {
 	db := reopenTeam(t, filepath.Join(t.TempDir(), "issues.sqlite"), nil)
 	const agent = "00000000-0000-4000-8000-000000000001"
 	saveAgent(t, db, agent, "andrew")
-	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{{ID: "p", Name: "Project"}}); err != nil {
+	if err := db.SaveWorkingProjects(ctx, []projectapi.Project{{ID: "p", Name: "Project"}}); err != nil {
 		t.Fatal(err)
 	}
-	issue := workmodel.Issue{
+	issue := workapi.Issue{
 		ID:              "00000000-0000-4000-8000-000000000002",
 		IssueKey:        "PRO",
 		Project:         "p",
@@ -334,7 +339,7 @@ func TestSaveWorkingIssueAssignsAgentsAndKeepsTheKey(t *testing.T) {
 	if err := db.SaveWorkingIssue(ctx, saved); !errors.Is(err, store.ErrStale) {
 		t.Fatalf("a save of an old revision: %v", err)
 	}
-	comment := workmodel.Comment{
+	comment := workapi.Comment{
 		ID:   "request-1",
 		Body: "please verify",
 	}

@@ -8,15 +8,16 @@ import (
 	"slices"
 	"testing"
 
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{})
 	ctx := context.Background()
-	stored := func() []projectmodel.Project {
+	stored := func() []projectapi.Project {
 		t.Helper()
 		projects, err := f.Projects.List(ctx)
 		if err != nil || len(projects) == 0 {
@@ -25,9 +26,9 @@ func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 		return projects
 	}
 	before := stored()
-	adding := func(path string) []projectmodel.Project {
+	adding := func(path string) []projectapi.Project {
 		changed := stored()
-		changed[0].Repositories = append(slices.Clone(changed[0].Repositories), projectmodel.Repository{ID: "added", Name: "added", Path: path})
+		changed[0].Repositories = append(slices.Clone(changed[0].Repositories), projectapi.Repository{ID: "added", Name: "added", Path: path})
 		return changed
 	}
 

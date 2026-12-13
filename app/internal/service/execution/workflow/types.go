@@ -8,6 +8,10 @@ import (
 	"context"
 	"os"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
@@ -15,12 +19,10 @@ import (
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 type participant struct {
-	profile teammodel.Profile // configured Team profile captured for this execution
+	profile teamapi.Profile // configured Team profile captured for this execution
 	// model is the preflight-resolved model override; empty delegates to the
 	// harness default.
 	model string
@@ -63,7 +65,7 @@ type execution struct {
 	trees            []string          // captured tree per repository
 	pending          map[runtimemodel.Duty][]pendingMessage
 	queued           []queuedComment // Director comments written before the objective existed
-	projectSnapshot  *projectmodel.Project
+	projectSnapshot  *projectapi.Project
 	contextSnapshots map[runtimemodel.Duty]runtimeapi.ExecutionContextPreview
 	snapshotsUnsaved bool                           // contextSnapshots changed since the last checkpoint; guarded by Service.mu
 	requestID        string                         // the Director action that began this attempt

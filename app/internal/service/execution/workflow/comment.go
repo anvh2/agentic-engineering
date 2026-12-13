@@ -10,12 +10,14 @@ import (
 	"strconv"
 	"strings"
 
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
+	store "github.com/anvh2/agentic-engineering/app/internal/store"
+
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/google/uuid"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 
@@ -91,7 +93,7 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 		s.mu.Unlock()
 		return workflowapi.CommentResult{}, erp.Invalid(erp.CommentNotAccepted)
 	}
-	if _, err := s.board.AppendIssueComment(ctx, issueID, workmodel.Comment{ID: requestID, Body: body}); err != nil {
+	if _, err := s.board.AppendIssueComment(ctx, issueID, workapi.Comment{ID: requestID, Body: body}); err != nil {
 		s.mu.Unlock()
 		return workflowapi.CommentResult{}, s.boardError(err)
 	}
@@ -144,7 +146,7 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 	// The message is created once and attributed at creation: a repeated
 	// request finds the original, whichever objective holds it.
 	message, err := s.mailbox.PostIssueMessage(ctx, objectiveID, to, body, requestID,
-		collmodel.MessageBinding{IssueUID: issueID, Attempt: e.view.Attempt})
+		store.MessageBinding{IssueUID: issueID, Attempt: e.view.Attempt})
 	if err != nil {
 		logger.Error(err, "Store.PostIssueMessage")
 		return workflowapi.CommentResult{}, fmt.Errorf("record comment: %w", err)

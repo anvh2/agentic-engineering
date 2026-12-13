@@ -102,7 +102,7 @@ func TestReaderUsageTotalsAndSimulation(t *testing.T) {
 	batch := fixtures.Batch()
 	batch.Spans[0].Attributes = map[string]string{"simulated": "true", "granularity": "turn_total"}
 	out := int64(7)
-	batch.Usage = []observability.Usage{{
+	batch.Usage = []observability.SpanUsage{{
 		UID:          "u1",
 		SpanUID:      "span-1",
 		Provider:     observability.ProviderAgentMock,

@@ -9,7 +9,6 @@ import (
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
-	record "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -104,25 +103,25 @@ func (h *HarnessConsole) RunAgentContextChat(name, path, model, projectID, autho
 }
 
 // ChatHistory returns the stored conversation of an agent or harness console.
-func (h *HarnessConsole) ChatHistory(key record.Key) (record.Conversation, error) {
+func (h *HarnessConsole) ChatHistory(key chatapi.Key) (chatapi.Conversation, error) {
 	ctx, err := h.session.get()
 	if err != nil {
-		return record.Conversation{}, err
+		return chatapi.Conversation{}, err
 	}
 	return h.service.Conversation(ctx, key)
 }
 
 // ChatUsage totals the usage of Director Chat replies, apart from issue spend.
-func (h *HarnessConsole) ChatUsage() (record.UsageSummary, error) {
+func (h *HarnessConsole) ChatUsage() (chatapi.UsageSummary, error) {
 	ctx, err := h.session.get()
 	if err != nil {
-		return record.UsageSummary{}, err
+		return chatapi.UsageSummary{}, err
 	}
 	return h.service.Usage(ctx)
 }
 
 // RecordChatNote stores an exchange the application answered itself.
-func (h *HarnessConsole) RecordChatNote(key record.Key, prompt, reply string) error {
+func (h *HarnessConsole) RecordChatNote(key chatapi.Key, prompt, reply string) error {
 	ctx, err := h.session.get()
 	if err != nil {
 		return err
@@ -131,7 +130,7 @@ func (h *HarnessConsole) RecordChatNote(key record.Key, prompt, reply string) er
 }
 
 // SaveChatRepository stores a conversation's working directory.
-func (h *HarnessConsole) SaveChatRepository(key record.Key, directory string) error {
+func (h *HarnessConsole) SaveChatRepository(key chatapi.Key, directory string) error {
 	ctx, err := h.session.get()
 	if err != nil {
 		return err

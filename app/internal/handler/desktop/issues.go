@@ -5,6 +5,12 @@ import (
 	"os"
 	"path/filepath"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
@@ -23,14 +29,11 @@ import (
 	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team/doctor"
 
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/work"
-
-	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // IssueService is the trusted issue API available to the desktop.
@@ -79,7 +82,7 @@ func (r *IssueRuntime) current() (IssueService, context.Context, error) {
 	return service, ctx, err
 }
 
-func (r *IssueRuntime) ListTeamAgents() ([]teammodel.Profile, error) {
+func (r *IssueRuntime) ListTeamAgents() ([]teamapi.Profile, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
@@ -92,7 +95,7 @@ func (r *IssueRuntime) ListTeamAgents() ([]teammodel.Profile, error) {
 }
 
 // TeamAgentActivity reports each agent's recorded runs for the Team list.
-func (r *IssueRuntime) TeamAgentActivity() ([]teammodel.AgentActivity, error) {
+func (r *IssueRuntime) TeamAgentActivity() ([]teamapi.AgentActivity, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
@@ -105,7 +108,7 @@ func (r *IssueRuntime) TeamAgentActivity() ([]teammodel.AgentActivity, error) {
 }
 
 // ListInactiveTeamAgents lists the deactivated agents.
-func (r *IssueRuntime) ListInactiveTeamAgents() ([]teammodel.Profile, error) {
+func (r *IssueRuntime) ListInactiveTeamAgents() ([]teamapi.Profile, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
@@ -143,7 +146,7 @@ func (r *IssueRuntime) DeleteTeamAgent(id string) error {
 	return registry.Delete(ctx, id)
 }
 
-func (r *IssueRuntime) SaveTeamAgents(profiles []teammodel.Profile) error {
+func (r *IssueRuntime) SaveTeamAgents(profiles []teamapi.Profile) error {
 	ctx, err := r.session.get()
 	if err != nil {
 		return err
@@ -189,7 +192,7 @@ func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string) (map[strin
 }
 
 // WorkingProjects saves the given projects, if any, and returns every project.
-func (r *IssueRuntime) WorkingProjects(records []projectmodel.Project) ([]projectmodel.Project, error) {
+func (r *IssueRuntime) WorkingProjects(records []projectapi.Project) ([]projectapi.Project, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
@@ -204,7 +207,7 @@ func (r *IssueRuntime) WorkingProjects(records []projectmodel.Project) ([]projec
 	return projects.Save(ctx, records)
 }
 
-func (r *IssueRuntime) ListWorkingIssues() ([]workmodel.Issue, error) {
+func (r *IssueRuntime) ListWorkingIssues() ([]workapi.Issue, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
@@ -216,14 +219,14 @@ func (r *IssueRuntime) ListWorkingIssues() ([]workmodel.Issue, error) {
 	return board.Board(ctx)
 }
 
-func (r *IssueRuntime) SaveWorkingIssue(record workmodel.Issue) (workmodel.Issue, error) {
+func (r *IssueRuntime) SaveWorkingIssue(record workapi.Issue) (workapi.Issue, error) {
 	ctx, err := r.session.get()
 	if err != nil {
-		return workmodel.Issue{}, err
+		return workapi.Issue{}, err
 	}
 	board, err := r.sources.Work()
 	if err != nil {
-		return workmodel.Issue{}, err
+		return workapi.Issue{}, err
 	}
 	return board.Save(ctx, record)
 }
@@ -231,14 +234,14 @@ func (r *IssueRuntime) SaveWorkingIssue(record workmodel.Issue) (workmodel.Issue
 // CompleteIssueManually is the Director's confirmed override that moves an
 // issue without an accepted execution to Done, with the reason kept in its
 // activity history.
-func (r *IssueRuntime) CompleteIssueManually(issueID, reason string, revision int64) (workmodel.Issue, error) {
+func (r *IssueRuntime) CompleteIssueManually(issueID, reason string, revision int64) (workapi.Issue, error) {
 	ctx, err := r.session.get()
 	if err != nil {
-		return workmodel.Issue{}, err
+		return workapi.Issue{}, err
 	}
 	board, err := r.sources.Work()
 	if err != nil {
-		return workmodel.Issue{}, err
+		return workapi.Issue{}, err
 	}
 	result, err := board.CompleteManually(ctx, issueID, reason, revision)
 	return result, workflow.PublicError(err)

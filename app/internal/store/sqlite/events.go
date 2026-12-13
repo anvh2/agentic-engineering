@@ -22,7 +22,7 @@ func (s *Store) WriteExecutionEvents(ctx context.Context, events []wfmodel.Execu
 func writeExecutionEvent(ctx context.Context, tx *sql.Tx, event wfmodel.ExecutionEvent) error {
 	result, err := tx.ExecContext(ctx, `INSERT INTO execution_events(turn_id, sequence, kind, payload, occurred_at)
 		SELECT id, ?, ?, ?, ? FROM execution_turns WHERE id = ? AND attempt_id IS NOT NULL
-		ON CONFLICT(turn_id, sequence) DO NOTHING`, event.Sequence, event.Kind, event.Payload, event.At, event.TurnID)
+		ON CONFLICT(turn_id, sequence) DO NOTHING`, event.Sequence, event.Kind, event.Payload, event.OccurredAt, event.TurnID)
 	if err != nil {
 		return err
 	}
@@ -30,8 +30,8 @@ func writeExecutionEvent(ctx context.Context, tx *sql.Tx, event wfmodel.Executio
 	if err != nil || affected == 1 {
 		return err
 	}
-	var stored wfmodel.ExecutionEventRow
-	err = wfmodel.NewExecutionEventRowQuerySet(ctx, bind(tx)).TurnIDEq(event.TurnID).SequenceEq(event.Sequence).One(&stored)
+	var stored wfmodel.ExecutionEvent
+	err = wfmodel.NewExecutionEventQuerySet(ctx, bind(tx)).TurnIDEq(event.TurnID).SequenceEq(event.Sequence).One(&stored)
 	if err != nil {
 		return missing(err)
 	}
@@ -54,7 +54,7 @@ func (s *Store) RecentExecutionEvents(ctx context.Context, uid string, limit int
 	var result []wfmodel.ExecutionEvent
 	for rows.Next() {
 		var event wfmodel.ExecutionEvent
-		if err := rows.Scan(&event.TurnID, &event.Sequence, &event.Kind, &event.Payload, &event.At); err != nil {
+		if err := rows.Scan(&event.TurnID, &event.Sequence, &event.Kind, &event.Payload, &event.OccurredAt); err != nil {
 			return nil, finishRows(rows, "close execution event rows", err)
 		}
 		result = append(result, event)

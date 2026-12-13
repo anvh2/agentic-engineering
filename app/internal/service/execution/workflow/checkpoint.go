@@ -9,6 +9,12 @@ import (
 	"slices"
 	"time"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	store "github.com/anvh2/agentic-engineering/app/internal/store"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
@@ -19,19 +25,15 @@ import (
 
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 
-	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
-
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 const checkpointTimeout = 10 * time.Second
 
 type participantCheckpoint struct {
-	Profile teammodel.Profile `json:"profile"`
-	Model   string            `json:"model"`
-	ID      string            `json:"id"`
+	Profile teamapi.Profile `json:"profile"`
+	Model   string          `json:"model"`
+	ID      string          `json:"id"`
 }
 
 type queuedComment struct {
@@ -92,7 +94,7 @@ type CheckpointDocument struct {
 	Queued          []queuedComment                        `json:"queued"`
 	CommentsSeen    map[string]bool                        `json:"commentsSeen"`
 	Receipts        map[string]commentReceipt              `json:"receipts,omitempty"`
-	ProjectSnapshot *projectmodel.Project                  `json:"projectSnapshot,omitempty"`
+	ProjectSnapshot *projectapi.Project                    `json:"projectSnapshot,omitempty"`
 	RequestID       string                                 `json:"requestId,omitempty"`
 	Requests        map[string]bool                        `json:"requests,omitempty"`
 	History         []string                               `json:"history,omitempty"`
@@ -107,7 +109,7 @@ func (s *Service) persistLocked(e *execution) error {
 	defer cancel()
 	data, err := e.checkpoint()
 	if err == nil {
-		record := wfmodel.ExecutionCheckpoint{
+		record := store.ExecutionCheckpoint{
 			UID:         e.uid,
 			IssueUID:    e.view.IssueID,
 			ObjectiveID: e.view.ObjectiveID,
@@ -211,7 +213,7 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 // restoreExecution rebuilds one execution and settles what the previous process
 // left open. The record is read completely before anything is written, so an
 // unreadable one is left exactly as it was.
-func (s *Service) restoreExecution(ctx context.Context, record wfmodel.ExecutionCheckpoint) (*execution, error) {
+func (s *Service) restoreExecution(ctx context.Context, record store.ExecutionCheckpoint) (*execution, error) {
 	var cp CheckpointDocument
 	if err := json.Unmarshal(record.Data, &cp); err != nil {
 		return nil, fmt.Errorf("%w: decode checkpoint: %w", errUnreadable, err)
@@ -309,7 +311,7 @@ func (s *Service) restoreObservations(ctx context.Context, e *execution) error {
 		if duty == runtimemodel.DutyReviewer {
 			p = &e.reviewer
 		}
-		s.appendObservations(e, p, event.TurnID, event.Sequence, event.At, observations)
+		s.appendObservations(e, p, event.TurnID, event.Sequence, event.OccurredAt, observations)
 	}
 	return nil
 }
@@ -364,7 +366,7 @@ func cloneAttempt(e *execution) *execution {
 // read from Claude Code's own transcript. A turn that has usage is left alone,
 // so a second start changes nothing; one without a readable transcript keeps
 // its usage unknown. A failure does not fail the restart.
-func (s *Service) recoverClaudeUsage(ctx context.Context, turns []runtimemodel.TurnSummary) {
+func (s *Service) recoverClaudeUsage(ctx context.Context, turns []runtimeapi.TurnSummary) {
 	for _, turn := range turns {
 		if turn.Agent != string(agent.Claude) || turn.State != "INTERRUPTED" || len(turn.Usage) != 0 || turn.NativeSessionID == "" {
 			continue
@@ -411,7 +413,7 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 		s.log.Error(err, "Store.ListTurns", "issue", e.view.IssueKey)
 		return nil
 	}
-	records := make(map[string]runtimemodel.TurnSummary, len(turns))
+	records := make(map[string]runtimeapi.TurnSummary, len(turns))
 	for _, turn := range turns {
 		records[turn.TurnID] = turn
 	}

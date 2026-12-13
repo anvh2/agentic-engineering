@@ -14,7 +14,7 @@ import (
 func TestUnreadContextSkipsDirectorCommentsAndCondensesTheQuotedNotice(t *testing.T) {
 	notice := collaborationapi.ReviewNotice(collmodel.VerdictChangesRequested, "AC-1 failed: lib.txt unchanged", "go test ./... failed")
 	page := collaborationapi.MessagePage{
-		Messages: []collmodel.Message{
+		Messages: []collaborationapi.Message{
 			{Seq: 4, From: "human", To: "dev", Body: "Director comment already in the prompt"},
 			{Seq: 5, From: "rev", To: "dev", Body: notice},
 			{Seq: 6, From: "rev", Body: "FYI for everyone"},

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 
@@ -22,8 +24,8 @@ func finished(files map[string]string, response string) agentmock.Response {
 	}
 }
 
-func handoffs(view workflowapi.Execution) []collmodel.ConversationMessage {
-	var out []collmodel.ConversationMessage
+func handoffs(view workflowapi.Execution) []collaborationapi.ConversationMessage {
+	var out []collaborationapi.ConversationMessage
 	for _, m := range view.Messages {
 		if strings.HasPrefix(m.Body, "Handoff:") {
 			out = append(out, m)

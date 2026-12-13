@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
@@ -282,7 +284,7 @@ func TestUnavailableModelCanBeReplaced(t *testing.T) {
 		}
 		reviewer := f.Reviewer
 		reviewer.Model = "listed-model"
-		if err := f.Agents.Save(context.Background(), []teammodel.Profile{reviewer}); err != nil {
+		if err := f.Agents.Save(context.Background(), []teamapi.Profile{reviewer}); err != nil {
 			t.Fatal(err)
 		}
 		f.SetResolver(func(harness, model string) (string, error) {
@@ -317,7 +319,7 @@ func TestUnavailableModelCanBeReplaced(t *testing.T) {
 		}
 		assignee := f.Assignee
 		assignee.Model = "listed-model"
-		if err := f.Agents.Save(context.Background(), []teammodel.Profile{assignee}); err != nil {
+		if err := f.Agents.Save(context.Background(), []teamapi.Profile{assignee}); err != nil {
 			t.Fatal(err)
 		}
 		view := runToReview(t, f)

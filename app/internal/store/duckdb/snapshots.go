@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
-func insertContext(ctx context.Context, transaction *sql.Tx, traceID int64, item ContextComponent) error {
+func insertContext(ctx context.Context, transaction *sql.Tx, traceID int64, item observability.ContextComponent) error {
 	var spanID any
 	if item.SpanUID != "" {
 		id, _, err := findSpan(ctx, transaction, traceID, item.SpanUID)
@@ -37,7 +39,7 @@ func insertContext(ctx context.Context, transaction *sql.Tx, traceID int64, item
 	return err
 }
 
-func insertConfiguration(ctx context.Context, transaction *sql.Tx, traceID int64, item ConfigurationSnapshot) error {
+func insertConfiguration(ctx context.Context, transaction *sql.Tx, traceID int64, item observability.ConfigurationSnapshot) error {
 	metadata, err := safeAttributes(item.Metadata)
 	if err != nil {
 		return err
@@ -52,7 +54,7 @@ func insertConfiguration(ctx context.Context, transaction *sql.Tx, traceID int64
 	return err
 }
 
-func insertBudget(ctx context.Context, transaction *sql.Tx, traceID int64, item BudgetSnapshot) error {
+func insertBudget(ctx context.Context, transaction *sql.Tx, traceID int64, item observability.BudgetSnapshot) error {
 	const insertSQL = `INSERT INTO budget_snapshots (
 		uid, payload_sha256, trace_id, currency, limit_microusd,
 		known_spend_microusd, coverage_status, recorded_at

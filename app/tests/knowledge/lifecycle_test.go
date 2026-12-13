@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
@@ -100,7 +102,7 @@ func (a *app) close(t *testing.T) {
 	}
 }
 
-func (a *app) sync(t *testing.T, root string) team.RoleSyncResult {
+func (a *app) sync(t *testing.T, root string) teamapi.RoleSyncResult {
 	t.Helper()
 	_, result, err := a.library.SyncKnowledgeSource(context.Background(), knowledgemodel.Source{Root: root, Ref: "test"})
 	if err != nil {
@@ -161,7 +163,7 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 
 	// An agent references Lead; the Director adds a custom role and one that
 	// will collide with a future pack role.
-	if err := a.registry.Save(ctx, []team.Profile{{
+	if err := a.registry.Save(ctx, []teamapi.Profile{{
 		ID:       "00000000-0000-4000-8000-000000000001",
 		Name:     "Alex",
 		Username: "alex",
@@ -265,7 +267,7 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	// The execution context uses the SQLite role text once; the role document
 	// that the manifest also marks as bootstrap is not injected again.
 	builder := runtime.NewContextBuilder(a.store, knowledge.BuildKnowledgeContext)
-	profile := team.Profile{
+	profile := teamapi.Profile{
 		ID:            "00000000-0000-4000-8000-000000000002",
 		Name:          "Andrew",
 		Username:      "andrew",
@@ -347,7 +349,7 @@ func TestRealPackBootstrapSizeAndNoDuplicateRole(t *testing.T) {
 	builder := runtime.NewContextBuilder(a.store, knowledge.BuildKnowledgeContext)
 	for _, role := range []string{"Architect", "Developer", "Lead", "Reviewer"} {
 		for _, languages := range [][]string{nil, {"go"}, {"go", "typescript"}} {
-			profile := team.Profile{
+			profile := teamapi.Profile{
 				ID:            "00000000-0000-4000-8000-0000000000b1",
 				Name:          "X",
 				Username:      "x",

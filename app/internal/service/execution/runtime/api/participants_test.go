@@ -3,10 +3,12 @@ package runtime
 import (
 	"encoding/json"
 	"testing"
+
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 func TestParticipantJSONUsesUsername(t *testing.T) {
-	raw, err := json.Marshal(Participant{Username: "m1-claude-dev", Agent: "CLAUDE", Role: "Developer", Duty: DutyAssignee})
+	raw, err := json.Marshal(Participant{Username: "m1-claude-dev", Agent: "CLAUDE", Role: "Developer", Duty: runtimemodel.DutyAssignee})
 	if err != nil {
 		t.Fatal(err)
 	}

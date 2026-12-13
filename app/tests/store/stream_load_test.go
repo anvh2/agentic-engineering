@@ -64,11 +64,11 @@ func TestStreamingLoadKeepsEveryEventInOrder(t *testing.T) {
 			for sequence := 1; sequence <= perStream; sequence++ {
 				begin := time.Now()
 				executionEvent := wfmodel.ExecutionEvent{
-					TurnID:   streamTurn(i),
-					Sequence: sequence,
-					Kind:     "item.completed",
-					Payload:  `[{"Kind":"command","Command":"go test ./..."}]`,
-					At:       "2026-12-01T00:00:00Z",
+					TurnID:     streamTurn(i),
+					Sequence:   sequence,
+					Kind:       "item.completed",
+					Payload:    `[{"Kind":"command","Command":"go test ./..."}]`,
+					OccurredAt: "2026-12-01T00:00:00Z",
 				}
 				err := writer.Enqueue(ctx, executionEvent)
 				if err != nil {

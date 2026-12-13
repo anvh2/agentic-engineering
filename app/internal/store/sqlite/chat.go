@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"slices"
 
+	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
+
 	"gorm.io/gorm"
 
 	chat "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
@@ -22,7 +24,7 @@ import (
 const maxChatMessages = 500
 
 // chatScope names what a chat is about: an agent's uid, or a harness console.
-func chatScope(key chat.Key) (source, ref string) {
+func chatScope(key chatapi.Key) (source, ref string) {
 	if key.AgentID != "" {
 		return "AGENT", key.AgentID
 	}
@@ -30,12 +32,12 @@ func chatScope(key chat.Key) (source, ref string) {
 }
 
 // chatProject resolves the project of a key, nil when the key has none.
-func chatProject(ctx context.Context, db *gorm.DB, key chat.Key) (*int64, error) {
+func chatProject(ctx context.Context, db *gorm.DB, key chatapi.Key) (*int64, error) {
 	if key.ProjectID == "" {
 		return nil, nil
 	}
-	var project projectmodel.ProjectRow
-	err := projectmodel.NewProjectRowQuerySet(ctx, db).UIDEq(key.ProjectID).One(&project)
+	var project projectmodel.Project
+	err := projectmodel.NewProjectQuerySet(ctx, db).UIDEq(key.ProjectID).One(&project)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, store.ErrMissing
 	}
@@ -47,7 +49,7 @@ func chatProject(ctx context.Context, db *gorm.DB, key chat.Key) (*int64, error)
 
 // findChatConversation finds the conversation of a key. The conditions match
 // the unique index over the scope, which treats an absent project as none.
-func findChatConversation(ctx context.Context, db *gorm.DB, key chat.Key) (collmodel.Conversation, error) {
+func findChatConversation(ctx context.Context, db *gorm.DB, key chatapi.Key) (collmodel.Conversation, error) {
 	project, err := chatProject(ctx, db, key)
 	if err != nil {
 		return collmodel.Conversation{}, err
@@ -64,7 +66,7 @@ func findChatConversation(ctx context.Context, db *gorm.DB, key chat.Key) (collm
 }
 
 // ensureChatConversation returns the conversation's id, creating it first.
-func ensureChatConversation(ctx context.Context, tx *sql.Tx, key chat.Key) (int64, error) {
+func ensureChatConversation(ctx context.Context, tx *sql.Tx, key chatapi.Key) (int64, error) {
 	db := bind(tx)
 	found, err := findChatConversation(ctx, db, key)
 	if !errors.Is(err, store.ErrMissing) {
@@ -99,17 +101,17 @@ type chatState struct {
 }
 
 // ChatConversation returns the stored conversation, empty when nothing was said.
-func (s *Store) ChatConversation(ctx context.Context, key chat.Key) (chat.Conversation, error) {
-	return s.chatConversation(ctx, key, func(id int64) ([]chat.Message, error) {
-		var records []collmodel.MessageRow
-		err := collmodel.NewMessageRowQuerySet(ctx, s.orm).ConversationIDEq(id).OrderDescBySeq().Limit(maxChatMessages).All(&records)
+func (s *Store) ChatConversation(ctx context.Context, key chatapi.Key) (chatapi.Conversation, error) {
+	return s.chatConversation(ctx, key, func(id int64) ([]chatapi.Message, error) {
+		var records []collmodel.Message
+		err := collmodel.NewMessageQuerySet(ctx, s.orm).ConversationIDEq(id).OrderDescBySeq().Limit(maxChatMessages).All(&records)
 		if err != nil {
 			return nil, err
 		}
 		slices.Reverse(records)
-		messages := make([]chat.Message, 0, len(records))
+		messages := make([]chatapi.Message, 0, len(records))
 		for _, record := range records {
-			message := chat.Message{Role: chat.Role(record.Type), Author: record.FromUsername, Body: record.Body, Error: record.Error, At: record.CreatedAt}
+			message := chatapi.Message{Role: chat.Role(record.Type), Author: record.FromUsername, Body: record.Body, Error: record.Error, At: record.CreatedAt}
 			if err := json.Unmarshal([]byte(record.Blocks), &message.Blocks); err != nil {
 				return nil, fmt.Errorf("decode chat blocks: %w", err)
 			}
@@ -124,17 +126,17 @@ func (s *Store) ChatConversation(ctx context.Context, key chat.Key) (chat.Conver
 // and no tool output. A conversation can hold megabytes of output, and a
 // reminder uses none of it, so the database cuts the text and the blocks are
 // never read. A query set would load every column of every message.
-func (s *Store) ChatRecollection(ctx context.Context, key chat.Key, bodyLimit int) (chat.Conversation, error) {
-	return s.chatConversation(ctx, key, func(id int64) ([]chat.Message, error) {
+func (s *Store) ChatRecollection(ctx context.Context, key chatapi.Key, bodyLimit int) (chatapi.Conversation, error) {
+	return s.chatConversation(ctx, key, func(id int64) ([]chatapi.Message, error) {
 		rows, err := s.db.QueryContext(ctx, `SELECT type, from_username, body, error, created_at FROM (
 			SELECT seq, type, from_username, substr(trim(body, ' ' || char(9, 10, 13)), 1, ?3) AS body, error, created_at FROM messages
 			WHERE conversation_id = ?1 ORDER BY seq DESC LIMIT ?2) ORDER BY seq`, id, maxChatMessages, bodyLimit)
 		if err != nil {
 			return nil, err
 		}
-		messages := []chat.Message{}
+		messages := []chatapi.Message{}
 		for rows.Next() {
-			var message chat.Message
+			var message chatapi.Message
 			if err := rows.Scan(&message.Role, &message.Author, &message.Body, &message.Error, &message.At); err != nil {
 				return nil, finishRows(rows, "read chat messages", err)
 			}
@@ -146,11 +148,11 @@ func (s *Store) ChatRecollection(ctx context.Context, key chat.Key, bodyLimit in
 
 // chatConversation reads a conversation with the messages the loader reads for
 // the conversation's id.
-func (s *Store) chatConversation(ctx context.Context, key chat.Key, load func(id int64) ([]chat.Message, error)) (chat.Conversation, error) {
-	conversation := chat.Conversation{
+func (s *Store) chatConversation(ctx context.Context, key chatapi.Key, load func(id int64) ([]chatapi.Message, error)) (chatapi.Conversation, error) {
+	conversation := chatapi.Conversation{
 		Key:         key,
 		LastSession: json.RawMessage("{}"),
-		Messages:    []chat.Message{},
+		Messages:    []chatapi.Message{},
 	}
 	record, err := findChatConversation(ctx, s.orm, key)
 	if errors.Is(err, store.ErrMissing) {
@@ -177,7 +179,7 @@ func (s *Store) chatConversation(ctx context.Context, key chat.Key, load func(id
 }
 
 // AppendChatMessages stores entries in order, in one transaction.
-func (s *Store) AppendChatMessages(ctx context.Context, key chat.Key, messages ...chat.Message) error {
+func (s *Store) AppendChatMessages(ctx context.Context, key chatapi.Key, messages ...chatapi.Message) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		id, err := ensureChatConversation(ctx, tx, key)
 		if err != nil {
@@ -188,7 +190,7 @@ func (s *Store) AppendChatMessages(ctx context.Context, key chat.Key, messages .
 			if err != nil {
 				return err
 			}
-			record := collmodel.MessageRow{
+			record := collmodel.Message{
 				ConversationID: id,
 				Type:           string(message.Role),
 				FromUsername:   message.Author,
@@ -213,17 +215,17 @@ func (s *Store) AppendChatMessages(ctx context.Context, key chat.Key, messages .
 }
 
 // SaveChatSession records what the harness last reported about its session.
-func (s *Store) SaveChatSession(ctx context.Context, key chat.Key, session json.RawMessage) error {
+func (s *Store) SaveChatSession(ctx context.Context, key chatapi.Key, session json.RawMessage) error {
 	return s.updateChatState(ctx, key, `$.lastSession`, `json(?)`, string(session))
 }
 
 // SaveChatRepository records the chosen working directory.
-func (s *Store) SaveChatRepository(ctx context.Context, key chat.Key, directory string) error {
+func (s *Store) SaveChatRepository(ctx context.Context, key chatapi.Key, directory string) error {
 	return s.updateChatState(ctx, key, `$.repositoryDir`, `?`, directory)
 }
 
 // updateChatState sets one member of the conversation's state document.
-func (s *Store) updateChatState(ctx context.Context, key chat.Key, path, value string, argument string) error {
+func (s *Store) updateChatState(ctx context.Context, key chatapi.Key, path, value string, argument string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		id, err := ensureChatConversation(ctx, tx, key)
 		if err != nil {
@@ -240,7 +242,7 @@ func (s *Store) updateChatState(ctx context.Context, key chat.Key, path, value s
 // so a reply's share is the difference to the previous reply of the same live
 // session. When no earlier figure exists, or the counter went down, the share
 // is unknown and stays NULL: it is never guessed and never zero.
-func saveChatUsage(ctx context.Context, tx *sql.Tx, conversationID, messageSeq int64, usage chat.Usage) error {
+func saveChatUsage(ctx context.Context, tx *sql.Tx, conversationID, messageSeq int64, usage chatapi.Usage) error {
 	var share *float64
 	var cumulative string
 	if usage.SessionCost != nil {
@@ -270,7 +272,7 @@ func saveChatUsage(ctx context.Context, tx *sql.Tx, conversationID, messageSeq i
 	if share != nil {
 		costKind = "HARNESS_REPORTED"
 	}
-	row := observability.UsageRow{
+	row := observability.Usage{
 		MessageSeq:      &messageSeq,
 		Provider:        usage.Provider,
 		UncachedInput:   usage.Input,
@@ -290,8 +292,8 @@ func saveChatUsage(ctx context.Context, tx *sql.Tx, conversationID, messageSeq i
 // ChatUsage totals the stored usage of Director Chat replies per harness. It
 // counts each reply once, because a reply has at most one usage row, and it
 // never includes issue conversations, which are core turns with their own usage.
-func (s *Store) ChatUsage(ctx context.Context) (chat.UsageSummary, error) {
-	summary := chat.UsageSummary{Providers: []chat.ProviderUsage{}}
+func (s *Store) ChatUsage(ctx context.Context) (chatapi.UsageSummary, error) {
+	summary := chatapi.UsageSummary{Providers: []chatapi.ProviderUsage{}}
 	rows, err := s.db.QueryContext(ctx, `SELECT provider, count(*),
 		coalesce(sum(uncached_input), 0), coalesce(sum(cache_read), 0), coalesce(sum(cache_write), 0), coalesce(sum(output), 0),
 		count(cost_usd_estimate), coalesce(sum(cost_usd_estimate), 0)
@@ -301,7 +303,7 @@ func (s *Store) ChatUsage(ctx context.Context) (chat.UsageSummary, error) {
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var row chat.ProviderUsage
+		var row chatapi.ProviderUsage
 		if err := rows.Scan(&row.Provider, &row.Replies, &row.Input, &row.CacheRead, &row.CacheWrite, &row.Output,
 			&row.CostReplies, &row.CostUSD); err != nil {
 			return summary, err

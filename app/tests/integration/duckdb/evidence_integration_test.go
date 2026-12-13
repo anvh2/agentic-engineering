@@ -38,7 +38,7 @@ func TestEvidenceReplayRollbackAndReopen(t *testing.T) {
 	changed := fixtures.EvidenceBatch()
 	changed.Acceptance[0].UID = "acceptance-rollback"
 	changed.Delivery[0].ArtifactRef = "different-commit"
-	if err := store.Ingest(ctx, changed); !errors.Is(err, duckdb.ErrConflictingReplay) {
+	if err := store.Ingest(ctx, changed); !errors.Is(err, observability.ErrConflictingReplay) {
 		t.Fatalf("expected conflicting replay, got %v", err)
 	}
 	fixtures.AssertEvidenceCounts(t, db)

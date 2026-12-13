@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
@@ -114,7 +116,7 @@ func (a *Agent) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Ev
 		return agent.TurnResult{}, err
 	}
 	defer func() { _ = mcp.session.Close() }()
-	var view runtimemodel.ObjectiveView
+	var view runtimeapi.ObjectiveView
 	if err := mcp.call(ctx, "get_objective", map[string]any{}, &view); err != nil {
 		return agent.TurnResult{}, err
 	}
@@ -199,11 +201,11 @@ func run(dir, name string, args ...string) bool {
 	return cmd.Run() == nil
 }
 
-func isHealth(view runtimemodel.ObjectiveView) bool {
+func isHealth(view runtimeapi.ObjectiveView) bool {
 	return strings.Contains(strings.ToLower(view.Title), "health")
 }
 
-func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, view runtimemodel.ObjectiveView, say func(string), command func(string, bool)) error {
+func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, view runtimeapi.ObjectiveView, say func(string), command func(string, bool)) error {
 	status := "ok"
 	bodies, err := mcp.messages(ctx)
 	if err != nil {
@@ -246,7 +248,7 @@ func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, v
 	return nil // the runtime hands the final response to the reviewer
 }
 
-func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, view runtimemodel.ObjectiveView, say func(string), command func(string, bool)) error {
+func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, view runtimeapi.ObjectiveView, say func(string), command func(string, bool)) error {
 	if strings.Contains(view.Title, "[fail]") {
 		return nil // ends the turn without a verdict, which fails the execution
 	}

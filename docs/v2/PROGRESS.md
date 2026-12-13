@@ -5,7 +5,7 @@ Current architecture: [system baseline](../architecture/system-baseline.md). Dec
 > **Architecture consolidation — 2026-12-13 (PR #207, ADR-018).** Hermetic tests only; no native inference was run. No feature was added.
 >
 > - **Modules:** services and models moved into `project`, `team`, `knowledge`, `work`, `collaboration`, `execution`, `delivery`, `observability` and `configuration`. The `issues`, `core`, `working` and `coordination` packages are gone. `app/tools/dependencies.go` enforces the direction of imports.
-> - **Types:** `<module>/api` holds contracts, `<module>/model` holds persisted records, and a service reaches another domain only through them (ADR-018).
+> - **Types:** `<module>/model` holds the persisted tables and persisted state types, named by entity with no suffix; `<module>/api` holds projections, requests and responses; parameter objects shared only by a service and its store sit beside the store interface. Mirror structs and their mappers were removed (ADR-018, [Owner baseline](owner-baseline-pr207.md)).
 > - **Persistence:** table rows are structs with generated query sets (`valencesec/go-queryset` on GORM, over the same `modernc` connection). Queries that are not simple reads or writes stay SQL (ADR-018).
 > - **Code rules:** one `{file}_test.go` per code file with wider tests under `app/tests`, checked by `app/tools`; struct literals follow one field per line (GO-19).
 > - **Schema:** migrations 043 to 050 take 37 business tables to 22. An objective is now a generation of an execution; reviews, handoffs and chat are kinds of message; turn credentials are held in memory ([SQLite architecture](sqlite-architecture.md)).

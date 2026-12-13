@@ -11,9 +11,13 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
+
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
 	chat "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -29,30 +33,30 @@ func TestChatHistorySurvivesReopenPerParticipantAndProject(t *testing.T) {
 		return db
 	}
 	db := open()
-	agent := team.Profile{
+	agent := teamapi.Profile{
 		ID:       "00000000-0000-4000-8000-000000000001",
 		Name:     "Emma",
 		Username: "emma",
 		Role:     "Developer",
 		Harness:  "CODEX",
 	}
-	if err := db.SaveTeamAgents(ctx, []team.Profile{agent}); err != nil {
+	if err := db.SaveTeamAgents(ctx, []teamapi.Profile{agent}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{{ID: "project-1", Name: "One"}}); err != nil {
+	if err := db.SaveWorkingProjects(ctx, []projectapi.Project{{ID: "project-1", Name: "One"}}); err != nil {
 		t.Fatal(err)
 	}
-	scoped := chat.Key{AgentID: agent.ID, ProjectID: "project-1"}
-	global := chat.Key{AgentID: agent.ID}
-	console := chat.Key{Harness: "CLAUDE"}
-	say := func(key chat.Key, body string) {
+	scoped := chatapi.Key{AgentID: agent.ID, ProjectID: "project-1"}
+	global := chatapi.Key{AgentID: agent.ID}
+	console := chatapi.Key{Harness: "CLAUDE"}
+	say := func(key chatapi.Key, body string) {
 		t.Helper()
-		message := chat.Message{
+		message := chatapi.Message{
 			Role:   chat.Director,
 			Author: "You",
 			Body:   body,
 		}
-		reply := chat.Message{
+		reply := chatapi.Message{
 			Role:   chat.Agent,
 			Author: "Emma",
 			Body:   "re: " + body,
@@ -75,7 +79,7 @@ func TestChatHistorySurvivesReopenPerParticipantAndProject(t *testing.T) {
 	if err := db.SaveSelectedProject(ctx, "project-1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AppendChatMessages(ctx, chat.Key{AgentID: "unknown"}, chat.Message{Role: chat.Director}); !errors.Is(err, store.ErrMissing) {
+	if err := db.AppendChatMessages(ctx, chatapi.Key{AgentID: "unknown"}, chatapi.Message{Role: chat.Director}); !errors.Is(err, store.ErrMissing) {
 		t.Fatalf("unknown agent: %v", err)
 	}
 	if err := db.Close(); err != nil {
@@ -96,7 +100,7 @@ func TestChatHistorySurvivesReopenPerParticipantAndProject(t *testing.T) {
 		got.RepositoryDir != "/src/app" || string(got.LastSession) != `{"sessionId":"s-1"}` || got.Messages[1].Blocks[0].Label != "git diff" {
 		t.Fatalf("conversation = %+v", got)
 	}
-	for _, key := range []chat.Key{global, console} {
+	for _, key := range []chatapi.Key{global, console} {
 		other, err := db.ChatConversation(ctx, key)
 		if err != nil || len(other.Messages) != 2 || other.RepositoryDir != "" {
 			t.Fatalf("%+v = %+v, %v", key, other, err)
@@ -108,17 +112,17 @@ func TestChatHistorySurvivesReopenPerParticipantAndProject(t *testing.T) {
 }
 
 // longChat stores a conversation with much tool output.
-func longChat(tb testing.TB, messages int) (*Store, chat.Key) {
+func longChat(tb testing.TB, messages int) (*Store, chatapi.Key) {
 	tb.Helper()
 	db, err := OpenStore(tb.Context(), filepath.Join(tb.TempDir(), "chat.sqlite"), DefaultConfig())
 	if err != nil {
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() { _ = db.Close() })
-	key := chat.Key{Harness: "CLAUDE"}
+	key := chatapi.Key{Harness: "CLAUDE"}
 	output := strings.Repeat("o", 16<<10)
 	for i := range messages {
-		message := chat.Message{
+		message := chatapi.Message{
 			Role:   chat.Agent,
 			Author: "CLAUDE",
 			Body:   fmt.Sprintf(" \n\t%d %s", i, strings.Repeat("é", 2000)),
@@ -145,16 +149,16 @@ func TestChatRecollectionIsBounded(t *testing.T) {
 			t.Fatalf("message %d = %q with %d blocks", i, message.Body, len(message.Blocks))
 		}
 	}
-	if empty, err := db.ChatRecollection(t.Context(), chat.Key{Harness: "CODEX"}, 100); err != nil || len(empty.Messages) != 0 {
+	if empty, err := db.ChatRecollection(t.Context(), chatapi.Key{Harness: "CODEX"}, 100); err != nil || len(empty.Messages) != 0 {
 		t.Fatalf("empty = %+v, %v", empty, err)
 	}
 }
 
 func BenchmarkChatMemory(b *testing.B) {
 	db, key := longChat(b, maxChatMessages)
-	for name, read := range map[string]func() (chat.Conversation, error){
-		"conversation": func() (chat.Conversation, error) { return db.ChatConversation(b.Context(), key) },
-		"recollection": func() (chat.Conversation, error) { return db.ChatRecollection(b.Context(), key, 1001) },
+	for name, read := range map[string]func() (chatapi.Conversation, error){
+		"conversation": func() (chatapi.Conversation, error) { return db.ChatConversation(b.Context(), key) },
+		"recollection": func() (chatapi.Conversation, error) { return db.ChatRecollection(b.Context(), key, 1001) },
 	} {
 		b.Run(name, func(b *testing.B) {
 			b.ReportAllocs()
@@ -180,17 +184,17 @@ func TestChatUsageIsStoredOncePerReplyAndCostSharesAddUpToTheSession(t *testing.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	key := chat.Key{Harness: "CLAUDE"}
-	reply := func(usage *chat.Usage) {
+	key := chatapi.Key{Harness: "CLAUDE"}
+	reply := func(usage *chatapi.Usage) {
 		t.Helper()
 		if err := db.AppendChatMessages(ctx, key,
-			chat.Message{Role: chat.Director, Author: "Director", Body: "q"},
-			chat.Message{Role: chat.Agent, Author: "CLAUDE", Body: "a", Usage: usage}); err != nil {
+			chatapi.Message{Role: chat.Director, Author: "Director", Body: "q"},
+			chatapi.Message{Role: chat.Agent, Author: "CLAUDE", Body: "a", Usage: usage}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	tokens := func(input, output int64) chat.Usage {
-		return chat.Usage{
+	tokens := func(input, output int64) chatapi.Usage {
+		return chatapi.Usage{
 			Provider: "CLAUDE",
 			Input:    pointer(input),
 			Output:   pointer(output),
@@ -233,14 +237,14 @@ func TestChatCostThatCannotBeDerivedIsUnknownNotZero(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	key := chat.Key{Harness: "CODEX"}
-	reply := func(usage chat.Usage) {
+	key := chatapi.Key{Harness: "CODEX"}
+	reply := func(usage chatapi.Usage) {
 		t.Helper()
-		if err := db.AppendChatMessages(ctx, key, chat.Message{Role: chat.Agent, Author: "CODEX", Body: "a", Usage: &usage}); err != nil {
+		if err := db.AppendChatMessages(ctx, key, chatapi.Message{Role: chat.Agent, Author: "CODEX", Body: "a", Usage: &usage}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	base := chat.Usage{
+	base := chatapi.Usage{
 		Provider: "CODEX",
 		Input:    pointer(int64(10)),
 		Output:   pointer(int64(1)),

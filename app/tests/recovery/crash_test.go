@@ -225,9 +225,9 @@ func assertTurnEndsAtLastActivity(t *testing.T, f *execfixture.Fixture, objectiv
 	}
 	var last time.Time
 	for _, event := range events {
-		at, err := time.Parse(time.RFC3339Nano, event.At)
+		at, err := time.Parse(time.RFC3339Nano, event.OccurredAt)
 		if err != nil {
-			t.Fatalf("event time %q: %v", event.At, err)
+			t.Fatalf("event time %q: %v", event.OccurredAt, err)
 		}
 		if at.After(last) {
 			last = at

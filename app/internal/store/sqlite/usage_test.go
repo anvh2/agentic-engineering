@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
@@ -85,11 +86,13 @@ func TestInsertUsageKeepsTheFirstReportOfATurn(t *testing.T) {
 
 	store := NewStore(db)
 	input := int64(7)
-	report := observability.UsageRecord{
-		TurnID:               "t1",
+	turnID := "t1"
+	report := observability.Usage{
+		TurnID:               &turnID,
 		NormalizationVersion: 3,
 		Raw:                  "{}",
-		CreatedAt:            time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC),
+		Coverage:             observability.UsageCoverageComplete,
+		CreatedAt:            time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC).Format(time.RFC3339Nano),
 	}
 	report.Provider, report.Model, report.UncachedInput, report.CostKind = "CLAUDE", "m", &input, "unknown"
 	if err := store.InsertUsage(ctx, report); err != nil {
@@ -100,7 +103,7 @@ func TestInsertUsageKeepsTheFirstReportOfATurn(t *testing.T) {
 	if err := store.InsertUsage(ctx, report); err != nil {
 		t.Fatalf("a repeated report must be ignored: %v", err)
 	}
-	got, err := store.turnUsage(ctx, []runtimemodel.TurnSummary{{TurnID: "t1"}})
+	got, err := store.turnUsage(ctx, []runtimeapi.TurnSummary{{TurnID: "t1"}})
 	if err != nil {
 		t.Fatal(err)
 	}

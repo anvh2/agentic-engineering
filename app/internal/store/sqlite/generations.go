@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"time"
 
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 func (s *Store) SetGeneration(ctx context.Context, executionUID, generation string) error {
-	updated, err := wfmodel.NewExecutionRowQuerySet(ctx, s.orm).UIDEq(executionUID).GetUpdater().
+	updated, err := wfmodel.NewExecutionQuerySet(ctx, s.orm).UIDEq(executionUID).GetUpdater().
 		SetGeneration(&generation).SetAcceptedAt(nil).UpdateNum()
 	if err != nil {
 		return err
@@ -23,7 +24,7 @@ func (s *Store) SetGeneration(ctx context.Context, executionUID, generation stri
 	return fmt.Errorf("%w: the execution %q does not exist", store.ErrMissing, executionUID)
 }
 
-func (s *Store) InsertParticipant(ctx context.Context, p runtimemodel.ParticipantRecord, createdAt time.Time) error {
+func (s *Store) InsertParticipant(ctx context.Context, p runtimeapi.ParticipantDetail, createdAt time.Time) error {
 	languages, err := json.Marshal(p.Languages)
 	if err != nil {
 		return err
@@ -52,8 +53,8 @@ func (s *Store) InsertParticipant(ctx context.Context, p runtimemodel.Participan
 	return fmt.Errorf("%w: the execution %q or the participant's Team agent %q does not exist", store.ErrMissing, p.ExecutionUID, p.AgentID)
 }
 
-func (s *Store) FindObjective(ctx context.Context, objectiveID string) (runtimemodel.ObjectiveView, error) {
-	var view runtimemodel.ObjectiveView
+func (s *Store) FindObjective(ctx context.Context, objectiveID string) (runtimeapi.ObjectiveView, error) {
+	var view runtimeapi.ObjectiveView
 	err := s.queries.QueryRowContext(ctx, `SELECT p.generation, i.title, i.description,
 		CASE WHEN e.generation <> p.generation OR e.generation IS NULL THEN 'CANCELLED'
 		     WHEN e.accepted_at IS NOT NULL THEN 'DONE' ELSE 'ACTIVE' END
@@ -63,14 +64,14 @@ func (s *Store) FindObjective(ctx context.Context, objectiveID string) (runtimem
 	return view, missing(err)
 }
 
-func (s *Store) ListObjectiveParticipants(ctx context.Context, objectiveID string) ([]runtimemodel.Participant, error) {
+func (s *Store) ListObjectiveParticipants(ctx context.Context, objectiveID string) ([]runtimeapi.Participant, error) {
 	rows, err := s.participantRows(ctx, objectiveID)
 	if err != nil {
 		return nil, err
 	}
-	var participants []runtimemodel.Participant
+	var participants []runtimeapi.Participant
 	for _, row := range rows {
-		participant := runtimemodel.Participant{
+		participant := runtimeapi.Participant{
 			Username: row.Username,
 			Agent:    row.Agent,
 			AgentID:  row.AgentID,
@@ -100,6 +101,6 @@ func (s *Store) SettleObjective(ctx context.Context, objectiveID string, at time
 
 func (s *Store) MarkObjectiveAccepted(ctx context.Context, objectiveID string, at time.Time) error {
 	stamp := at.Format(time.RFC3339Nano)
-	return wfmodel.NewExecutionRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).AcceptedAtIsNull().
+	return wfmodel.NewExecutionQuerySet(ctx, s.orm).GenerationEq(objectiveID).AcceptedAtIsNull().
 		GetUpdater().SetAcceptedAt(&stamp).Update()
 }

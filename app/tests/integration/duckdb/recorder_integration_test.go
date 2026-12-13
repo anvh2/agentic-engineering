@@ -112,7 +112,7 @@ func TestReplayedTelemetryNeverDoubleCountsUsage(t *testing.T) {
 	attempt := recorder.Begin(attemptInfo)
 	model := attempt.Start(attempt.Root(), "MODEL", "model.usage", observability.SourceNativeHarness, "model:t1", nil)
 	for i := 0; i < 3; i++ { // the same events delivered three times
-		attempt.Usage(model, observability.Usage{Provider: "CLAUDE", Model: "m", OutputTokens: &out})
+		attempt.Usage(model, observability.SpanUsage{Provider: "CLAUDE", Model: "m", OutputTokens: &out})
 		model.End(observability.SpanStatusSucceeded, nil)
 		attempt.Start(attempt.Root(), "MODEL", "model.usage", observability.SourceNativeHarness, "model:t1", nil)
 	}

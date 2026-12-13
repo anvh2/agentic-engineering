@@ -114,7 +114,7 @@ func validEnumKey(value string) bool {
 	return true
 }
 
-func validateBatch(batch Batch) error {
+func validateBatch(batch observability.Batch) error {
 	if batch.Trace.EndedAt != nil && batch.Trace.EndedAt.Before(batch.Trace.StartedAt) {
 		return errors.New("invalid trace interval")
 	}
@@ -301,7 +301,7 @@ func insertImmutable(ctx context.Context, transaction *sql.Tx, uid string, paylo
 				return 0, err
 			}
 			if !matched {
-				return 0, fmt.Errorf("%w: %q", ErrConflictingReplay, uid)
+				return 0, fmt.Errorf("%w: %q", observability.ErrConflictingReplay, uid)
 			}
 		}
 	}
@@ -310,7 +310,7 @@ func insertImmutable(ctx context.Context, transaction *sql.Tx, uid string, paylo
 
 // matchesLegacyUsage preserves exact replay of usage written before migration 003.
 func matchesLegacyUsage(checksum string, payload any, args []any) (bool, error) {
-	usage, ok := payload.(Usage)
+	usage, ok := payload.(observability.SpanUsage)
 	if !ok || usage.ProviderRequestID != "" || len(args) != 13 {
 		return false, nil
 	}

@@ -4,27 +4,29 @@ import (
 	"context"
 	"encoding/json"
 
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
-func (s *Store) GetParticipantRecord(ctx context.Context, participantID string) (runtimemodel.ParticipantRecord, error) {
-	var row runtimemodel.ParticipantRow
-	if err := runtimemodel.NewParticipantRowQuerySet(ctx, s.orm).IDEq(participantID).One(&row); err != nil {
-		return runtimemodel.ParticipantRecord{}, missing(err)
+func (s *Store) GetParticipantDetail(ctx context.Context, participantID string) (runtimeapi.ParticipantDetail, error) {
+	var row runtimemodel.Participant
+	if err := runtimemodel.NewParticipantQuerySet(ctx, s.orm).IDEq(participantID).One(&row); err != nil {
+		return runtimeapi.ParticipantDetail{}, missing(err)
 	}
-	return participantRecord(row)
+	return participantDetail(row)
 }
 
-// ListParticipantRecords is a trusted desktop read, not a discoverable MCP
+// ListParticipantDetails is a trusted desktop read, not a discoverable MCP
 // tool. Workdirs are never accepted from bearer-token-authenticated agents.
-func (s *Store) ListParticipantRecords(ctx context.Context, objectiveID string) ([]runtimemodel.ParticipantRecord, error) {
+func (s *Store) ListParticipantDetails(ctx context.Context, objectiveID string) ([]runtimeapi.ParticipantDetail, error) {
 	rows, err := s.participantRows(ctx, objectiveID)
 	if err != nil {
 		return nil, err
 	}
-	records := make([]runtimemodel.ParticipantRecord, 0, len(rows))
+	records := make([]runtimeapi.ParticipantDetail, 0, len(rows))
 	for _, row := range rows {
-		record, err := participantRecord(row)
+		record, err := participantDetail(row)
 		if err != nil {
 			return nil, err
 		}
@@ -34,14 +36,14 @@ func (s *Store) ListParticipantRecords(ctx context.Context, objectiveID string) 
 }
 
 // participantRows returns a generation's participants by username.
-func (s *Store) participantRows(ctx context.Context, objectiveID string) ([]runtimemodel.ParticipantRow, error) {
-	var rows []runtimemodel.ParticipantRow
-	err := runtimemodel.NewParticipantRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).OrderAscByUsername().All(&rows)
+func (s *Store) participantRows(ctx context.Context, objectiveID string) ([]runtimemodel.Participant, error) {
+	var rows []runtimemodel.Participant
+	err := runtimemodel.NewParticipantQuerySet(ctx, s.orm).GenerationEq(objectiveID).OrderAscByUsername().All(&rows)
 	return rows, err
 }
 
-func participantRecord(row runtimemodel.ParticipantRow) (runtimemodel.ParticipantRecord, error) {
-	record := runtimemodel.ParticipantRecord{
+func participantDetail(row runtimemodel.Participant) (runtimeapi.ParticipantDetail, error) {
+	record := runtimeapi.ParticipantDetail{
 		ID:            row.ID,
 		ObjectiveID:   row.Generation,
 		Username:      row.Username,
@@ -55,10 +57,10 @@ func participantRecord(row runtimemodel.ParticipantRow) (runtimemodel.Participan
 		Duty:          row.Duty,
 	}
 	if err := json.Unmarshal([]byte(row.Languages), &record.Languages); err != nil {
-		return runtimemodel.ParticipantRecord{}, err
+		return runtimeapi.ParticipantDetail{}, err
 	}
 	if err := json.Unmarshal([]byte(row.Assigned), &record.Assigned); err != nil {
-		return runtimemodel.ParticipantRecord{}, err
+		return runtimeapi.ParticipantDetail{}, err
 	}
 	return record, nil
 }

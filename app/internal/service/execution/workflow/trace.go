@@ -319,7 +319,7 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 						"provider": providerKey(u.Provider), "model": modelKey(u.Model), "granularity": granularity,
 						"simulated": strconv.FormatBool(simulated),
 					})
-				usage := observability.Usage{
+				usage := observability.SpanUsage{
 					Provider:            providerKey(u.Provider),
 					Model:               modelKey(u.Model),
 					UncachedInputTokens: u.UncachedInput,

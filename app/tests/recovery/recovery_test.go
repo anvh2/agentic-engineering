@@ -7,6 +7,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 
@@ -18,10 +24,7 @@ import (
 
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -38,7 +41,7 @@ func (unusedTurns) RunTurn(context.Context, runtimeapi.TurnRequest) (runtimeapi.
 	return runtimeapi.TurnReport{}, errUnexpected
 }
 
-func unusedKnowledge(context.Context, teammodel.Profile, []string) (runtimeapi.Knowledge, error) {
+func unusedKnowledge(context.Context, teamapi.Profile, []string) (runtimeapi.Knowledge, error) {
 	return runtimeapi.Knowledge{}, errUnexpected
 }
 
@@ -54,7 +57,7 @@ type brokenExecutions struct {
 	query string
 }
 
-func (b brokenExecutions) LoadExecutions(ctx context.Context) ([]wfmodel.ExecutionCheckpoint, error) {
+func (b brokenExecutions) LoadExecutions(ctx context.Context) ([]store.ExecutionCheckpoint, error) {
 	if b.query == "load" {
 		return nil, errDatabase
 	}
@@ -87,7 +90,7 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 			t.Error(err)
 		}
 	}()
-	issue := workmodel.Issue{
+	issue := workapi.Issue{
 		ID:              "00000000-0000-4000-8000-000000000001",
 		IssueKey:        "REC",
 		Project:         "fixture",
@@ -97,7 +100,7 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 		WorkspacePolicy: workmodel.Isolated,
 		CommitPolicy:    workmodel.NoCommits,
 	}
-	projects := []projectmodel.Project{{ID: issue.Project, Name: "Fixture"}}
+	projects := []projectapi.Project{{ID: issue.Project, Name: "Fixture"}}
 	if err := db.SaveWorkingProjects(ctx, projects); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +122,7 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := wfmodel.ExecutionCheckpoint{
+	record := store.ExecutionCheckpoint{
 		UID:      "00000000-0000-4000-8000-000000000002",
 		IssueUID: issue.ID,
 		Phase:    string(workflowapi.PhaseImplementing),

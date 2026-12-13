@@ -8,8 +8,9 @@ import (
 	"testing"
 	"time"
 
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	_ "modernc.org/sqlite"
 )
@@ -156,18 +157,18 @@ func TestTransactionRollbackOnMultiEntityFailure(t *testing.T) {
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("expected sentinel error, got %v", err)
 	}
-	if _, err := coord.GetParticipantRecord(ctx, seededParticipant.ID); !errors.Is(err, store.ErrMissing) {
+	if _, err := coord.GetParticipantDetail(ctx, seededParticipant.ID); !errors.Is(err, store.ErrMissing) {
 		t.Fatalf("expected rolled back participant to be missing, got %v", err)
 	}
 	// Note: Store.Transaction binds tx to s.queries, whereas Roles uses s.db directly;
 	// verify SaveWorkingProjects rolls back atomically on invalid default repository.
-	badProject := projectmodel.Project{
+	badProject := projectapi.Project{
 		ID:                "p-bad",
 		Name:              "Bad Project",
 		DefaultRepository: "nonexistent-repo",
-		Repositories:      []projectmodel.Repository{{ID: "r1", Name: "repo", Path: t.TempDir()}},
+		Repositories:      []projectapi.Repository{{ID: "r1", Name: "repo", Path: t.TempDir()}},
 	}
-	if err := coord.SaveWorkingProjects(ctx, []projectmodel.Project{badProject}); !errors.Is(err, store.ErrStale) {
+	if err := coord.SaveWorkingProjects(ctx, []projectapi.Project{badProject}); !errors.Is(err, store.ErrStale) {
 		t.Fatalf("expected ErrStale for invalid default repository, got %v", err)
 	}
 	projects, err := coord.WorkingProjects(ctx)

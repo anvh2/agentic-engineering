@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
@@ -21,12 +23,12 @@ var usernamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 // Repository is the Team's storage: agents, their lifecycle and activity, the
 // roles and the role skill preferences.
 type Repository interface {
-	TeamAgents(context.Context) ([]model.Profile, error)
-	SaveTeamAgents(context.Context, []model.Profile) error
-	InactiveTeamAgents(context.Context) ([]model.Profile, error)
+	TeamAgents(context.Context) ([]teamapi.Profile, error)
+	SaveTeamAgents(context.Context, []teamapi.Profile) error
+	InactiveTeamAgents(context.Context) ([]teamapi.Profile, error)
 	SetTeamAgentActive(context.Context, string, bool) error
 	DeleteTeamAgent(context.Context, string) error
-	TeamAgentActivity(context.Context) ([]model.AgentActivity, error)
+	TeamAgentActivity(context.Context) ([]teamapi.AgentActivity, error)
 	Roles(context.Context) (map[string]string, error)
 	SaveRoles(context.Context, map[string]string) error
 	RoleRecords(context.Context) ([]model.Role, error)
@@ -43,7 +45,7 @@ func NewRegistry(repository Repository, log logr.Logger) *Registry {
 	return &Registry{repository: repository, log: log}
 }
 
-func (r *Registry) List(ctx context.Context) ([]model.Profile, error) {
+func (r *Registry) List(ctx context.Context) ([]teamapi.Profile, error) {
 	agents, err := r.repository.TeamAgents(ctx)
 	if err != nil {
 		r.log.Error(err, "read Team registry")
@@ -53,7 +55,7 @@ func (r *Registry) List(ctx context.Context) ([]model.Profile, error) {
 }
 
 // Activity reports the recorded native runs of each agent that has any.
-func (r *Registry) Activity(ctx context.Context) ([]model.AgentActivity, error) {
+func (r *Registry) Activity(ctx context.Context) ([]teamapi.AgentActivity, error) {
 	activity, err := r.repository.TeamAgentActivity(ctx)
 	if err != nil {
 		r.log.Error(err, "read Team agent activity")
@@ -63,7 +65,7 @@ func (r *Registry) Activity(ctx context.Context) ([]model.AgentActivity, error) 
 }
 
 // Inactive lists the deactivated agents, which can be activated again.
-func (r *Registry) Inactive(ctx context.Context) ([]model.Profile, error) {
+func (r *Registry) Inactive(ctx context.Context) ([]teamapi.Profile, error) {
 	agents, err := r.repository.InactiveTeamAgents(ctx)
 	if err != nil {
 		r.log.Error(err, "read inactive Team agents")
@@ -109,7 +111,7 @@ func (r *Registry) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r *Registry) Save(ctx context.Context, profiles []model.Profile) error {
+func (r *Registry) Save(ctx context.Context, profiles []teamapi.Profile) error {
 	for _, p := range profiles {
 		if err := validate(p); err != nil {
 			return err
@@ -133,7 +135,7 @@ func (r *Registry) Save(ctx context.Context, profiles []model.Profile) error {
 }
 
 // validate names the first field of a profile that cannot be saved.
-func validate(p model.Profile) error {
+func validate(p teamapi.Profile) error {
 	switch {
 	case len(p.ID) == 0 || len(p.ID) > 128 || strings.TrimSpace(p.ID) != p.ID:
 		return erp.IssueInvalid
@@ -159,7 +161,7 @@ func (r *Registry) Roles(ctx context.Context, records map[string]string) (map[st
 	}
 	if len(records) > 0 {
 		err := r.repository.SaveRoles(ctx, records)
-		if errors.Is(err, model.ErrRoleReadOnly) || errors.Is(err, model.ErrRoleNameTaken) {
+		if errors.Is(err, teamapi.ErrRoleReadOnly) || errors.Is(err, teamapi.ErrRoleNameTaken) {
 			return nil, erp.Conflict
 		}
 		if err != nil {

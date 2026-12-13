@@ -79,7 +79,7 @@ func TestTeamAgentsShareHarnessWithDistinctIdentity(t *testing.T) {
 	if len(created.Participants) != 2 {
 		t.Fatalf("participants: %+v", created.Participants)
 	}
-	dev, err := svc.GetParticipantRecord(ctx, created.Participants["alex"])
+	dev, err := svc.GetParticipantDetail(ctx, created.Participants["alex"])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestTeamAgentsShareHarnessWithDistinctIdentity(t *testing.T) {
 		dev.Assigned[0] != "skill-one" {
 		t.Fatalf("Team configuration not persisted: %+v", dev)
 	}
-	reviewer, err := svc.GetParticipantRecord(ctx, created.Participants["max"])
+	reviewer, err := svc.GetParticipantDetail(ctx, created.Participants["max"])
 	if err != nil {
 		t.Fatal(err)
 	}

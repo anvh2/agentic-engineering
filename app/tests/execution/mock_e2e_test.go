@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +11,13 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
+	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
@@ -190,25 +196,25 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	initGitRepo(t, repo1, map[string]string{".gitignore": ".worktrees/\n", "hello.txt": "before\n"})
 	initGitRepo(t, repo2, map[string]string{".gitignore": ".worktrees/\n", "lib.txt": "v1\n"})
 
-	project := projectmodel.Project{
+	project := projectapi.Project{
 		ID:   "proj-e2e",
 		Name: "E2E Project",
 		Profile: projectmodel.ProjectProfile{
 			Application:  "desktop",
 			Instructions: "PROJECT_PROFILE_INSTR: Keep changes minimal.",
 		},
-		Repositories: []projectmodel.Repository{
+		Repositories: []projectapi.Repository{
 			{ID: "repo-1", Name: "primary", Path: repo1},
 			{ID: "repo-2", Name: "secondary", Path: repo2},
 		},
 		DefaultRepository: "repo-1",
 	}
-	if err := coord.SaveWorkingProjects(ctx, []projectmodel.Project{project}); err != nil {
+	if err := coord.SaveWorkingProjects(ctx, []projectapi.Project{project}); err != nil {
 		t.Fatal(err)
 	}
 
 	registry := teamSvc.NewRegistry(coord, logr.Discard())
-	assignee := team.Profile{
+	assignee := teamapi.Profile{
 		ID:       uuid.NewString(),
 		Name:     "Dev Agent",
 		Username: "dev",
@@ -216,7 +222,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		Harness:  team.HarnessClaude,
 		Model:    "mock-claude",
 	}
-	reviewer := team.Profile{
+	reviewer := teamapi.Profile{
 		ID:       uuid.NewString(),
 		Name:     "Rev Agent",
 		Username: "rev",
@@ -224,11 +230,11 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		Harness:  team.HarnessCodex,
 		Model:    "mock-codex",
 	}
-	if err := registry.Save(ctx, []team.Profile{assignee, reviewer}); err != nil {
+	if err := registry.Save(ctx, []teamapi.Profile{assignee, reviewer}); err != nil {
 		t.Fatal(err)
 	}
 
-	issue := workmodel.Issue{
+	issue := workapi.Issue{
 		ID:              uuid.NewString(),
 		IssueKey:        "E2E",
 		Project:         project.ID,

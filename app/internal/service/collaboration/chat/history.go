@@ -22,15 +22,15 @@ const (
 
 // History stores conversations. It is the only record of them.
 type History interface {
-	ChatConversation(context.Context, model.Key) (model.Conversation, error)
+	ChatConversation(context.Context, chatapi.Key) (chatapi.Conversation, error)
 	// ChatRecollection is ChatConversation without tool output and with each
 	// text cut to a number of characters.
-	ChatRecollection(ctx context.Context, key model.Key, bodyLimit int) (model.Conversation, error)
-	AppendChatMessages(context.Context, model.Key, ...model.Message) error
-	SaveChatSession(context.Context, model.Key, json.RawMessage) error
-	SaveChatRepository(context.Context, model.Key, string) error
+	ChatRecollection(ctx context.Context, key chatapi.Key, bodyLimit int) (chatapi.Conversation, error)
+	AppendChatMessages(context.Context, chatapi.Key, ...chatapi.Message) error
+	SaveChatSession(context.Context, chatapi.Key, json.RawMessage) error
+	SaveChatRepository(context.Context, chatapi.Key, string) error
 	// ChatUsage totals the stored usage of Director Chat replies.
-	ChatUsage(context.Context) (model.UsageSummary, error)
+	ChatUsage(context.Context) (chatapi.UsageSummary, error)
 }
 
 // UseHistory installs the store once it is open. Prompts are refused before.
@@ -49,7 +49,7 @@ func (h *Service) UsePreferences(read chatapi.RolePreferences) {
 	h.preferences = read
 }
 
-func (h *Service) store(key model.Key) (History, error) {
+func (h *Service) store(key chatapi.Key) (History, error) {
 	if !key.Valid() {
 		return nil, erp.InvalidArgument
 	}
@@ -62,21 +62,21 @@ func (h *Service) store(key model.Key) (History, error) {
 }
 
 // Conversation returns one stored conversation.
-func (h *Service) Conversation(ctx context.Context, key model.Key) (model.Conversation, error) {
+func (h *Service) Conversation(ctx context.Context, key chatapi.Key) (chatapi.Conversation, error) {
 	history, err := h.store(key)
 	if err != nil {
-		return model.Conversation{}, err
+		return chatapi.Conversation{}, err
 	}
 	conversation, err := history.ChatConversation(ctx, key)
 	if err != nil {
 		h.log.Error(err, "read chat history")
-		return model.Conversation{}, erp.Internal
+		return chatapi.Conversation{}, erp.Internal
 	}
 	return conversation, nil
 }
 
 // Note stores an exchange the application answered itself, such as /help.
-func (h *Service) Note(ctx context.Context, key model.Key, prompt, reply string) error {
+func (h *Service) Note(ctx context.Context, key chatapi.Key, prompt, reply string) error {
 	history, err := h.store(key)
 	if err != nil {
 		return err
@@ -84,12 +84,12 @@ func (h *Service) Note(ctx context.Context, key model.Key, prompt, reply string)
 	if strings.TrimSpace(prompt) == "" || len(prompt) > nativePromptLimit || len(reply) > maxStoredBytes {
 		return erp.InvalidArgument
 	}
-	question := model.Message{
+	question := chatapi.Message{
 		Role:   model.Director,
 		Author: directorAuthor,
 		Body:   prompt,
 	}
-	answer := model.Message{
+	answer := chatapi.Message{
 		Role:   model.System,
 		Author: "System",
 		Body:   reply,
@@ -102,7 +102,7 @@ func (h *Service) Note(ctx context.Context, key model.Key, prompt, reply string)
 }
 
 // ChooseRepository stores the working directory of a conversation.
-func (h *Service) ChooseRepository(ctx context.Context, key model.Key, directory string) error {
+func (h *Service) ChooseRepository(ctx context.Context, key chatapi.Key, directory string) error {
 	history, err := h.store(key)
 	if err != nil {
 		return err
@@ -121,8 +121,8 @@ func (h *Service) ChooseRepository(ctx context.Context, key model.Key, directory
 // Director's message before anything starts, and the reply however the run
 // ends, including a stop or a failure. An agent's run receives the conversation
 // as stored before this prompt; a console prompt is independent and gets none.
-func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt string, events chatapi.Events,
-	run func(chatapi.Events, model.Conversation) runResult) chatapi.Result {
+func (h *Service) recorded(ctx context.Context, key chatapi.Key, author, prompt string, events chatapi.Events,
+	run func(chatapi.Events, chatapi.Conversation) runResult) chatapi.Result {
 	history, err := h.store(key)
 	if err != nil {
 		return chatapi.Result{Error: "Chat history is unavailable"}
@@ -133,14 +133,14 @@ func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt st
 		defer cancel()
 		return work(writeCtx)
 	}
-	var earlier model.Conversation
+	var earlier chatapi.Conversation
 	if key.AgentID != "" {
 		// A failed read only costs the agent its memory, so the prompt still runs.
 		if earlier, err = history.ChatRecollection(ctx, key, maxRecapMessageBytes+1); err != nil {
 			h.log.Error(err, "read chat history for recap")
 		}
 	}
-	question := model.Message{
+	question := chatapi.Message{
 		Role:   model.Director,
 		Author: directorAuthor,
 		Body:   prompt,
@@ -161,7 +161,7 @@ func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt st
 	result := run(events, earlier)
 	stopped := ctx.Err() != nil
 
-	reply := model.Message{
+	reply := chatapi.Message{
 		Role:   model.Agent,
 		Author: author,
 		Body:   bounded(result.Output),
@@ -266,28 +266,28 @@ func (t *transcript) append(block model.Block) {
 }
 
 // Usage totals the usage of Director Chat replies, apart from issue spend.
-func (h *Service) Usage(ctx context.Context) (model.UsageSummary, error) {
+func (h *Service) Usage(ctx context.Context) (chatapi.UsageSummary, error) {
 	h.mu.Lock()
 	history := h.history
 	h.mu.Unlock()
 	if history == nil {
-		return model.UsageSummary{}, erp.Internal
+		return chatapi.UsageSummary{}, erp.Internal
 	}
 	summary, err := history.ChatUsage(ctx)
 	if err != nil {
 		h.log.Error(err, "total chat usage")
-		return model.UsageSummary{}, erp.Internal
+		return chatapi.UsageSummary{}, erp.Internal
 	}
 	return summary, nil
 }
 
 // replyUsage is what the harness reported for a reply, nil when it reported
 // nothing. A count the harness did not send stays nil: it is never zero.
-func replyUsage(result runResult) *model.Usage {
+func replyUsage(result runResult) *chatapi.Usage {
 	if result.harness != "CLAUDE" && result.harness != "CODEX" {
 		return nil
 	}
-	usage := &model.Usage{Provider: result.harness, SessionReused: result.SessionReused}
+	usage := &chatapi.Usage{Provider: result.harness, SessionReused: result.SessionReused}
 	reported := false
 	count := func(value int) *int64 {
 		converted := int64(value)

@@ -411,7 +411,7 @@ func (a *Attempt) KnowledgeAccess(turnUID, componentUID string) {
 
 // Usage attaches provider-reported usage to a MODEL span (one per turn and
 // model). Nil measurements stay unknown; unpriced usage is UNAVAILABLE cost.
-func (a *Attempt) Usage(modelSpan *Span, u observability.Usage) {
+func (a *Attempt) Usage(modelSpan *Span, u observability.SpanUsage) {
 	if a == nil || modelSpan == nil {
 		return
 	}
@@ -424,7 +424,7 @@ func (a *Attempt) Usage(modelSpan *Span, u observability.Usage) {
 		u.CostKind = observability.CostKindUnavailable
 	}
 	if a.once(u.UID) {
-		a.submit(observability.Batch{Usage: []observability.Usage{u}})
+		a.submit(observability.Batch{Usage: []observability.SpanUsage{u}})
 	}
 }
 

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 
@@ -155,7 +157,7 @@ func (s *Service) recordedUsage(ctx context.Context, view workflowapi.Execution,
 	for _, run := range view.Runs {
 		known[run.TurnID] = true
 	}
-	var turns []runtimemodel.TurnSummary
+	var turns []runtimeapi.TurnSummary
 	for _, objectiveID := range objectives {
 		recorded, err := s.runtime.ListTurns(ctx, objectiveID, collaborationapi.MaxReadLimit)
 		if err != nil {

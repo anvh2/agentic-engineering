@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
@@ -13,8 +15,8 @@ import (
 // the message's idempotency key after the prefix.
 
 // reviewOf converts the stored REVIEW message.
-func reviewOf(row collmodel.MessageRow) collmodel.Review {
-	review := collmodel.Review{Reviewer: row.FromUsername, CreatedAt: row.CreatedAt}
+func reviewOf(row collmodel.Message) collaborationapi.Review {
+	review := collaborationapi.Review{Reviewer: row.FromUsername, CreatedAt: row.CreatedAt}
 	if row.Generation != nil {
 		review.ObjectiveID = *row.Generation
 	}
@@ -36,36 +38,36 @@ func reviewOf(row collmodel.MessageRow) collmodel.Review {
 	return review
 }
 
-func (s *Store) FindReview(ctx context.Context, id string) (collmodel.Review, error) {
-	var row collmodel.MessageRow
-	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).TypeEq(string(collmodel.MessageReview)).
+func (s *Store) FindReview(ctx context.Context, id string) (collaborationapi.Review, error) {
+	var row collmodel.Message
+	err := collmodel.NewMessageQuerySet(ctx, s.orm).TypeEq(string(collmodel.MessageReview)).
 		IdempotencyKeyEq(collmodel.ReviewKeyPrefix + id).One(&row)
 	if err != nil {
-		return collmodel.Review{}, missing(err)
+		return collaborationapi.Review{}, missing(err)
 	}
 	return reviewOf(row), nil
 }
 
 func (s *Store) HasHandoff(ctx context.Context, objectiveID string) (bool, error) {
-	found, err := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).TypeEq(string(collmodel.MessageHandoff)).Count()
+	found, err := collmodel.NewMessageQuerySet(ctx, s.orm).GenerationEq(objectiveID).TypeEq(string(collmodel.MessageHandoff)).Count()
 	return found > 0, err
 }
 
 func (s *Store) FindAssignee(ctx context.Context, objectiveID string) (string, error) {
-	var row runtimemodel.ParticipantRow
-	err := runtimemodel.NewParticipantRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).
+	var row runtimemodel.Participant
+	err := runtimemodel.NewParticipantQuerySet(ctx, s.orm).GenerationEq(objectiveID).
 		DutyEq(runtimemodel.DutyAssignee).One(&row)
 	return row.Username, missing(err)
 }
 
-func (s *Store) ListReviews(ctx context.Context, objectiveID string) ([]collmodel.Review, error) {
-	var rows []collmodel.MessageRow
-	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).TypeEq(string(collmodel.MessageReview)).
+func (s *Store) ListReviews(ctx context.Context, objectiveID string) ([]collaborationapi.Review, error) {
+	var rows []collmodel.Message
+	err := collmodel.NewMessageQuerySet(ctx, s.orm).GenerationEq(objectiveID).TypeEq(string(collmodel.MessageReview)).
 		OrderAscBySeq().All(&rows)
 	if err != nil {
 		return nil, err
 	}
-	reviews := make([]collmodel.Review, 0, len(rows))
+	reviews := make([]collaborationapi.Review, 0, len(rows))
 	for _, row := range rows {
 		reviews = append(reviews, reviewOf(row))
 	}
@@ -73,14 +75,14 @@ func (s *Store) ListReviews(ctx context.Context, objectiveID string) ([]collmode
 }
 
 func (s *Store) CountReviewers(ctx context.Context, objectiveID string) (int, error) {
-	count, err := runtimemodel.NewParticipantRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).
+	count, err := runtimemodel.NewParticipantQuerySet(ctx, s.orm).GenerationEq(objectiveID).
 		DutyEq(runtimemodel.DutyReviewer).Count()
 	return int(count), err
 }
 
 func (s *Store) FindLatestVerdict(ctx context.Context, objectiveID string) (collmodel.Verdict, error) {
-	var row collmodel.MessageRow
-	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).TypeEq(string(collmodel.MessageReview)).
+	var row collmodel.Message
+	err := collmodel.NewMessageQuerySet(ctx, s.orm).GenerationEq(objectiveID).TypeEq(string(collmodel.MessageReview)).
 		OrderDescBySeq().One(&row)
 	if err != nil {
 		return "", missing(err)

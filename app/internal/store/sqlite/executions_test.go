@@ -8,8 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -25,7 +27,7 @@ func TestExecutionCheckpointAndIssueLifecycleCommitTogether(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	issue := workmodel.Issue{
+	issue := workapi.Issue{
 		ID:              "00000000-0000-4000-8000-000000000001",
 		IssueKey:        "TEST",
 		Project:         "test",
@@ -35,14 +37,14 @@ func TestExecutionCheckpointAndIssueLifecycleCommitTogether(t *testing.T) {
 		WorkspacePolicy: workmodel.Isolated,
 		CommitPolicy:    workmodel.NoCommits,
 	}
-	projects := []projectmodel.Project{{ID: issue.Project, Name: "Fixture"}}
+	projects := []projectapi.Project{{ID: issue.Project, Name: "Fixture"}}
 	if err := db.SaveWorkingProjects(ctx, projects); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.SaveWorkingIssue(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
-	original := wfmodel.ExecutionCheckpoint{
+	original := store.ExecutionCheckpoint{
 		UID:      "00000000-0000-4000-8000-000000000002",
 		IssueUID: issue.ID,
 		Attempt:  1,

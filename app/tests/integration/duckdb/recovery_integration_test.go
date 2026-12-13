@@ -158,7 +158,7 @@ func TestLegacyUsageUpgrade(t *testing.T) {
 	if err := store.Ingest(ctx, batch); err != nil {
 		t.Fatal(err)
 	}
-	usage := observability.Usage{
+	usage := observability.SpanUsage{
 		UID:        "legacy-usage",
 		SpanUID:    "span-1",
 		Provider:   "CLAUDE",
@@ -206,12 +206,12 @@ func TestLegacyUsageUpgrade(t *testing.T) {
 	if err := duckdb.ApplyMigrations(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	batch.Usage = []observability.Usage{usage}
+	batch.Usage = []observability.SpanUsage{usage}
 	if err := store.Ingest(ctx, batch); err != nil {
 		t.Fatalf("legacy usage replay failed: %v", err)
 	}
 	batch.Usage[0].ProviderRequestID = "changed-request"
-	if err := store.Ingest(ctx, batch); !errors.Is(err, duckdb.ErrConflictingReplay) {
+	if err := store.Ingest(ctx, batch); !errors.Is(err, observability.ErrConflictingReplay) {
 		t.Fatalf("expected changed legacy intent rejection, got %v", err)
 	}
 	summary, err := store.SummarizeUsage(ctx, batch.Trace.UID)

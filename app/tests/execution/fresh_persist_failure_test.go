@@ -6,13 +6,13 @@ import (
 	"sync/atomic"
 	"testing"
 
+	store "github.com/anvh2/agentic-engineering/app/internal/store"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-
-	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -24,7 +24,7 @@ type failingCheckpoints struct {
 	armed *atomic.Bool
 }
 
-func (f failingCheckpoints) SaveExecution(ctx context.Context, record wfmodel.ExecutionCheckpoint) error {
+func (f failingCheckpoints) SaveExecution(ctx context.Context, record store.ExecutionCheckpoint) error {
 	if f.armed.Load() {
 		return errors.New("injected checkpoint failure")
 	}

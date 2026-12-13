@@ -4,18 +4,20 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 	"os"
 	"path/filepath"
 	"testing"
+
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
@@ -50,7 +52,7 @@ func TestContextBuilderResolvesRoleInstructions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	profile := team.Profile{
+	profile := teamapi.Profile{
 		ID:       "00000000-0000-4000-8000-000000000001",
 		Name:     "Alex",
 		Username: "alex",
@@ -91,7 +93,7 @@ func TestContextBuilderResolvesGlobalKnowledge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	profile := team.Profile{
+	profile := teamapi.Profile{
 		ID:       "agent-1",
 		Name:     "Sam",
 		Username: "sam",
@@ -123,7 +125,7 @@ func TestContextBuilderResolvesKnowledgeRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	profile := team.Profile{
+	profile := teamapi.Profile{
 		ID:       "agent-2",
 		Name:     "Kim",
 		Username: "kim",
@@ -145,7 +147,7 @@ func TestContextBuilderAppliesProjectConfiguration(t *testing.T) {
 	ctx := context.Background()
 	_, _, builder := openContextBuilderDB(t)
 
-	project := &projectmodel.Project{
+	project := &projectapi.Project{
 		ID:   "project-1",
 		Name: "Agentic Engineering",
 		Profile: projectmodel.ProjectProfile{
@@ -156,7 +158,7 @@ func TestContextBuilderAppliesProjectConfiguration(t *testing.T) {
 			"overview": "Go + Wails desktop agent runtime.",
 		},
 	}
-	profile := team.Profile{
+	profile := teamapi.Profile{
 		ID:       "agent-3",
 		Name:     "Pat",
 		Username: "pat",
@@ -202,7 +204,7 @@ func TestContextBuilderExcludesDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	profile := team.Profile{
+	profile := teamapi.Profile{
 		ID:       "agent-4",
 		Name:     "Jamie",
 		Username: "jamie",
@@ -229,7 +231,7 @@ func TestContextBuilderPreviewIsReadOnly(t *testing.T) {
 	ctx := context.Background()
 	db, _, builder := openContextBuilderDB(t)
 
-	profile := team.Profile{
+	profile := teamapi.Profile{
 		ID:       "agent-5",
 		Name:     "Sasha",
 		Username: "sasha",
@@ -260,7 +262,7 @@ func TestContextBuilderPreviewIsDeterministic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	profile := team.Profile{
+	profile := teamapi.Profile{
 		ID:       "agent-6",
 		Name:     "Robin",
 		Username: "robin",
@@ -293,7 +295,7 @@ func TestContextBuilderWithKnowledgePackSelectsByRole(t *testing.T) {
 	ctx := context.Background()
 	_, _, builder := openContextBuilderDB(t)
 
-	profile := team.Profile{
+	profile := teamapi.Profile{
 		ID:            "agent-7",
 		Name:          "Sam",
 		Username:      "sam",

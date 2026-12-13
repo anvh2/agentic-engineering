@@ -10,6 +10,10 @@ import (
 	"testing"
 	"time"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -35,7 +39,7 @@ func reopenTeam(t *testing.T, path string, db *Store) *Store {
 func TestTeamEffortSurvivesReopenAndUpdates(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "team.sqlite")
 	db := reopenTeam(t, path, nil)
-	profile := team.Profile{
+	profile := teamapi.Profile{
 		ID:        "00000000-0000-4000-8000-000000000001",
 		Name:      "Developer",
 		Username:  "developer",
@@ -45,7 +49,7 @@ func TestTeamEffortSurvivesReopenAndUpdates(t *testing.T) {
 		Effort:    "high",
 		Languages: []string{"go"},
 	}
-	read := func() team.Profile {
+	read := func() teamapi.Profile {
 		t.Helper()
 		got, err := db.TeamAgents(t.Context())
 		if err != nil || len(got) != 1 {
@@ -53,7 +57,7 @@ func TestTeamEffortSurvivesReopenAndUpdates(t *testing.T) {
 		}
 		return got[0]
 	}
-	if err := db.SaveTeamAgents(t.Context(), []team.Profile{profile}); err != nil {
+	if err := db.SaveTeamAgents(t.Context(), []teamapi.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
 	db = reopenTeam(t, path, db)
@@ -61,14 +65,14 @@ func TestTeamEffortSurvivesReopenAndUpdates(t *testing.T) {
 		t.Fatalf("reopened profile: %+v", got)
 	}
 	profile.Effort = "low"
-	if err := db.SaveTeamAgents(t.Context(), []team.Profile{profile}); err != nil {
+	if err := db.SaveTeamAgents(t.Context(), []teamapi.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(); got.Effort != "low" {
 		t.Fatalf("updated effort: %q", got.Effort)
 	}
 	profile.Effort = ""
-	if err := db.SaveTeamAgents(t.Context(), []team.Profile{profile}); err != nil {
+	if err := db.SaveTeamAgents(t.Context(), []teamapi.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
 	db = reopenTeam(t, path, db)
@@ -97,7 +101,7 @@ func attributionStore(t *testing.T) (*sql.DB, *Store) {
 
 func saveAgent(t *testing.T, s *Store, uid, username string) {
 	t.Helper()
-	profile := team.Profile{
+	profile := teamapi.Profile{
 		ID:             uid,
 		Name:           username,
 		Username:       username,
@@ -109,14 +113,14 @@ func saveAgent(t *testing.T, s *Store, uid, username string) {
 		Assigned:       []string{},
 		AssignedGroups: []string{},
 	}
-	if err := s.SaveTeamAgents(context.Background(), []team.Profile{profile}); err != nil {
+	if err := s.SaveTeamAgents(context.Background(), []teamapi.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func insertParticipant(s *Store, id, objective, username, agentID string) error {
 	return s.Transaction(context.Background(), func(tx store.Tx) error {
-		participant := runtimemodel.ParticipantRecord{
+		participant := runtimeapi.ParticipantDetail{
 			ID:           id,
 			ObjectiveID:  objective,
 			ExecutionUID: "ex-" + objective,
@@ -167,7 +171,7 @@ func TestTeamActivityCountsEveryTurnOfAnAgentsParticipants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []team.AgentActivity{{AgentID: annUID, Runs: 3, LastActive: "2026-12-01T00:05:00Z"}}
+	want := []teamapi.AgentActivity{{AgentID: annUID, Runs: 3, LastActive: "2026-12-01T00:05:00Z"}}
 	if fmt.Sprint(activity) != fmt.Sprint(want) {
 		t.Fatalf("activity = %+v, want %+v", activity, want)
 	}

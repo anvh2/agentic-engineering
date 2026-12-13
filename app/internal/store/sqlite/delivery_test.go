@@ -8,9 +8,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
-	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -40,18 +44,18 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 			t.Error(err)
 		}
 	})
-	project := projectmodel.Project{
+	project := projectapi.Project{
 		ID:   "project-1",
 		Name: "Fixture",
-		Repositories: []projectmodel.Repository{
+		Repositories: []projectapi.Repository{
 			{ID: "lib", Name: "lib", Path: "/work/lib"},
 			{ID: "api", Name: "api", Path: "/work/api"},
 		},
 	}
-	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{project}); err != nil {
+	if err := db.SaveWorkingProjects(ctx, []projectapi.Project{project}); err != nil {
 		t.Fatal(err)
 	}
-	issue := workmodel.Issue{
+	issue := workapi.Issue{
 		ID:              issueUID,
 		IssueKey:        "DLV",
 		Project:         project.ID,
@@ -77,7 +81,7 @@ func (f *deliveryFixture) checkpoint(phase string, attempt int) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	cp := wfmodel.ExecutionCheckpoint{
+	cp := store.ExecutionCheckpoint{
 		UID:      executionUID,
 		IssueUID: issueUID,
 		Phase:    phase,
@@ -92,9 +96,9 @@ func (f *deliveryFixture) checkpoint(phase string, attempt int) {
 	}
 }
 
-func (f *deliveryFixture) plan(policy delivery.Policy, attempt int) delivery.Group {
+func (f *deliveryFixture) plan(policy delivery.Policy, attempt int) deliveryapi.Group {
 	f.t.Helper()
-	changed := []delivery.Repository{
+	changed := []delivery.PlanRepository{
 		{
 			ID:             "lib",
 			Name:           "lib",
@@ -120,7 +124,7 @@ func (f *deliveryFixture) plan(policy delivery.Policy, attempt int) delivery.Gro
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	group := delivery.Group{
+	group := deliveryapi.Group{
 		UID:                 fmt.Sprintf("group-%d-%s", attempt, policy),
 		Attempt:             attempt,
 		Policy:              policy,
@@ -132,7 +136,7 @@ func (f *deliveryFixture) plan(policy delivery.Policy, attempt int) delivery.Gro
 		group.RemoteAuthorization = delivery.RemotePushAndDraftPR
 	}
 	for _, repository := range plan.Repositories {
-		repositoryDelivery := delivery.RepositoryDelivery{
+		repositoryDelivery := deliveryapi.RepositoryDelivery{
 			UID:            "repo-" + repository.ID + "-" + group.UID,
 			RepositoryID:   repository.ID,
 			Path:           repository.Path,
@@ -147,7 +151,7 @@ func (f *deliveryFixture) plan(policy delivery.Policy, attempt int) delivery.Gro
 	return group
 }
 
-func (f *deliveryFixture) accept(group delivery.Group) delivery.Group {
+func (f *deliveryFixture) accept(group deliveryapi.Group) deliveryapi.Group {
 	f.t.Helper()
 	if err := f.db.SaveDeliveryPlan(f.ctx, issueUID, group.Attempt, group); err != nil {
 		f.t.Fatal(err)
@@ -169,13 +173,13 @@ func (f *deliveryFixture) issueStatus() workmodel.Status {
 	return issue.Status
 }
 
-func (f *deliveryFixture) change(uid string, from, to delivery.RepositoryStatus, set delivery.Fields) (delivery.RepositoryDelivery, error) {
-	change := delivery.Change{
+func (f *deliveryFixture) change(uid string, from, to delivery.RepositoryStatus, set store.Fields) (deliveryapi.RepositoryDelivery, error) {
+	change := store.Change{
 		UID:  uid,
 		From: from,
 		To:   to,
 		Set:  set,
-		Event: delivery.Event{
+		Event: deliveryapi.Event{
 			Kind:    "TEST",
 			Actor:   delivery.ActorRuntime,
 			Summary: string(from) + " to " + string(to),
@@ -218,10 +222,10 @@ func TestIssueBecomesDoneOnlyWhenEveryRepositoryCompletes(t *testing.T) {
 		t.Fatalf("accepted with a pending delivery: group %s, issue %s", group.Status, f.issueStatus())
 	}
 	first, second := group.Repositories[0], group.Repositories[1]
-	if _, err := f.change(first.UID, delivery.Pending, delivery.Committing, delivery.Fields{}); err != nil {
+	if _, err := f.change(first.UID, delivery.Pending, delivery.Committing, store.Fields{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.change(first.UID, delivery.Committing, delivery.Completed, delivery.Fields{DeliveryCommit: text("c1")}); err != nil {
+	if _, err := f.change(first.UID, delivery.Committing, delivery.Completed, store.Fields{DeliveryCommit: text("c1")}); err != nil {
 		t.Fatal(err)
 	}
 	mid, err := f.db.DeliveryGroup(f.ctx, group.UID)
@@ -231,8 +235,8 @@ func TestIssueBecomesDoneOnlyWhenEveryRepositoryCompletes(t *testing.T) {
 	if mid.Status != delivery.Running || f.issueStatus() != workmodel.InReview {
 		t.Fatalf("one repository done: group %s, issue %s", mid.Status, f.issueStatus())
 	}
-	if _, err := f.change(second.UID, delivery.Pending, delivery.Failed, delivery.Fields{
-		Recovery: &delivery.Recovery{Class: delivery.RecoveryRetryable, Reason: "disk full"},
+	if _, err := f.change(second.UID, delivery.Pending, delivery.Failed, store.Fields{
+		Recovery: &deliveryapi.Recovery{Class: delivery.RecoveryRetryable, Reason: "disk full"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +251,7 @@ func TestIssueBecomesDoneOnlyWhenEveryRepositoryCompletes(t *testing.T) {
 		t.Fatalf("a completed delivery was not preserved: %+v", completed)
 	}
 	for _, step := range [][2]delivery.RepositoryStatus{{delivery.Failed, delivery.Pending}, {delivery.Pending, delivery.Committing}, {delivery.Committing, delivery.Completed}} {
-		if _, err := f.change(second.UID, step[0], step[1], delivery.Fields{}); err != nil {
+		if _, err := f.change(second.UID, step[0], step[1], store.Fields{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -295,7 +299,7 @@ func TestChangeRepositoryEnforcesTheTransitionTableAndExpectedState(t *testing.T
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := f.change(test.uid, test.from, test.to, delivery.Fields{}); !errors.Is(err, test.want) {
+			if _, err := f.change(test.uid, test.from, test.to, store.Fields{}); !errors.Is(err, test.want) {
 				t.Fatalf("error = %v, want %v", err, test.want)
 			}
 		})
@@ -316,7 +320,7 @@ func TestPlannedGroupsAreInertUntilAcceptance(t *testing.T) {
 	if err := f.db.SaveDeliveryPlan(f.ctx, issueUID, 1, group); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.change(group.Repositories[0].UID, delivery.Pending, delivery.Committing, delivery.Fields{}); !errors.Is(err, store.ErrStale) {
+	if _, err := f.change(group.Repositories[0].UID, delivery.Pending, delivery.Committing, store.Fields{}); !errors.Is(err, store.ErrStale) {
 		t.Fatalf("a PLANNED group accepted work: %v", err)
 	}
 	if _, err := f.db.IssueDelivery(f.ctx, issueUID, 0); !errors.Is(err, store.ErrMissing) {
@@ -353,11 +357,11 @@ func TestRecoveryRevisionBindsRetries(t *testing.T) {
 	f := newDeliveryFixture(t)
 	group := f.accept(f.plan(delivery.ExportPatches, 1))
 	uid := group.Repositories[0].UID
-	if _, err := f.change(uid, delivery.Pending, delivery.Preparing, delivery.Fields{}); err != nil {
+	if _, err := f.change(uid, delivery.Pending, delivery.Preparing, store.Fields{}); err != nil {
 		t.Fatal(err)
 	}
-	failed, err := f.change(uid, delivery.Preparing, delivery.Failed, delivery.Fields{
-		Recovery: &delivery.Recovery{
+	failed, err := f.change(uid, delivery.Preparing, delivery.Failed, store.Fields{
+		Recovery: &deliveryapi.Recovery{
 			Class:      delivery.RecoveryRetryable,
 			Reason:     "disk full",
 			NextAction: "Free space and retry.",
@@ -367,26 +371,26 @@ func TestRecoveryRevisionBindsRetries(t *testing.T) {
 		t.Fatalf("failure = %+v, %v", failed.Recovery, err)
 	}
 	stale := 0
-	retry := delivery.Change{
+	retry := store.Change{
 		UID:                      uid,
 		From:                     delivery.Failed,
 		To:                       delivery.Pending,
 		ExpectedRecoveryRevision: &stale,
-		Set:                      delivery.Fields{Recovery: &delivery.Recovery{Class: delivery.RecoveryNone}},
-		Event:                    delivery.Event{Kind: "RETRY", Actor: delivery.ActorDirector},
+		Set:                      store.Fields{Recovery: &deliveryapi.Recovery{Class: delivery.RecoveryNone}},
+		Event:                    deliveryapi.Event{Kind: "RETRY", Actor: delivery.ActorDirector},
 	}
 	_, err = f.db.ChangeRepository(f.ctx, retry)
 	if !errors.Is(err, store.ErrStale) {
 		t.Fatalf("a retry of an older failure was accepted: %v", err)
 	}
 	current := failed.Recovery.Revision
-	change := delivery.Change{
+	change := store.Change{
 		UID:                      uid,
 		From:                     delivery.Failed,
 		To:                       delivery.Pending,
 		ExpectedRecoveryRevision: &current,
-		Set:                      delivery.Fields{Recovery: &delivery.Recovery{Class: delivery.RecoveryNone}},
-		Event:                    delivery.Event{Kind: "RETRY", Actor: delivery.ActorDirector},
+		Set:                      store.Fields{Recovery: &deliveryapi.Recovery{Class: delivery.RecoveryNone}},
+		Event:                    deliveryapi.Event{Kind: "RETRY", Actor: delivery.ActorDirector},
 	}
 	retried, err := f.db.ChangeRepository(f.ctx, change)
 	if err != nil || retried.Status != delivery.Pending || retried.Recovery.Revision != 2 || retried.Recovery.Class != delivery.RecoveryNone {
@@ -480,12 +484,12 @@ func TestHistoryAndProjectQueries(t *testing.T) {
 	uid := second.Repositories[0].UID
 	steps := []struct {
 		from, to delivery.RepositoryStatus
-		set      delivery.Fields
+		set      store.Fields
 	}{
-		{delivery.Pending, delivery.Committing, delivery.Fields{}},
-		{delivery.Committing, delivery.Pushing, delivery.Fields{}},
-		{delivery.Pushing, delivery.Completed, delivery.Fields{
-			PullRequest: &delivery.PullRequestRecord{Number: 5, URL: "https://github.com/o/r/pull/5", Head: "h1"},
+		{delivery.Pending, delivery.Committing, store.Fields{}},
+		{delivery.Committing, delivery.Pushing, store.Fields{}},
+		{delivery.Pushing, delivery.Completed, store.Fields{
+			PullRequest: &deliveryapi.PullRequest{Number: 5, URL: "https://github.com/o/r/pull/5", Head: "h1"},
 		}},
 	}
 	for _, step := range steps {

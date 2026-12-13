@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-
-	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -17,9 +18,9 @@ import (
 // modules own every change to projects and issues except the comments an
 // execution appends.
 type BoardStore interface {
-	WorkingProject(context.Context, string) (projectmodel.Project, error)
-	WorkingIssue(context.Context, string) (workmodel.Issue, error)
-	AppendIssueComment(context.Context, string, workmodel.Comment) (workmodel.Comment, error)
+	WorkingProject(context.Context, string) (projectapi.Project, error)
+	WorkingIssue(context.Context, string) (workapi.Issue, error)
+	AppendIssueComment(context.Context, string, workapi.Comment) (workapi.Comment, error)
 }
 
 // WhileEditable runs edit when no execution of the issue is running or waiting

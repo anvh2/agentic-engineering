@@ -11,12 +11,14 @@ import (
 	"testing"
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 
@@ -209,7 +211,7 @@ func codexTotal(input, cached, output int64) agent.Usage {
 	}
 }
 
-func listTurns(t *testing.T, f *execfixture.Fixture, objectiveID string) []runtimemodel.TurnSummary {
+func listTurns(t *testing.T, f *execfixture.Fixture, objectiveID string) []runtimeapi.TurnSummary {
 	t.Helper()
 	turns, err := f.DB.ListTurns(context.Background(), objectiveID, 20)
 	if err != nil {
@@ -218,7 +220,7 @@ func listTurns(t *testing.T, f *execfixture.Fixture, objectiveID string) []runti
 	return turns
 }
 
-func turnUsage(t *testing.T, f *execfixture.Fixture, objectiveID, turnID string) []observability.TurnUsageSummary {
+func turnUsage(t *testing.T, f *execfixture.Fixture, objectiveID, turnID string) []observabilityapi.TurnUsageSummary {
 	t.Helper()
 	for _, turn := range listTurns(t, f, objectiveID) {
 		if turn.TurnID == turnID {

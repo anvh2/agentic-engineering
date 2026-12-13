@@ -51,11 +51,11 @@ func BenchmarkCriticalWriteUnderStreaming(b *testing.B) {
 					defer wait.Done()
 					for sequence := 1; ; sequence++ {
 						event := wfmodel.ExecutionEvent{
-							TurnID:   streamTurn(i),
-							Sequence: sequence,
-							Kind:     "item.completed",
-							Payload:  `[{"Kind":"command","Command":"go test ./..."}]`,
-							At:       "2026-12-01T00:00:00Z",
+							TurnID:     streamTurn(i),
+							Sequence:   sequence,
+							Kind:       "item.completed",
+							Payload:    `[{"Kind":"command","Command":"go test ./..."}]`,
+							OccurredAt: "2026-12-01T00:00:00Z",
 						}
 						if err := writer.Enqueue(streaming, event); err != nil {
 							return

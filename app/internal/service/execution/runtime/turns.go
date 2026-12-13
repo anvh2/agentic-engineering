@@ -80,7 +80,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger r
 		if err != nil {
 			return err
 		}
-		turn := runtimemodel.TurnStart{
+		turn := store.TurnStart{
 			ID:        l.TurnID,
 			SessionID: l.SessionID,
 			Trigger:   string(trigger),
@@ -129,7 +129,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger r
 //   - it was created with the bootstrap this run would create it with. The
 //     bootstrap is the knowledge and role a session starts from; resuming one
 //     created from other knowledge would silently keep the stale text.
-func sessionStale(session runtimemodel.TurnSession, p runtimemodel.TurnParticipant, launch runtimeapi.SessionLaunch) bool {
+func sessionStale(session store.TurnSession, p store.TurnParticipant, launch runtimeapi.SessionLaunch) bool {
 	return session.NativeID == "" || session.BinaryPath != launch.Binary.Path || session.BinaryVersion != launch.Binary.Version ||
 		session.Workdir != p.Workdir ||
 		cmp.Or(session.LaunchFingerprint, agent.LaunchNative) != cmp.Or(launch.Fingerprint, agent.LaunchNative) ||
@@ -164,12 +164,12 @@ func (s *Service) ResumesSession(ctx context.Context, participantID string, laun
 	return resumes, nil
 }
 
-func newSession(participantID string, lease runtimeapi.TurnLease, instructions string, binary agent.Binary, now time.Time) (runtimemodel.TurnSession, error) {
+func newSession(participantID string, lease runtimeapi.TurnLease, instructions string, binary agent.Binary, now time.Time) (store.TurnSession, error) {
 	id, err := ident.New("ses")
 	if err != nil {
-		return runtimemodel.TurnSession{}, err
+		return store.TurnSession{}, err
 	}
-	session := runtimemodel.TurnSession{
+	session := store.TurnSession{
 		ID:                 id,
 		ParticipantID:      participantID,
 		BinaryPath:         binary.Path,
@@ -187,7 +187,7 @@ func newSession(participantID string, lease runtimeapi.TurnLease, instructions s
 
 // RequireLiveTurn checks scope, revocation and expiration on the same
 // connection as the protected operation.
-func (s *Service) RequireLiveTurn(ctx context.Context, tx store.Tx, p runtimemodel.Principal) error {
+func (s *Service) RequireLiveTurn(ctx context.Context, tx store.Tx, p runtimeapi.Principal) error {
 	expires, issued := s.credentials.expiration(p.TurnID)
 	if !issued || !s.now().Before(expires) {
 		return erp.Unauthenticated
@@ -236,7 +236,7 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o runtimeapi.Tu
 		nativeErr = r.NativeError
 	}
 	now := s.now()
-	finish := runtimemodel.TurnFinish{
+	finish := store.TurnFinish{
 		ID:           turnID,
 		State:        state,
 		ExitCode:     r.ExitCode,
@@ -314,20 +314,20 @@ func (s *Service) RecoverInterrupted(ctx context.Context) (int, error) {
 }
 
 // Authenticate resolves a live per-turn token to a scoped principal.
-func (s *Service) Authenticate(ctx context.Context, token string) (runtimemodel.Principal, error) {
+func (s *Service) Authenticate(ctx context.Context, token string) (runtimeapi.Principal, error) {
 	if !strings.HasPrefix(token, tokenPrefix) || len(token) > 128 {
-		return runtimemodel.Principal{}, erp.Unauthenticated
+		return runtimeapi.Principal{}, erp.Unauthenticated
 	}
 	issued, ok := s.credentials.lookup(ident.SHA256(token))
 	if !ok || !s.now().Before(issued.expires) {
-		return runtimemodel.Principal{}, erp.Unauthenticated
+		return runtimeapi.Principal{}, erp.Unauthenticated
 	}
 	p, err := s.store.FindTurnPrincipal(ctx, issued.turnID)
 	if errors.Is(err, store.ErrMissing) {
-		return runtimemodel.Principal{}, erp.Unauthenticated
+		return runtimeapi.Principal{}, erp.Unauthenticated
 	}
 	if err != nil {
-		return runtimemodel.Principal{}, s.translate(ctx, "authenticate turn", err)
+		return runtimeapi.Principal{}, s.translate(ctx, "authenticate turn", err)
 	}
 	return p, nil
 }

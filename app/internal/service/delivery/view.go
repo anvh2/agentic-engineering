@@ -25,7 +25,7 @@ func planView(plan delivery.Plan, blockers []string) deliveryapi.PlanView {
 	return view
 }
 
-func repositoryView(repository delivery.RepositoryDelivery, name string) deliveryapi.RepositoryView {
+func repositoryView(repository deliveryapi.RepositoryDelivery, name string) deliveryapi.RepositoryView {
 	view := deliveryapi.RepositoryView{
 		Path:         repository.Path,
 		Name:         name,
@@ -49,7 +49,7 @@ func repositoryView(repository delivery.RepositoryDelivery, name string) deliver
 	return view
 }
 
-func eventView(event delivery.Event) deliveryapi.EventView {
+func eventView(event deliveryapi.Event) deliveryapi.EventView {
 	return deliveryapi.EventView{
 		ID:         event.GroupUID + ":" + strconv.FormatInt(event.Seq, 10),
 		Text:       event.Summary,
@@ -60,7 +60,7 @@ func eventView(event delivery.Event) deliveryapi.EventView {
 	}
 }
 
-func groupView(group delivery.Group, events []delivery.Event) deliveryapi.GroupView {
+func groupView(group deliveryapi.Group, events []deliveryapi.Event) deliveryapi.GroupView {
 	names := make(map[string]string, len(group.Plan.Repositories))
 	for _, repository := range group.Plan.Repositories {
 		names[repository.Path] = repository.Name

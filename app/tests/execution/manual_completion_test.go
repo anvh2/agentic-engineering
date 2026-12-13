@@ -11,6 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	store "github.com/anvh2/agentic-engineering/app/internal/store"
+
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
@@ -19,8 +23,6 @@ import (
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-
-	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -40,7 +42,7 @@ func failedReview(t *testing.T) *execfixture.Fixture {
 	return f
 }
 
-func boardIssue(t *testing.T, f *execfixture.Fixture) workmodel.Issue {
+func boardIssue(t *testing.T, f *execfixture.Fixture) workapi.Issue {
 	t.Helper()
 	issue, err := f.DB.WorkingIssue(context.Background(), f.IssueID)
 	if err != nil {
@@ -51,7 +53,7 @@ func boardIssue(t *testing.T, f *execfixture.Fixture) workmodel.Issue {
 
 // recorded is everything the failed execution left: its durable checkpoint and
 // the view with runs, usage, messages, activity and delivery.
-func recorded(t *testing.T, f *execfixture.Fixture) (wfmodel.ExecutionCheckpoint, string) {
+func recorded(t *testing.T, f *execfixture.Fixture) (store.ExecutionCheckpoint, string) {
 	t.Helper()
 	checkpoints, err := f.DB.LoadExecutions(context.Background())
 	if err != nil || len(checkpoints) != 1 {
@@ -91,7 +93,7 @@ func TestDirectorCompletesAFailedIssueWithoutChangingItsExecution(t *testing.T) 
 		t.Fatalf("completed issue = %s %+v", done.Status, done.Completions)
 	}
 	if last := done.History[len(done.History)-1]; last.From != workmodel.InProgress || last.To != workmodel.Done ||
-		last.Actor != workmodel.ActorDirector || !last.Override || last.Reason != completionReason || last.At == "" {
+		last.Actor != workapi.ActorDirector || !last.Override || last.Reason != completionReason || last.At == "" {
 		t.Fatalf("history = %+v", done.History)
 	}
 	unchanged("manual completion")
@@ -258,7 +260,7 @@ func TestManualCompletionOfAReopenedAcceptedIssue(t *testing.T) {
 func completesAndReopens(t *testing.T, f *execfixture.Fixture, issueID string) {
 	t.Helper()
 	ctx := context.Background()
-	read := func() workmodel.Issue {
+	read := func() workapi.Issue {
 		t.Helper()
 		issue, err := f.DB.WorkingIssue(ctx, issueID)
 		if err != nil {
@@ -266,7 +268,7 @@ func completesAndReopens(t *testing.T, f *execfixture.Fixture, issueID string) {
 		}
 		return issue
 	}
-	records := func() []wfmodel.ExecutionCheckpoint {
+	records := func() []store.ExecutionCheckpoint {
 		t.Helper()
 		got, err := f.DB.LoadExecutions(ctx)
 		if err != nil {

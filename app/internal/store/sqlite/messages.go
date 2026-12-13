@@ -6,6 +6,10 @@ import (
 	"strings"
 	"time"
 
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -16,7 +20,7 @@ import (
 const directorUsername = "human"
 
 func (s *Store) RequireRecipient(ctx context.Context, objectiveID, username string) error {
-	found, err := runtimemodel.NewParticipantRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).UsernameEq(username).Count()
+	found, err := runtimemodel.NewParticipantQuerySet(ctx, s.orm).GenerationEq(objectiveID).UsernameEq(username).Count()
 	if err != nil {
 		return err
 	}
@@ -27,19 +31,19 @@ func (s *Store) RequireRecipient(ctx context.Context, objectiveID, username stri
 }
 
 // mailOf converts a stored mail message.
-func mailOf(row collmodel.MessageRow, objectiveID string) (collmodel.Message, error) {
-	message := collmodel.Message{Seq: row.Seq, ObjectiveID: objectiveID, From: row.FromUsername, To: row.ToUsername, Body: row.Body}
+func mailOf(row collmodel.Message, objectiveID string) (collaborationapi.Message, error) {
+	message := collaborationapi.Message{Seq: row.Seq, ObjectiveID: objectiveID, From: row.FromUsername, To: row.ToUsername, Body: row.Body}
 	if row.ID != nil {
 		message.ID = *row.ID
 	}
 	return message, scanTime(&message.CreatedAt).Scan(row.CreatedAt)
 }
 
-func (s *Store) FindMessageReplay(ctx context.Context, objectiveID, from, key string) (collmodel.Message, string, error) {
-	var row collmodel.MessageRow
-	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).FromUsernameEq(from).IdempotencyKeyEq(key).One(&row)
+func (s *Store) FindMessageReplay(ctx context.Context, objectiveID, from, key string) (collaborationapi.Message, string, error) {
+	var row collmodel.Message
+	err := collmodel.NewMessageQuerySet(ctx, s.orm).GenerationEq(objectiveID).FromUsernameEq(from).IdempotencyKeyEq(key).One(&row)
 	if err != nil {
-		return collmodel.Message{ObjectiveID: objectiveID, From: from}, "", missing(err)
+		return collaborationapi.Message{ObjectiveID: objectiveID, From: from}, "", missing(err)
 	}
 	message, err := mailOf(row, objectiveID)
 	var digest string
@@ -50,8 +54,8 @@ func (s *Store) FindMessageReplay(ctx context.Context, objectiveID, from, key st
 }
 
 // FindIssueMessageReplay implements store.Messages.
-func (s *Store) FindIssueMessageReplay(ctx context.Context, issueUID, key string) (collmodel.Message, error) {
-	message := collmodel.Message{From: directorUsername}
+func (s *Store) FindIssueMessageReplay(ctx context.Context, issueUID, key string) (collaborationapi.Message, error) {
+	message := collaborationapi.Message{From: directorUsername}
 	err := s.queries.QueryRowContext(ctx, `SELECT m.seq, m.id, m.generation, m.to_username, m.body, m.created_at
 		FROM messages m JOIN conversations c ON c.id = m.conversation_id
 		WHERE c.ref_source = 'ISSUE' AND c.ref_id = ? AND m.from_username = ? AND m.idempotency_key = ?`, issueUID, directorUsername, key).
@@ -65,7 +69,7 @@ func (s *Store) FindIssueMessageReplay(ctx context.Context, issueUID, key string
 // A Director message takes the attempt it names. An agent message takes the
 // attempt of the turn that wrote it. A review's verdict is written with its
 // notice, as columns of the message.
-func (s *Store) InsertMessage(ctx context.Context, input collmodel.MessageInsert) (int64, error) {
+func (s *Store) InsertMessage(ctx context.Context, input store.MessageInsert) (int64, error) {
 	m := input.Message
 	var issueUID string
 	var attempt int
@@ -108,8 +112,8 @@ func (s *Store) InsertMessage(ctx context.Context, input collmodel.MessageInsert
 }
 
 func (s *Store) ReadCursor(ctx context.Context, participantID string) (int64, error) {
-	var row runtimemodel.ParticipantRow
-	err := runtimemodel.NewParticipantRowQuerySet(ctx, s.orm).IDEq(participantID).One(&row)
+	var row runtimemodel.Participant
+	err := runtimemodel.NewParticipantQuerySet(ctx, s.orm).IDEq(participantID).One(&row)
 	return row.ReadSeq, missing(err)
 }
 
@@ -118,28 +122,28 @@ func (s *Store) AdvanceReadCursor(ctx context.Context, participantID string, seq
 	return err
 }
 
-func (s *Store) ListInbox(ctx context.Context, principal runtimemodel.Principal, after int64, limit int) ([]collmodel.Message, error) {
-	return s.listMail(ctx, principal.ObjectiveID, after, limit, func(qs collmodel.MessageRowQuerySet) collmodel.MessageRowQuerySet {
+func (s *Store) ListInbox(ctx context.Context, principal runtimeapi.Principal, after int64, limit int) ([]collaborationapi.Message, error) {
+	return s.listMail(ctx, principal.ObjectiveID, after, limit, func(qs collmodel.MessageQuerySet) collmodel.MessageQuerySet {
 		return qs.FromUsernameNe(principal.Username).ToUsernameIn("", principal.Username)
 	})
 }
 
-func (s *Store) ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collmodel.Message, error) {
+func (s *Store) ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collaborationapi.Message, error) {
 	return s.listMail(ctx, objectiveID, after, limit, nil)
 }
 
 // listMail reads an execution's mailbox after a cursor, oldest first. The
 // narrowing, when given, restricts it further.
-func (s *Store) listMail(ctx context.Context, objectiveID string, after int64, limit int, narrow func(collmodel.MessageRowQuerySet) collmodel.MessageRowQuerySet) ([]collmodel.Message, error) {
-	qs := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).SeqGt(after)
+func (s *Store) listMail(ctx context.Context, objectiveID string, after int64, limit int, narrow func(collmodel.MessageQuerySet) collmodel.MessageQuerySet) ([]collaborationapi.Message, error) {
+	qs := collmodel.NewMessageQuerySet(ctx, s.orm).GenerationEq(objectiveID).SeqGt(after)
 	if narrow != nil {
 		qs = narrow(qs)
 	}
-	var rows []collmodel.MessageRow
+	var rows []collmodel.Message
 	if err := qs.OrderAscBySeq().Limit(limit).All(&rows); err != nil {
 		return nil, err
 	}
-	var messages []collmodel.Message
+	var messages []collaborationapi.Message
 	for _, row := range rows {
 		message, err := mailOf(row, objectiveID)
 		if err != nil {

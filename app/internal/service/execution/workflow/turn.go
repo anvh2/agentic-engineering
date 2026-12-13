@@ -277,11 +277,11 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			}
 			s.observed(e, p, turnID, event.Seq, observations)
 			entry := wfmodel.ExecutionEvent{
-				TurnID:   turnID,
-				Sequence: event.Seq,
-				Kind:     event.Type,
-				Payload:  string(payload),
-				At:       now(),
+				TurnID:     turnID,
+				Sequence:   event.Seq,
+				Kind:       event.Type,
+				Payload:    string(payload),
+				OccurredAt: now(),
 			}
 			// Terminal provider events can arrive while cancellation drains the native stream.
 			eventCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkpointTimeout)

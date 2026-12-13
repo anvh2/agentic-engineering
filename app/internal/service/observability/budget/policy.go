@@ -6,6 +6,8 @@ package budget
 import (
 	"fmt"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
@@ -57,7 +59,7 @@ type Spend struct {
 }
 
 // Add includes the recorded totals of one objective of the issue.
-func (s *Spend) Add(totals observability.SpendTotals) {
+func (s *Spend) Add(totals observabilityapi.SpendTotals) {
 	s.MicroUSD += totals.CostMicroUSD
 	s.Reported += totals.ReportedRecords
 	s.Unreported += totals.UnreportedRecords

@@ -178,10 +178,10 @@ func sessionBaseline(ctx context.Context, tx store.Tx, turnID string, u agent.Us
 		add(&base.CacheWrite, r.CacheWrite)
 		add(&base.Output, r.Output)
 		add(&base.Reasoning, r.Reasoning)
-		if base.Cost == nil || r.CostUSD == nil {
+		if base.Cost == nil || r.CostUSDEstimate == nil {
 			base.Cost = nil
 		} else {
-			sum := *base.Cost + *r.CostUSD
+			sum := *base.Cost + *r.CostUSDEstimate
 			base.Cost = &sum
 		}
 	}
@@ -267,25 +267,23 @@ func recordUsage(ctx context.Context, tx store.Tx, turnID string, u agent.Usage,
 		raw = "null"
 	}
 	// An unused model keeps its row so the next report still has a baseline.
-	usage := model.UsageRecord{
-		TurnID: turnID,
-		TurnUsageSummary: model.TurnUsageSummary{
-			Provider:      string(u.Provider),
-			Model:         u.Model,
-			UncachedInput: share.UncachedInput,
-			CacheRead:     share.CacheRead,
-			CacheWrite:    share.CacheWrite,
-			Output:        share.Output,
-			Reasoning:     share.Reasoning,
-			CostUSD:       share.Cost,
-			CostKind:      kind,
-			PeakContext:   u.PeakContext,
-			Coverage:      coverage,
-		},
+	usage := model.Usage{
+		TurnID:               &turnID,
+		Provider:             string(u.Provider),
+		Model:                u.Model,
+		UncachedInput:        share.UncachedInput,
+		CacheRead:            share.CacheRead,
+		CacheWrite:           share.CacheWrite,
+		Output:               share.Output,
+		Reasoning:            share.Reasoning,
+		CostUSDEstimate:      share.Cost,
+		CostKind:             kind,
 		NormalizationVersion: u.NormalizationVersion,
 		Raw:                  raw,
 		Cumulative:           cumulative,
-		CreatedAt:            now,
+		PeakContext:          u.PeakContext,
+		Coverage:             coverage,
+		CreatedAt:            now.Format(time.RFC3339Nano),
 	}
 	return tx.InsertUsage(ctx, usage)
 }

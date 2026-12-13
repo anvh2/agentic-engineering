@@ -10,13 +10,15 @@ import (
 	"strings"
 	"time"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // ContextStore is the SQLite-backed portion of the context resolution.
@@ -173,7 +175,7 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 			preview.ProjectSources = p.Sources
 		}
 		if len(p.Repositories) > 0 {
-			preview.ProjectRepositories = append([]projectmodel.Repository(nil), p.Repositories...)
+			preview.ProjectRepositories = append([]projectapi.Repository(nil), p.Repositories...)
 		}
 		if len(p.Knowledge) > 0 {
 			preview.ProjectKnowledge = p.Knowledge
@@ -193,7 +195,7 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 
 // KnowledgeRoot returns the knowledge pack an agent loads from: its own, or
 // else the persisted knowledge source.
-func (b *ContextBuilder) KnowledgeRoot(ctx context.Context, profile teammodel.Profile) (string, error) {
+func (b *ContextBuilder) KnowledgeRoot(ctx context.Context, profile teamapi.Profile) (string, error) {
 	if strings.TrimSpace(profile.KnowledgeRoot) != "" || b == nil || b.store == nil {
 		return profile.KnowledgeRoot, nil
 	}

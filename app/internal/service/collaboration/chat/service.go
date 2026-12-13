@@ -22,8 +22,6 @@ import (
 	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 	"github.com/go-logr/logr"
-
-	model "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
 )
 
 const nativePromptLimit = 256 << 10
@@ -106,9 +104,9 @@ func (h *Service) RunPrompt(ctx context.Context, req chatapi.Prompt, events chat
 	if strings.TrimSpace(req.Text) == "" || len(req.Text) > nativePromptLimit {
 		return chatapi.Result{Error: "prompt is empty or too long"}
 	}
-	key := model.Key{Harness: req.Harness}
+	key := chatapi.Key{Harness: req.Harness}
 	// Console prompts are independent, so they carry no earlier conversation.
-	return h.recorded(ctx, key, agent.Kind(req.Harness).Label(), req.Text, events, func(events chatapi.Events, _ model.Conversation) runResult {
+	return h.recorded(ctx, key, agent.Kind(req.Harness).Label(), req.Text, events, func(events chatapi.Events, _ chatapi.Conversation) runResult {
 		params := runParams{Prompt: req, conversation: "console"}
 		return h.runPrompt(ctx, params, events.Chat)
 	})
@@ -315,7 +313,7 @@ func (h *Service) RunAgentPrompt(ctx context.Context, req chatapi.AgentPrompt, e
 	if strings.TrimSpace(req.Text) == "" || len(req.Text) > nativePromptLimit {
 		return chatapi.Result{Error: "prompt is empty or too long"}
 	}
-	key := model.Key{AgentID: req.Knowledge.AgentID, ProjectID: req.ProjectID}
+	key := chatapi.Key{AgentID: req.Knowledge.AgentID, ProjectID: req.ProjectID}
 	// The native session is scoped the same way as the stored conversation.
 	scope := req.ProjectID
 	if scope == "" {
@@ -325,12 +323,12 @@ func (h *Service) RunAgentPrompt(ctx context.Context, req chatapi.AgentPrompt, e
 	if err != nil {
 		return h.failure(err, "identify the conversation")
 	}
-	return h.recorded(ctx, key, req.Author, req.Text, events, func(events chatapi.Events, earlier model.Conversation) runResult {
+	return h.recorded(ctx, key, req.Author, req.Text, events, func(events chatapi.Events, earlier chatapi.Conversation) runResult {
 		return h.runAgentPrompt(ctx, req, string(identity), earlier, events)
 	})
 }
 
-func (h *Service) runAgentPrompt(ctx context.Context, req chatapi.AgentPrompt, conversationKey string, earlier model.Conversation, events chatapi.Events) runResult {
+func (h *Service) runAgentPrompt(ctx context.Context, req chatapi.AgentPrompt, conversationKey string, earlier chatapi.Conversation, events chatapi.Events) runResult {
 	name, path, modelName, request, prompt := req.Harness, req.BinaryPath, req.Model, req.Knowledge, req.Text
 	launch, err := h.launch(ctx, name, request.Role)
 	if errors.Is(err, agent.ErrLaunchOverrideUnsupported) {

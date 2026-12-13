@@ -21,21 +21,21 @@ import (
 var participantHandlePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 
 // CreateObjective is a trusted (desktop) operation.
-func (s *Service) CreateObjective(ctx context.Context, in runtimeapi.ObjectiveInput) (runtimeapi.ObjectiveRecord, error) {
+func (s *Service) CreateObjective(ctx context.Context, in runtimeapi.ObjectiveInput) (runtimeapi.CreatedObjective, error) {
 	if strings.TrimSpace(in.ExecutionUID) == "" {
-		return runtimeapi.ObjectiveRecord{}, erp.Invalidf("an execution is required")
+		return runtimeapi.CreatedObjective{}, erp.Invalidf("an execution is required")
 	}
 	if len(in.Participants) == 0 {
-		return runtimeapi.ObjectiveRecord{}, erp.Invalidf("at least one participant is required")
+		return runtimeapi.CreatedObjective{}, erp.Invalidf("at least one participant is required")
 	}
 	objectiveID, err := ident.New("obj")
 	if err != nil {
-		return runtimeapi.ObjectiveRecord{}, err
+		return runtimeapi.CreatedObjective{}, err
 	}
-	rec := runtimeapi.ObjectiveRecord{ID: objectiveID, Participants: map[string]string{}}
+	rec := runtimeapi.CreatedObjective{ID: objectiveID, Participants: map[string]string{}}
 	now := s.now()
 	if err := validateDuties(in.Participants); err != nil {
-		return runtimeapi.ObjectiveRecord{}, err
+		return runtimeapi.CreatedObjective{}, err
 	}
 	err = s.tx(ctx, func(tx store.Tx) error {
 		if err := tx.SetGeneration(ctx, in.ExecutionUID, rec.ID); err != nil {
@@ -80,7 +80,7 @@ func (s *Service) CreateObjective(ctx context.Context, in runtimeapi.ObjectiveIn
 				return err
 			}
 			rec.Participants[h] = id
-			participant := runtimemodel.ParticipantRecord{
+			participant := runtimeapi.ParticipantDetail{
 				ID:            id,
 				ObjectiveID:   rec.ID,
 				ExecutionUID:  in.ExecutionUID,
@@ -103,14 +103,14 @@ func (s *Service) CreateObjective(ctx context.Context, in runtimeapi.ObjectiveIn
 		return nil
 	})
 	if err != nil {
-		return runtimeapi.ObjectiveRecord{}, s.translate(ctx, "create objective", err)
+		return runtimeapi.CreatedObjective{}, s.translate(ctx, "create objective", err)
 	}
 	return rec, nil
 }
 
 // GetObjective returns the caller's objective with its participants.
-func (s *Service) GetObjective(ctx context.Context, p runtimemodel.Principal) (runtimemodel.ObjectiveView, error) {
-	var view runtimemodel.ObjectiveView
+func (s *Service) GetObjective(ctx context.Context, p runtimeapi.Principal) (runtimeapi.ObjectiveView, error) {
+	var view runtimeapi.ObjectiveView
 	err := s.tx(ctx, func(tx store.Tx) error {
 		if err := s.RequireLiveTurn(ctx, tx, p); err != nil {
 			return err
@@ -120,7 +120,7 @@ func (s *Service) GetObjective(ctx context.Context, p runtimemodel.Principal) (r
 		if err != nil {
 			return err
 		}
-		view.You = runtimemodel.Participant{
+		view.You = runtimeapi.Participant{
 			Username: p.Username,
 			Agent:    p.Agent,
 			AgentID:  p.AgentID,

@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
 )
 
 // A database written before roles carried a source identity keeps its roles as
@@ -367,10 +367,10 @@ func TestSaveRolesRefusesNamesThatDifferOnlyInCase(t *testing.T) {
 	if err := s.SaveRoles(ctx, map[string]string{"Developer": "first"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveRoles(ctx, map[string]string{"developer": "second"}); !errors.Is(err, team.ErrRoleNameTaken) {
+	if err := s.SaveRoles(ctx, map[string]string{"developer": "second"}); !errors.Is(err, teamapi.ErrRoleNameTaken) {
 		t.Fatalf("saving another spelling = %v, want ErrRoleNameTaken", err)
 	}
-	if err := s.SaveRoles(ctx, map[string]string{"Tester": "a", "TESTER": "b"}); !errors.Is(err, team.ErrRoleNameTaken) {
+	if err := s.SaveRoles(ctx, map[string]string{"Tester": "a", "TESTER": "b"}); !errors.Is(err, teamapi.ErrRoleNameTaken) {
 		t.Fatalf("one batch with two spellings = %v, want ErrRoleNameTaken", err)
 	}
 	if err := s.SaveRoles(ctx, map[string]string{"Developer": "edited"}); err != nil {

@@ -11,13 +11,17 @@ import (
 	"testing"
 	"time"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
 	"github.com/anvh2/agentic-engineering/app/cmd"
 	"github.com/anvh2/agentic-engineering/app/config"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/go-logr/logr"
 	"github.com/google/uuid"
-
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 
@@ -94,7 +98,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		t.Fatal(err)
 	}
 	defer stop()
-	assignee := teammodel.Profile{
+	assignee := teamapi.Profile{
 		ID:            uuid.NewString(),
 		Name:          "Implementation",
 		Username:      "implementation",
@@ -104,7 +108,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		KnowledgeRoot: knowledge,
 		Languages:     []string{"shell"},
 	}
-	reviewer := teammodel.Profile{
+	reviewer := teamapi.Profile{
 		ID:            uuid.NewString(),
 		Name:          "Review",
 		Username:      "review",
@@ -114,18 +118,18 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		KnowledgeRoot: knowledge,
 		Languages:     []string{"shell"},
 	}
-	if err := agents.Save(ctx, []teammodel.Profile{assignee, reviewer}); err != nil {
+	if err := agents.Save(ctx, []teamapi.Profile{assignee, reviewer}); err != nil {
 		t.Fatal(err)
 	}
-	project := projectmodel.Project{
+	project := projectapi.Project{
 		ID:           "fixture",
 		Name:         "Acceptance fixture",
-		Repositories: []projectmodel.Repository{{ID: "fixture-repository", Name: "fixture", Path: fixture}},
+		Repositories: []projectapi.Repository{{ID: "fixture-repository", Name: "fixture", Path: fixture}},
 	}
-	if _, err := board.Projects.Save(ctx, []projectmodel.Project{project}); err != nil {
+	if _, err := board.Projects.Save(ctx, []projectapi.Project{project}); err != nil {
 		t.Fatal(err)
 	}
-	issue := workmodel.Issue{
+	issue := workapi.Issue{
 		ID:              uuid.NewString(),
 		IssueKey:        "LIVE",
 		Project:         "fixture",

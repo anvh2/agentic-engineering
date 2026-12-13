@@ -4,13 +4,15 @@ import (
 	"strings"
 	"testing"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
 
 // Findings come from stored reviews: the latest request for changes, bounded,
 // with unparsed verification text. An approval after it is not a finding.
 func TestLatestFindingsReadTheLatestRequestForChanges(t *testing.T) {
-	reviews := []collmodel.Review{
+	reviews := []collaborationapi.Review{
 		{Verdict: collmodel.VerdictChangesRequested, Summary: "old finding"},
 		{
 			Verdict:      collmodel.VerdictChangesRequested,

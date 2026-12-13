@@ -18,11 +18,11 @@ type Conversation struct {
 // TableName names the table of Conversation.
 func (Conversation) TableName() string { return "conversations" }
 
-// MessageRow is one row of the messages table: mail, a handoff or a review
+// Message is one row of the messages table: mail, a handoff or a review
 // of an issue, or a chat message. The chat blocks and the delivery state of a
 // Director message are JSON.
 // gen:qs
-type MessageRow struct {
+type Message struct {
 	Seq                int64   `gorm:"column:seq;primaryKey"`
 	ID                 *string `gorm:"column:id"`
 	ConversationID     int64   `gorm:"column:conversation_id"`
@@ -44,5 +44,5 @@ type MessageRow struct {
 	CreatedAt          string  `gorm:"column:created_at"`
 }
 
-// TableName names the table of MessageRow.
-func (MessageRow) TableName() string { return "messages" }
+// TableName names the table of Message.
+func (Message) TableName() string { return "messages" }

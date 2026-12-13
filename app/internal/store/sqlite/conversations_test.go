@@ -9,10 +9,15 @@ import (
 	"testing"
 	"time"
 
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -39,7 +44,7 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 			t.Error(err)
 		}
 	})
-	issue := workmodel.Issue{
+	issue := workapi.Issue{
 		ID:              conversationIssue,
 		IssueKey:        "TEST",
 		Project:         "test",
@@ -49,14 +54,14 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 		WorkspacePolicy: workmodel.Isolated,
 		CommitPolicy:    workmodel.NoCommits,
 	}
-	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{{ID: "test", Name: "Fixture"}}); err != nil {
+	if err := db.SaveWorkingProjects(ctx, []projectapi.Project{{ID: "test", Name: "Fixture"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.SaveWorkingIssue(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
 	f := &conversationFixture{db: db, ctx: ctx, at: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)}
-	cp := wfmodel.ExecutionCheckpoint{
+	cp := store.ExecutionCheckpoint{
 		UID:         conversationExecutionUID,
 		IssueUID:    issue.ID,
 		ObjectiveID: "obj_1",
@@ -75,7 +80,7 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 // how a message finds the conversation of the execution that owns it.
 func (f *conversationFixture) objective(t *testing.T, id string) {
 	t.Helper()
-	participant := runtimemodel.ParticipantRecord{
+	participant := runtimeapi.ParticipantDetail{
 		ID:           "par_" + id,
 		ObjectiveID:  id,
 		ExecutionUID: conversationExecutionUID,
@@ -111,8 +116,8 @@ func (f *conversationFixture) linkObjective(t *testing.T, id string, attempt int
 // the given attempt, and returns its error.
 func (f *conversationFixture) write(objective, key, body string, attempt int) (int64, error) {
 	f.at = f.at.Add(time.Second)
-	return f.db.InsertMessage(f.ctx, collmodel.MessageInsert{
-		Message: collmodel.Message{
+	return f.db.InsertMessage(f.ctx, store.MessageInsert{
+		Message: collaborationapi.Message{
 			ID:          "msg_" + objective + key,
 			ObjectiveID: objective,
 			From:        "human",
@@ -121,7 +126,7 @@ func (f *conversationFixture) write(objective, key, body string, attempt int) (i
 		},
 		Digest:  body,
 		Key:     key,
-		Binding: &collmodel.MessageBinding{IssueUID: conversationIssue, Attempt: attempt},
+		Binding: &store.MessageBinding{IssueUID: conversationIssue, Attempt: attempt},
 	})
 }
 
@@ -134,7 +139,7 @@ func (f *conversationFixture) mustWrite(t *testing.T, objective, key, body strin
 	return seq
 }
 
-func bodies(messages []collmodel.ConversationMessage) []string {
+func bodies(messages []collaborationapi.ConversationMessage) []string {
 	out := make([]string, len(messages))
 	for i, m := range messages {
 		out[i] = m.Body
@@ -167,7 +172,7 @@ func TestConversationPagesBoundedAttributedAndIdempotentAcrossObjectives(t *test
 	for _, body := range []string{"four", "five"} {
 		f.mustWrite(t, "obj_2", body, body, 2)
 	}
-	all, more, err := f.db.ConversationMessages(f.ctx, collmodel.ConversationQuery{IssueUID: conversationIssue, Limit: 100})
+	all, more, err := f.db.ConversationMessages(f.ctx, collaborationapi.ConversationQuery{IssueUID: conversationIssue, Limit: 100})
 	if err != nil || more {
 		t.Fatalf("all messages: %+v %v", all, err)
 	}
@@ -183,7 +188,7 @@ func TestConversationPagesBoundedAttributedAndIdempotentAcrossObjectives(t *test
 	var walked []string
 	var before int64
 	for pages := 0; ; pages++ {
-		page, more, err := f.db.ConversationMessages(f.ctx, collmodel.ConversationQuery{IssueUID: conversationIssue, BeforeSeq: before, Limit: 2})
+		page, more, err := f.db.ConversationMessages(f.ctx, collaborationapi.ConversationQuery{IssueUID: conversationIssue, BeforeSeq: before, Limit: 2})
 		if err != nil || len(page) > 2 || pages > 3 {
 			t.Fatalf("page %d: %+v %v", pages, page, err)
 		}
@@ -197,7 +202,7 @@ func TestConversationPagesBoundedAttributedAndIdempotentAcrossObjectives(t *test
 		t.Fatalf("paged conversation = %v, want %v", walked, want)
 	}
 
-	second, _, err := f.db.ConversationMessages(f.ctx, collmodel.ConversationQuery{IssueUID: conversationIssue, Attempt: 2, Limit: 100})
+	second, _, err := f.db.ConversationMessages(f.ctx, collaborationapi.ConversationQuery{IssueUID: conversationIssue, Attempt: 2, Limit: 100})
 	if err != nil || !slices.Equal(bodies(second), []string{"four", "five"}) {
 		t.Fatalf("attempt 2: %+v %v", second, err)
 	}
@@ -205,7 +210,7 @@ func TestConversationPagesBoundedAttributedAndIdempotentAcrossObjectives(t *test
 	if err != nil || len(attempts) != 2 || attempts[0].Messages != 3 || attempts[1].Messages != 2 || attempts[1].Attempt != 2 {
 		t.Fatalf("attempts: %+v %v", attempts, err)
 	}
-	other, more, err := f.db.ConversationMessages(f.ctx, collmodel.ConversationQuery{IssueUID: "00000000-0000-4000-8000-0000000000ff", Limit: 100})
+	other, more, err := f.db.ConversationMessages(f.ctx, collaborationapi.ConversationQuery{IssueUID: "00000000-0000-4000-8000-0000000000ff", Limit: 100})
 	if err != nil || len(other) != 0 || more {
 		t.Fatalf("unrelated conversation: %+v %v", other, err)
 	}
@@ -250,7 +255,7 @@ func TestConversationPageCarriesDeliveryStatePerRecipient(t *testing.T) {
 		Status:     collmodel.MessageDeliveryDelivered,
 	})
 
-	page, _, err := f.db.ConversationMessages(f.ctx, collmodel.ConversationQuery{IssueUID: conversationIssue, Limit: 10})
+	page, _, err := f.db.ConversationMessages(f.ctx, collaborationapi.ConversationQuery{IssueUID: conversationIssue, Limit: 10})
 	if err != nil || len(page) != 3 {
 		t.Fatalf("page: %+v %v", page, err)
 	}

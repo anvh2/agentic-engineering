@@ -5,11 +5,12 @@ import (
 	"path/filepath"
 	"strings"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	model "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // Store persists global documents, drafts and the selected knowledge source.
@@ -20,7 +21,7 @@ type Store interface {
 	SaveGlobalKnowledge(context.Context, model.Kind, map[string]string) error
 	DeleteGlobalKnowledge(context.Context, model.Kind, string) error
 	KnowledgeSource(context.Context) (model.Source, error)
-	SaveKnowledgeSourceAndRoles(context.Context, model.Source, team.RoleSource, []team.RoleDefinition) (team.RoleSyncResult, error)
+	SaveKnowledgeSourceAndRoles(context.Context, model.Source, teamapi.RoleSource, []teamapi.RoleDefinition) (teamapi.RoleSyncResult, error)
 }
 
 // Library manages the Director's global knowledge records and the selected source.
@@ -83,8 +84,8 @@ func (l *Library) KnowledgeSource(ctx context.Context, source model.Source) (mod
 // SyncKnowledgeSource is KnowledgeSource that also reports what the role
 // import changed. The manifest is read before anything is written, so an
 // unreadable or invalid pack leaves the previous source and roles in place.
-func (l *Library) SyncKnowledgeSource(ctx context.Context, source model.Source) (model.Source, team.RoleSyncResult, error) {
-	var result team.RoleSyncResult
+func (l *Library) SyncKnowledgeSource(ctx context.Context, source model.Source) (model.Source, teamapi.RoleSyncResult, error) {
+	var result teamapi.RoleSyncResult
 	if source != (model.Source{}) {
 		if !filepath.IsAbs(source.Root) {
 			return model.Source{}, result, erp.IssueInvalid

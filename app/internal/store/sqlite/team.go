@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"modernc.org/sqlite"
@@ -16,21 +18,21 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Store) TeamAgents(ctx context.Context) ([]team.Profile, error) {
+func (s *Store) TeamAgents(ctx context.Context) ([]teamapi.Profile, error) {
 	return s.teamAgents(ctx, team.AgentActive)
 }
 
 // InactiveTeamAgents lists the deactivated agents, which keep their history.
-func (s *Store) InactiveTeamAgents(ctx context.Context) ([]team.Profile, error) {
+func (s *Store) InactiveTeamAgents(ctx context.Context) ([]teamapi.Profile, error) {
 	return s.teamAgents(ctx, team.AgentInactive)
 }
 
-func (s *Store) teamAgents(ctx context.Context, status team.AgentStatus) ([]team.Profile, error) {
+func (s *Store) teamAgents(ctx context.Context, status team.AgentStatus) ([]teamapi.Profile, error) {
 	var agents []team.Agent
 	if err := team.NewAgentQuerySet(ctx, s.orm).StatusEq(status).OrderAscByID().All(&agents); err != nil {
 		return nil, err
 	}
-	profiles := make([]team.Profile, 0, len(agents))
+	profiles := make([]teamapi.Profile, 0, len(agents))
 	for _, agent := range agents {
 		profile, err := profileOf(agent)
 		if err != nil {
@@ -41,8 +43,8 @@ func (s *Store) teamAgents(ctx context.Context, status team.AgentStatus) ([]team
 	return profiles, nil
 }
 
-func profileOf(agent team.Agent) (team.Profile, error) {
-	profile := team.Profile{
+func profileOf(agent team.Agent) (teamapi.Profile, error) {
+	profile := teamapi.Profile{
 		ID:            agent.UID,
 		Name:          agent.Name,
 		Username:      agent.Username,
@@ -53,18 +55,18 @@ func profileOf(agent team.Agent) (team.Profile, error) {
 		KnowledgeRoot: agent.KnowledgeRoot,
 	}
 	if err := json.Unmarshal([]byte(agent.Languages), &profile.Languages); err != nil {
-		return team.Profile{}, fmt.Errorf("decode Team languages: %w", err)
+		return teamapi.Profile{}, fmt.Errorf("decode Team languages: %w", err)
 	}
 	if err := json.Unmarshal([]byte(agent.Assigned), &profile.Assigned); err != nil {
-		return team.Profile{}, fmt.Errorf("decode Team assignments: %w", err)
+		return teamapi.Profile{}, fmt.Errorf("decode Team assignments: %w", err)
 	}
 	if err := json.Unmarshal([]byte(agent.AssignedGroups), &profile.AssignedGroups); err != nil {
-		return team.Profile{}, fmt.Errorf("decode Team group assignments: %w", err)
+		return teamapi.Profile{}, fmt.Errorf("decode Team group assignments: %w", err)
 	}
 	return profile, nil
 }
 
-func (s *Store) SaveTeamAgents(ctx context.Context, profiles []team.Profile) error {
+func (s *Store) SaveTeamAgents(ctx context.Context, profiles []teamapi.Profile) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		for _, profile := range profiles {
 			if err := saveTeamAgent(ctx, tx, profile); err != nil {
@@ -83,7 +85,7 @@ var replaceAgent = clause.OnConflict{
 		"languages", "assigned", "assigned_groups", "effort", "updated_at"}),
 }
 
-func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile team.Profile) error {
+func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile teamapi.Profile) error {
 	profile.Languages = append([]string{}, profile.Languages...)
 	profile.Assigned = append([]string{}, profile.Assigned...)
 	profile.AssignedGroups = append([]string{}, profile.AssignedGroups...)
@@ -215,7 +217,7 @@ func requireIdle(ctx context.Context, tx *sql.Tx, id int64) error {
 // TeamAgentActivity counts each agent's recorded native runs, attributed
 // through the participant whose session ran them. An agent that never ran has
 // no entry.
-func (s *Store) TeamAgentActivity(ctx context.Context) ([]team.AgentActivity, error) {
+func (s *Store) TeamAgentActivity(ctx context.Context) ([]teamapi.AgentActivity, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT a.uid, count(*), max(coalesce(t.ended_at, t.started_at))
 		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id
 		JOIN execution_participants p ON p.id = se.participant_id JOIN agents a ON a.uid = p.agent_id
@@ -223,9 +225,9 @@ func (s *Store) TeamAgentActivity(ctx context.Context) ([]team.AgentActivity, er
 	if err != nil {
 		return nil, err
 	}
-	result := []team.AgentActivity{}
+	result := []teamapi.AgentActivity{}
 	for rows.Next() {
-		var activity team.AgentActivity
+		var activity teamapi.AgentActivity
 		if err := rows.Scan(&activity.AgentID, &activity.Runs, &activity.LastActive); err != nil {
 			return nil, finishRows(rows, "close Team activity rows", err)
 		}

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
@@ -51,7 +53,7 @@ func (l *Launcher) Profile(ctx context.Context, harness string) configuration.Na
 // enforced fails the turn: a role's explicit exclusion is never silently
 // dropped. An exclusion the harness cannot enforce is a PreflightError naming
 // the agent, so the Director sees what to change.
-func (l *Launcher) Config(ctx context.Context, p teammodel.Profile, kind agent.Kind, profile configuration.NativeProfile) (agent.LaunchConfig, error) {
+func (l *Launcher) Config(ctx context.Context, p teamapi.Profile, kind agent.Kind, profile configuration.NativeProfile) (agent.LaunchConfig, error) {
 	var preferences agent.LaunchPreferences
 	if l.preferences != nil {
 		excluded, err := l.preferences(ctx, p.Role, string(kind))
@@ -69,7 +71,7 @@ func (l *Launcher) Config(ctx context.Context, p teammodel.Profile, kind agent.K
 
 // unenforceableExclusions reports saved skill exclusions the agent's harness
 // cannot enforce. Only the count is reported, never the skill names.
-func unenforceableExclusions(p teammodel.Profile, count int, cause error) *runtimeapi.PreflightError {
+func unenforceableExclusions(p teamapi.Profile, count int, cause error) *runtimeapi.PreflightError {
 	product := agent.Kind(p.Harness).Label()
 	exclusions := fmt.Sprintf("%d skill exclusions", count)
 	if count == 1 {

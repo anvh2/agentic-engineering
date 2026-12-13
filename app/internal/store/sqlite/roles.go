@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -57,15 +59,15 @@ func findRole(ctx context.Context, db *gorm.DB, name string) (team.Role, bool, e
 }
 
 // SaveRoles stores Director-managed roles. A role owned by a knowledge source
-// is read-only and makes the whole batch fail with team.ErrRoleReadOnly. A name
+// is read-only and makes the whole batch fail with teamapi.ErrRoleReadOnly. A name
 // that differs from an existing role's, or from another name of the batch, only
-// in letter case makes it fail with team.ErrRoleNameTaken.
+// in letter case makes it fail with teamapi.ErrRoleNameTaken.
 func (s *Store) SaveRoles(ctx context.Context, roles map[string]string) error {
 	spelled := make(map[string]string, len(roles))
 	for name := range roles {
 		key := strings.ToLower(name)
 		if other, dup := spelled[key]; dup {
-			return fmt.Errorf("%w: %s and %s", team.ErrRoleNameTaken, other, name)
+			return fmt.Errorf("%w: %s and %s", teamapi.ErrRoleNameTaken, other, name)
 		}
 		spelled[key] = name
 	}
@@ -77,10 +79,10 @@ func (s *Store) SaveRoles(ctx context.Context, roles map[string]string) error {
 				return err
 			}
 			if found && current.Origin == team.RoleImported {
-				return fmt.Errorf("%w: %s", team.ErrRoleReadOnly, name)
+				return fmt.Errorf("%w: %s", teamapi.ErrRoleReadOnly, name)
 			}
 			if found && current.Name != name {
-				return fmt.Errorf("%w: %s is %s", team.ErrRoleNameTaken, name, current.Name)
+				return fmt.Errorf("%w: %s is %s", teamapi.ErrRoleNameTaken, name, current.Name)
 			}
 			// The other columns take the table's defaults.
 			record := team.Role{Name: name, Instructions: instructions}
@@ -100,10 +102,10 @@ func (s *Store) SaveRoles(ctx context.Context, roles map[string]string) error {
 // updates the stored role in place and agents keep their reference. A custom
 // role with the same name is never overwritten. A role the source no longer
 // lists is removed unless an agent uses it; then it is kept and marked retired.
-func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source knowledgemodel.Source, from team.RoleSource, definitions []team.RoleDefinition) (team.RoleSyncResult, error) {
-	result := team.RoleSyncResult{Conflicts: []string{}}
+func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source knowledgemodel.Source, from teamapi.RoleSource, definitions []teamapi.RoleDefinition) (teamapi.RoleSyncResult, error) {
+	result := teamapi.RoleSyncResult{Conflicts: []string{}}
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		result = team.RoleSyncResult{Conflicts: []string{}}
+		result = teamapi.RoleSyncResult{Conflicts: []string{}}
 		if err := putKnowledgeSource(ctx, bind(tx), source); err != nil {
 			return err
 		}
@@ -175,7 +177,7 @@ func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source knowledg
 	return result, err
 }
 
-func updateImportedRole(ctx context.Context, db *gorm.DB, current team.Role, d team.RoleDefinition, from team.RoleSource, result *team.RoleSyncResult) error {
+func updateImportedRole(ctx context.Context, db *gorm.DB, current team.Role, d teamapi.RoleDefinition, from teamapi.RoleSource, result *teamapi.RoleSyncResult) error {
 	if current.Checksum == d.Checksum && current.Version == from.Version && current.Revision == from.Revision && !current.Retired {
 		result.Unchanged++
 		return nil

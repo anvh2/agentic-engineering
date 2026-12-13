@@ -8,8 +8,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
 
 // Bounds of the context the runtime gives a turn so the agent need not fetch
@@ -86,7 +84,7 @@ func unreadContext(page collaborationapi.MessagePage, skip map[int64]bool, quote
 // reviewNotices maps the notification body submit_review sent the assignee
 // for the review whose findings a revise prompt quotes (latestFindings) to its
 // verdict.
-func reviewNotices(reviews []collmodel.Review) map[string]string {
+func reviewNotices(reviews []collaborationapi.Review) map[string]string {
 	review := lastRequestedChanges(reviews)
 	if review == nil {
 		return nil

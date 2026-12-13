@@ -30,7 +30,7 @@ const (
 
 // TurnStore is the collaboration policy used by the native runner.
 type TurnStore interface {
-	GetParticipantRecord(context.Context, string) (runtimemodel.ParticipantRecord, error)
+	GetParticipantDetail(context.Context, string) (runtimeapi.ParticipantDetail, error)
 	BeginTurn(context.Context, string, runtimeapi.Trigger, string, string, agent.Binary, ...runtimemodel.RunBinding) (runtimeapi.TurnLease, error)
 	FinishTurn(context.Context, string, runtimeapi.TurnOutcome) error
 	RecordNativeSessionID(context.Context, string, string) error
@@ -159,7 +159,7 @@ func (r *Runner) RunTurn(ctx context.Context, req runtimeapi.TurnRequest) (runti
 		r.wg.Done()
 	}()
 
-	p, err := r.service.GetParticipantRecord(ctx, participantID)
+	p, err := r.service.GetParticipantDetail(ctx, participantID)
 	if err != nil {
 		return runtimeapi.TurnReport{}, err
 	}

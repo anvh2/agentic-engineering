@@ -15,6 +15,12 @@ import (
 	"testing"
 	"time"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
@@ -37,7 +43,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
@@ -108,13 +113,13 @@ type KnowledgeDoc struct {
 // Seed identifies a fixture's durable records so that another process, or a
 // restarted application, can open the same data.
 type Seed struct {
-	Dir       string            `json:"dir"`
-	Repos     []string          `json:"repos"`
-	IssueID   string            `json:"issueId"`
-	Project   string            `json:"project"`
-	Assignee  teammodel.Profile `json:"assignee"`
-	Reviewer  teammodel.Profile `json:"reviewer"`
-	Harnesses seededOptions     `json:"harnesses"`
+	Dir       string          `json:"dir"`
+	Repos     []string        `json:"repos"`
+	IssueID   string          `json:"issueId"`
+	Project   string          `json:"project"`
+	Assignee  teamapi.Profile `json:"assignee"`
+	Reviewer  teamapi.Profile `json:"reviewer"`
+	Harnesses seededOptions   `json:"harnesses"`
 }
 
 type seededOptions struct {
@@ -201,8 +206,8 @@ func Create(t *testing.T, dir string, options Options) Seed {
 	db, err := sqlite.OpenStore(ctx, filepath.Join(dir, "runtime.sqlite"), sqlite.DefaultConfig())
 	must(t, "open store", err)
 	defer func() { must(t, "close seeding store", db.Close()) }()
-	profile := func(name, username, role, harness string) teammodel.Profile {
-		return teammodel.Profile{
+	profile := func(name, username, role, harness string) teamapi.Profile {
+		return teamapi.Profile{
 			ID:             uuid.NewString(),
 			Name:           name,
 			Username:       username,
@@ -218,18 +223,18 @@ func Create(t *testing.T, dir string, options Options) Seed {
 	seed.Assignee = profile("Dev Agent", "dev", "Developer", options.AssigneeHarness)
 	seed.Reviewer = profile("Rev Agent", "rev", "Reviewer", options.ReviewerHarness)
 	seed.Assignee.Effort, seed.Reviewer.Effort = options.AssigneeEffort, options.ReviewerEffort
-	must(t, "save Team", db.SaveTeamAgents(ctx, []teammodel.Profile{seed.Assignee, seed.Reviewer}))
-	created := projectmodel.Project{
+	must(t, "save Team", db.SaveTeamAgents(ctx, []teamapi.Profile{seed.Assignee, seed.Reviewer}))
+	created := projectapi.Project{
 		ID:   seed.Project,
 		Name: "Fixture",
-		Repositories: []projectmodel.Repository{
+		Repositories: []projectapi.Repository{
 			{ID: "repo-primary-" + seed.Project, Name: "primary", Path: seed.Repos[0]},
 			{ID: "repo-secondary-" + seed.Project, Name: "secondary", Path: seed.Repos[1]},
 		},
 		DefaultRepository: "repo-primary-" + seed.Project,
 	}
-	must(t, "save project", db.SaveWorkingProjects(ctx, []projectmodel.Project{created}))
-	issue := workmodel.Issue{
+	must(t, "save project", db.SaveWorkingProjects(ctx, []projectapi.Project{created}))
+	issue := workapi.Issue{
 		ID:              seed.IssueID,
 		IssueKey:        "FIX",
 		Project:         seed.Project,

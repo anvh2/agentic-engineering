@@ -9,19 +9,19 @@ import (
 	"slices"
 	"strings"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/google/uuid"
 
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
@@ -242,7 +242,7 @@ func (s *Service) repeatedStartLocked(req workflowapi.StartRequest) (workflowapi
 // worktrees, a new objective and new native sessions. The earlier worktrees,
 // runs, usage and evidence stay. s.mu must be held.
 func (s *Service) freshExecution(previous *execution, req workflowapi.StartRequest,
-	assignee, reviewer teammodel.Profile, project projectmodel.Project, issue workmodel.Issue) (*execution, error) {
+	assignee, reviewer teamapi.Profile, project projectapi.Project, issue workapi.Issue) (*execution, error) {
 	if !previous.retryable() && !(previous.view.Phase == workflowapi.PhaseAccepted && issue.Status == workmodel.Todo && !previous.view.SettlementPending) {
 		return nil, erp.IssueRunning
 	}
@@ -284,7 +284,7 @@ func (s *Service) freshExecution(previous *execution, req workflowapi.StartReque
 	return e, nil
 }
 
-func (e *execution) queueBoardComments(issue workmodel.Issue) {
+func (e *execution) queueBoardComments(issue workapi.Issue) {
 	for i, comment := range issue.Comments {
 		id := comment.ID
 		if id == "" {
@@ -305,8 +305,8 @@ func (e *execution) firstAttempt() int {
 	return max(e.view.FirstAttempt, 1)
 }
 
-func (s *Service) assignment(ctx context.Context, req workflowapi.StartRequest) (teammodel.Profile, teammodel.Profile, error) {
-	var none teammodel.Profile
+func (s *Service) assignment(ctx context.Context, req workflowapi.StartRequest) (teamapi.Profile, teamapi.Profile, error) {
+	var none teamapi.Profile
 	invalid := func(format string, a ...any) error {
 		return fmt.Errorf("%w: %s", erp.IssueInvalid, fmt.Sprintf(format, a...))
 	}
@@ -326,7 +326,7 @@ func (s *Service) assignment(ctx context.Context, req workflowapi.StartRequest) 
 	if err != nil {
 		return none, none, err
 	}
-	find := func(id string) (teammodel.Profile, bool) {
+	find := func(id string) (teamapi.Profile, bool) {
 		for _, profile := range agents {
 			if profile.ID == id {
 				return profile, true
@@ -342,7 +342,7 @@ func (s *Service) assignment(ctx context.Context, req workflowapi.StartRequest) 
 	if !ok {
 		return none, none, erp.IssueAssignmentRequired
 	}
-	for _, p := range []*teammodel.Profile{&assignee, &reviewer} {
+	for _, p := range []*teamapi.Profile{&assignee, &reviewer} {
 		root, err := s.contextBuilder.KnowledgeRoot(ctx, *p)
 		if err != nil {
 			return none, none, err
@@ -356,8 +356,8 @@ func (s *Service) assignment(ctx context.Context, req workflowapi.StartRequest) 
 }
 
 func (s *Service) resolveRepositories(ctx context.Context, repositories []workspace.Repository) ([]workspace.Repository, error) {
-	if len(repositories) == 0 || len(repositories) > projectmodel.MaxRepositories {
-		return nil, fmt.Errorf("%w: link 1 to %d repositories", erp.IssueRepositoryRequired, projectmodel.MaxRepositories)
+	if len(repositories) == 0 || len(repositories) > projectapi.MaxRepositories {
+		return nil, fmt.Errorf("%w: link 1 to %d repositories", erp.IssueRepositoryRequired, projectapi.MaxRepositories)
 	}
 	out := make([]workspace.Repository, 0, len(repositories))
 	seen := map[string]bool{}
@@ -379,7 +379,7 @@ func (s *Service) resolveRepositories(ctx context.Context, repositories []worksp
 	return out, nil
 }
 
-func (s *Service) newExecution(req workflowapi.StartRequest, assignee, reviewer teammodel.Profile, attempt int) *execution {
+func (s *Service) newExecution(req workflowapi.StartRequest, assignee, reviewer teamapi.Profile, attempt int) *execution {
 	e := &execution{
 		request:      req,
 		assignee:     participant{profile: assignee, duty: runtimemodel.DutyAssignee},
@@ -402,8 +402,8 @@ func (s *Service) newExecution(req workflowapi.StartRequest, assignee, reviewer 
 			Runs:            []workflowapi.Run{},
 			Commands:        []workflowapi.Command{},
 			Activity:        []workflowapi.Activity{},
-			Messages:        []collmodel.ConversationMessage{},
-			Reviews:         []collmodel.Review{},
+			Messages:        []collaborationapi.ConversationMessage{},
+			Reviews:         []collaborationapi.Review{},
 		},
 	}
 	e.view.Repositories = repositoryStates(req.Repositories)
@@ -413,7 +413,7 @@ func (s *Service) newExecution(req workflowapi.StartRequest, assignee, reviewer 
 // retryError reports why a retry cannot continue this execution. Worktrees and
 // native sessions are reused, so what they were built from must be unchanged.
 // The model may change: it is chosen again for every turn.
-func (e *execution) retryError(req workflowapi.StartRequest, assignee, reviewer teammodel.Profile) error {
+func (e *execution) retryError(req workflowapi.StartRequest, assignee, reviewer teamapi.Profile) error {
 	if !e.retryable() {
 		return erp.IssueRunning
 	}
@@ -431,7 +431,7 @@ func (e *execution) retryError(req workflowapi.StartRequest, assignee, reviewer 
 		// Preparation failures start no native turn and stay retryable.
 		return nil
 	}
-	same := func(a, b teammodel.Profile) bool {
+	same := func(a, b teamapi.Profile) bool {
 		return a.ID == b.ID && a.Username == b.Username && a.Harness == b.Harness &&
 			a.Role == b.Role && a.KnowledgeRoot == b.KnowledgeRoot &&
 			slices.Equal(a.Languages, b.Languages) && slices.Equal(a.Assigned, b.Assigned) &&
@@ -460,7 +460,7 @@ func (e *execution) escalatedSince(first int) int {
 
 // reconfigure replaces the setup of an execution whose preparation did not
 // finish. Bound worktrees are kept.
-func (e *execution) reconfigure(req workflowapi.StartRequest, assignee, reviewer teammodel.Profile, project projectmodel.Project) {
+func (e *execution) reconfigure(req workflowapi.StartRequest, assignee, reviewer teamapi.Profile, project projectapi.Project) {
 	e.request = req
 	e.assignee.profile, e.reviewer.profile = assignee, reviewer
 	e.projectSnapshot = &project

@@ -55,7 +55,7 @@ func subject(in deliveryapi.PlanInput) string {
 // branch, an unsupported remote. Everything it reads is read-only.
 func (s *Service) build(ctx context.Context, in deliveryapi.PlanInput, policy delivery.Policy) (delivery.Plan, []string, error) {
 	logger := s.log.WithName("Service.build")
-	repositories := make([]delivery.Repository, 0, len(in.Repositories))
+	repositories := make([]delivery.PlanRepository, 0, len(in.Repositories))
 	var blockers []string
 	for _, changed := range in.Repositories {
 		target, err := s.git.TargetBranch(ctx, changed.Path)
@@ -65,7 +65,7 @@ func (s *Service) build(ctx context.Context, in deliveryapi.PlanInput, policy de
 		if err != nil && policy.Remote() {
 			blockers = append(blockers, changed.Name+": the target branch is unknown. Check out a branch or set the remote's default branch.")
 		}
-		repository := delivery.Repository{
+		repository := delivery.PlanRepository{
 			ID:             changed.ID,
 			Name:           changed.Name,
 			Path:           changed.Path,
@@ -167,7 +167,7 @@ func (s *Service) Prepare(ctx context.Context, in deliveryapi.PlanInput, choice 
 		}
 		authorization = delivery.RemotePushAndDraftPR
 	}
-	group := delivery.Group{
+	group := deliveryapi.Group{
 		UID:                 uuid.NewString(),
 		IssueUID:            in.IssueUID,
 		ProjectID:           in.ProjectID,
@@ -179,7 +179,7 @@ func (s *Service) Prepare(ctx context.Context, in deliveryapi.PlanInput, choice 
 		Note:                strings.TrimSpace(choice.Note),
 	}
 	for _, repository := range plan.Repositories {
-		planned := delivery.RepositoryDelivery{
+		planned := deliveryapi.RepositoryDelivery{
 			UID:            uuid.NewString(),
 			RepositoryID:   repository.ID,
 			Path:           repository.Path,
@@ -199,7 +199,7 @@ func (s *Service) Prepare(ctx context.Context, in deliveryapi.PlanInput, choice 
 }
 
 // patchPath is where a repository's patch is exported.
-func (s *Service) patchPath(groupUID string, repository delivery.RepositoryDelivery) string {
+func (s *Service) patchPath(groupUID string, repository deliveryapi.RepositoryDelivery) string {
 	name := slug(filepath.Base(repository.Path), 40)
 	if name == "" {
 		name = "repository"

@@ -7,14 +7,14 @@ import (
 	"strings"
 	"testing"
 
+	store "github.com/anvh2/agentic-engineering/app/internal/store"
+
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/go-logr/logr"
 
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-
-	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 )
 
 // checkpointStore counts what checkpoints write.
@@ -25,7 +25,7 @@ type checkpointStore struct {
 	err          error
 }
 
-func (c *checkpointStore) SaveExecution(_ context.Context, cp wfmodel.ExecutionCheckpoint) error {
+func (c *checkpointStore) SaveExecution(_ context.Context, cp store.ExecutionCheckpoint) error {
 	if c.err != nil {
 		return c.err
 	}

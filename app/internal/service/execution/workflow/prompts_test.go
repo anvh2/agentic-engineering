@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
@@ -20,7 +22,7 @@ func TestEveryBootstrapStatesWhichRulesNoMessageLifts(t *testing.T) {
 				p = &e.reviewer
 			}
 			p.duty = duty
-			p.profile = team.Profile{Name: "A", Username: "a", Role: "Developer", Harness: harness}
+			p.profile = teamapi.Profile{Name: "A", Username: "a", Role: "Developer", Harness: harness}
 			if !strings.Contains(instructions(e, p, runtimeapi.Knowledge{}, runtimeapi.ExecutionContextPreview{}), bindingNotice) {
 				t.Errorf("%s %s bootstrap lacks the binding notice", harness, duty)
 			}
@@ -50,8 +52,8 @@ func TestCodexGitRuleSeparatesTheBindingRefusalFromTheAdvice(t *testing.T) {
 // verified with `codex sandbox -P :workspace`), while ALLOW_COMMITS tells it
 // commits are permitted. Only that agent is told, so no other turn pays for it.
 func TestCodexAssigneeIsToldItsSandboxCannotWriteGitMetadata(t *testing.T) {
-	profile := func(harness, name string) team.Profile {
-		return team.Profile{Name: name, Username: strings.ToLower(name), Role: "Developer", Harness: harness}
+	profile := func(harness, name string) teamapi.Profile {
+		return teamapi.Profile{Name: name, Username: strings.ToLower(name), Role: "Developer", Harness: harness}
 	}
 	for _, policy := range []workmodel.CommitPolicy{workmodel.AllowCommits, workmodel.NoCommits} {
 		for _, c := range []struct {

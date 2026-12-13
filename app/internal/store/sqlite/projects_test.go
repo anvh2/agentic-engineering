@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	_ "modernc.org/sqlite"
@@ -21,9 +23,9 @@ func TestWorkingProjectsPersistSharedRepositoriesAndPrimarySelection(t *testing.
 			t.Error(err)
 		}
 	}()
-	shared := projectmodel.Repository{ID: "repo-1", Name: "Shared", Path: "/shared"}
-	extra := projectmodel.Repository{ID: "repo-2", Name: "Extra", Path: "/extra"}
-	p := projectmodel.Project{
+	shared := projectapi.Repository{ID: "repo-1", Name: "Shared", Path: "/shared"}
+	extra := projectapi.Repository{ID: "repo-2", Name: "Extra", Path: "/extra"}
+	p := projectapi.Project{
 		ID:                "project-1",
 		Name:              "First",
 		IssuePrefix:       "ONE",
@@ -31,15 +33,15 @@ func TestWorkingProjectsPersistSharedRepositoriesAndPrimarySelection(t *testing.
 		Sources:           map[string][]string{"/source": {shared.ID, extra.ID}},
 		Tools:             map[string]projectmodel.ProjectTool{"git": {Enabled: true, Notes: "inspect changes"}},
 		Environments:      []projectmodel.ProjectEnvironment{{Name: "QA", Access: "Read-only", Target: "fixture", Tools: "git"}},
-		Repositories:      []projectmodel.Repository{shared, extra},
+		Repositories:      []projectapi.Repository{shared, extra},
 		DefaultRepository: extra.ID,
 	}
-	q := projectmodel.Project{
+	q := projectapi.Project{
 		ID:           "project-2",
 		Name:         "Second",
-		Repositories: []projectmodel.Repository{shared},
+		Repositories: []projectapi.Repository{shared},
 	}
-	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{p, q}); err != nil {
+	if err := db.SaveWorkingProjects(ctx, []projectapi.Project{p, q}); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := db.WorkingProject(ctx, p.ID)
@@ -51,8 +53,8 @@ func TestWorkingProjectsPersistSharedRepositoriesAndPrimarySelection(t *testing.
 		len(saved.Sources["/source"]) != 2 || len(saved.Environments) != 1 {
 		t.Fatalf("project repositories = %+v", saved)
 	}
-	p.Repositories = []projectmodel.Repository{extra}
-	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{p}); err != nil {
+	p.Repositories = []projectapi.Repository{extra}
+	if err := db.SaveWorkingProjects(ctx, []projectapi.Project{p}); err != nil {
 		t.Fatal(err)
 	}
 	other, err := db.WorkingProject(ctx, q.ID)
@@ -63,7 +65,7 @@ func TestWorkingProjectsPersistSharedRepositoriesAndPrimarySelection(t *testing.
 		t.Fatalf("unlink affected another project: %+v", other)
 	}
 	p.Repositories, p.Sources, p.DefaultRepository = nil, nil, ""
-	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{p}); err != nil {
+	if err := db.SaveWorkingProjects(ctx, []projectapi.Project{p}); err != nil {
 		t.Fatal(err)
 	}
 	cleared, err := db.WorkingProject(ctx, p.ID)
@@ -86,16 +88,16 @@ func TestWorkingProjectsPersistTheDeliveryDefault(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	lib := projectmodel.Repository{ID: "lib", Name: "lib", Path: "/work/lib"}
-	api := projectmodel.Repository{ID: "api", Name: "api", Path: "/work/api"}
-	project := projectmodel.Project{
+	lib := projectapi.Repository{ID: "lib", Name: "lib", Path: "/work/lib"}
+	api := projectapi.Repository{ID: "api", Name: "api", Path: "/work/api"}
+	project := projectapi.Project{
 		ID:             "project-1",
 		Name:           "First",
-		Repositories:   []projectmodel.Repository{lib, api},
+		Repositories:   []projectapi.Repository{lib, api},
 		DeliveryPolicy: delivery.PullRequests,
 	}
-	plain := projectmodel.Project{ID: "project-2", Name: "Second"}
-	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{project, plain}); err != nil {
+	plain := projectapi.Project{ID: "project-2", Name: "Second"}
+	if err := db.SaveWorkingProjects(ctx, []projectapi.Project{project, plain}); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := db.WorkingProject(ctx, project.ID)
@@ -113,7 +115,7 @@ func TestWorkingProjectsPersistTheDeliveryDefault(t *testing.T) {
 		t.Fatalf("a project without a choice must default to the policy that publishes nothing: %q", defaulted.DeliveryPolicy)
 	}
 	project.DeliveryPolicy = "FORCE_PUSH"
-	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{project}); err == nil {
+	if err := db.SaveWorkingProjects(ctx, []projectapi.Project{project}); err == nil {
 		t.Fatal("an undeclared delivery policy was stored")
 	}
 }

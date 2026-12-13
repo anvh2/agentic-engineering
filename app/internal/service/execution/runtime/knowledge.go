@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"os"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // pinnedKnowledgeVersion is the engineering knowledge release verified for issue execution.
@@ -17,7 +17,7 @@ const pinnedKnowledgeVersion = "1.0.0"
 
 // LoadAgentKnowledge selects the agent's engineering knowledge for the
 // languages of every repository it will work in.
-func (b *ContextBuilder) LoadAgentKnowledge(ctx context.Context, profile teammodel.Profile, repositoryDirs []string) (runtimeapi.Knowledge, error) {
+func (b *ContextBuilder) LoadAgentKnowledge(ctx context.Context, profile teamapi.Profile, repositoryDirs []string) (runtimeapi.Knowledge, error) {
 	request := knowledgeapi.KnowledgeContextRequest{
 		AgentID:        profile.ID,
 		Root:           profile.KnowledgeRoot,

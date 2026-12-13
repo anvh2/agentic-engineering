@@ -233,7 +233,7 @@ func (s *Store) readUsage(ctx context.Context, id int64, d *observability.TraceD
 	}
 	for rows.Next() {
 		var (
-			u                                        observability.Usage
+			u                                        observability.SpanUsage
 			uncached, read, creation, out, reasoning sql.NullInt64
 			cost                                     sql.NullInt64
 		)

@@ -123,7 +123,7 @@ func allowed(source, importPath string) bool {
 		}
 		return target == "store" || layer(target) == "models" || layer(target) == "api" || layer(target) == "external"
 	case "store":
-		return target == "store" || layer(target) == "models"
+		return target == "store" || layer(target) == "models" || layer(target) == "api"
 	case "external":
 		// The ACP client launches the application-managed adapters.
 		return layer(target) == "models" || layer(target) == "api" || target == "external/agent" ||

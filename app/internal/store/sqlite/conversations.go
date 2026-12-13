@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"slices"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
 
@@ -36,7 +38,7 @@ type storedDelivery struct {
 
 // ConversationMessages returns one bounded page of an issue conversation,
 // oldest first within the page, and whether older messages match.
-func (s *Store) ConversationMessages(ctx context.Context, q collmodel.ConversationQuery) ([]collmodel.ConversationMessage, bool, error) {
+func (s *Store) ConversationMessages(ctx context.Context, q collaborationapi.ConversationQuery) ([]collaborationapi.ConversationMessage, bool, error) {
 	rows, err := s.db.QueryContext(ctx, visibleConversation+`
 		SELECT seq, from_username, to_username, body, created_at, attempt, request_id, from_name, from_harness, from_duty, deliveries
 		FROM visible WHERE (? = 0 OR attempt = ?) AND (? = 0 OR seq < ?) ORDER BY seq DESC LIMIT ?`,
@@ -44,9 +46,9 @@ func (s *Store) ConversationMessages(ctx context.Context, q collmodel.Conversati
 	if err != nil {
 		return nil, false, err
 	}
-	var newestFirst []collmodel.ConversationMessage
+	var newestFirst []collaborationapi.ConversationMessage
 	for rows.Next() {
-		var m collmodel.ConversationMessage
+		var m collaborationapi.ConversationMessage
 		var deliveries string
 		if err := rows.Scan(&m.Seq, &m.From, &m.To, &m.Body, &m.At, &m.Attempt, &m.RequestID,
 			&m.FromName, &m.FromHarness, &m.FromDuty, &deliveries); err != nil {
@@ -88,8 +90,8 @@ func (s *Store) SaveMessageDeliveries(ctx context.Context, deliveries []collmode
 				return fmt.Errorf("unknown delivery status %q", d.Status)
 			}
 			db := bind(tx)
-			var record collmodel.MessageRow
-			if err := collmodel.NewMessageRowQuerySet(ctx, db).SeqEq(d.MessageSeq).One(&record); err != nil {
+			var record collmodel.Message
+			if err := collmodel.NewMessageQuerySet(ctx, db).SeqEq(d.MessageSeq).One(&record); err != nil {
 				return missing(err)
 			}
 			document := record.Deliveries
@@ -108,7 +110,7 @@ func (s *Store) SaveMessageDeliveries(ctx context.Context, deliveries []collmode
 			if err != nil {
 				return err
 			}
-			if err := collmodel.NewMessageRowQuerySet(ctx, db).SeqEq(d.MessageSeq).GetUpdater().SetDeliveries(string(updated)).Update(); err != nil {
+			if err := collmodel.NewMessageQuerySet(ctx, db).SeqEq(d.MessageSeq).GetUpdater().SetDeliveries(string(updated)).Update(); err != nil {
 				return err
 			}
 		}
@@ -117,15 +119,15 @@ func (s *Store) SaveMessageDeliveries(ctx context.Context, deliveries []collmode
 }
 
 // ConversationAttempts counts the conversation's messages per attempt.
-func (s *Store) ConversationAttempts(ctx context.Context, issueUID string) ([]collmodel.ConversationAttempt, error) {
+func (s *Store) ConversationAttempts(ctx context.Context, issueUID string) ([]collaborationapi.ConversationAttempt, error) {
 	rows, err := s.db.QueryContext(ctx, visibleConversation+`
 		SELECT attempt, count(*), max(seq) FROM visible GROUP BY attempt ORDER BY attempt`, issueUID)
 	if err != nil {
 		return nil, err
 	}
-	var result []collmodel.ConversationAttempt
+	var result []collaborationapi.ConversationAttempt
 	for rows.Next() {
-		var a collmodel.ConversationAttempt
+		var a collaborationapi.ConversationAttempt
 		if err := rows.Scan(&a.Attempt, &a.Messages, &a.LastSeq); err != nil {
 			return nil, finishRows(rows, "close conversation attempts", err)
 		}

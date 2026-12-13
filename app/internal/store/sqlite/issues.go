@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
 	"gorm.io/gorm"
 
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
@@ -18,25 +20,25 @@ import (
 // WorkingIssues reads authoritative columns and assembles comments in the
 // same read query. Migration 005 retained the legacy project references when
 // its original catalog was unavailable.
-func (s *Store) WorkingIssues(ctx context.Context) ([]workmodel.Issue, error) {
+func (s *Store) WorkingIssues(ctx context.Context) ([]workapi.Issue, error) {
 	return s.readWorkingIssues(ctx, "")
 }
 
-func (s *Store) WorkingIssue(ctx context.Context, uid string) (workmodel.Issue, error) {
+func (s *Store) WorkingIssue(ctx context.Context, uid string) (workapi.Issue, error) {
 	if uid == "" {
-		return workmodel.Issue{}, store.ErrMissing
+		return workapi.Issue{}, store.ErrMissing
 	}
 	result, err := s.readWorkingIssues(ctx, uid)
 	if err != nil {
-		return workmodel.Issue{}, err
+		return workapi.Issue{}, err
 	}
 	if len(result) == 0 {
-		return workmodel.Issue{}, store.ErrMissing
+		return workapi.Issue{}, store.ErrMissing
 	}
 	return result[0], nil
 }
 
-func (s *Store) readWorkingIssues(ctx context.Context, uid string) ([]workmodel.Issue, error) {
+func (s *Store) readWorkingIssues(ctx context.Context, uid string) ([]workapi.Issue, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT i.uid, i.issue_key,
 		coalesce(p.uid, ''),
 		i.title, i.description,
@@ -56,10 +58,10 @@ func (s *Store) readWorkingIssues(ctx context.Context, uid string) ([]workmodel.
 	if err != nil {
 		return nil, err
 	}
-	issues := []workmodel.Issue{}
+	issues := []workapi.Issue{}
 	for rows.Next() {
 		var (
-			issue                          workmodel.Issue
+			issue                          workapi.Issue
 			comments, completions, history string
 		)
 		err := rows.Scan(&issue.ID, &issue.IssueKey, &issue.Project, &issue.Title, &issue.Description,
@@ -84,17 +86,17 @@ func (s *Store) readWorkingIssues(ctx context.Context, uid string) ([]workmodel.
 	return issues, nil
 }
 
-func (s *Store) SaveWorkingIssue(ctx context.Context, issue workmodel.Issue) error {
+func (s *Store) SaveWorkingIssue(ctx context.Context, issue workapi.Issue) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		return writeWorkingIssue(ctx, tx, issue)
 	})
 }
 
-func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue) error {
+func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workapi.Issue) error {
 	db := bind(tx)
 	// A new issue has no row, so its current revision is zero.
-	var current workmodel.IssueRow
-	err := workmodel.NewIssueRowQuerySet(ctx, db).UIDEq(issue.ID).One(&current)
+	var current workmodel.Issue
+	err := workmodel.NewIssueQuerySet(ctx, db).UIDEq(issue.ID).One(&current)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
@@ -138,7 +140,7 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue) e
 		if pending {
 			return store.ErrStale
 		}
-		return updateIssueLifecycle(ctx, tx, id, status, workmodel.Todo, workmodel.ActorDirector)
+		return updateIssueLifecycle(ctx, tx, id, status, workmodel.Todo, workapi.ActorDirector)
 	}
 	if status == workmodel.InReview || status == workmodel.Done ||
 		issue.Status == workmodel.InReview || issue.Status == workmodel.Done {
@@ -153,7 +155,7 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue) e
 	if key == "" {
 		key = issue.IssueKey
 	}
-	err = workmodel.NewIssueRowQuerySet(ctx, db).IDEq(id).GetUpdater().
+	err = workmodel.NewIssueQuerySet(ctx, db).IDEq(id).GetUpdater().
 		SetTitle(issue.Title).SetDescription(issue.Description).SetProjectID(&project).
 		SetRepositoryID(repository).SetAssigneeID(assignee).SetReviewerID(reviewer).
 		SetPriority(issue.Priority).SetStatus(issue.Status).SetIssueKey(key).SetRevision(current.Revision + 1).
@@ -165,7 +167,7 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue) e
 	if status == issue.Status {
 		return nil
 	}
-	return insertActivity(ctx, tx, id, workmodel.ActorDirector, statusChanged, string(status)+statusArrow+string(issue.Status))
+	return insertActivity(ctx, tx, id, workapi.ActorDirector, statusChanged, string(status)+statusArrow+string(issue.Status))
 }
 
 // Activity kinds of the status history. A status change's summary is
@@ -179,7 +181,7 @@ const (
 
 // statusHistory reads the status changes of one issue, in order, from the
 // activity rows of both kinds.
-func statusHistory(rows string) ([]workmodel.StatusChange, error) {
+func statusHistory(rows string) ([]workapi.StatusChange, error) {
 	var activities []struct {
 		Kind, Actor, Summary, At string
 	}
@@ -187,7 +189,7 @@ func statusHistory(rows string) ([]workmodel.StatusChange, error) {
 		return nil, err
 	}
 	var (
-		history []workmodel.StatusChange
+		history []workapi.StatusChange
 		reason  *string
 	)
 	for _, a := range activities {
@@ -196,7 +198,7 @@ func statusHistory(rows string) ([]workmodel.StatusChange, error) {
 			continue
 		}
 		from, to, ok := strings.Cut(a.Summary, statusArrow)
-		change := workmodel.StatusChange{
+		change := workapi.StatusChange{
 			From:  workmodel.Status(from),
 			To:    workmodel.Status(to),
 			Actor: a.Actor,
@@ -210,7 +212,7 @@ func statusHistory(rows string) ([]workmodel.StatusChange, error) {
 		// every change. Only the runtime moves an issue into or out of In Review,
 		// or to Done without an override: a board save refuses both.
 		if !change.Override && (change.From == workmodel.InReview || change.To == workmodel.InReview || change.To == workmodel.Done) {
-			change.Actor = workmodel.ActorRuntime
+			change.Actor = workapi.ActorRuntime
 		}
 		// The history is shown, not enforced: a row this code did not write
 		// is left out rather than failing the board.
@@ -241,14 +243,14 @@ func (s *Store) CompleteIssueManually(ctx context.Context, uid string, revision 
 		if current != revision || active || status == workmodel.Done {
 			return store.ErrStale
 		}
-		if err := insertActivity(ctx, tx, id, workmodel.ActorDirector, completedManually, reason); err != nil {
+		if err := insertActivity(ctx, tx, id, workapi.ActorDirector, completedManually, reason); err != nil {
 			return err
 		}
-		return updateIssueLifecycle(ctx, tx, id, status, workmodel.Done, workmodel.ActorDirector)
+		return updateIssueLifecycle(ctx, tx, id, status, workmodel.Done, workapi.ActorDirector)
 	})
 }
 
-func assignIssueKey(ctx context.Context, tx *sql.Tx, issue *workmodel.Issue) error {
+func assignIssueKey(ctx context.Context, tx *sql.Tx, issue *workapi.Issue) error {
 	prefix := issue.IssueKey + "-"
 	var number int64
 	err := tx.QueryRowContext(ctx, `SELECT coalesce(max(cast(substr(issue_key, length(?) + 1) AS INTEGER)), 0) + 1
@@ -262,7 +264,7 @@ func assignIssueKey(ctx context.Context, tx *sql.Tx, issue *workmodel.Issue) err
 
 // issueAgents returns the internal keys of an issue's assignee and reviewer. A
 // UID no agent has is stored as unassigned.
-func issueAgents(ctx context.Context, db *gorm.DB, issue workmodel.Issue) (assignee, reviewer *int64, err error) {
+func issueAgents(ctx context.Context, db *gorm.DB, issue workapi.Issue) (assignee, reviewer *int64, err error) {
 	keys := make([]*int64, 2)
 	for i, uid := range []string{issue.Assignee, issue.Reviewer} {
 		if uid == "" {
@@ -282,9 +284,9 @@ func issueAgents(ctx context.Context, db *gorm.DB, issue workmodel.Issue) (assig
 
 // issueProject resolves the project and the optional repository an issue names
 // to their keys. The project must exist and the repository must be linked to it.
-func issueProject(ctx context.Context, db *gorm.DB, issue workmodel.Issue) (int64, *int64, error) {
-	var project projectmodel.ProjectRow
-	err := projectmodel.NewProjectRowQuerySet(ctx, db).UIDEq(issue.Project).One(&project)
+func issueProject(ctx context.Context, db *gorm.DB, issue workapi.Issue) (int64, *int64, error) {
+	var project projectmodel.Project
+	err := projectmodel.NewProjectQuerySet(ctx, db).UIDEq(issue.Project).One(&project)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return 0, nil, store.ErrMissing
 	}
@@ -294,8 +296,8 @@ func issueProject(ctx context.Context, db *gorm.DB, issue workmodel.Issue) (int6
 	if issue.Repository == "" {
 		return project.ID, nil, nil
 	}
-	var repository projectmodel.RepositoryRow
-	err = projectmodel.NewRepositoryRowQuerySet(ctx, db).UIDEq(issue.Repository).One(&repository)
+	var repository projectmodel.Repository
+	err = projectmodel.NewRepositoryQuerySet(ctx, db).UIDEq(issue.Repository).One(&repository)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return 0, nil, store.ErrStale
 	}
@@ -312,13 +314,13 @@ func issueProject(ctx context.Context, db *gorm.DB, issue workmodel.Issue) (int6
 	return project.ID, &repository.ID, nil
 }
 
-func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue, record string, project int64, repository *int64) error {
+func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue workapi.Issue, record string, project int64, repository *int64) error {
 	db := bind(tx)
 	assignee, reviewer, err := issueAgents(ctx, db, issue)
 	if err != nil {
 		return err
 	}
-	row := workmodel.IssueRow{
+	row := workmodel.Issue{
 		UID:             issue.ID,
 		IssueKey:        issue.IssueKey,
 		ProjectID:       &project,
@@ -339,7 +341,7 @@ func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue, 
 	if err := row.Create(db.WithContext(ctx).Omit("revision")); err != nil {
 		return err
 	}
-	return insertActivity(ctx, tx, row.ID, workmodel.ActorDirector, "CREATED", "Issue created")
+	return insertActivity(ctx, tx, row.ID, workapi.ActorDirector, "CREATED", "Issue created")
 }
 
 func insertActivity(ctx context.Context, tx *sql.Tx, id int64, actor, kind, summary string) error {
@@ -349,11 +351,11 @@ func insertActivity(ctx context.Context, tx *sql.Tx, id int64, actor, kind, summ
 	return err
 }
 
-func (s *Store) AppendIssueComment(ctx context.Context, uid string, comment workmodel.Comment) (workmodel.Comment, error) {
+func (s *Store) AppendIssueComment(ctx context.Context, uid string, comment workapi.Comment) (workapi.Comment, error) {
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		db := bind(tx)
-		var issue workmodel.IssueRow
-		if err := workmodel.NewIssueRowQuerySet(ctx, db).UIDEq(uid).One(&issue); err != nil {
+		var issue workmodel.Issue
+		if err := workmodel.NewIssueQuerySet(ctx, db).UIDEq(uid).One(&issue); err != nil {
 			return missing(err)
 		}
 		id := issue.ID
@@ -371,10 +373,10 @@ func (s *Store) AppendIssueComment(ctx context.Context, uid string, comment work
 		}
 		if n == 1 {
 			comment.At = at
-			return insertActivity(ctx, tx, id, workmodel.ActorDirector, "COMMENTED", "Director posted a comment")
+			return insertActivity(ctx, tx, id, workapi.ActorDirector, "COMMENTED", "Director posted a comment")
 		}
-		var existing workmodel.IssueCommentRow
-		err = workmodel.NewIssueCommentRowQuerySet(ctx, db).IssueIDEq(id).RequestUIDEq(comment.ID).One(&existing)
+		var existing workmodel.IssueComment
+		err = workmodel.NewIssueCommentQuerySet(ctx, db).IssueIDEq(id).RequestUIDEq(comment.ID).One(&existing)
 		if err != nil {
 			return fmt.Errorf("read existing comment: %w", err)
 		}

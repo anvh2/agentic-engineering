@@ -6,6 +6,8 @@ import (
 	"errors"
 	"time"
 
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
@@ -17,8 +19,8 @@ import (
 // execution's current one and was not accepted: the generation turns may run in.
 const activeGeneration = `EXISTS (SELECT 1 FROM executions e WHERE e.id = pa.execution_id AND e.generation = pa.generation AND e.accepted_at IS NULL)`
 
-func (s *Store) FindTurnParticipant(ctx context.Context, participantID string) (runtimemodel.TurnParticipant, error) {
-	var p runtimemodel.TurnParticipant
+func (s *Store) FindTurnParticipant(ctx context.Context, participantID string) (store.TurnParticipant, error) {
+	var p store.TurnParticipant
 	err := s.queries.QueryRowContext(ctx, `SELECT pa.generation, pa.username, pa.agent, pa.workdir,
 		CASE WHEN `+activeGeneration+` THEN 'ACTIVE' ELSE 'SETTLED' END
         FROM execution_participants pa WHERE pa.id = ?`, participantID).
@@ -26,8 +28,8 @@ func (s *Store) FindTurnParticipant(ctx context.Context, participantID string) (
 	return p, missing(err)
 }
 
-func (s *Store) FindActiveSession(ctx context.Context, participantID string) (runtimemodel.TurnSession, error) {
-	var session runtimemodel.TurnSession
+func (s *Store) FindActiveSession(ctx context.Context, participantID string) (store.TurnSession, error) {
+	var session store.TurnSession
 	// The launch profile is read from the launch record of the session's latest
 	// issue run, so no column stores it twice.
 	err := s.queries.QueryRowContext(ctx, `SELECT s.id, s.native_session_id, s.binary_path, s.binary_version, s.workdir, s.context_text,
@@ -44,8 +46,8 @@ func (s *Store) RetireIdleSession(ctx context.Context, id string, at time.Time) 
 		at.Format(time.RFC3339Nano), id, id))
 }
 
-func (s *Store) InsertSession(ctx context.Context, in runtimemodel.TurnSession) error {
-	row := runtimemodel.SessionRow{
+func (s *Store) InsertSession(ctx context.Context, in store.TurnSession) error {
+	row := runtimemodel.Session{
 		ID:              in.ID,
 		ParticipantID:   in.ParticipantID,
 		NativeSessionID: in.NativeID,
@@ -60,7 +62,7 @@ func (s *Store) InsertSession(ctx context.Context, in runtimemodel.TurnSession) 
 	return row.Create(s.orm.WithContext(ctx))
 }
 
-func (s *Store) InsertTurn(ctx context.Context, in runtimemodel.TurnStart) error {
+func (s *Store) InsertTurn(ctx context.Context, in store.TurnStart) error {
 	_, err := s.queries.ExecContext(ctx, `INSERT INTO execution_turns(id, session_id, seq, trigger, prompt, state, started_at)
         VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM execution_turns WHERE session_id = ?), ?, ?, 'RUNNING', ?)`,
 		in.ID, in.SessionID, in.SessionID, in.Trigger, in.Prompt, in.StartedAt.Format(time.RFC3339Nano))
@@ -71,7 +73,7 @@ func (s *Store) InsertTurn(ctx context.Context, in runtimemodel.TurnStart) error
 	return err
 }
 
-func (s *Store) FindLiveTurn(ctx context.Context, p runtimemodel.Principal) error {
+func (s *Store) FindLiveTurn(ctx context.Context, p runtimeapi.Principal) error {
 	var one int
 	err := s.queries.QueryRowContext(ctx, `SELECT 1 FROM execution_turns t
         JOIN execution_sessions se ON se.id = t.session_id JOIN execution_participants pa ON pa.id = se.participant_id
@@ -81,8 +83,8 @@ func (s *Store) FindLiveTurn(ctx context.Context, p runtimemodel.Principal) erro
 	return missing(err)
 }
 
-func (s *Store) FindTurnPrincipal(ctx context.Context, turnID string) (runtimemodel.Principal, error) {
-	var p runtimemodel.Principal
+func (s *Store) FindTurnPrincipal(ctx context.Context, turnID string) (runtimeapi.Principal, error) {
+	var p runtimeapi.Principal
 	err := s.queries.QueryRowContext(ctx, `SELECT t.id, se.id, pa.id, pa.username, pa.agent, pa.agent_id, pa.agent_name, pa.role, pa.duty, pa.generation
         FROM execution_turns t
         JOIN execution_sessions se ON se.id = t.session_id
@@ -99,9 +101,9 @@ func (s *Store) UpdateNativeSession(ctx context.Context, turnID, nativeID string
         AND (native_session_id = '' OR native_session_id = ?)`, nativeID, turnID, nativeID))
 }
 
-func (s *Store) FinishTurn(ctx context.Context, result runtimemodel.TurnFinish) error {
+func (s *Store) FinishTurn(ctx context.Context, result store.TurnFinish) error {
 	ended := result.EndedAt.Format(time.RFC3339Nano)
-	return singleUpdate(runtimemodel.NewTurnRowQuerySet(ctx, s.orm).IDEq(result.ID).StateEq("RUNNING").GetUpdater().
+	return singleUpdate(runtimemodel.NewTurnQuerySet(ctx, s.orm).IDEq(result.ID).StateEq("RUNNING").GetUpdater().
 		SetState(result.State).SetExitCode(&result.ExitCode).SetToolFailures(result.ToolFailures).
 		SetNativeError(result.NativeError).SetFinalText(result.FinalText).SetLogPath(result.LogPath).
 		SetLogSHA256(result.LogSHA256).SetEndedAt(&ended).UpdateNum())
@@ -131,7 +133,7 @@ func (s *Store) InterruptRunningTurns(ctx context.Context, _ time.Time) (int64, 
 
 // ListTurns is a trusted desktop query. The MCP agent interface intentionally
 // offers no cross-session event or billing access.
-func (s *Store) ListTurns(ctx context.Context, objectiveID string, limit int) ([]runtimemodel.TurnSummary, error) {
+func (s *Store) ListTurns(ctx context.Context, objectiveID string, limit int) ([]runtimeapi.TurnSummary, error) {
 	rows, err := s.queries.QueryContext(ctx, `SELECT t.id, t.session_id, p.id, p.username, p.agent, p.agent_id, p.agent_name, p.role,
 		t.trigger, t.state, t.started_at, t.ended_at, t.tool_failures, t.log_path, t.log_sha256,
 		t.native_error, t.final_text, se.native_session_id
@@ -142,10 +144,10 @@ func (s *Store) ListTurns(ctx context.Context, objectiveID string, limit int) ([
 	if err != nil {
 		return nil, err
 	}
-	out := []runtimemodel.TurnSummary{}
+	out := []runtimeapi.TurnSummary{}
 	for rows.Next() {
 		var (
-			turn    runtimemodel.TurnSummary
+			turn    runtimeapi.TurnSummary
 			started string
 			ended   sql.NullString
 		)

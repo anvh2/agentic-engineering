@@ -12,16 +12,18 @@ import (
 	"testing"
 	"time"
 
+	store "github.com/anvh2/agentic-engineering/app/internal/store"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
 	"github.com/go-logr/logr"
 
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
-
-	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
-
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
@@ -281,16 +283,16 @@ func newBed(t *testing.T, ids ...string) *bed {
 		provider: newFakeProvider(),
 		clock:    &clock{now: time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)},
 	}
-	var linked []projectmodel.Repository
+	var linked []projectapi.Repository
 	for _, id := range ids {
 		repository := b.repository(id)
-		linked = append(linked, projectmodel.Repository{ID: id, Name: id, Path: repository.dir})
+		linked = append(linked, projectapi.Repository{ID: id, Name: id, Path: repository.dir})
 	}
-	project := projectmodel.Project{ID: "project-1", Name: "Fixture", Repositories: linked}
-	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{project}); err != nil {
+	project := projectapi.Project{ID: "project-1", Name: "Fixture", Repositories: linked}
+	if err := db.SaveWorkingProjects(ctx, []projectapi.Project{project}); err != nil {
 		t.Fatal(err)
 	}
-	issue := workmodel.Issue{
+	issue := workapi.Issue{
 		ID:              issueUID,
 		IssueKey:        "DLV",
 		Project:         project.ID,
@@ -405,7 +407,7 @@ func (b *bed) checkpoint(phase string, attempt int) {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	cp := wfmodel.ExecutionCheckpoint{
+	cp := store.ExecutionCheckpoint{
 		UID:      executionUID,
 		IssueUID: issueUID,
 		Phase:    phase,
@@ -446,7 +448,7 @@ func (b *bed) input(attempt int) deliveryapi.PlanInput {
 
 // accept previews, prepares and records the acceptance of the attempt, as the
 // Director's acceptance does, and returns the activated group.
-func (b *bed) accept(policy delivery.Policy, remoteAuthorized bool) delivery.Group {
+func (b *bed) accept(policy delivery.Policy, remoteAuthorized bool) deliveryapi.Group {
 	b.t.Helper()
 	in := b.input(1)
 	preview, err := b.service.Preview(b.ctx, in, policy)
@@ -465,7 +467,7 @@ func (b *bed) accept(policy delivery.Policy, remoteAuthorized bool) delivery.Gro
 	return b.group()
 }
 
-func (b *bed) group() delivery.Group {
+func (b *bed) group() deliveryapi.Group {
 	b.t.Helper()
 	group, err := b.db.IssueDelivery(b.ctx, issueUID, 0)
 	if err != nil {
@@ -474,7 +476,7 @@ func (b *bed) group() delivery.Group {
 	return group
 }
 
-func (b *bed) repo(id string) delivery.RepositoryDelivery {
+func (b *bed) repo(id string) deliveryapi.RepositoryDelivery {
 	b.t.Helper()
 	repository, ok := b.group().Repository(b.repos[id].dir)
 	if !ok {
@@ -518,7 +520,7 @@ func (b *bed) checkoutState(id string) string {
 	}, "\n--\n")
 }
 
-func (b *bed) events() []delivery.Event {
+func (b *bed) events() []deliveryapi.Event {
 	b.t.Helper()
 	events, err := b.db.DeliveryEvents(b.ctx, b.group().UID, 500)
 	if err != nil {

@@ -22,24 +22,10 @@ func New(database *sql.DB) (*Store, error) {
 	return &Store{database: database}, nil
 }
 
-// Compatibility aliases keep existing storage callers source-compatible.
-type (
-	Trace                 = observability.Trace
-	Span                  = observability.Span
-	Event                 = observability.Event
-	Usage                 = observability.Usage
-	ContextComponent      = observability.ContextComponent
-	ConfigurationSnapshot = observability.ConfigurationSnapshot
-	BudgetSnapshot        = observability.BudgetSnapshot
-	Batch                 = observability.Batch
-)
-
-var ErrConflictingReplay = observability.ErrConflictingReplay
-
 // Ingest writes a bounded batch in one transaction. No external calls or
 // publishing occur while the transaction is open. Replayed identical records
 // are accepted, but a changed payload under an existing UID is rejected.
-func (s *Store) Ingest(ctx context.Context, batch Batch) (err error) {
+func (s *Store) Ingest(ctx context.Context, batch observability.Batch) (err error) {
 	if err := validateBatch(batch); err != nil {
 		return err
 	}

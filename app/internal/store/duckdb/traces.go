@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
-func insertTrace(ctx context.Context, transaction *sql.Tx, trace Trace) (int64, error) {
+func insertTrace(ctx context.Context, transaction *sql.Tx, trace observability.Trace) (int64, error) {
 	const insertSQL = `INSERT INTO traces (
 		uid, payload_sha256, trace_id, project_uid, issue_uid, execution_uid,
 		attempt, name, status, started_at, ended_at
@@ -18,7 +20,7 @@ func insertTrace(ctx context.Context, transaction *sql.Tx, trace Trace) (int64, 
 		trace.Attempt, trace.Name, trace.Status, utc(trace.StartedAt), optionalUTC(trace.EndedAt))
 }
 
-func insertSpan(ctx context.Context, transaction *sql.Tx, traceID int64, span Span) (int64, error) {
+func insertSpan(ctx context.Context, transaction *sql.Tx, traceID int64, span observability.Span) (int64, error) {
 	var parentID any
 	if span.ParentUID != "" {
 		id, _, err := findSpan(ctx, transaction, traceID, span.ParentUID)
@@ -42,7 +44,7 @@ func insertSpan(ctx context.Context, transaction *sql.Tx, traceID int64, span Sp
 		utc(span.StartedAt), optionalUTC(span.EndedAt), span.DurationMS, attributes)
 }
 
-func insertEvent(ctx context.Context, transaction *sql.Tx, traceID int64, event Event) error {
+func insertEvent(ctx context.Context, transaction *sql.Tx, traceID int64, event observability.Event) error {
 	spanID, _, err := findSpan(ctx, transaction, traceID, event.SpanUID)
 	if err != nil {
 		return err
@@ -61,7 +63,7 @@ func insertEvent(ctx context.Context, transaction *sql.Tx, traceID int64, event 
 	return err
 }
 
-func insertUsage(ctx context.Context, transaction *sql.Tx, traceID int64, usage Usage) error {
+func insertUsage(ctx context.Context, transaction *sql.Tx, traceID int64, usage observability.SpanUsage) error {
 	spanID, kind, err := findSpan(ctx, transaction, traceID, usage.SpanUID)
 	if err != nil {
 		return err

@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -39,13 +40,13 @@ func TestCoordinationRollsBackPanickingCallback(t *testing.T) {
 		})
 		t.Fatalf("callback returned instead of panicking: %v", err)
 	}()
-	if _, err := db.GetParticipantRecord(ctx, seededParticipant.ID); !errors.Is(err, store.ErrMissing) {
+	if _, err := db.GetParticipantDetail(ctx, seededParticipant.ID); !errors.Is(err, store.ErrMissing) {
 		t.Fatalf("rolled-back participant found or store unusable: %v", err)
 	}
 }
 
 // seededParticipant is a participant of the execution seedExecution stores.
-var seededParticipant = runtimemodel.ParticipantRecord{
+var seededParticipant = runtimeapi.ParticipantDetail{
 	ID:           "par_seeded",
 	ObjectiveID:  "obj_seeded",
 	ExecutionUID: "execution-seeded",

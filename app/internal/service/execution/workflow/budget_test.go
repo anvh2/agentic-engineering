@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
@@ -17,8 +19,8 @@ import (
 
 type unavailableSpendStore struct{ Runtime }
 
-func (unavailableSpendStore) ObjectiveSpend(context.Context, string) (observability.SpendTotals, error) {
-	return observability.SpendTotals{}, errors.New("sqlite unavailable")
+func (unavailableSpendStore) ObjectiveSpend(context.Context, string) (observabilityapi.SpendTotals, error) {
+	return observabilityapi.SpendTotals{}, errors.New("sqlite unavailable")
 }
 
 func TestHardBudgetStopsWhenSpendPersistenceCannotBeRead(t *testing.T) {

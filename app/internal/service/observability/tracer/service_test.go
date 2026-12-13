@@ -82,7 +82,7 @@ func TestAttemptSelectionAndNullableTotals(t *testing.T) {
 					Status:    "SUCCEEDED",
 					StartedAt: origin.Add(1500 * time.Millisecond),
 				}},
-				Usage: []observability.Usage{{
+				Usage: []observability.SpanUsage{{
 					SpanUID:      "s",
 					Provider:     observability.ProviderAgentMock,
 					OutputTokens: &out,

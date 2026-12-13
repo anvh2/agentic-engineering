@@ -3,7 +3,7 @@ package workflow
 import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
@@ -246,19 +246,19 @@ type Execution struct {
 	// Director, in order. The retry limit does not count them.
 	EscalatedAttempts []int `json:"escalatedAttempts,omitempty"`
 	// Metrics totals the runs of the current attempt apart from earlier ones.
-	Metrics         Metrics                         `json:"metrics"`
-	ReviewRounds    int                             `json:"reviewRounds"`
-	MaxReviewRounds int                             `json:"maxReviewRounds"`
-	PendingComments int                             `json:"pendingComments"`
-	ObjectiveID     string                          `json:"objectiveId"`
-	Assignee        AgentRef                        `json:"assignee"`
-	Reviewer        AgentRef                        `json:"reviewer"`
-	Repositories    []RepositoryState               `json:"repositories"`
-	Runs            []Run                           `json:"runs"`
-	Commands        []Command                       `json:"commands"`
-	Activity        []Activity                      `json:"activity"`
-	Messages        []collmodel.ConversationMessage `json:"messages"`
-	Reviews         []collmodel.Review              `json:"reviews"`
+	Metrics         Metrics                                `json:"metrics"`
+	ReviewRounds    int                                    `json:"reviewRounds"`
+	MaxReviewRounds int                                    `json:"maxReviewRounds"`
+	PendingComments int                                    `json:"pendingComments"`
+	ObjectiveID     string                                 `json:"objectiveId"`
+	Assignee        AgentRef                               `json:"assignee"`
+	Reviewer        AgentRef                               `json:"reviewer"`
+	Repositories    []RepositoryState                      `json:"repositories"`
+	Runs            []Run                                  `json:"runs"`
+	Commands        []Command                              `json:"commands"`
+	Activity        []Activity                             `json:"activity"`
+	Messages        []collaborationapi.ConversationMessage `json:"messages"`
+	Reviews         []collaborationapi.Review              `json:"reviews"`
 	// Submission is the assignee's latest handoff, as the reviewer received it.
 	Submission     string `json:"submission,omitempty"`
 	ApprovedReview string `json:"approvedReview"`

@@ -13,8 +13,8 @@ import (
 // ErrInvalidPlan means a delivery plan cannot be built or does not hold.
 var ErrInvalidPlan = errors.New("invalid delivery plan")
 
-// Repository is one changed repository bound to its reviewed snapshot.
-type Repository struct {
+// PlanRepository is one changed repository bound to its reviewed snapshot.
+type PlanRepository struct {
 	ID             string `json:"id"`
 	Name           string `json:"name"`
 	Path           string `json:"path"`
@@ -32,14 +32,14 @@ type Plan struct {
 	Policy Policy `json:"policy"`
 	// Subject is the issue key and title that name the delivery commits and
 	// pull requests.
-	Subject      string       `json:"subject"`
-	Repositories []Repository `json:"repositories"`
-	Revision     string       `json:"revision"`
+	Subject      string           `json:"subject"`
+	Repositories []PlanRepository `json:"repositories"`
+	Revision     string           `json:"revision"`
 }
 
 // BuildPlan validates the attempt's changed repositories against the
 // project's linked ones and fixes their order by path.
-func BuildPlan(policy Policy, subject string, changed []Repository, linked []string) (Plan, error) {
+func BuildPlan(policy Policy, subject string, changed []PlanRepository, linked []string) (Plan, error) {
 	if !policy.Valid() {
 		return Plan{}, fmt.Errorf("%w: unknown policy %q", ErrInvalidPlan, policy)
 	}
@@ -58,7 +58,7 @@ func BuildPlan(policy Policy, subject string, changed []Repository, linked []str
 		Subject:      strings.TrimSpace(subject),
 		Repositories: slices.Clone(changed),
 	}
-	slices.SortFunc(plan.Repositories, func(a, b Repository) int { return strings.Compare(a.Path, b.Path) })
+	slices.SortFunc(plan.Repositories, func(a, b PlanRepository) int { return strings.Compare(a.Path, b.Path) })
 	var err error
 	plan.Revision, err = plan.revision()
 	return plan, err

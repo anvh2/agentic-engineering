@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 )
@@ -72,7 +74,7 @@ func TestConcurrentIngestion(t *testing.T) {
 		err := <-results
 		if err == nil {
 			succeeded++
-		} else if errors.Is(err, duckdb.ErrConflictingReplay) {
+		} else if errors.Is(err, observability.ErrConflictingReplay) {
 			conflicted++
 		} else {
 			t.Errorf("unexpected ingestion error: %v", err)

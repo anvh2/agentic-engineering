@@ -6,16 +6,18 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
+
 	model "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
 )
 
-func said(role model.Role, body string) model.Message {
-	return model.Message{Role: role, Body: body}
+func said(role model.Role, body string) chatapi.Message {
+	return chatapi.Message{Role: role, Body: body}
 }
 
 func TestRecap(t *testing.T) {
 	t.Run("nothing to remember", func(t *testing.T) {
-		history := []model.Message{said(model.Director, "/help"), said(model.System, "commands"), said(model.Agent, "  ")}
+		history := []chatapi.Message{said(model.Director, "/help"), said(model.System, "commands"), said(model.Agent, "  ")}
 		if text, count := recap(history, "Emma"); text != "" || count != 0 {
 			t.Fatalf("recap = %q (%d)", text, count)
 		}
@@ -24,7 +26,7 @@ func TestRecap(t *testing.T) {
 	t.Run("short history is kept whole and in order", func(t *testing.T) {
 		stopped := said(model.Agent, "It listens on")
 		stopped.Error = "prompt cancelled or timed out"
-		history := []model.Message{
+		history := []chatapi.Message{
 			said(model.Director, "Which port?"),
 			said(model.System, "ignored"),
 			stopped,
@@ -37,7 +39,7 @@ func TestRecap(t *testing.T) {
 	})
 
 	t.Run("long history stays within budget and keeps the goal and the latest", func(t *testing.T) {
-		history := []model.Message{said(model.Director, "GOAL add rate limiting")}
+		history := []chatapi.Message{said(model.Director, "GOAL add rate limiting")}
 		for i := range 200 {
 			history = append(history, said(model.Director, fmt.Sprintf("question %d %s", i, strings.Repeat("é", 400))),
 				said(model.Agent, fmt.Sprintf("answer %d %s", i, strings.Repeat("x", 3000))))

@@ -7,18 +7,19 @@ import (
 	"fmt"
 	"strings"
 
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/go-logr/logr"
 
-	model "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 // Store is the part of the persistent store the project module uses.
 type Store interface {
-	WorkingProjects(context.Context) ([]model.Project, error)
-	SaveWorkingProjects(context.Context, []model.Project) error
+	WorkingProjects(context.Context) ([]projectapi.Project, error)
+	SaveWorkingProjects(context.Context, []projectapi.Project) error
 }
 
 // Service reads and saves projects.
@@ -37,16 +38,16 @@ func (s *Service) translate(operation string, err error) error {
 }
 
 // List returns every project with its repositories.
-func (s *Service) List(ctx context.Context) ([]model.Project, error) {
+func (s *Service) List(ctx context.Context) ([]projectapi.Project, error) {
 	projects, err := s.store.WorkingProjects(ctx)
 	return projects, s.translate("list projects", err)
 }
 
 // Save validates and stores projects, then returns every project. A project
 // replaces the stored one with the same ID.
-func (s *Service) Save(ctx context.Context, projects []model.Project) ([]model.Project, error) {
+func (s *Service) Save(ctx context.Context, projects []projectapi.Project) ([]projectapi.Project, error) {
 	for _, p := range projects {
-		if p.ID == "" || strings.TrimSpace(p.Name) == "" || len(p.Repositories) > model.MaxRepositories {
+		if p.ID == "" || strings.TrimSpace(p.Name) == "" || len(p.Repositories) > projectapi.MaxRepositories {
 			return nil, erp.IssueInvalid
 		}
 		for _, r := range p.Repositories {
@@ -69,7 +70,7 @@ func (s *Service) Save(ctx context.Context, projects []model.Project) ([]model.P
 // checkNewRepositories applies the repository rule to the links a save adds.
 // Links already stored are left alone: a checkout that has since moved must not
 // block saving the Director's projects.
-func (s *Service) checkNewRepositories(ctx context.Context, projects []model.Project) error {
+func (s *Service) checkNewRepositories(ctx context.Context, projects []projectapi.Project) error {
 	if len(projects) == 0 {
 		return nil
 	}

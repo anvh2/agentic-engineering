@@ -37,7 +37,7 @@ func insertSpanOutcome(ctx context.Context, transaction *sql.Tx, traceID int64, 
 		return err
 	}
 	if count != 1 {
-		return fmt.Errorf("%w: span %q already has an outcome", ErrConflictingReplay, outcome.SpanUID)
+		return fmt.Errorf("%w: span %q already has an outcome", observability.ErrConflictingReplay, outcome.SpanUID)
 	}
 	return nil
 }
@@ -57,7 +57,7 @@ func insertTraceOutcome(ctx context.Context, transaction *sql.Tx, traceID int64,
 		return err
 	}
 	if count != 1 {
-		return fmt.Errorf("%w: trace already has an outcome", ErrConflictingReplay)
+		return fmt.Errorf("%w: trace already has an outcome", observability.ErrConflictingReplay)
 	}
 	return nil
 }

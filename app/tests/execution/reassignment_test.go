@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"testing"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
@@ -14,7 +16,6 @@ import (
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -45,7 +46,7 @@ func TestReassignmentKeepsTheFirstAgentsHistoryAndSpend(t *testing.T) {
 	// The Director reassigns the issue to a second agent on the same harness.
 	second := first
 	second.ID, second.Name, second.Username = uuid.NewString(), "Second Dev", "dev2"
-	if err := f.DB.SaveTeamAgents(ctx, []team.Profile{second}); err != nil {
+	if err := f.DB.SaveTeamAgents(ctx, []teamapi.Profile{second}); err != nil {
 		t.Fatal(err)
 	}
 	issue, err := f.DB.WorkingIssue(ctx, f.IssueID)

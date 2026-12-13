@@ -10,7 +10,7 @@ import (
 
 // The desktop lists a generation's participants by username with their
 // configuration decoded.
-func TestListParticipantRecordsDecodesTheConfiguration(t *testing.T) {
+func TestListParticipantDetailsDecodesTheConfiguration(t *testing.T) {
 	ctx := context.Background()
 	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "participants.sqlite"), DefaultConfig())
 	if err != nil {
@@ -19,7 +19,7 @@ func TestListParticipantRecordsDecodesTheConfiguration(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	seedRunningTurn(t, db.db)
 	exec(t, db.db, `UPDATE execution_participants SET languages = '["go"]', assigned = '["a.md"]'`)
-	records, err := db.ListParticipantRecords(ctx, "o")
+	records, err := db.ListParticipantDetails(ctx, "o")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestListParticipantRecordsDecodesTheConfiguration(t *testing.T) {
 		len(records[0].Languages) != 1 || len(records[0].Assigned) != 1 {
 		t.Fatalf("participants = %+v", records)
 	}
-	none, err := db.ListParticipantRecords(ctx, "another")
+	none, err := db.ListParticipantDetails(ctx, "another")
 	if err != nil || none == nil || len(none) != 0 {
 		t.Fatalf("another generation = %+v, %v", none, err)
 	}

@@ -49,8 +49,8 @@ func NewServices(db store.TxStore, log logr.Logger) Services {
 type Fixture struct {
 	Service Services
 	DB      *sql.DB
-	Main    runtimeapi.ObjectiveRecord
-	Other   runtimeapi.ObjectiveRecord
+	Main    runtimeapi.CreatedObjective
+	Other   runtimeapi.CreatedObjective
 	// Participant ids in Main.
 	Claude, Codex string
 	// Participant id in Other.

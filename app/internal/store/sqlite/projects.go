@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -15,7 +17,7 @@ import (
 
 // SaveWorkingProjects stores the submitted projects, their repositories and
 // links, and their configuration, in one transaction.
-func (s *Store) SaveWorkingProjects(ctx context.Context, projects []projectmodel.Project) error {
+func (s *Store) SaveWorkingProjects(ctx context.Context, projects []projectapi.Project) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		for _, project := range projects {
 			if err := saveWorkingProject(ctx, tx, project); err != nil {
@@ -39,9 +41,9 @@ var (
 	}
 )
 
-func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Project) error {
+func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectapi.Project) error {
 	db := bind(tx)
-	record := projectmodel.ProjectRow{
+	record := projectmodel.Project{
 		UID:         project.ID,
 		Name:        project.Name,
 		Description: project.Description,
@@ -51,8 +53,8 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Pr
 	if err := record.Create(db.WithContext(ctx).Clauses(replaceProject).Select("uid", "name", "description", "created_at")); err != nil {
 		return err
 	}
-	var stored projectmodel.ProjectRow
-	if err := projectmodel.NewProjectRowQuerySet(ctx, db).UIDEq(project.ID).One(&stored); err != nil {
+	var stored projectmodel.Project
+	if err := projectmodel.NewProjectQuerySet(ctx, db).UIDEq(project.ID).One(&stored); err != nil {
 		return err
 	}
 	var primary *int64
@@ -60,7 +62,7 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Pr
 	repositoryIDs := make(map[string]string, len(project.Repositories))
 	for _, repo := range project.Repositories {
 		// Register the checkout once and use the existing key when another project links it.
-		checkout := projectmodel.RepositoryRow{
+		checkout := projectmodel.Repository{
 			UID:         repo.ID,
 			CanonicalID: repo.Path,
 			Name:        repo.Name,
@@ -70,8 +72,8 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Pr
 		if err := checkout.Create(db.WithContext(ctx).Clauses(keepRepository)); err != nil {
 			return err
 		}
-		var registered projectmodel.RepositoryRow
-		if err := projectmodel.NewRepositoryRowQuerySet(ctx, db).CanonicalIDEq(repo.Path).One(&registered); err != nil {
+		var registered projectmodel.Repository
+		if err := projectmodel.NewRepositoryQuerySet(ctx, db).CanonicalIDEq(repo.Path).One(&registered); err != nil {
 			return err
 		}
 		link := projectmodel.RepositoryLink{ProjectID: stored.ID, RepositoryID: registered.ID, CreatedAt: utcNow()}
@@ -130,7 +132,7 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Pr
 	if policy == "" {
 		policy = delivery.KeepIsolated
 	}
-	return projectmodel.NewProjectRowQuerySet(ctx, db).IDEq(stored.ID).GetUpdater().
+	return projectmodel.NewProjectQuerySet(ctx, db).IDEq(stored.ID).GetUpdater().
 		SetDefaultRepositoryID(primary).SetKnowledge(knowledge).SetIssuePrefix(project.IssuePrefix).
 		SetProfile(profile).SetSources(sources).SetTools(tools).SetEnvironments(environments).
 		SetDeliveryPolicy(string(policy)).Update()
@@ -157,22 +159,22 @@ func marshalProjectField[T any](value, fallback T) (string, error) {
 	return string(data), err
 }
 
-func (s *Store) WorkingProjects(ctx context.Context) ([]projectmodel.Project, error) {
+func (s *Store) WorkingProjects(ctx context.Context) ([]projectapi.Project, error) {
 	return s.readWorkingProjects(ctx, "")
 }
 
-func (s *Store) WorkingProject(ctx context.Context, id string) (projectmodel.Project, error) {
+func (s *Store) WorkingProject(ctx context.Context, id string) (projectapi.Project, error) {
 	projects, err := s.readWorkingProjects(ctx, id)
 	if err != nil {
-		return projectmodel.Project{}, err
+		return projectapi.Project{}, err
 	}
 	if len(projects) != 1 {
-		return projectmodel.Project{}, store.ErrMissing
+		return projectapi.Project{}, store.ErrMissing
 	}
 	return projects[0], nil
 }
 
-func (s *Store) readWorkingProjects(ctx context.Context, id string) ([]projectmodel.Project, error) {
+func (s *Store) readWorkingProjects(ctx context.Context, id string) ([]projectapi.Project, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT p.uid,p.name,p.description,
 		coalesce((SELECT d.uid FROM repositories d WHERE d.id=p.default_repository_id),''),p.knowledge,
 		p.issue_prefix,p.profile,p.sources,p.tools,p.environments,p.delivery_policy,
@@ -183,10 +185,10 @@ func (s *Store) readWorkingProjects(ctx context.Context, id string) ([]projectmo
 	if err != nil {
 		return nil, err
 	}
-	projects := []projectmodel.Project{}
+	projects := []projectapi.Project{}
 	for rows.Next() {
 		var (
-			project                                                        projectmodel.Project
+			project                                                        projectapi.Project
 			knowledge, profile, sources, tools, environments, repositories string
 		)
 		if err := rows.Scan(&project.ID, &project.Name, &project.Description, &project.DefaultRepository, &knowledge,

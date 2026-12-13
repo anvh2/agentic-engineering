@@ -3,17 +3,17 @@ package knowledge_test
 import (
 	"context"
 	"encoding/json"
-	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 	"os"
 	"path/filepath"
 	"sort"
 	"testing"
 
+	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
-
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 type auditStore struct{ roles map[string]string }
@@ -59,7 +59,7 @@ func TestBootstrapPayloadAudit(t *testing.T) {
 		for _, role := range []string{"Developer", "Reviewer"} {
 			for _, languages := range [][]string{{"go"}, {"go", "typescript"}} {
 				contextSource := runtimeapi.ExecutionContextSource{
-					Profile: team.Profile{
+					Profile: teamapi.Profile{
 						ID:        "audit",
 						Name:      "Audit",
 						Role:      role,

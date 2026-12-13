@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
+
 	model "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
 )
 
@@ -20,7 +22,7 @@ const (
 // within the budget and shown oldest first. The opening request is kept when it
 // falls outside, because it usually states the goal. It returns the number of
 // messages included.
-func recap(messages []model.Message, agentName string) (string, int) {
+func recap(messages []chatapi.Message, agentName string) (string, int) {
 	var lines []string
 	for _, message := range messages {
 		body := strings.TrimSpace(message.Body)

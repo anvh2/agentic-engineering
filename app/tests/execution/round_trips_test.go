@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 
@@ -136,7 +138,7 @@ func TestInjectedMessagesStayUnreadWhenTheTurnFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(page.Messages, func(m collmodel.Message) bool { return strings.HasPrefix(m.Body, "Handoff:") }) {
+	if !slices.ContainsFunc(page.Messages, func(m collaborationapi.Message) bool { return strings.HasPrefix(m.Body, "Handoff:") }) {
 		t.Fatalf("a failed turn marked its injected messages read: %+v", page.Messages)
 	}
 }

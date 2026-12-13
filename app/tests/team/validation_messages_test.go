@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
 	"github.com/go-logr/logr"
 	"github.com/google/uuid"
 
@@ -30,8 +32,8 @@ func TestEachInvalidAgentAndBudgetValueHasItsOwnMessage(t *testing.T) {
 		}
 	})
 	registry := team.NewRegistry(storage.NewStore(db), logr.Discard())
-	valid := func() teammodel.Profile {
-		return teammodel.Profile{
+	valid := func() teamapi.Profile {
+		return teamapi.Profile{
 			ID:       uuid.NewString(),
 			Name:     "Dev",
 			Username: "dev",
@@ -39,7 +41,7 @@ func TestEachInvalidAgentAndBudgetValueHasItsOwnMessage(t *testing.T) {
 			Harness:  teammodel.HarnessClaude,
 		}
 	}
-	if err := registry.Save(ctx, []teammodel.Profile{valid()}); err != nil {
+	if err := registry.Save(ctx, []teamapi.Profile{valid()}); err != nil {
 		t.Fatal(err)
 	}
 	messages := map[string]string{}
@@ -55,18 +57,18 @@ func TestEachInvalidAgentAndBudgetValueHasItsOwnMessage(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
-		change func(*teammodel.Profile)
+		change func(*teamapi.Profile)
 		want   erp.Code
 	}{
-		{"empty name", func(p *teammodel.Profile) { p.Name = " " }, erp.AgentNameInvalid},
-		{"bad username", func(p *teammodel.Profile) { p.Username = "Bad Name" }, erp.AgentUsernameInvalid},
-		{"no role", func(p *teammodel.Profile) { p.Role = "" }, erp.AgentRoleRequired},
-		{"bad harness", func(p *teammodel.Profile) { p.Harness = "Other" }, erp.AgentHarnessInvalid},
-		{"taken username", func(*teammodel.Profile) {}, erp.AgentUsernameTaken},
+		{"empty name", func(p *teamapi.Profile) { p.Name = " " }, erp.AgentNameInvalid},
+		{"bad username", func(p *teamapi.Profile) { p.Username = "Bad Name" }, erp.AgentUsernameInvalid},
+		{"no role", func(p *teamapi.Profile) { p.Role = "" }, erp.AgentRoleRequired},
+		{"bad harness", func(p *teamapi.Profile) { p.Harness = "Other" }, erp.AgentHarnessInvalid},
+		{"taken username", func(*teamapi.Profile) {}, erp.AgentUsernameTaken},
 	} {
 		profile := valid()
 		tc.change(&profile)
-		check(tc.name, registry.Save(ctx, []teammodel.Profile{profile}), tc.want)
+		check(tc.name, registry.Save(ctx, []teamapi.Profile{profile}), tc.want)
 	}
 
 	configured := configsvc.New(storage.NewStore(db), logr.Discard())

@@ -41,11 +41,11 @@ func TestWriteExecutionEventsRefusesAChangedReplay(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	seedRunningTurn(t, db.db)
 	event := wfmodel.ExecutionEvent{
-		TurnID:   "turn",
-		Sequence: 1,
-		Kind:     "item.completed",
-		Payload:  "[]",
-		At:       "2026-11-29T00:00:00Z",
+		TurnID:     "turn",
+		Sequence:   1,
+		Kind:       "item.completed",
+		Payload:    "[]",
+		OccurredAt: "2026-11-29T00:00:00Z",
 	}
 	for range 2 {
 		if err := db.WriteExecutionEvents(ctx, []wfmodel.ExecutionEvent{event}); err != nil {
@@ -80,10 +80,10 @@ func BenchmarkExecutionEventPersistence(b *testing.B) {
 			events := make([]wfmodel.ExecutionEvent, size)
 			for i := range events {
 				events[i] = wfmodel.ExecutionEvent{
-					TurnID:  "turn",
-					Kind:    "item.completed",
-					Payload: "[{\"Kind\":\"command\",\"Command\":\"go test ./...\"}]",
-					At:      "2026-11-29T00:00:00Z",
+					TurnID:     "turn",
+					Kind:       "item.completed",
+					Payload:    "[{\"Kind\":\"command\",\"Command\":\"go test ./...\"}]",
+					OccurredAt: "2026-11-29T00:00:00Z",
 				}
 			}
 			b.ResetTimer()

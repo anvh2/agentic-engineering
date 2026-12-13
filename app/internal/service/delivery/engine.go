@@ -10,6 +10,9 @@ import (
 	"sync"
 	"time"
 
+	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
+	store "github.com/anvh2/agentic-engineering/app/internal/store"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
@@ -50,7 +53,7 @@ func classify(err error) (delivery.RecoveryClass, string) {
 
 func shortID(id string) string { return id[:min(12, len(id))] }
 
-func reviewedOf(r delivery.RepositoryDelivery) workspace.Reviewed {
+func reviewedOf(r deliveryapi.RepositoryDelivery) workspace.Reviewed {
 	return reviewed(r.BaseCommit, r.SnapshotCommit, r.PatchSHA256)
 }
 
@@ -93,7 +96,7 @@ func (s *Service) Drive(ctx context.Context, groupUID string) error {
 
 // runRepositories advances every repository that has work, in parallel up to
 // the configured bound. Repositories are independent, so none waits for another.
-func (s *Service) runRepositories(ctx context.Context, group delivery.Group) (bool, error) {
+func (s *Service) runRepositories(ctx context.Context, group deliveryapi.Group) (bool, error) {
 	var (
 		wg       sync.WaitGroup
 		mu       sync.Mutex
@@ -124,7 +127,7 @@ func (s *Service) runRepositories(ctx context.Context, group delivery.Group) (bo
 }
 
 // hasWork reports whether a repository can take a step now.
-func (s *Service) hasWork(r delivery.RepositoryDelivery) bool {
+func (s *Service) hasWork(r deliveryapi.RepositoryDelivery) bool {
 	switch r.Status {
 	case delivery.Pending, delivery.Preparing, delivery.Committing, delivery.Pushing:
 		return true
@@ -165,7 +168,7 @@ func (s *Service) advance(ctx context.Context, groupUID, repositoryUID string) (
 	return moved, nil
 }
 
-func (s *Service) step(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery) (stepResult, error) {
+func (s *Service) step(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery) (stepResult, error) {
 	switch r.Status {
 	case delivery.Pending:
 		return s.start(ctx, g, r)
@@ -181,9 +184,9 @@ func (s *Service) step(ctx context.Context, g delivery.Group, r delivery.Reposit
 }
 
 // move writes one status change with its audit event.
-func (s *Service) move(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery, to delivery.RepositoryStatus, set delivery.Fields, event delivery.Event) (delivery.RepositoryDelivery, error) {
+func (s *Service) move(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, to delivery.RepositoryStatus, set store.Fields, event deliveryapi.Event) (deliveryapi.RepositoryDelivery, error) {
 	logger := s.log.WithName("Service.move").WithValues("repository", r.Path, "from", r.Status, "to", to)
-	observed := delivery.Change{
+	observed := store.Change{
 		UID:   r.UID,
 		From:  r.Status,
 		To:    to,
@@ -201,34 +204,34 @@ func (s *Service) move(ctx context.Context, g delivery.Group, r delivery.Reposit
 
 // fail records a failed repository. It preserves what completed elsewhere. A
 // cancelled context is a shutdown, not a failure of the delivery.
-func (s *Service) fail(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery, class delivery.RecoveryClass, reason, next string) (stepResult, error) {
+func (s *Service) fail(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, class delivery.RecoveryClass, reason, next string) (stepResult, error) {
 	if err := ctx.Err(); err != nil {
 		return stepResult{}, err
 	}
-	set := delivery.Fields{Recovery: &delivery.Recovery{Class: class, Reason: reason, NextAction: next}}
-	_, err := s.move(ctx, g, r, delivery.Failed, set, delivery.Event{Kind: "FAILED", Actor: delivery.ActorRuntime, Summary: reason})
+	set := store.Fields{Recovery: &deliveryapi.Recovery{Class: class, Reason: reason, NextAction: next}}
+	_, err := s.move(ctx, g, r, delivery.Failed, set, deliveryapi.Event{Kind: "FAILED", Actor: delivery.ActorRuntime, Summary: reason})
 	return stepResult{moved: true}, err
 }
 
 // block records a repository that cannot proceed until its blocker resolves.
-func (s *Service) block(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery, class delivery.RecoveryClass, reason, next string) (stepResult, error) {
+func (s *Service) block(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, class delivery.RecoveryClass, reason, next string) (stepResult, error) {
 	if err := ctx.Err(); err != nil {
 		return stepResult{}, err
 	}
-	set := delivery.Fields{Recovery: &delivery.Recovery{Class: class, Reason: reason, NextAction: next}}
-	_, err := s.move(ctx, g, r, delivery.Blocked, set, delivery.Event{Kind: "BLOCKED", Actor: delivery.ActorRuntime, Summary: reason})
+	set := store.Fields{Recovery: &deliveryapi.Recovery{Class: class, Reason: reason, NextAction: next}}
+	_, err := s.move(ctx, g, r, delivery.Blocked, set, deliveryapi.Event{Kind: "BLOCKED", Actor: delivery.ActorRuntime, Summary: reason})
 	return stepResult{moved: true}, err
 }
 
 // failOperation closes an operation as failed and fails the repository.
-func (s *Service) failOperation(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery, kind delivery.OperationKind, cause error) (stepResult, error) {
+func (s *Service) failOperation(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, kind delivery.OperationKind, cause error) (stepResult, error) {
 	class, next := classify(cause)
-	return s.refuseOperation(ctx, g, r, kind, delivery.Recovery{Class: class, Reason: sanitize(cause), NextAction: next})
+	return s.refuseOperation(ctx, g, r, kind, deliveryapi.Recovery{Class: class, Reason: sanitize(cause), NextAction: next})
 }
 
 // refuseOperation records a started operation as failed, with the recovery the
 // Director is offered.
-func (s *Service) refuseOperation(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery, kind delivery.OperationKind, recovery delivery.Recovery) (stepResult, error) {
+func (s *Service) refuseOperation(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, kind delivery.OperationKind, recovery deliveryapi.Recovery) (stepResult, error) {
 	if err := ctx.Err(); err != nil {
 		return stepResult{}, err
 	}
@@ -241,22 +244,22 @@ func (s *Service) refuseOperation(ctx context.Context, g delivery.Group, r deliv
 	return s.fail(ctx, g, r, recovery.Class, reason, recovery.NextAction)
 }
 
-func (s *Service) begin(ctx context.Context, r delivery.RepositoryDelivery, kind delivery.OperationKind, intent any) (delivery.Operation, error) {
+func (s *Service) begin(ctx context.Context, r deliveryapi.RepositoryDelivery, kind delivery.OperationKind, intent any) (deliveryapi.Operation, error) {
 	logger := s.log.WithName("Service.begin").WithValues("repository", r.Path, "operation", kind)
 	data, err := json.Marshal(intent)
 	if err != nil {
 		logger.Error(err, "json.Marshal")
-		return delivery.Operation{}, err
+		return deliveryapi.Operation{}, err
 	}
 	operation, err := s.store.StartOperation(ctx, r.UID, kind, data)
 	if err != nil {
 		logger.Error(err, "Store.StartOperation")
-		return delivery.Operation{}, err
+		return deliveryapi.Operation{}, err
 	}
 	return operation, nil
 }
 
-func (s *Service) finish(ctx context.Context, r delivery.RepositoryDelivery, kind delivery.OperationKind, result any) error {
+func (s *Service) finish(ctx context.Context, r deliveryapi.RepositoryDelivery, kind delivery.OperationKind, result any) error {
 	logger := s.log.WithName("Service.finish").WithValues("repository", r.Path, "operation", kind)
 	data, err := json.Marshal(result)
 	if err != nil {
@@ -271,17 +274,17 @@ func (s *Service) finish(ctx context.Context, r delivery.RepositoryDelivery, kin
 }
 
 // start begins a pending repository under the group's policy.
-func (s *Service) start(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery) (stepResult, error) {
+func (s *Service) start(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery) (stepResult, error) {
 	switch g.Policy {
 	case delivery.ExportPatches:
-		_, err := s.move(ctx, g, r, delivery.Preparing, delivery.Fields{}, delivery.Event{
+		_, err := s.move(ctx, g, r, delivery.Preparing, store.Fields{}, deliveryapi.Event{
 			Kind:    "EXPORT_STARTED",
 			Actor:   delivery.ActorRuntime,
 			Summary: "Exporting the reviewed patch.",
 		})
 		return stepResult{moved: true, again: err == nil}, err
 	case delivery.LocalCommits, delivery.PullRequests:
-		_, err := s.move(ctx, g, r, delivery.Committing, delivery.Fields{}, delivery.Event{
+		_, err := s.move(ctx, g, r, delivery.Committing, store.Fields{}, deliveryapi.Event{
 			Kind:    "COMMIT_STARTED",
 			Actor:   delivery.ActorRuntime,
 			Summary: "Committing the reviewed change on " + r.DeliveryBranch + ".",
@@ -298,7 +301,7 @@ type exportIntent struct {
 
 // export writes the verified patch. It is idempotent: an interrupted export is
 // simply done again, and the file is checked against the reviewed digest.
-func (s *Service) export(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery) (stepResult, error) {
+func (s *Service) export(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery) (stepResult, error) {
 	logger := s.log.WithName("Service.export").WithValues("repository", r.Path)
 	destination := s.patchPath(g.UID, r)
 	operation, err := s.begin(ctx, r, delivery.ExportPatch, exportIntent{Path: destination})
@@ -318,11 +321,11 @@ func (s *Service) export(ctx context.Context, g delivery.Group, r delivery.Repos
 	if err := s.finish(ctx, r, delivery.ExportPatch, exportIntent{Path: destination}); err != nil {
 		return stepResult{}, err
 	}
-	set := delivery.Fields{
+	set := store.Fields{
 		PatchPath: pointer(destination),
-		Recovery:  &delivery.Recovery{Class: delivery.RecoveryNone},
+		Recovery:  &deliveryapi.Recovery{Class: delivery.RecoveryNone},
 	}
-	_, err = s.move(ctx, g, r, delivery.Completed, set, delivery.Event{
+	_, err = s.move(ctx, g, r, delivery.Completed, set, deliveryapi.Event{
 		Kind:    "PATCH_EXPORTED",
 		Actor:   delivery.ActorRuntime,
 		Summary: "Exported the reviewed patch to " + destination + ".",
@@ -338,7 +341,7 @@ type commitIntent struct {
 
 // commit creates the delivery commit. Its time and message are fixed by the
 // first start, so repeating it after an interruption yields the same commit.
-func (s *Service) commit(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery) (stepResult, error) {
+func (s *Service) commit(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery) (stepResult, error) {
 	logger := s.log.WithName("Service.commit").WithValues("repository", r.Path)
 	message := fmt.Sprintf("%s\n\nDelivered by Agentic Engineering from the reviewed snapshot %s.\n", g.Plan.Subject, r.SnapshotCommit)
 	operation, err := s.begin(ctx, r, delivery.Commit, commitIntent{Branch: r.DeliveryBranch, At: s.now().UTC().Truncate(time.Second), Message: message})
@@ -358,17 +361,17 @@ func (s *Service) commit(ctx context.Context, g delivery.Group, r delivery.Repos
 	if err := s.finish(ctx, r, delivery.Commit, commitResult{Commit: commit}); err != nil {
 		return stepResult{}, err
 	}
-	set := delivery.Fields{DeliveryCommit: pointer(commit)}
+	set := store.Fields{DeliveryCommit: pointer(commit)}
 	if g.Policy == delivery.LocalCommits {
-		set.Recovery = &delivery.Recovery{Class: delivery.RecoveryNone}
-		_, err = s.move(ctx, g, r, delivery.Completed, set, delivery.Event{
+		set.Recovery = &deliveryapi.Recovery{Class: delivery.RecoveryNone}
+		_, err = s.move(ctx, g, r, delivery.Completed, set, deliveryapi.Event{
 			Kind:    "COMMITTED",
 			Actor:   delivery.ActorRuntime,
 			Summary: "Committed the reviewed change on " + r.DeliveryBranch + " (" + shortID(commit) + ").",
 		})
 		return stepResult{moved: true}, err
 	}
-	_, err = s.move(ctx, g, r, delivery.Pushing, set, delivery.Event{
+	_, err = s.move(ctx, g, r, delivery.Pushing, set, deliveryapi.Event{
 		Kind:    "COMMITTED",
 		Actor:   delivery.ActorRuntime,
 		Summary: "Committed the reviewed change on " + r.DeliveryBranch + " (" + shortID(commit) + ").",
@@ -388,7 +391,7 @@ type pullRequestIntent struct {
 }
 
 // repositoryOf resolves a repository's remote and its provider repository.
-func (s *Service) repositoryOf(ctx context.Context, r delivery.RepositoryDelivery) (workspace.Remote, remote.Repository, error) {
+func (s *Service) repositoryOf(ctx context.Context, r deliveryapi.RepositoryDelivery) (workspace.Remote, remote.Repository, error) {
 	logger := s.log.WithName("Service.repositoryOf").WithValues("repository", r.Path)
 	origin, err := s.git.ResolveRemote(ctx, r.Path, r.TargetBranch)
 	if err != nil {
@@ -406,7 +409,7 @@ func (s *Service) repositoryOf(ctx context.Context, r delivery.RepositoryDeliver
 // publish pushes the delivery branch and opens the draft pull request. Both
 // steps reconcile with the remote before they act, so a repeat after a crash
 // finds the branch and the pull request instead of making new ones.
-func (s *Service) publish(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery) (stepResult, error) {
+func (s *Service) publish(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery) (stepResult, error) {
 	logger := s.log.WithName("Service.publish").WithValues("repository", r.Path)
 	if g.RemoteAuthorization != delivery.RemotePushAndDraftPR {
 		return s.fail(ctx, g, r, delivery.RecoveryReviewRequired, "Remote delivery was not authorized for this acceptance.", "Accept the change again with remote delivery authorized.")
@@ -441,7 +444,7 @@ func (s *Service) publish(ctx context.Context, g delivery.Group, r delivery.Repo
 	return s.openPullRequest(ctx, g, r, repository)
 }
 
-func (s *Service) openPullRequest(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery, repository remote.Repository) (stepResult, error) {
+func (s *Service) openPullRequest(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, repository remote.Repository) (stepResult, error) {
 	logger := s.log.WithName("Service.openPullRequest").WithValues("repository", r.Path)
 	if _, err := s.begin(ctx, r, delivery.CreatePullRequest, pullRequestIntent{Base: r.TargetBranch, Head: r.DeliveryBranch}); err != nil {
 		return stepResult{}, err
@@ -474,11 +477,11 @@ func (s *Service) openPullRequest(ctx context.Context, g delivery.Group, r deliv
 	if err := s.finish(ctx, r, delivery.CreatePullRequest, pr.Number); err != nil {
 		return stepResult{}, err
 	}
-	set := delivery.Fields{
-		PullRequest: &delivery.PullRequestRecord{Number: pr.Number, URL: pr.URL, Head: pr.Head},
-		Recovery:    &delivery.Recovery{Class: delivery.RecoveryNone},
+	set := store.Fields{
+		PullRequest: &deliveryapi.PullRequest{Number: pr.Number, URL: pr.URL, Head: pr.Head},
+		Recovery:    &deliveryapi.Recovery{Class: delivery.RecoveryNone},
 	}
-	_, err = s.move(ctx, g, r, delivery.Completed, set, delivery.Event{
+	_, err = s.move(ctx, g, r, delivery.Completed, set, deliveryapi.Event{
 		Kind:    "PR_OPENED",
 		Actor:   delivery.ActorRuntime,
 		Summary: fmt.Sprintf("Opened draft pull request #%d: %s", pr.Number, pr.URL),

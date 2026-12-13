@@ -9,20 +9,20 @@ import (
 	"path"
 	"strings"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
-
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // KindRoles is the manifest kind of a role definition document.
 const KindRoles = "roles"
 
 // LoadRoles validates the pack at root and reads its role documents.
-func LoadRoles(ctx context.Context, root string) (team.RoleSource, []team.RoleDefinition, error) {
+func LoadRoles(ctx context.Context, root string) (teamapi.RoleSource, []teamapi.RoleDefinition, error) {
 	pack, err := LoadLocal(ctx, root)
 	if err != nil {
-		return team.RoleSource{}, nil, err
+		return teamapi.RoleSource{}, nil, err
 	}
 	return ExtractRoles(ctx, pack)
 }
@@ -31,8 +31,8 @@ func LoadRoles(ctx context.Context, root string) (team.RoleSource, []team.RoleDe
 // manifest `kind`, never from file names, so new roles need no code change.
 // The role name is the title-cased directory of the document, which is how
 // existing agents already reference an imported role.
-func ExtractRoles(ctx context.Context, pack knowledgeapi.KnowledgePack) (team.RoleSource, []team.RoleDefinition, error) {
-	source := team.RoleSource{ID: pack.ID, Version: pack.Version}
+func ExtractRoles(ctx context.Context, pack knowledgeapi.KnowledgePack) (teamapi.RoleSource, []teamapi.RoleDefinition, error) {
+	source := teamapi.RoleSource{ID: pack.ID, Version: pack.Version}
 	// A pack that is not a Git checkout has no revision; any other failure is real.
 	revision, err := github.Revision(ctx, pack.Root)
 	if err != nil {
@@ -43,7 +43,7 @@ func ExtractRoles(ctx context.Context, pack knowledgeapi.KnowledgePack) (team.Ro
 	if err != nil {
 		return source, nil, err
 	}
-	var definitions []team.RoleDefinition
+	var definitions []teamapi.RoleDefinition
 	names := map[string]string{}
 	for _, entry := range pack.Entries {
 		if entry.Kind != KindRoles {
@@ -69,7 +69,7 @@ func ExtractRoles(ctx context.Context, pack knowledgeapi.KnowledgePack) (team.Ro
 			return source, nil, closeRoot(directory, fmt.Errorf("roles %s and %s share the name %q", other, entry.ID, name))
 		}
 		names[name] = entry.ID
-		definitions = append(definitions, team.RoleDefinition{
+		definitions = append(definitions, teamapi.RoleDefinition{
 			StableID:     entry.ID,
 			Name:         name,
 			Instructions: strings.TrimSpace(string(knowledgeMarkdownBody(raw))),

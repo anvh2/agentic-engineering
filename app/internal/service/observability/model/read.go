@@ -33,7 +33,7 @@ type TraceDetail struct {
 	Summary        TraceSummary
 	Spans          []Span
 	Events         []Event
-	Usage          []Usage
+	Usage          []SpanUsage
 	Context        []ContextComponent
 	Agents         []TraceAgent
 	Turns          []AgentTurn

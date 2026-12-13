@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"testing"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
@@ -85,7 +87,7 @@ func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 	ctx := context.Background()
 	assignee, reviewer := f.Assignee, f.Reviewer
 	assignee.Model = "sonnet"
-	if err := f.DB.SaveTeamAgents(ctx, []team.Profile{assignee}); err != nil {
+	if err := f.DB.SaveTeamAgents(ctx, []teamapi.Profile{assignee}); err != nil {
 		t.Fatal(err)
 	}
 	view := runToReview(t, f)
@@ -103,12 +105,12 @@ func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 		t.Fatalf("activity = %+v, %v", activity, err)
 	}
 
-	for _, p := range []*team.Profile{&assignee, &reviewer} {
+	for _, p := range []*teamapi.Profile{&assignee, &reviewer} {
 		p.Name, p.Username, p.Role = p.Name+" Renamed", p.Username+"x", "Architect"
 		p.Model, p.Effort, p.Languages, p.AssignedGroups = "opus", "low", []string{"typescript"}, []string{}
 	}
 	assignee.Harness, reviewer.Harness = team.HarnessCodex, team.HarnessClaude
-	if err := f.DB.SaveTeamAgents(ctx, []team.Profile{assignee, reviewer}); err != nil {
+	if err := f.DB.SaveTeamAgents(ctx, []teamapi.Profile{assignee, reviewer}); err != nil {
 		t.Fatal(err)
 	}
 	for _, stage := range []string{"after the agents changed", "after restart"} {

@@ -71,9 +71,9 @@ type Event struct {
 	Attributes map[string]string
 }
 
-// Usage attaches provider-reported or estimated tokens to exactly one model
+// SpanUsage attaches provider-reported or estimated tokens to exactly one model
 // span. Nil values represent unknown measurements, not zero consumption.
-type Usage struct {
+type SpanUsage struct {
 	UID                 string
 	SpanUID             string
 	Provider            string
@@ -135,7 +135,7 @@ type Batch struct {
 	Trace          Trace
 	Spans          []Span
 	Events         []Event
-	Usage          []Usage
+	Usage          []SpanUsage
 	Context        []ContextComponent
 	Configurations []ConfigurationSnapshot
 	Budgets        []BudgetSnapshot

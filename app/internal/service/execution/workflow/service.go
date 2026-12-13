@@ -7,6 +7,10 @@ import (
 	"sync"
 	"time"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
@@ -18,12 +22,8 @@ import (
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -48,9 +48,9 @@ type Turns interface {
 // Runtime is the execution runtime's record of an execution's generations:
 // their participants, native sessions, turns and acceptance.
 type Runtime interface {
-	CreateObjective(ctx context.Context, in runtimeapi.ObjectiveInput) (runtimeapi.ObjectiveRecord, error)
-	ListTurns(ctx context.Context, objectiveID string, limit int) ([]runtimemodel.TurnSummary, error)
-	ObjectiveSpend(ctx context.Context, objectiveID string) (observability.SpendTotals, error)
+	CreateObjective(ctx context.Context, in runtimeapi.ObjectiveInput) (runtimeapi.CreatedObjective, error)
+	ListTurns(ctx context.Context, objectiveID string, limit int) ([]runtimeapi.TurnSummary, error)
+	ObjectiveSpend(ctx context.Context, objectiveID string) (observabilityapi.SpendTotals, error)
 	ResumesSession(ctx context.Context, participantID string, launch runtimeapi.SessionLaunch) (bool, error)
 	// RecordLostTurnUsage stores the usage of an interrupted turn read from the
 	// harness's record; see runtime.Service.RecordLostTurnUsage.
@@ -72,9 +72,9 @@ type Runtime interface {
 type Mailbox interface {
 	// PostIssueMessage writes a Director message of the issue conversation, once
 	// per client request, attributed to the attempt it names.
-	PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding collmodel.MessageBinding) (collmodel.Message, error)
-	ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collmodel.Message, error)
-	ListReviews(ctx context.Context, objectiveID string) ([]collmodel.Review, error)
+	PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding store.MessageBinding) (collaborationapi.Message, error)
+	ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collaborationapi.Message, error)
+	ListReviews(ctx context.Context, objectiveID string) ([]collaborationapi.Review, error)
 	// HandOff, UnreadMessages and MarkFetched let the runtime do and supply what
 	// it already holds instead of the agent calling for it; see core.
 	HandOff(ctx context.Context, in collaborationapi.HandoffInput) error
@@ -91,7 +91,7 @@ type Records interface {
 
 // Agents lists the configured team.
 type Agents interface {
-	List(context.Context) ([]teammodel.Profile, error)
+	List(context.Context) ([]teamapi.Profile, error)
 }
 
 // HarnessResolver returns the authenticated executable and a catalog-validated

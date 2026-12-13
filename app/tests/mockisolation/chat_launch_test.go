@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
@@ -77,13 +79,13 @@ func TestChatLaunchMatchesWorkingForTheRole(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	agentProfile := teammodel.Profile{
+	agentProfile := teamapi.Profile{
 		ID:      "00000000-0000-4000-8000-000000000001",
 		Name:    "Dev",
 		Role:    "Developer",
 		Harness: teammodel.HarnessClaude,
 	}
-	if err := history.SaveTeamAgents(context.Background(), []teammodel.Profile{agentProfile}); err != nil {
+	if err := history.SaveTeamAgents(context.Background(), []teamapi.Profile{agentProfile}); err != nil {
 		t.Fatal(err)
 	}
 	service.UseHistory(history)

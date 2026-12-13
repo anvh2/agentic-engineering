@@ -3,8 +3,11 @@ package runtime
 import (
 	"context"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // ExecutionContextSource is the backend configuration data needed to build an
@@ -12,7 +15,7 @@ import (
 // frontend or from issue-specific runtime state.
 type ExecutionContextSource struct {
 	// Profile is the agent's persisted Team profile.
-	Profile teammodel.Profile
+	Profile teamapi.Profile
 	Task    string
 	Phase   string
 	// RoleInstructions is the content of the role matching Profile.Role.
@@ -24,7 +27,7 @@ type ExecutionContextSource struct {
 	// Loaded from the persisted knowledge source when Profile.KnowledgeRoot is empty.
 	KnowledgeRoot string
 	// Project is the globally selected project. Nil means no project is selected.
-	Project *projectmodel.Project
+	Project *projectapi.Project
 	// RepositoryDirs are the resolved local paths for the project's repositories,
 	// used to auto-detect languages.
 	RepositoryDirs []string
@@ -87,7 +90,7 @@ type ExecutionContextPreview struct {
 	// ProjectSources contains repository discovery roots mapped to repo IDs.
 	ProjectSources map[string][]string `json:"projectSources,omitempty"`
 	// ProjectRepositories lists repositories linked to the project.
-	ProjectRepositories []projectmodel.Repository `json:"projectRepositories,omitempty"`
+	ProjectRepositories []projectapi.Repository `json:"projectRepositories,omitempty"`
 	// ProjectKnowledge contains project-scoped document overrides.
 	ProjectKnowledge map[string]string `json:"projectKnowledge,omitempty"`
 	// EffectiveInstructions is the deterministic, composed configuration instructions
@@ -124,4 +127,4 @@ type Knowledge struct {
 }
 
 // KnowledgeLoader loads an agent's knowledge for the given repositories.
-type KnowledgeLoader func(ctx context.Context, profile teammodel.Profile, repositoryDirs []string) (Knowledge, error)
+type KnowledgeLoader func(ctx context.Context, profile teamapi.Profile, repositoryDirs []string) (Knowledge, error)

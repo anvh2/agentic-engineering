@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	store "github.com/anvh2/agentic-engineering/app/internal/store"
+
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/google/uuid"
@@ -15,13 +17,12 @@ import (
 
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 
-	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 // storedExecution returns one issue's record exactly as the database holds it.
-func storedExecution(t *testing.T, f *execfixture.Fixture, issueID string) wfmodel.ExecutionCheckpoint {
+func storedExecution(t *testing.T, f *execfixture.Fixture, issueID string) store.ExecutionCheckpoint {
 	t.Helper()
 	records, err := f.DB.LoadExecutions(context.Background())
 	if err != nil {
@@ -33,7 +34,7 @@ func storedExecution(t *testing.T, f *execfixture.Fixture, issueID string) wfmod
 		}
 	}
 	t.Fatalf("issue %s has no stored execution", issueID)
-	return wfmodel.ExecutionCheckpoint{}
+	return store.ExecutionCheckpoint{}
 }
 
 // rewrite changes the fixture's database behind the application's back.

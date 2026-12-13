@@ -43,8 +43,8 @@ func (s *Service) HandOff(ctx context.Context, in collaborationapi.HandoffInput)
 		if err != nil {
 			return err
 		}
-		_, err = tx.InsertMessage(ctx, collmodel.MessageInsert{
-			Message: collmodel.Message{
+		_, err = tx.InsertMessage(ctx, store.MessageInsert{
+			Message: collaborationapi.Message{
 				ID:          id,
 				ObjectiveID: in.ObjectiveID,
 				From:        assignee,

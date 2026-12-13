@@ -17,23 +17,23 @@ import (
 )
 
 type memoryHistory struct {
-	messages []model.Message
+	messages []chatapi.Message
 	reads    int
 	session  json.RawMessage
 	// failAfter rejects appends once this many messages are stored.
 	failAfter int
 }
 
-func (m *memoryHistory) ChatConversation(context.Context, model.Key) (model.Conversation, error) {
+func (m *memoryHistory) ChatConversation(context.Context, chatapi.Key) (chatapi.Conversation, error) {
 	m.reads++
-	return model.Conversation{Messages: m.messages}, nil
+	return chatapi.Conversation{Messages: m.messages}, nil
 }
 
-func (m *memoryHistory) ChatRecollection(ctx context.Context, key model.Key, _ int) (model.Conversation, error) {
+func (m *memoryHistory) ChatRecollection(ctx context.Context, key chatapi.Key, _ int) (chatapi.Conversation, error) {
 	return m.ChatConversation(ctx, key)
 }
 
-func (m *memoryHistory) AppendChatMessages(ctx context.Context, _ model.Key, messages ...model.Message) error {
+func (m *memoryHistory) AppendChatMessages(ctx context.Context, _ chatapi.Key, messages ...chatapi.Message) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -44,19 +44,19 @@ func (m *memoryHistory) AppendChatMessages(ctx context.Context, _ model.Key, mes
 	return nil
 }
 
-func (m *memoryHistory) ChatUsage(context.Context) (model.UsageSummary, error) {
-	return model.UsageSummary{}, nil
+func (m *memoryHistory) ChatUsage(context.Context) (chatapi.UsageSummary, error) {
+	return chatapi.UsageSummary{}, nil
 }
 
-func (m *memoryHistory) SaveChatSession(_ context.Context, _ model.Key, session json.RawMessage) error {
+func (m *memoryHistory) SaveChatSession(_ context.Context, _ chatapi.Key, session json.RawMessage) error {
 	m.session = session
 	return nil
 }
 
-func (m *memoryHistory) SaveChatRepository(context.Context, model.Key, string) error { return nil }
+func (m *memoryHistory) SaveChatRepository(context.Context, chatapi.Key, string) error { return nil }
 
 func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
-	key := model.Key{Harness: "CLAUDE"}
+	key := chatapi.Key{Harness: "CLAUDE"}
 	service := func(history History) *Service {
 		s := New(Config{}, logr.Discard(), nil, knowledge.BuildKnowledgeContext)
 		if history != nil {
@@ -70,7 +70,7 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		var forwarded int
 		events := chatapi.Events{Chat: func(string, string, string) { forwarded++ }}
-		result := service(history).recorded(ctx, key, "CLAUDE", "hello", events, func(events chatapi.Events, earlier model.Conversation) runResult {
+		result := service(history).recorded(ctx, key, "CLAUDE", "hello", events, func(events chatapi.Events, earlier chatapi.Conversation) runResult {
 			if len(earlier.Messages) != 0 {
 				t.Fatalf("nothing came before this prompt: %+v", earlier)
 			}
@@ -112,7 +112,7 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 
 	t.Run("nothing is sent when the prompt cannot be stored", func(t *testing.T) {
 		for _, history := range []History{nil, &memoryHistory{failAfter: 1}} {
-			result := service(history).recorded(context.Background(), key, "CLAUDE", "hello", chatapi.Events{}, func(chatapi.Events, model.Conversation) runResult {
+			result := service(history).recorded(context.Background(), key, "CLAUDE", "hello", chatapi.Events{}, func(chatapi.Events, chatapi.Conversation) runResult {
 				t.Fatal("must not run an unrecorded prompt")
 				return runResult{Result: chatapi.Result{}}
 			})
@@ -124,7 +124,7 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 
 	t.Run("a lost reply is reported", func(t *testing.T) {
 		history := &memoryHistory{failAfter: 2}
-		result := service(history).recorded(context.Background(), key, "CLAUDE", "hello", chatapi.Events{}, func(chatapi.Events, model.Conversation) runResult {
+		result := service(history).recorded(context.Background(), key, "CLAUDE", "hello", chatapi.Events{}, func(chatapi.Events, chatapi.Conversation) runResult {
 			return runResult{Result: chatapi.Result{Output: "answer"}}
 		})
 		if result.Output != "answer" || result.Error != "the reply could not be saved" {
@@ -135,7 +135,7 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 	t.Run("notes validate their conversation", func(t *testing.T) {
 		history := &memoryHistory{}
 		s := service(history)
-		if err := s.Note(context.Background(), model.Key{AgentID: "a", Harness: "CLAUDE"}, "/help", "x"); !errors.Is(err, erp.InvalidArgument) {
+		if err := s.Note(context.Background(), chatapi.Key{AgentID: "a", Harness: "CLAUDE"}, "/help", "x"); !errors.Is(err, erp.InvalidArgument) {
 			t.Fatalf("two participants: %v", err)
 		}
 		if err := s.Note(context.Background(), key, "/help", "commands"); err != nil {
@@ -184,16 +184,16 @@ func BenchmarkTranscriptTextDeltas(b *testing.B) {
 
 func TestConversationHistoryReadOnlyForAgentRecap(t *testing.T) {
 	for _, tc := range []struct {
-		key   model.Key
+		key   chatapi.Key
 		reads int
 	}{
-		{model.Key{Harness: "CODEX"}, 0},
-		{model.Key{AgentID: "engineer"}, 1},
+		{chatapi.Key{Harness: "CODEX"}, 0},
+		{chatapi.Key{AgentID: "engineer"}, 1},
 	} {
-		history := &memoryHistory{messages: []model.Message{{Role: model.Director, Body: "earlier"}}}
+		history := &memoryHistory{messages: []chatapi.Message{{Role: model.Director, Body: "earlier"}}}
 		service := New(Config{}, logr.Discard(), nil, knowledge.BuildKnowledgeContext)
 		service.UseHistory(history)
-		result := service.recorded(context.Background(), tc.key, "CODEX", "continue", chatapi.Events{}, func(_ chatapi.Events, earlier model.Conversation) runResult {
+		result := service.recorded(context.Background(), tc.key, "CODEX", "continue", chatapi.Events{}, func(_ chatapi.Events, earlier chatapi.Conversation) runResult {
 			if len(earlier.Messages) != tc.reads {
 				t.Errorf("key %+v got %d prior messages", tc.key, len(earlier.Messages))
 			}
@@ -261,7 +261,7 @@ func TestRecordedReplyCarriesItsUsage(t *testing.T) {
 	history := &memoryHistory{}
 	s := New(Config{Timeout: 1}, logr.Discard(), nil, knowledge.BuildKnowledgeContext)
 	s.UseHistory(history)
-	s.recorded(context.Background(), model.Key{Harness: "CODEX"}, "CODEX", "hello", chatapi.Events{}, func(chatapi.Events, model.Conversation) runResult {
+	s.recorded(context.Background(), chatapi.Key{Harness: "CODEX"}, "CODEX", "hello", chatapi.Events{}, func(chatapi.Events, chatapi.Conversation) runResult {
 		return runResult{
 			harness: "CODEX",
 			Result: chatapi.Result{

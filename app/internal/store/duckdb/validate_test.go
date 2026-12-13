@@ -4,37 +4,39 @@ import (
 	"strings"
 	"testing"
 
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+
 	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 )
 
 func TestValidateBatch(t *testing.T) {
 	cases := []struct {
 		name      string
-		change    func(*Batch)
+		change    func(*observability.Batch)
 		wantError bool
 	}{
 		{name: "valid"},
-		{name: "missing trace id", change: func(b *Batch) { b.Trace.TraceID = "" }, wantError: true},
+		{name: "missing trace id", change: func(b *observability.Batch) { b.Trace.TraceID = "" }, wantError: true},
 		{
 			name:      "all-zero trace id",
-			change:    func(b *Batch) { b.Trace.TraceID = strings.Repeat("0", 32) },
+			change:    func(b *observability.Batch) { b.Trace.TraceID = strings.Repeat("0", 32) },
 			wantError: true,
 		},
 		{
 			name:      "bad span parent",
-			change:    func(b *Batch) { b.Spans[0].ParentUID = "span-1" },
+			change:    func(b *observability.Batch) { b.Spans[0].ParentUID = "span-1" },
 			wantError: true,
 		},
 		{
 			name:      "raw prompt in attributes",
-			change:    func(b *Batch) { b.Spans[0].Attributes["raw_prompt"] = "credential" },
+			change:    func(b *observability.Batch) { b.Spans[0].Attributes["raw_prompt"] = "credential" },
 			wantError: true,
 		},
 		{
 			name: "cost without coverage",
-			change: func(b *Batch) {
+			change: func(b *observability.Batch) {
 				amount := int64(100)
-				b.Usage = []Usage{{
+				b.Usage = []observability.SpanUsage{{
 					UID:          "usage-1",
 					SpanUID:      "span-1",
 					Provider:     "CLAUDE",

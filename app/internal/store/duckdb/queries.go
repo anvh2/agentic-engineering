@@ -6,18 +6,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
-// TraceRecord is a persisted attempt anchor; SQLite is still the authority
+// StoredTrace is a persisted attempt anchor; SQLite is still the authority
 // for live execution and issue status.
-type TraceRecord struct {
+type StoredTrace struct {
 	ID    int64
-	Trace Trace
+	Trace observability.Trace
 }
 
-type SpanRecord struct {
+type StoredSpan struct {
 	ID   int64
-	Span Span
+	Span observability.Span
 }
 
 type UsageSummary struct {
@@ -29,8 +31,8 @@ type UsageSummary struct {
 
 // GetTraceByExecution resolves the trace for one business execution attempt.
 // No DuckDB business-entity foreign key is implied.
-func (s *Store) GetTraceByExecution(ctx context.Context, executionUID string, attempt int) (TraceRecord, error) {
-	var record TraceRecord
+func (s *Store) GetTraceByExecution(ctx context.Context, executionUID string, attempt int) (StoredTrace, error) {
+	var record StoredTrace
 	var ended sql.NullTime
 	err := s.database.QueryRowContext(ctx, `SELECT
 		id, uid, trace_id, project_uid, issue_uid, execution_uid,
@@ -42,7 +44,7 @@ func (s *Store) GetTraceByExecution(ctx context.Context, executionUID string, at
 		&record.Trace.Attempt, &record.Trace.Name, &record.Trace.Status,
 		&record.Trace.StartedAt, &ended)
 	if err != nil {
-		return TraceRecord{}, fmt.Errorf("find observability trace: %w", err)
+		return StoredTrace{}, fmt.Errorf("find observability trace: %w", err)
 	}
 	if ended.Valid {
 		value := ended.Time.UTC()
@@ -53,7 +55,7 @@ func (s *Store) GetTraceByExecution(ctx context.Context, executionUID string, at
 
 // ListSpans returns a chronological trace hierarchy with stable public UIDs.
 // The UI builds parent/child relationships from Span.ParentUID.
-func (s *Store) ListSpans(ctx context.Context, traceUID string, limit int) ([]SpanRecord, error) {
+func (s *Store) ListSpans(ctx context.Context, traceUID string, limit int) ([]StoredSpan, error) {
 	if limit < 1 || limit > 10000 {
 		return nil, fmt.Errorf("invalid span page limit %d", limit)
 	}
@@ -70,10 +72,10 @@ func (s *Store) ListSpans(ctx context.Context, traceUID string, limit int) ([]Sp
 	if err != nil {
 		return nil, fmt.Errorf("list DuckDB spans: %w", err)
 	}
-	result := make([]SpanRecord, 0)
+	result := make([]StoredSpan, 0)
 	for rows.Next() {
 		var (
-			record     SpanRecord
+			record     StoredSpan
 			ended      sql.NullTime
 			duration   sql.NullInt64
 			attributes string

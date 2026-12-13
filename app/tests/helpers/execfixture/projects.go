@@ -5,6 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+
+	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+
 	"github.com/google/uuid"
 
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
@@ -24,18 +28,18 @@ type Extra struct {
 func (f *Fixture) AddProject(t *testing.T, key string, tools map[string]projectmodel.ProjectTool, repositories ...map[string]string) Extra {
 	t.Helper()
 	extra := Extra{Project: "project-" + uuid.NewString()}
-	project := projectmodel.Project{ID: extra.Project, Name: key, Tools: tools}
+	project := projectapi.Project{ID: extra.Project, Name: key, Tools: tools}
 	for i, files := range repositories {
 		dir := filepath.Join(f.Dir, key+"-repo-"+string(rune('a'+i)))
 		InitRepository(t, dir, withIgnore(files))
 		extra.Repos = append(extra.Repos, dir)
 		id := "repo-" + key + "-" + string(rune('a'+i)) + "-" + extra.Project
-		project.Repositories = append(project.Repositories, projectmodel.Repository{ID: id, Name: key + "-" + string(rune('a'+i)), Path: dir})
+		project.Repositories = append(project.Repositories, projectapi.Repository{ID: id, Name: key + "-" + string(rune('a'+i)), Path: dir})
 		if i == 0 {
 			project.DefaultRepository = id
 		}
 	}
-	must(t, "save project", f.DB.SaveWorkingProjects(context.Background(), []projectmodel.Project{project}))
+	must(t, "save project", f.DB.SaveWorkingProjects(context.Background(), []projectapi.Project{project}))
 	extra.IssueID = f.AddIssue(t, extra.Project, key)
 	return extra
 }
@@ -43,7 +47,7 @@ func (f *Fixture) AddProject(t *testing.T, key string, tools map[string]projectm
 // AddIssue adds a Todo issue to a project of the fixture.
 func (f *Fixture) AddIssue(t *testing.T, project, key string) string {
 	t.Helper()
-	issue := workmodel.Issue{
+	issue := workapi.Issue{
 		ID:              uuid.NewString(),
 		IssueKey:        key,
 		Project:         project,

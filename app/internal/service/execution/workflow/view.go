@@ -6,18 +6,18 @@ import (
 	"sort"
 	"time"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
 
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // Get returns the issue's full view. An issue never executed in this app
@@ -99,7 +99,7 @@ func (s *Service) List(ctx context.Context) ([]workflowapi.Execution, error) {
 		if err != nil {
 			return nil, err
 		}
-		full.Messages = []collmodel.ConversationMessage{}
+		full.Messages = []collaborationapi.ConversationMessage{}
 		views[i] = full
 	}
 	return views, nil
@@ -152,7 +152,7 @@ func (s *Service) refreshObjectives() {
 // objectives is read on demand with Conversation, never embedded here. A
 // listing skips messages: it does not show them.
 func (s *Service) hydrate(ctx context.Context, view workflowapi.Execution, history []string, withMessages bool) (workflowapi.Execution, error) {
-	var earlier []runtimemodel.TurnSummary
+	var earlier []runtimeapi.TurnSummary
 	for _, objectiveID := range history {
 		turns, err := s.runtime.ListTurns(ctx, objectiveID, collaborationapi.MaxReadLimit)
 		if err != nil {
@@ -172,7 +172,7 @@ func (s *Service) hydrate(ctx context.Context, view workflowapi.Execution, histo
 			return view, err
 		}
 		for _, m := range messages {
-			message := collmodel.ConversationMessage{
+			message := collaborationapi.ConversationMessage{
 				Seq:  m.Seq,
 				From: m.From,
 				To:   m.To,
@@ -196,8 +196,8 @@ func (s *Service) hydrate(ctx context.Context, view workflowapi.Execution, histo
 }
 
 // applyTurns completes the view's runs from their durable turn records.
-func applyTurns(view *workflowapi.Execution, turns []runtimemodel.TurnSummary) {
-	byTurn := make(map[string]runtimemodel.TurnSummary, len(turns))
+func applyTurns(view *workflowapi.Execution, turns []runtimeapi.TurnSummary) {
+	byTurn := make(map[string]runtimeapi.TurnSummary, len(turns))
 	usage := make(map[string][]workflowapi.Usage, len(turns))
 	for _, turn := range turns {
 		byTurn[turn.TurnID] = turn
@@ -246,7 +246,7 @@ func applyTurns(view *workflowapi.Execution, turns []runtimemodel.TurnSummary) {
 	}
 }
 
-func usageView(u observability.TurnUsageSummary) workflowapi.Usage {
+func usageView(u observabilityapi.TurnUsageSummary) workflowapi.Usage {
 	out := workflowapi.Usage{
 		Model:         u.Model,
 		UncachedInput: u.UncachedInput,
@@ -336,7 +336,7 @@ func cloneFloat64(value *float64) *float64 {
 	return &copy
 }
 
-func ref(p teammodel.Profile, duty runtimemodel.Duty) workflowapi.AgentRef {
+func ref(p teamapi.Profile, duty runtimemodel.Duty) workflowapi.AgentRef {
 	return workflowapi.AgentRef{
 		ID:       p.ID,
 		Name:     p.Name,

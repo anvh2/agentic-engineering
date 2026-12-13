@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
@@ -161,7 +163,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 
 // reviewTurn runs one reviewer turn and returns the verdict that turn
 // recorded, or nil when it recorded none.
-func (s *Service) reviewTurn(ctx context.Context, e *execution, phase workflowapi.Phase, purpose, prompt, continued string) (*collmodel.Review, error) {
+func (s *Service) reviewTurn(ctx context.Context, e *execution, phase workflowapi.Phase, purpose, prompt, continued string) (*collaborationapi.Review, error) {
 	report, err := s.turn(ctx, e, &e.reviewer, phase, purpose, prompt, continued)
 	if err != nil {
 		return nil, err

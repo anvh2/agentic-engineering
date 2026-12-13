@@ -20,8 +20,6 @@ import (
 
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
@@ -31,8 +29,8 @@ type fixture struct {
 	svc    coretest.Services
 	db     *sql.DB
 	path   string
-	obj    runtimeapi.ObjectiveRecord
-	other  runtimeapi.ObjectiveRecord
+	obj    runtimeapi.CreatedObjective
+	other  runtimeapi.CreatedObjective
 	claude string // participant ids
 	codex  string
 }
@@ -72,7 +70,7 @@ func newFixture(t *testing.T) *fixture {
 }
 
 // principal starts a real turn and authenticates its token, the same path MCP uses.
-func (f *fixture) principal(participantID string) (runtimemodel.Principal, runtimeapi.TurnLease) {
+func (f *fixture) principal(participantID string) (runtimeapi.Principal, runtimeapi.TurnLease) {
 	f.t.Helper()
 	ctx := context.Background()
 	l, err := f.svc.BeginTurn(ctx, participantID, runtimeapi.TriggerStart, "start", "bootstrap", agent.Binary{})

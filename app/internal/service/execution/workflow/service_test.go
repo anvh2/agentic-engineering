@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
 
 func TestCloneLockedDoesNotShareMutableViewData(t *testing.T) {
@@ -20,7 +20,7 @@ func TestCloneLockedDoesNotShareMutableViewData(t *testing.T) {
 			Runs:         []workflowapi.Run{{Usage: []workflowapi.Usage{{InputTokens: &inputTokens}}}},
 			Commands:     []workflowapi.Command{{ExitCode: &exitCode}},
 			Activity:     []workflowapi.Activity{{Text: "started"}},
-			Messages:     []collmodel.ConversationMessage{{Body: "hello"}},
+			Messages:     []collaborationapi.ConversationMessage{{Body: "hello"}},
 		},
 	}
 
