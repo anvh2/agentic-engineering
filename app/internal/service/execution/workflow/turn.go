@@ -301,7 +301,9 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	}
 	if stopped != nil {
 		report.Error = stopped.Error()
-		turnSpan.Event("turn.limit", map[string]string{"limit": stopped.limit, "detail": stopped.detail, "evidence": "AE_RUNTIME"})
+		// The trace takes identifiers only; the sentence with the detail is in report.Error.
+		limit := strings.ReplaceAll(stopped.limit, " ", "_")
+		turnSpan.Event("turn.limit", map[string]string{"limit": limit, "evidence": "AE_RUNTIME"})
 	}
 	err = errors.Join(err, s.finishRun(e, p, turnID, report, err))
 	turnState := report.State

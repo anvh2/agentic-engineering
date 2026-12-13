@@ -41,6 +41,8 @@ var allowedAttributeKeys = map[string]struct{}{
 	"injected_bootstrap_bytes": {}, "prompt_bytes": {}, "context_fingerprint": {},
 	// Failure location: identifiers only.
 	"failed_phase": {}, "requirement": {}, "repository": {},
+	// Why a run ended and which turn limit stopped a turn.
+	"cause": {}, "limit": {},
 	// Per-request and per-tool native evidence: provider IDs, counts, sizes,
 	// digests and derived states. Never prompts, tool input or tool output.
 	"message_id": {}, "ordinal": {}, "prompt_tokens": {}, "prompt_growth_tokens": {}, "cache_state": {},

@@ -5,8 +5,11 @@ package execution_test
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
@@ -125,5 +128,49 @@ func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 	again, err := reopened.GetTrace(t.Context(), summary.Trace.ExecutionUID, 1)
 	if err != nil || len(again.Spans) != len(detail.Spans) || again.Summary.Usage.OutputTokens == nil || *again.Summary.Usage.OutputTokens != got {
 		t.Fatalf("trace lost on reopen: %v", err)
+	}
+}
+
+// A turn stopped by a limit leaves the limit and the cause of the run in the
+// trace; a key or a value the store refuses would lose the whole record.
+func TestATurnLimitAndItsCauseAreTracedInDuckDB(t *testing.T) {
+	store, closeStore := openTraceStore(t, filepath.Join(t.TempDir(), "observability.duckdb"))
+	defer closeStore()
+	recorder, err := tracing.New(store, tracing.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := execfixture.New(t, execfixture.Options{
+		Description: testCriteria, MCP: true, Tracer: recorder, Limits: workflow.TurnLimits{ToolCalls: 2},
+	})
+	hang := f.Hang(map[string]string{"0/partial.txt": "partial\n"}, make(chan agent.TurnSpec, 1))
+	hang.Observe = func(context.Context, agent.TurnSpec) ([]agent.Event, error) { return failures(3)[:5], nil }
+	f.AssigneeAdapter().Queue(hang)
+	f.Start(t)
+	f.Wait(t, workflowapi.PhaseFailed)
+	if err := recorder.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if s := recorder.Stats(); s.Dropped != 0 || s.Failed != 0 {
+		t.Fatalf("telemetry lost: %+v", s)
+	}
+
+	traces, err := store.ListTraces(t.Context(), f.IssueID, 10)
+	if err != nil || len(traces) != 1 {
+		t.Fatalf("traces: %v %+v", err, traces)
+	}
+	detail, err := store.GetTrace(t.Context(), traces[0].Trace.ExecutionUID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(detail.Spans, func(span observability.Span) bool {
+		return span.Kind == "RUN" && span.Attributes["cause"] == string(workflowapi.CauseLimit)
+	}) {
+		t.Fatalf("the run span does not carry its cause: %+v", detail.Spans)
+	}
+	if !slices.ContainsFunc(detail.Events, func(event observability.Event) bool {
+		return event.Name == "turn.limit" && event.Attributes["limit"] == "tool_calls"
+	}) {
+		t.Fatalf("the limit is not recorded: %+v", detail.Events)
 	}
 }
