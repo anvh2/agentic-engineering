@@ -15,7 +15,16 @@ Branch `refactor/service-modules`, 2026-12-13. Feature development was frozen; t
 | "No repositories linked." was shown beside repositories found in a scanned folder | application test, also on `master` | `f486165d` | `frontend/tests/projects.test.mjs` |
 | The knowledge preview reported role documents that a custom role never receives | application test, also on `master` | `291ef92f` | `frontend/tests/knowledge-source.test.mjs` |
 | The trace dropped the run's cause and every turn limit: the store refused the record and reported the pipeline degraded | application test, also on `master` | `bd78e301` | `tests/execution/tracing_test.go` |
-| The new issue form lost the first character typed into the title or description | application test, also on `master` | `c6499600` | **none**: the frontend tests have no DOM library; checked by hand in the running app |
+| The new issue form lost the first character typed into the title or description | application test, also on `master` | `c6499600`, test `86bd1530` | `frontend/tests/issue-composer.test.mjs` (jsdom) |
+| Delivery gates and operations, settings, knowledge and role preferences were merged into generic or discriminator tables | Owner rule on typed schemas, 2026-12-13 | `9ef7bc73`, `53d86813` | `internal/store/sqlite` |
+| Chat, usage and reviews were merged into `messages`, `conversations` and `usage` | the same rule | `acf6e79b` | `internal/store/sqlite/migrate_test.go`, `generations_test.go` |
+| `Developer` and `developer` were two roles | Owner decision, was left as observed | `38910eea` | `roles_test.go` (upgrade merge keeps agents, configuration, preferences and instructions; unique ignoring case) |
+| `.worktrees/` showed as untracked in a linked repository | Owner decision, was left as observed | `59dd7aef` | `internal/external/workspace/workspace_test.go` (local exclude; no tracked file edited) |
+| The harness was `Claude`/`Codex` in the profile and `CLAUDE`/`CODEX` elsewhere; states and failure kinds crossed the boundary as mixed-case text (DB-20) | standards review | `512c0102`, `e4b9e44e` | `TestUpgradeStoresTheHarnessAsAnEnum`, discovery, acpclient and doctor tests |
+| A test run after the enum change found three preflight reports and one environment check state still in the old spelling | test run | `5b323edb` | `tests/execution`, `tests/team` |
+| Projects and repositories were keyed by generated text that seven tables repeated (DB-15) | standards review | `5b323edb` | `TestUpgradeGivesProjectsAndRepositoriesAnInternalKey` |
+| An agent's profile was stored twice and only the effort was read back | schema audit | `d8fc7925` | `TestUpgradeMovesTheAgentEffortOutOfItsProfileCopy` |
+| The Team registry asserted at run time that its repository implemented one of five optional interfaces | package audit | `326729fe` | `internal/service/team` |
 | Variables shadowing imported packages (GO-02); a telemetry lookup on an uncancellable context (GO-05); a decision record naming a renamed test file (ARC-06) | standards review | the commit that adds this file | existing tests |
 
 ## Application test
@@ -47,8 +56,6 @@ A private copy of a schema 37 database was upgraded to 50 with the final code: i
 All of these behave the same on `master`; changing them is product work.
 
 - With no role yet, the new agent form shows an empty Role list and does not say where to create one.
-- Importing a pack adds `Developer` beside a custom `developer`: two roles differing only in case.
-- A linked repository that does not ignore `.worktrees/` shows it as untracked.
 - Counts read "1 documents" and "1 agents"; delivery activity and usage show raw timestamps and enum values.
 
 Open decisions are listed under "Open, needs the owner" in [system-baseline.md](../../architecture/system-baseline.md).

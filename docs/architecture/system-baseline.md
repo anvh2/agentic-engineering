@@ -70,9 +70,10 @@ Dependencies point inward. Handlers use service contracts. Services decide trans
 | Participant (`execution_participants`) | An agent's profile for one generation, duty `ASSIGNEE` or `REVIEWER` | |
 | Session (`execution_sessions`) | A native session and its exact bootstrap | `ACTIVE`, `CLOSED`, `FAILED` |
 | Turn (`execution_turns`) | One native run of an attempt, its launch metadata | `RUNNING`, `SUCCEEDED`, `FAILED`, `INTERRUPTED`; trigger `START` or `HUMAN` (`WAKE` is historical) |
-| Conversation (`conversations`) | One per issue, across attempts and generations; one per Director chat scope | Kinds `ISSUE`, `AGENT`, `HARNESS` |
-| Message (`messages`) | Mail, handoffs, review verdicts and chat transcript | Kinds `MAIL`, `HANDOFF`, `REVIEW` (`APPROVED`, `CHANGES_REQUESTED`), `CHAT` |
-| Delivery (`deliveries`) | Publishing an accepted change: a `GROUP` row and its `REPOSITORY` rows | Group `PLANNED` to `COMPLETED`, `PARTIAL_SUCCESS`, `BLOCKED`, `FAILED`; repository `PENDING` to `COMPLETED`, `BLOCKED`, `FAILED` |
+| Issue conversation (`issue_conversations`, `messages`) | One per issue, across attempts and generations; the mail, handoffs and review notices of its agents | Message kinds `MAIL`, `HANDOFF`, `REVIEW` |
+| Review (`reviews`) | The verdict of one review turn, linked to its `REVIEW` notice | `APPROVED`, `CHANGES_REQUESTED` |
+| Director chat (`chat_conversations`, `chat_messages`, `chat_usage`) | One conversation per agent or harness and project, its transcript and what the harness reported for a reply | |
+| Delivery (`delivery_groups`, `repository_deliveries`, `delivery_gates`, `delivery_operations`, `delivery_events`) | Publishing an accepted change: a group, one delivery per changed repository, their dependency gates, idempotent operations and history | Group `PLANNED` to `COMPLETED`, `PARTIAL_SUCCESS`, `BLOCKED`, `FAILED`; repository `PENDING` to `COMPLETED`, `BLOCKED`, `FAILED` |
 
 Boundaries that stay enforced:
 
@@ -82,11 +83,11 @@ Boundaries that stay enforced:
 - Budgets stop a turn. A second rejection of unchanged content escalates to the Director.
 - **Escalation is not failure (ADR-016).** An escalation still ends the attempt in phase `FAILED`, but its cause is `ESCALATION`. That covers a `BLOCKED:` handoff and a reviewer who keeps a finding the assignee disputed. Such an attempt is listed in `escalatedAttempts` and is not counted toward the three-attempt retry limit. It resumes only after the Director comments to an agent, and it resumes the same worktree and native sessions with the rounds, spend and history it already had. An unchanged resubmission without a dispute, exhausted rounds and runtime errors remain failures and count.
 - **Change notifications are hints.** `workflow.Service` calls `Notify(issueID)` after the state is durable. The desktop coalesces the calls and emits at most one batch per 200 ms. A consumer re-reads the versioned checkpoint, so a lost, duplicated or reordered notification is harmless, and on start the consumer reconciles with `List`. A second consumer wraps `Notify` in the composition root. There is no event bus.
-- **Cost accounting.** Every turn records its usage, or is counted as unreported; unknown usage is never zero. Lead planning and any work that belongs to a delivery must run as such a turn. A Director chat reply records what its harness reported, in the same `usage` table.
+- **Cost accounting.** Every turn records its usage, or is counted as unreported; unknown usage is never zero. Lead planning and any work that belongs to a delivery must run as such a turn. A Director chat reply records what its harness reported in `chat_usage`; a turn records its usage in `usage_records`.
 
 ## 5. Storage
 
-- **SQLite** is the authority for all domain state: 22 business tables, 22 declared indexes, migrations 001 to 050.
+- **SQLite** is the authority for all domain state: 32 business tables, 21 declared indexes, migrations 001 to 051.
   - WAL with full synchronization, eight open connections, 10 s lock wait.
   - `journal_size_limit` keeps the WAL at 4 MiB after a checkpoint.
   - Migrations are forward-only, checksummed, preceded by a backup, and a build refuses a newer schema.
@@ -117,7 +118,8 @@ Boundaries that stay enforced:
 | REMOVED | Offline verification executor, `store/memory`, `sqlite.DesktopStore`, unused Codex profile recovery | No production caller |
 | REMOVED | Codex telemetry profile path (orphaned profile directories on a failed cleanup) | Never enabled in production; the leak path is gone with it |
 | REMOVED | `issue_conversation_objectives` | Write-only; 67 of 67 rows derivable (migration 041) |
-| MERGED | Objectives into executions; turns with runs; reviews and chat messages into messages; issue and chat conversations; turn and chat usage; delivery groups and repositories; four settings tables; knowledge tables; project tables | Migrations 043 to 050, [ADR-018](../v2/decisions.md) |
+| MERGED | Objectives into executions; turns with runs; the settings tables into typed `desktop_settings` columns; `working_projects` into `projects`; an agent's profile copy into its columns | Migrations 044 to 051, [ADR-018](../v2/decisions.md) |
+| KEPT SEPARATE | Delivery group, repository, gate, operation; issue mail and Director chat; reviews; both kinds of usage | An earlier merge into discriminator tables was reverted (Owner rule, 2026-12-13): different entities keep their own typed tables |
 | REMOVED | One-time browser import and its bindings; instruction authority ranking and other code without a production caller; `turn_tokens` | Migration 044, ADR-011 amendment |
 | MOVED | Services and models into their owning modules; `issues`, `core`, `working` and `coordination` packages are gone | [ADR-018](../v2/decisions.md) |
 | SIMPLIFIED | Checkpoint: context snapshots in their own column, written when they change; heartbeat 5 s to 30 s | Migration 041; recovery from `execution_events` |
@@ -125,7 +127,7 @@ Boundaries that stay enforced:
 | SIMPLIFIED | Documentation: 158 Markdown files to 62, of which 14 are active, 43 are dated evidence and 5 are benchmark records; V1, superseded analyses and handoffs removed (git history keeps them); dated reports moved to `docs/v2/evidence/` | This document |
 | MERGED | `agent_run_snapshots`: its readers join `turns`, `sessions`, `participants`, `agents` | Field-level equivalence on 198 of 198 rows; migration 042 refuses to change any attribution; [section 5](../v2/sqlite-architecture.md#5-agent_run_snapshots-merged-migration-042) |
 | KEEP | Delivery poll (15 s), Tracer refresh (3 s, open attempts only), ACP chat pool | Provider state has no push channel; user-facing |
-| REMOVED | Unused columns `wake_budget`, `wakes_used`, `notified_seq`, `persistent_sessions` | Dropped by the rebuilds of migrations 044 and 049 |
+| REMOVED | Unused columns `wake_budget`, `wakes_used`, `notified_seq`, `persistent_sessions` | Dropped by the rebuilds of migrations 044 and 047 |
 | REMOVED | `AE_CHAT_RUNTIME=legacy` chat path, `config.LegacyChat`, `chat.Config.Legacy`, the native JSONL parser in `stream.go`, `app/spikes/acp` and the `acp-smoke` workflow | Owner direction, 2026-12-12. The runtime was opt-in and unused by any script, CI job or benchmark, so the default ACP chat is unchanged. The gap it covered is still open: ACP chat materializes on-demand knowledge in a temporary directory outside the session working directory, and whether Claude can read it there is unverified ([#198](https://github.com/anvh2/agentic-engineering/issues/198)). |
 | DEFER | DuckDB footprint (148 MiB RSS on open, 12.7 GiB default memory limit, duplicated usage) | Kept separate from SQLite by decision |
 | DESIGNED, needs approval | Retention of `execution_events`, raw streams, knowledge materializations and the 13 `*.bak` backups (71.7 MiB): archive, never delete, the evidence that attribution, cost and audit need | [Retention policy](../v2/retention-policy.md); nothing deleted |
@@ -141,12 +143,12 @@ Boundaries that stay enforced:
 | Largest hand-written Go production file, lines | 1,761 | 952 |
 | Packages under `internal` / imports between them | 34 / 81 | 55 / 169 |
 | Methods on `store` interfaces | 66 | 56 |
-| SQLite business tables | 37 | 22 |
-| SQLite declared / total indexes | 18 / 62 | 22 / 47 |
+| SQLite business tables | 37 | 32 |
+| SQLite declared / total indexes | 18 / 62 | 21 / 59 |
 | SQL migration lines | 1,238 | 1,828 |
 | Wails bound methods | 68 | 66 |
 
-The schema and the store contract got smaller. The Go code did not: it has about 2,400 more hand-written production lines and 26,000 generated ones. About 900 of the hand-written lines are struct literals reflowed to one field per line, about 500 are the row types of the query sets, and the rest comes from splitting modules and their `api` packages.
+The measurements of lines, packages and methods were taken before the tables were split again and before migrations 048 to 051; the table and index rows are current. The schema and the store contract got smaller. The Go code did not: it has about 2,400 more hand-written production lines and 26,000 generated ones. About 900 of the hand-written lines are struct literals reflowed to one field per line, about 500 are the row types of the query sets, and the rest comes from splitting modules and their `api` packages.
 
 Earlier measurements (processes, checkpoint size, idle wakeups) are unchanged by this PR; see git history of this file.
 
@@ -160,6 +162,6 @@ Earlier measurements (processes, checkpoint size, idle wakeups) are unchanged by
 - **Open, needs the owner:**
   - Retention: the 30-day hot window and the backup rule are approved in principle. Before any pruning the policy requires crash-safe archiving, exact knowledge reproducibility and an approved dry run ([retention policy](../v2/retention-policy.md)).
   - Whether Claude reads on-demand knowledge in an ACP chat: a stable per-conversation directory passed as `permissions.additionalDirectories` and one native check ([#198](https://github.com/anvh2/agentic-engineering/issues/198)).
-  - Standards exception DB-15: the collaboration and execution tables use opaque text keys that agents see as public IDs; converting them rewrites every foreign key.
+  - Remaining text keys (DB-15), judged per entity and kept: business keys, the external `repositories.canonical_id`, and the identifiers the runtime hands to native processes and MCP calls (participants, sessions, turns, reviews, messages). Converting the latter means issuing a second identifier to every native process; the Owner can still ask for it.
   - Native verification of one-process-per-turn resume on an authenticated desktop (Benchmark V1.1, not started).
-  - Differences from [engineering-knowledge](https://github.com/anvh2/engineering-knowledge), checked on 2026-12-13 at `4a278a7`: persisted types sit in each module's `model` package rather than one `internal/models` (owner convention); the GORM conflict clauses are package variables (GO-12); several stored enum values are lower case or mixed case (DB-20), kept because the data already holds them.
+  - Differences from [engineering-knowledge](https://github.com/anvh2/engineering-knowledge), checked on 2026-12-13 at `4a278a7`: persisted types sit in each module's `model` package rather than one `internal/models` (owner convention); the GORM conflict clauses are package variables (GO-12); the values that remain lower or mixed case (DB-20) are the harness's and the protocol's own vocabulary or display labels, listed in [SQLite architecture](../v2/sqlite-architecture.md) section 6.
