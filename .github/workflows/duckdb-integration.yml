@@ -42,7 +42,9 @@ jobs:
       - name: Vet storage and integration tests
         run: go vet -mod=readonly -tags duckdbintegration ./internal/store/duckdb ./tests/integration/duckdb ./tests/fixtures/observability
       - name: SQLite regression
-        run: go test -mod=readonly -race -count=1 ./internal/store/sqlite/...
+        # The package takes 5 to 8 minutes under -race; the default 10 minutes
+        # left too little margin on a slow runner.
+        run: go test -mod=readonly -race -count=1 -timeout 20m ./internal/store/sqlite/...
       - name: Test actual DuckDB
         env:
           CGO_ENABLED: '1'
