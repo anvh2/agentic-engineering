@@ -448,3 +448,84 @@ func TestRuntimeMigrationKeepsGenerationsConversationsAndUsage(t *testing.T) {
 		}
 	}
 }
+
+// guardTrippingV43 is a pre-057 database whose legacy rows trip the 047
+// migration_guard (an empty generation that no execution owns), one of the
+// seven cases TestRuntimeConsolidationRefusesToLoseData proves are refused.
+func guardTrippingV43(t *testing.T) (string, map[string]string) {
+	t.Helper()
+	return seededAtV43(t, seedRuntimeV43, []string{
+		`INSERT INTO objectives(id, project_id, title, status, wake_budget, created_at, updated_at)
+			VALUES ('obj_lost', 'p1', 'lost', 'ACTIVE', 5, '2026-12-01T03:00:00Z', '2026-12-01T03:00:00Z')`,
+		`INSERT INTO participants(id, objective_id, username, agent, role, workdir, created_at, duty)
+			VALUES ('par_lost', 'obj_lost', 'dev', 'CLAUDE', 'Developer', '/w', '2026-12-01T03:00:00Z', 'ASSIGNEE')`,
+	})
+}
+
+// G4 / P-12: the owner accepts discarding pre-057 data, so a legacy database
+// that trips a guard must not keep the application from starting. Desired:
+// Open succeeds with a fresh target schema, the old file is kept intact
+// (set aside, not deleted) and a report names where it is.
+func TestLegacyDatabaseThatFailsAGuardStartsFresh(t *testing.T) {
+	path, before := guardTrippingV43(t)
+	migrations, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatalf("a legacy database that trips a pre-057 guard keeps the app from starting: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if got := count(t, db, `SELECT MAX(version) FROM schema_migrations`); got != len(migrations) {
+		t.Fatalf("schema version = %d, want %d", got, len(migrations))
+	}
+	if got := count(t, db, `SELECT count(*) FROM pragma_foreign_key_check`); got != 0 {
+		t.Fatalf("foreign key violations = %d", got)
+	}
+
+	var kept, reported string
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		name := filepath.Join(filepath.Dir(path), entry.Name())
+		switch {
+		case name == path || strings.HasSuffix(name, "-wal") || strings.HasSuffix(name, "-shm"):
+		case strings.HasSuffix(name, ".json"):
+			raw, err := os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reported += string(raw)
+		default:
+			if maps.Equal(databaseState(t, openRaw(t, name)), before) {
+				kept = name
+			}
+		}
+	}
+	if kept == "" {
+		t.Fatal("the legacy database was not kept anywhere beside the new one")
+	}
+	if !strings.Contains(reported, filepath.Base(kept)) {
+		t.Fatalf("no report names the kept legacy database %s; reports: %q", kept, reported)
+	}
+}
+
+// G4 / P-13: each refused launch must not leave one more full-size backup.
+func TestRefusedUpgradeDoesNotAccumulateBackups(t *testing.T) {
+	path, _ := guardTrippingV43(t)
+	backups := make([]int, 0, 3)
+	for launch := 1; launch <= 3; launch++ {
+		if db, err := Open(context.Background(), path); err == nil {
+			_ = db.Close()
+		} else {
+			t.Logf("launch %d refused: %v", launch, err)
+		}
+		backups = append(backups, len(filesMatching(t, path+"*.bak")))
+	}
+	if backups[2] > 1 || backups[2] != backups[0] {
+		t.Fatalf("backups after launches 1, 2, 3 = %v: every launch keeps another backup", backups)
+	}
+}
