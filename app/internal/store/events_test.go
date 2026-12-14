@@ -218,7 +218,7 @@ func TestEventWriterScopesAPermanentFailureToItsTurn(t *testing.T) {
 
 // R2-4: while the database is busy every write waits out its timeout. One
 // flush must not hold the single writer, and every turn waiting on it, for
-// one more timeout per turn in the batch.
+// one more timeout per turn in the batch: all its attempts share one timeout.
 func TestEventWriterBoundsAFlushWhileTheDatabaseIsBusy(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -248,8 +248,13 @@ func TestEventWriterBoundsAFlushWhileTheDatabaseIsBusy(t *testing.T) {
 	if err := writer.FlushTurn(ctx, 3); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("flush during a busy database = %v, want a deadline failure", err)
 	}
-	if took := time.Since(start); took > 3*timeout+200*time.Millisecond {
-		t.Fatalf("one flush held the writer for %v, want about two write timeouts (%v)", took, 2*timeout)
+	if took := time.Since(start); took > timeout+150*time.Millisecond {
+		t.Fatalf("one flush held the writer for %v, want about one write timeout (%v)", took, timeout)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("writes = %d, want 1: the busy write used the whole budget, so no turn is tried on its own", calls)
 	}
 	for turn := int64(1); turn <= 6; turn++ {
 		if writer.turnFailure(turn) == nil {

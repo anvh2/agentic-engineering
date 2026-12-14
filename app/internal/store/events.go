@@ -146,9 +146,10 @@ func (w *EventWriter) run(ctx context.Context, cfg EventConfig, write func(conte
 	// retried once (writes are idempotent by turn and sequence) unless the
 	// failure is a refusal that cannot clear, then written turn by turn so only
 	// the turns that still fail are marked failed. All attempts of one flush
-	// share a budget of two write timeouts, so a busy database stalls the
-	// single writer, and every turn waiting on it, for a bounded time rather
-	// than once more per turn in the batch.
+	// share a budget of one write timeout, so a busy database stalls the
+	// single writer, and every turn waiting on it, for at most that long
+	// rather than once more per turn in the batch. When the budget runs out,
+	// every turn left in the batch is failed: its events could not be stored.
 	flush := func() error {
 		timer.Stop()
 		if len(batch) == 0 {
@@ -158,17 +159,15 @@ func (w *EventWriter) run(ctx context.Context, cfg EventConfig, write func(conte
 			clear(batch)
 			batch = batch[:0]
 		}()
-		budget := time.Now().Add(2 * cfg.WriteTimeout)
-		var last error
+		budget := time.Now().Add(cfg.WriteTimeout)
 		attempt := func(events []models.ExecutionEvent) error {
 			remaining := time.Until(budget)
 			if remaining <= 0 {
-				return fmt.Errorf("events were not written within the flush budget: %w", last)
+				return errFlushBudget
 			}
-			callCtx, cancel := context.WithTimeout(ctx, min(cfg.WriteTimeout, remaining))
+			callCtx, cancel := context.WithTimeout(ctx, remaining)
 			defer cancel()
-			last = write(callCtx, events)
-			return last
+			return write(callCtx, events)
 		}
 		err := attempt(batch)
 		if err == nil {
@@ -222,6 +221,10 @@ func (w *EventWriter) run(ctx context.Context, cfg EventConfig, write func(conte
 		}
 	}
 }
+
+// errFlushBudget fails the turns a flush could not reach before its budget
+// ran out. It names the timeout, not another turn's write error.
+var errFlushBudget = fmt.Errorf("events were not written within the write timeout: %w", context.DeadlineExceeded)
 
 // refused reports a write failure that a retry cannot clear: the events
 // conflict with stored ones or their turn does not exist.
