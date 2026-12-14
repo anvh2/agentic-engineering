@@ -7,11 +7,11 @@ on:
   pull_request:
     paths:
       - 'app/internal/store/duckdb/**'
-      - 'app/internal/models/observability/**'
+      - 'app/api/observability/**'
       - 'app/tests/integration/duckdb/**'
       - 'app/tests/execution/**'
-      - 'app/internal/service/issues/**'
-      - 'app/internal/service/tracing/**'
+      - 'app/internal/service/execution/**'
+      - 'app/internal/service/observability/**'
       - 'app/tests/fixtures/observability/**'
       - 'app/db/**'
       - 'app/go.mod'
@@ -36,7 +36,7 @@ jobs:
       - name: Verify committed dependencies
         run: go mod verify
       - name: Check formatting
-        run: test -z "$(gofmt -l internal/store/duckdb internal/models/observability tests/integration/duckdb tests/fixtures/observability db/observability.go)"
+        run: test -z "$(gofmt -l internal/store/duckdb api/observability tests/integration/duckdb tests/fixtures/observability db/observability.go)"
       - name: Build storage packages
         run: go build -mod=readonly ./internal/store/duckdb ./internal/store/sqlite/...
       - name: Vet storage and integration tests

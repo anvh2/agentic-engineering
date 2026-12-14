@@ -38,10 +38,10 @@ func TestEnginePersistence(t *testing.T) {
 	batch.Usage = []observability.SpanUsage{{
 		UID:        "usage-1",
 		SpanUID:    "span-1",
-		Provider:   "CLAUDE",
+		Harness:    "CLAUDE",
 		Model:      "test",
 		ObservedAt: batch.Trace.StartedAt,
-		CostKind:   "UNAVAILABLE",
+		CostKind:   observability.CostKindUnknown,
 	}}
 	for i := 0; i < 2; i++ {
 		if err := store.Ingest(ctx, batch); err != nil {
@@ -84,7 +84,7 @@ func TestUsageAttribution(t *testing.T) {
 	batch.Usage = []observability.SpanUsage{{
 		UID:             "usage-1",
 		SpanUID:         "span-1",
-		Provider:        "CLAUDE",
+		Harness:         "CLAUDE",
 		Model:           "test",
 		ObservedAt:      batch.Trace.StartedAt,
 		CacheReadTokens: &cache,
@@ -145,11 +145,11 @@ func TestCanonicalReplayAndProviderRequest(t *testing.T) {
 	batch.Usage = []observability.SpanUsage{{
 		UID:               "usage-canonical",
 		SpanUID:           "span-1",
-		Provider:          "CLAUDE",
+		Harness:           "CLAUDE",
 		ProviderRequestID: "req_synthetic",
 		Model:             "test",
 		ObservedAt:        batch.Trace.StartedAt,
-		CostKind:          "UNAVAILABLE",
+		CostKind:          observability.CostKindUnknown,
 	}}
 	if err := store.Ingest(ctx, batch); err != nil {
 		t.Fatal(err)

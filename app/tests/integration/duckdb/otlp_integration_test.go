@@ -51,11 +51,11 @@ func TestProviderTelemetryPersistsThroughTheStoreAndLossReadsAsPartial(t *testin
 		t.Fatal(err)
 	}
 	attemptInfo := tracing.AttemptInfo{
-		ProjectUID:   "p",
-		IssueUID:     "i",
-		ExecutionUID: "e",
-		Attempt:      1,
-		Name:         "Run",
+		ProjectID:     1,
+		IssueID:       1,
+		AttemptID:     1,
+		AttemptNumber: 1,
+		Name:          "Run",
 	}
 	attempt := recorder.Begin(attemptInfo)
 	turn := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)
@@ -100,7 +100,7 @@ func TestProviderTelemetryPersistsThroughTheStoreAndLossReadsAsPartial(t *testin
 		t.Fatalf("second window lost nothing: %v", err)
 	}
 
-	detail, err := store.GetTrace(t.Context(), "e", 1)
+	detail, err := store.GetTrace(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestProviderTelemetryPersistsThroughTheStoreAndLossReadsAsPartial(t *testin
 		t.Fatalf("store must hold the surviving provider event and one loss marker, and no usage: provider=%d marker=%d usage=%d", provider, marker, len(detail.Usage))
 	}
 	view := tracer.New(store, nil).WithHealth(nil, nil)
-	got, err := view.GetExecutionTrace(t.Context(), "i", 1)
+	got, err := view.GetExecutionTrace(t.Context(), 1, 1)
 	if err != nil || got.Attempt == nil {
 		t.Fatalf("%v %+v", err, got)
 	}
@@ -158,11 +158,11 @@ func TestProviderReplayBeyondRecentUIDWindowUsesDurableDedup(t *testing.T) {
 		t.Fatal(err)
 	}
 	attemptInfo := tracing.AttemptInfo{
-		ProjectUID:   "p",
-		IssueUID:     "i",
-		ExecutionUID: "long-replay",
-		Attempt:      1,
-		Name:         "Replay",
+		ProjectID:     1,
+		IssueID:       1,
+		AttemptID:     2,
+		AttemptNumber: 1,
+		Name:          "Replay",
 	}
 	attempt := recorder.Begin(attemptInfo)
 	turn := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)
@@ -200,7 +200,7 @@ func TestProviderReplayBeyondRecentUIDWindowUsesDurableDedup(t *testing.T) {
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	detail, err := store.GetTrace(t.Context(), "long-replay", 1)
+	detail, err := store.GetTrace(t.Context(), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,11 +218,11 @@ func TestProviderReplayBeyondRecentUIDWindowUsesDurableDedup(t *testing.T) {
 func TestProviderReplayAfterRestartIsStoredOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "restart.duckdb")
 	info := tracing.AttemptInfo{
-		ProjectUID:   "p",
-		IssueUID:     "i",
-		ExecutionUID: "restart-replay",
-		Attempt:      1,
-		Name:         "Replay",
+		ProjectID:     1,
+		IssueID:       1,
+		AttemptID:     3,
+		AttemptNumber: 1,
+		Name:          "Replay",
 	}
 	base := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
 	var traceID, spanID []byte
@@ -284,7 +284,7 @@ func TestProviderReplayAfterRestartIsStoredOnce(t *testing.T) {
 
 	store, closeStore := reopen(t, path)
 	defer closeStore()
-	detail, err := store.GetTrace(t.Context(), "restart-replay", 1)
+	detail, err := store.GetTrace(t.Context(), 3)
 	if err != nil {
 		t.Fatal(err)
 	}

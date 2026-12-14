@@ -31,7 +31,7 @@ func TestDirectorMessageAfterReviewKeepsTelemetryCompleteDuckDB(t *testing.T) {
 		t.Fatalf("before any message: %v (%s)", err, recorder.Stats().LastError)
 	}
 	messages := []struct {
-		agentID string
+		agentID int64
 		queue   func()
 	}{
 		{
@@ -47,15 +47,15 @@ func TestDirectorMessageAfterReviewKeepsTelemetryCompleteDuckDB(t *testing.T) {
 	}
 	for _, message := range messages {
 		message.queue()
-		if _, err := f.Service.SendConversationMessage(t.Context(), f.IssueID, uuid.NewString(), "please confirm", 1, []string{message.agentID}); err != nil {
+		if _, err := f.Service.SendConversationMessage(t.Context(), f.IssueID, uuid.NewString(), "please confirm", 1, []int64{message.agentID}); err != nil {
 			t.Fatal(err)
 		}
 		f.Wait(t, models.ExecutionPhaseInReview)
 		if err := recorder.Flush(t.Context()); err != nil {
-			t.Errorf("after a message to %s: %v (%s)", message.agentID, err, recorder.Stats().LastError)
+			t.Errorf("after a message to %d: %v (%s)", message.agentID, err, recorder.Stats().LastError)
 		}
 	}
-	detail, err := store.GetTrace(t.Context(), executionUID(t, store, f.IssueID), 1)
+	detail, err := store.GetTrace(t.Context(), attemptOf(t, store, f.IssueID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,13 +66,13 @@ func TestDirectorMessageAfterReviewKeepsTelemetryCompleteDuckDB(t *testing.T) {
 	}
 }
 
-func executionUID(t *testing.T, store interface {
-	ListTraces(context.Context, string, int) ([]observabilityapi.TraceSummary, error)
-}, issueID string) string {
+func attemptOf(t *testing.T, store interface {
+	ListTraces(context.Context, int64, int) ([]observabilityapi.TraceSummary, error)
+}, issueID int64) int64 {
 	t.Helper()
 	traces, err := store.ListTraces(t.Context(), issueID, 10)
 	if err != nil || len(traces) != 1 {
 		t.Fatalf("list traces: %v %d", err, len(traces))
 	}
-	return traces[0].Trace.ExecutionUID
+	return traces[0].Trace.AttemptID
 }

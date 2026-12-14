@@ -45,3 +45,48 @@ func ContextBatch() api.Batch {
 	}}
 	return b
 }
+
+// EvidenceBatch fills every evidence table the telemetry store keeps for a trace
+// with exactly one row: a span, an event, model usage, a context component, a
+// configuration snapshot and a budget snapshot.
+func EvidenceBatch() api.Batch {
+	b := ContextBatch()
+	at := b.Trace.StartedAt
+	tokens := int64(10)
+	cost := int64(25)
+	limit := int64(5_000_000)
+	b.Events = []api.Event{{
+		UID:        "event-1",
+		SpanUID:    "span-1",
+		Name:       "tool.call",
+		OccurredAt: at.Add(2 * time.Second),
+		Source:     api.SourceNativeHarness,
+		Attributes: map[string]string{"tool": "read"},
+	}}
+	b.Usage = []api.SpanUsage{{
+		UID:                 "usage-1",
+		SpanUID:             "span-1",
+		Harness:             "CLAUDE",
+		ProviderRequestID:   "request-1",
+		Model:               "test",
+		ObservedAt:          at.Add(3 * time.Second),
+		UncachedInputTokens: &tokens,
+		OutputTokens:        &tokens,
+		CostMicroUSD:        &cost,
+		CostKind:            api.CostKindReported,
+	}}
+	b.Configurations = []api.ConfigurationSnapshot{{
+		UID:         "configuration-1",
+		Fingerprint: "configuration-fingerprint",
+		Metadata:    map[string]string{"model": "test"},
+		CapturedAt:  at,
+	}}
+	b.Budgets = []api.BudgetSnapshot{{
+		UID:            "budget-1",
+		Currency:       "USD",
+		LimitMicroUSD:  &limit,
+		CoverageStatus: api.CoverageStatusComplete,
+		RecordedAt:     at,
+	}}
+	return b
+}

@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
@@ -60,7 +59,7 @@ func TestRequestToolCompactionAndEffortEvidencePersistInDuckDB(t *testing.T) {
 	if err != nil || len(traces) != 1 {
 		t.Fatalf("traces: %v %d", err, len(traces))
 	}
-	detail, err := store.GetTrace(t.Context(), traces[0].Trace.ExecutionUID, 1)
+	detail, err := store.GetTrace(t.Context(), traces[0].Trace.AttemptID)
 	if err != nil {
 		t.Fatal(err)
 	}

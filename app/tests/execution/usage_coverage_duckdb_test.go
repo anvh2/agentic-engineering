@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
@@ -55,12 +54,12 @@ func TestPartialUsageAgreesBetweenSQLiteAndDuckDB(t *testing.T) {
 	f.Start(t)
 	view := f.Wait(t, models.ExecutionPhaseInReview)
 
-	sqlite := map[bool]workflowapi.Usage{}
+	sqlite := map[bool]models.Usage{}
 	for _, run := range view.Runs {
 		if len(run.Usage) != 1 {
-			t.Fatalf("run %s usage: %+v", run.Purpose, run.Usage)
+			t.Fatalf("turn %d usage: %+v", run.ID, run.Usage)
 		}
-		sqlite[run.Usage[0].Partial] = run.Usage[0]
+		sqlite[run.Usage[0].Coverage == models.UsageCoveragePartial] = run.Usage[0]
 	}
 	if len(sqlite) != 2 || sqlite[true].Output != nil || *sqlite[true].CacheRead != 900 || *sqlite[false].CacheRead != 200 {
 		t.Fatalf("execution view: %+v", sqlite)
@@ -73,7 +72,7 @@ func TestPartialUsageAgreesBetweenSQLiteAndDuckDB(t *testing.T) {
 	if err != nil || len(traces) != 1 {
 		t.Fatalf("traces: %v %d", err, len(traces))
 	}
-	detail, err := store.GetTrace(t.Context(), traces[0].Trace.ExecutionUID, view.Attempt)
+	detail, err := store.GetTrace(t.Context(), traces[0].Trace.AttemptID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,10 +82,10 @@ func TestPartialUsageAgreesBetweenSQLiteAndDuckDB(t *testing.T) {
 	}
 	duck := map[bool][3]int64{}
 	for _, u := range detail.Usage {
-		if u.UncachedUncachedInput == nil || u.CacheReadTokens == nil || u.CacheCreationTokens == nil {
+		if u.UncachedInputTokens == nil || u.CacheReadTokens == nil || u.CacheCreationTokens == nil {
 			t.Fatalf("DuckDB usage lost counters: %+v", u)
 		}
-		duck[granularity[u.SpanUID] == "partial_turn"] = [3]int64{*u.UncachedUncachedInput, *u.CacheReadTokens, *u.CacheCreationTokens}
+		duck[granularity[u.SpanUID] == "partial_turn"] = [3]int64{*u.UncachedInputTokens, *u.CacheReadTokens, *u.CacheCreationTokens}
 		if granularity[u.SpanUID] == "partial_turn" && u.OutputTokens != nil {
 			t.Fatalf("unknown output became a value in DuckDB: %+v", u)
 		}

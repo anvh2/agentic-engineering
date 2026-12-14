@@ -32,7 +32,7 @@ func (c *capturingStore) Ingest(ctx context.Context, b observability.Batch) erro
 
 func countEvents(t *testing.T, store *duckdb.Store) map[string]int {
 	t.Helper()
-	detail, err := store.GetTrace(t.Context(), "e", 1)
+	detail, err := store.GetTrace(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,11 +52,11 @@ func TestNativeRequestAndToolEventsAreDurablyIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	attemptInfo := tracing.AttemptInfo{
-		ProjectUID:   "p",
-		IssueUID:     "i",
-		ExecutionUID: "e",
-		Attempt:      1,
-		Name:         "Run",
+		ProjectID:     1,
+		IssueID:       1,
+		AttemptID:     1,
+		AttemptNumber: 1,
+		Name:          "Run",
 	}
 	attempt := recorder.Begin(attemptInfo)
 	first := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)

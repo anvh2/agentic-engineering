@@ -36,8 +36,8 @@ func TestEvidenceReplayRollbackAndReopen(t *testing.T) {
 	fixtures.AssertEvidenceCounts(t, db)
 
 	changed := fixtures.EvidenceBatch()
-	changed.Acceptance[0].UID = "acceptance-rollback"
-	changed.Delivery[0].ArtifactRef = "different-commit"
+	changed.Budgets[0].UID = "budget-rollback"
+	changed.Events[0].Name = "different event"
 	if err := store.Ingest(ctx, changed); !errors.Is(err, observabilityapi.ErrConflictingReplay) {
 		t.Fatalf("expected conflicting replay, got %v", err)
 	}
@@ -46,20 +46,12 @@ func TestEvidenceReplayRollbackAndReopen(t *testing.T) {
 	foreign := fixtures.Batch()
 	foreign.Trace.UID = "trace-2"
 	foreign.Trace.TraceID = "1123456789abcdef0123456789abcdef"
-	foreign.Trace.ExecutionUID = "execution-2"
+	foreign.Trace.AttemptID = 2
 	foreign.Spans[0].UID = "span-2"
-	foreign.Agents = []observability.TraceAgent{{
-		UID:        "agent-snapshot-2",
-		AgentUID:   "agent-2",
-		Role:       "DEVELOPER",
-		Harness:    "CLAUDE",
-		CapturedAt: foreign.Trace.StartedAt,
-	}}
-	foreign.Turns = fixtures.EvidenceBatch().Turns
-	foreign.Turns[0].UID = "turn-2"
-	foreign.Turns[0].SpanUID = "span-2"
+	foreign.Events = fixtures.EvidenceBatch().Events
+	foreign.Events[0].UID = "event-2"
 	if err := store.Ingest(ctx, foreign); err == nil {
-		t.Fatal("cross-trace agent reference accepted")
+		t.Fatal("an event pointing at another trace's span was accepted")
 	}
 	fixtures.AssertEvidenceCounts(t, db)
 

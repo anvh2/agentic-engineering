@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/api/observability"
 	tracerapi "github.com/anvh2/agentic-engineering/app/api/tracer"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
@@ -60,7 +59,7 @@ func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) 
 	}
 
 	tot := attempt.Totals
-	if tot.UncachedUncachedInput == nil || *tot.UncachedUncachedInput != 1910 || tot.CacheReadTokens == nil || *tot.CacheReadTokens != 2300 ||
+	if tot.UncachedInputTokens == nil || *tot.UncachedInputTokens != 1910 || tot.CacheReadTokens == nil || *tot.CacheReadTokens != 2300 ||
 		tot.OutputTokens == nil || *tot.OutputTokens != 540 || !tot.Simulated {
 		t.Fatalf("usage totals must equal the fixture's per-turn figures and be simulated: %+v", tot)
 	}

@@ -5,9 +5,9 @@ package execution_test
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 
-	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
@@ -31,16 +31,7 @@ func TestRevisionKnowledgeSelectionUsesCurrentTurnInLogAndTraceDuckDB(t *testing
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Claude)))
 	f.Start(t)
-	view := f.Wait(t, models.ExecutionPhaseInReview)
-	var assigneeRuns []executionapi.Turn
-	for _, run := range view.Runs {
-		if run.Duty == models.DutyAssignee {
-			assigneeRuns = append(assigneeRuns, run)
-		}
-	}
-	if len(assigneeRuns) != 2 || assigneeRuns[0].Context.AvailableDocuments != 1 || assigneeRuns[1].Context.AvailableDocuments != 2 {
-		t.Fatalf("phase-specific agent log selection: %+v", assigneeRuns)
-	}
+	f.Wait(t, models.ExecutionPhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +39,7 @@ func TestRevisionKnowledgeSelectionUsesCurrentTurnInLogAndTraceDuckDB(t *testing
 	if err != nil || len(traces) != 1 {
 		t.Fatalf("traces: %v %d", err, len(traces))
 	}
-	detail, err := store.GetTrace(t.Context(), traces[0].Trace.ExecutionUID, view.Attempt)
+	detail, err := store.GetTrace(t.Context(), traces[0].Trace.AttemptID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,25 +56,17 @@ func TestRevisionKnowledgeSelectionUsesCurrentTurnInLogAndTraceDuckDB(t *testing
 		}
 		return false
 	}
-	var first, second string
-	assigneeTraceAgent := ""
-	for _, traceAgent := range detail.Agents {
-		if traceAgent.AgentUID == f.Assignee.ID {
-			assigneeTraceAgent = traceAgent.UID
+	var assigneeTurns []observability.Span
+	for _, span := range detail.Spans {
+		if span.Name == "agent.turn" && span.Attributes["duty"] == string(models.DutyAssignee) {
+			assigneeTurns = append(assigneeTurns, span)
 		}
 	}
-	for _, turn := range detail.Turns {
-		if turn.TraceAgentUID == assigneeTraceAgent {
-			if first == "" {
-				first = turn.SpanUID
-			} else {
-				second = turn.SpanUID
-			}
-		}
+	slices.SortFunc(assigneeTurns, func(a, b observability.Span) int { return a.StartedAt.Compare(b.StartedAt) })
+	if len(assigneeTurns) != 2 || assigneeTurns[0].Attributes["available_documents"] != "1" || assigneeTurns[1].Attributes["available_documents"] != "2" {
+		t.Fatalf("phase-specific knowledge selection on the assignee turns: %+v", assigneeTurns)
 	}
-	if first == "" || second == "" {
-		t.Fatalf("assignee trace turns missing: %+v", detail.Turns)
-	}
+	first, second := assigneeTurns[0].UID, assigneeTurns[1].UID
 	var availableInFirst, availableInSecond, skippedInSecond bool
 	for _, component := range detail.Context {
 		if component.ComponentKey != "revision-rules" {

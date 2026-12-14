@@ -4,7 +4,9 @@ package duckdb_test
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -37,11 +39,11 @@ func TestCrashLeavesRunningTraceThatReconcilesAsInterrupted(t *testing.T) {
 		t.Fatal(err)
 	}
 	attemptInfo := tracing.AttemptInfo{
-		ProjectUID:   "p",
-		IssueUID:     "i",
-		ExecutionUID: "e",
-		Attempt:      1,
-		Name:         "Crash",
+		ProjectID:     1,
+		IssueID:       1,
+		AttemptID:     1,
+		AttemptNumber: 1,
+		Name:          "Crash",
 	}
 	attempt := recorder.Begin(attemptInfo)
 	done := attempt.Start(attempt.Root(), "PREPARATION", "execution.prepare", observability.SourceAeRuntime, "", nil)
@@ -61,7 +63,7 @@ func TestCrashLeavesRunningTraceThatReconcilesAsInterrupted(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
-	running, err := store.GetTrace(t.Context(), "e", 1)
+	running, err := store.GetTrace(t.Context(), 1)
 	if err != nil || running.Summary.Finalized {
 		t.Fatalf("a crashed attempt must still be readable as unfinalized: %v %+v", err, running.Summary)
 	}
@@ -74,7 +76,7 @@ func TestCrashLeavesRunningTraceThatReconcilesAsInterrupted(t *testing.T) {
 			t.Fatalf("reconcile %d: n=%d err=%v", i, n, err)
 		}
 	}
-	got, err := store.GetTrace(t.Context(), "e", 1)
+	got, err := store.GetTrace(t.Context(), 1)
 	if err != nil || !got.Summary.Finalized || got.Summary.Trace.Status != observability.TraceStatusInterrupted {
 		t.Fatalf("trace not finalized: %v %+v", err, got.Summary)
 	}
@@ -103,23 +105,23 @@ func TestReplayedTelemetryNeverDoubleCountsUsage(t *testing.T) {
 	}
 	out := int64(10)
 	attemptInfo := tracing.AttemptInfo{
-		ProjectUID:   "p",
-		IssueUID:     "i",
-		ExecutionUID: "e",
-		Attempt:      1,
-		Name:         "Replay",
+		ProjectID:     1,
+		IssueID:       1,
+		AttemptID:     1,
+		AttemptNumber: 1,
+		Name:          "Replay",
 	}
 	attempt := recorder.Begin(attemptInfo)
 	model := attempt.Start(attempt.Root(), "MODEL", "model.usage", observability.SourceNativeHarness, "model:t1", nil)
 	for i := 0; i < 3; i++ {
-		attempt.Usage(model, observability.SpanUsage{Provider: "CLAUDE", Model: "m", OutputTokens: &out})
+		attempt.Usage(model, observability.SpanUsage{Harness: "CLAUDE", Model: "m", OutputTokens: &out})
 		model.End(observability.SpanStatusSucceeded, nil)
 		attempt.Start(attempt.Root(), "MODEL", "model.usage", observability.SourceNativeHarness, "model:t1", nil)
 	}
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	got, err := store.GetTrace(t.Context(), "e", 1)
+	got, err := store.GetTrace(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,17 +137,16 @@ func TestReplayedTelemetryNeverDoubleCountsUsage(t *testing.T) {
 func TestNewProcessContinuesAnAttemptWithoutCollisions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "observability.duckdb")
 	info := tracing.AttemptInfo{
-		ProjectUID:   "p",
-		IssueUID:     "i",
-		ExecutionUID: "e",
-		Attempt:      1,
-		Name:         "Resume",
+		ProjectID:     1,
+		IssueID:       1,
+		AttemptID:     1,
+		AttemptNumber: 1,
+		Name:          "Resume",
 	}
-	turn := func(recorder *tracing.Recorder) {
+	turn := func(recorder *tracing.Recorder, key string) {
 		attempt := recorder.Begin(info)
-		snap := attempt.Agent("agent-1", "Developer", "CLAUDE")
-		span := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)
-		attempt.Turn(span, snap, "turn:1", "IMPLEMENTING", observability.TurnStatusSucceeded, time.Now())
+		attrs := map[string]string{"turn_key": key, "ordinal": strconv.Itoa(attempt.Ordinal(key)), "agent": "agent-1"}
+		span := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, key, attrs)
 		span.End(observability.SpanStatusSucceeded, nil)
 		if err := recorder.Flush(t.Context()); err != nil {
 			t.Fatal(err)
@@ -157,7 +158,7 @@ func TestNewProcessContinuesAnAttemptWithoutCollisions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		turn(recorder)
+		turn(recorder, fmt.Sprintf("turn:%d", i+1))
 		if s := recorder.Stats(); s.Failed != 0 || s.Dropped != 0 {
 			t.Fatalf("pass %d lost telemetry: %+v", i, s)
 		}
@@ -166,17 +167,21 @@ func TestNewProcessContinuesAnAttemptWithoutCollisions(t *testing.T) {
 	}
 	store, closeStore := reopen(t, path)
 	defer closeStore()
-	got, err := store.GetTrace(t.Context(), "e", 1)
+	got, err := store.GetTrace(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	roots := 0
+	ordinals := map[string]string{}
 	for _, span := range got.Spans {
 		if span.ParentUID == "" {
 			roots++
 		}
+		if key := span.Attributes["turn_key"]; key != "" {
+			ordinals[key] = span.Attributes["ordinal"]
+		}
 	}
-	if roots != 1 || len(got.Turns) != 2 || got.Turns[0].Ordinal != 1 || got.Turns[1].Ordinal != 2 || len(got.Agents) != 1 {
-		t.Fatalf("continued attempt must keep one root, one agent and increasing ordinals: roots=%d turns=%+v agents=%d", roots, got.Turns, len(got.Agents))
+	if roots != 1 || len(ordinals) != 2 || ordinals["turn:1"] != "1" || ordinals["turn:2"] != "2" {
+		t.Fatalf("continued attempt must keep one root and increasing ordinals: roots=%d ordinals=%v", roots, ordinals)
 	}
 }

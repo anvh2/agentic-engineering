@@ -66,10 +66,10 @@ func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 		t.Fatalf("traces: %v %+v", err, traces)
 	}
 	summary := traces[0]
-	if !summary.Finalized || summary.Trace.Status != observability.TraceStatusSucceeded || summary.Trace.Attempt != 1 {
+	if !summary.Finalized || summary.Trace.Status != observability.TraceStatusSucceeded || summary.Trace.AttemptNumber != 1 {
 		t.Fatalf("accepted attempt must be finalized as succeeded: %+v", summary)
 	}
-	detail, err := store.GetTrace(t.Context(), summary.Trace.ExecutionUID, 1)
+	detail, err := store.GetTrace(t.Context(), summary.Trace.AttemptID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,9 +91,15 @@ func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 			t.Errorf("span kind %s = %d, want %d (all: %v)", kind, kinds[kind], want, kinds)
 		}
 	}
-	if len(detail.Turns) != 4 || len(detail.Agents) != 2 || len(detail.Context) == 0 || len(detail.Delivery) == 0 {
-		t.Fatalf("evidence incomplete: turns=%d agents=%d context=%d delivery=%d",
-			len(detail.Turns), len(detail.Agents), len(detail.Context), len(detail.Delivery))
+	turns, agents := 0, map[string]bool{}
+	for _, span := range detail.Spans {
+		if span.Name == "agent.turn" {
+			turns++
+			agents[span.Attributes["agent"]] = true
+		}
+	}
+	if turns != 4 || len(agents) != 2 || len(detail.Context) == 0 {
+		t.Fatalf("evidence incomplete: turns=%d agents=%d context=%d", turns, len(agents), len(detail.Context))
 	}
 
 	var want, got int64
@@ -103,7 +109,7 @@ func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 		}
 	}
 	for _, u := range detail.Usage {
-		if u.Provider != observability.ProviderAgentMock || u.CostMicroUSD != nil || u.CostKind != observability.CostKindUnavailable {
+		if u.Harness != observability.ProviderAgentMock || u.CostMicroUSD != nil || u.CostKind != observability.CostKindUnknown {
 			t.Fatalf("mock usage must be simulated and unpriced: %+v", u)
 		}
 		got += *u.OutputTokens
@@ -118,7 +124,7 @@ func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 	closeStore()
 	reopened, closeReopened := openTraceStore(t, path)
 	defer closeReopened()
-	again, err := reopened.GetTrace(t.Context(), summary.Trace.ExecutionUID, 1)
+	again, err := reopened.GetTrace(t.Context(), summary.Trace.AttemptID)
 	if err != nil || len(again.Spans) != len(detail.Spans) || again.Summary.Usage.OutputTokens == nil || *again.Summary.Usage.OutputTokens != got {
 		t.Fatalf("trace lost on reopen: %v", err)
 	}
@@ -150,7 +156,7 @@ func TestATurnLimitAndItsCauseAreTracedInDuckDB(t *testing.T) {
 	if err != nil || len(traces) != 1 {
 		t.Fatalf("traces: %v %+v", err, traces)
 	}
-	detail, err := store.GetTrace(t.Context(), traces[0].Trace.ExecutionUID, 1)
+	detail, err := store.GetTrace(t.Context(), traces[0].Trace.AttemptID)
 	if err != nil {
 		t.Fatal(err)
 	}

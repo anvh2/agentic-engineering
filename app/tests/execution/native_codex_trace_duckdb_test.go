@@ -49,16 +49,7 @@ func TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB(t *testing.T
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(review)
 	f.Start(t)
-	view := f.Wait(t, models.ExecutionPhaseInReview)
-	var observed *int
-	for _, run := range view.Runs {
-		if run.Harness == models.HarnessCodex {
-			observed = run.Context.NativeRequests
-		}
-	}
-	if observed == nil || *observed != 2 {
-		t.Fatalf("agent log observed requests = %v, want 2", observed)
-	}
+	f.Wait(t, models.ExecutionPhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatalf("telemetry persistence: %v (%s)", err, recorder.Stats().LastError)
 	}
@@ -69,7 +60,7 @@ func TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB(t *testing.T
 	if traces[0].Finalized {
 		t.Fatal("the trace of an execution waiting for the Director must stay open")
 	}
-	detail, err := store.GetTrace(t.Context(), traces[0].Trace.ExecutionUID, view.Attempt)
+	detail, err := store.GetTrace(t.Context(), traces[0].Trace.AttemptID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +76,15 @@ func TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB(t *testing.T
 		t.Fatalf("persisted Codex evidence: %v, reconciled %d", counts, reconciled)
 	}
 	var granular bool
+	observed := ""
 	for _, span := range detail.Spans {
 		granular = granular || span.Attributes["request_granularity"] == "REQUEST" && span.Attributes["requests_observed"] == "2"
+		if span.Name == "agent.turn" && span.Attributes["harness"] == string(models.HarnessCodex) {
+			observed = span.Attributes["native_requests"]
+		}
+	}
+	if observed != "2" {
+		t.Fatalf("the Codex turn observed %q native requests, want 2", observed)
 	}
 	if !granular {
 		t.Fatal("the Codex turn does not report request granularity")

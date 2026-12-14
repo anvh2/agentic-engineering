@@ -61,8 +61,8 @@ func TestConcurrentIngestion(t *testing.T) {
 		go func(index int) {
 			batch := fixtures.EvidenceBatch()
 			if index%2 == 0 {
-				batch.Acceptance[0].UID = "rollback-candidate"
-				batch.Delivery[0].ArtifactRef = "conflicting-commit"
+				batch.Budgets[0].UID = "rollback-candidate"
+				batch.Events[0].Name = "conflicting event"
 			}
 			<-start
 			results <- store.Ingest(ctx, batch)

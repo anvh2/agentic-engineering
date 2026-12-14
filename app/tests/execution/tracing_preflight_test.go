@@ -36,7 +36,7 @@ func TestFailedPreflightIsTracedWithItsCauseInDuckDB(t *testing.T) {
 	if err != nil || len(traces) != 1 {
 		t.Fatalf("traces: %v %+v", err, traces)
 	}
-	detail, err := store.GetTrace(t.Context(), traces[0].Trace.ExecutionUID, 1)
+	detail, err := store.GetTrace(t.Context(), traces[0].Trace.AttemptID)
 	if err != nil {
 		t.Fatal(err)
 	}
