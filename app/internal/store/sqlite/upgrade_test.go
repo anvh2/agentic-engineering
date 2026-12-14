@@ -824,12 +824,12 @@ func TestLegacyDatabaseWithAHotWALIsSetAsideWhole(t *testing.T) {
 // fails the checksum check before any upgrade runs. Its data is discarded by
 // 057 anyway, so it is set aside like a failed upgrade and the app starts.
 func TestLegacyDatabaseWithAChangedMigrationStartsFresh(t *testing.T) {
-	path, before := seededAtV43(t, seedRuntimeV43, nil)
+	path, _ := seededAtV43(t, seedRuntimeV43, nil)
 	raw := openRaw(t, path)
 	if _, err := raw.Exec(`UPDATE schema_migrations SET checksum = 'edited-since' WHERE version = 21`); err != nil {
 		t.Fatal(err)
 	}
-	before = databaseState(t, raw)
+	before := databaseState(t, raw)
 	if err := raw.Close(); err != nil {
 		t.Fatal(err)
 	}
