@@ -2,15 +2,24 @@ package sqlite
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"maps"
 	"os"
 	osexec "os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 var preExecutionHistoryV43 = []string{
@@ -528,4 +537,225 @@ func TestRefusedUpgradeDoesNotAccumulateBackups(t *testing.T) {
 	if backups[2] > 1 || backups[2] != backups[0] {
 		t.Fatalf("backups after launches 1, 2, 3 = %v: every launch keeps another backup", backups)
 	}
+}
+
+type targetRow interface{ Create(*gorm.DB) error }
+
+// seedEveryTargetTable writes at least one row in each of the 22 business
+// tables of the target schema (057), as the alpha will have after real use.
+func seedEveryTargetTable(t *testing.T, db *sql.DB) {
+	t.Helper()
+	orm := bind(db)
+	at := time.Date(2026, 12, 13, 9, 30, 0, 0, time.UTC)
+	put := func(rows ...targetRow) {
+		t.Helper()
+		for _, row := range rows {
+			if err := row.Create(orm); err != nil {
+				t.Fatalf("insert %T: %v", row, err)
+			}
+		}
+	}
+	repository := models.Repository{Name: "api", LocalPath: "/work/api", CreatedAt: at, UpdatedAt: at}
+	project := models.Project{Name: "Antra", Key: "AEP", DeliveryPolicy: models.DeliveryPolicyPullRequests, CreatedAt: at, UpdatedAt: at}
+	role := models.Role{Name: "Developer", Instructions: "Verify", Status: models.RoleStatusActive, CreatedAt: at, UpdatedAt: at}
+	put(&repository, &project, &role)
+	link := models.ProjectRepository{ProjectID: project.ID, RepositoryID: repository.ID, CreatedAt: at}
+	dev := models.Agent{Username: "emma", Name: "Emma", RoleID: role.ID, Status: models.AgentStatusActive, Harness: models.HarnessClaude, CreatedAt: at, UpdatedAt: at}
+	rev := models.Agent{Username: "rita", Name: "Rita", RoleID: role.ID, Status: models.AgentStatusActive, Harness: models.HarnessCodex, CreatedAt: at, UpdatedAt: at}
+	doc := models.Knowledge{Name: "Checklist", Status: models.KnowledgeStatusDraft, Content: "# Release", CreatedAt: at, UpdatedAt: at}
+	settings := models.Settings{ID: 1, ProjectID: &project.ID, CreatedAt: at, UpdatedAt: at}
+	put(&link, &dev, &rev, &doc, &settings)
+	issue := models.Issue{Key: "AEP-1", ProjectID: project.ID, AssigneeID: &dev.ID, ReviewerID: &rev.ID, Title: "Retry",
+		Priority: models.IssuePriorityHigh, Status: models.IssueStatusTodo, WorkspacePolicy: models.WorkspacePolicyIsolated,
+		CommitPolicy: models.CommitPolicyAllowCommits, Version: 1, CreatedAt: at, UpdatedAt: at}
+	put(&issue)
+	commentKey := "req-1"
+	comment := models.IssueComment{IssueID: issue.ID, Key: &commentKey, Actor: models.ActorHuman, Content: "Verify retry safety", CreatedAt: at}
+	activity := models.IssueActivity{IssueID: issue.ID, Kind: models.IssueActivityKindStatusChanged, Actor: models.ActorHuman,
+		Metadata: models.IssueActivityMetadata{From: models.IssueStatusTodo, To: models.IssueStatusDone, Override: true, Reason: "x"}, CreatedAt: at}
+	execution := models.Execution{IssueID: issue.ID, Phase: models.ExecutionPhaseRunning, Version: 1, CreatedAt: at, UpdatedAt: at,
+		Metadata: models.ExecutionMetadata{Request: models.ExecutionRequest{Title: "Retry", AssigneeID: dev.ID, ReviewerID: rev.ID,
+			WorkspacePolicy: models.WorkspacePolicyIsolated, CommitPolicy: models.CommitPolicyAllowCommits}}}
+	put(&comment, &activity, &execution)
+	attemptKey := "start-1"
+	attempt := models.ExecutionAttempt{ExecutionID: execution.ID, Number: 1, Key: &attemptKey, Status: models.AttemptStatusInProgress, CreatedAt: at, UpdatedAt: at}
+	participant := models.ExecutionParticipant{ExecutionID: execution.ID, AgentID: dev.ID, Username: "emma", Harness: models.HarnessClaude,
+		Duty: models.DutyAssignee, Workdir: "/work/api", CreatedAt: at, UpdatedAt: at}
+	put(&attempt, &participant)
+	session := models.ExecutionSession{ParticipantID: participant.ID, NativeSessionID: "b2c1", Status: models.SessionStatusActive,
+		Workdir: "/work/api", CreatedAt: at, UpdatedAt: at}
+	put(&session)
+	exit, later := 0, at.Add(time.Minute)
+	turn := models.ExecutionTurn{SessionID: session.ID, AttemptID: attempt.ID, Trigger: models.TurnTriggerStart, Status: models.TurnStatusSucceeded,
+		Prompt: "Implement", FinalText: "Done", Metadata: models.TurnMetadata{ExitCode: &exit}, CreatedAt: at, UpdatedAt: later, EndedAt: &later}
+	put(&turn)
+	event := models.ExecutionEvent{TurnID: turn.ID, Sequence: 1, Kind: "item.completed",
+		Payload: []models.ExecutionObservation{{Kind: models.ObservationKindCommand, Command: "go test ./...", ExitCode: &exit, Succeeded: true}}, OccurredAt: at}
+	conversation := models.Conversation{RefID: fmt.Sprint(issue.ID), Type: models.ConversationTypeIssue, CreatedAt: at, UpdatedAt: at}
+	put(&event, &conversation)
+	messageKey, checksum := "review-1", "sum"
+	message := models.Message{ConversationID: conversation.ID, ExecutionID: &execution.ID, AttemptID: &attempt.ID, TurnID: &turn.ID,
+		Key: &messageKey, Checksum: &checksum, Type: models.MessageTypeReview, Verdict: models.ReviewVerdictChangesRequested,
+		SenderType: models.SenderTypeAgent, Sender: "rita", Recipient: "emma", Content: "Two defects",
+		Metadata: models.MessageMetadata{Review: &models.MessageReview{Summary: "Two defects", Verification: "go test ./..."}}, CreatedAt: at, UpdatedAt: at}
+	put(&message)
+	cost, tokens := int64(3100), int64(1200)
+	usage := models.Usage{TurnID: &turn.ID, Harness: models.HarnessClaude, Model: "sonnet", UncachedInput: &tokens, Output: &tokens,
+		CostMicroUSD: &cost, CostKind: models.UsageCostKindEstimated, Coverage: models.UsageCoveragePartial, NormalizationVersion: 2, CreatedAt: at}
+	delivery := models.Delivery{AttemptID: attempt.ID, Policy: models.DeliveryPolicyPullRequests, Status: models.DeliveryStatusRunning,
+		RemoteAuthorized: true, PlanRevision: "9f2c", Version: 1, Subject: "AEP-1: Retry", CreatedAt: at, UpdatedAt: at}
+	put(&usage, &delivery)
+	deliveryRepo := models.DeliveryRepository{DeliveryID: delivery.ID, RepositoryID: repository.ID, Status: models.DeliveryRepositoryStatusRunning,
+		Path: "/work/api", BaseCommit: "8a1b", SnapshotCommit: "3f1a", PatchChecksum: "ab12", TargetBranch: "main",
+		DeliveryBranch: "delivery/aep-1-a1-api", Version: 1, CreatedAt: at, UpdatedAt: at}
+	put(&deliveryRepo)
+	put(&models.DeliveryEvent{DeliveryID: delivery.ID, DeliveryRepositoryID: &deliveryRepo.ID, Kind: models.DeliveryEventKindPROpened,
+		Actor: models.ActorRuntime, Summary: "Opened draft pull request #1.", CreatedAt: at})
+}
+
+// tableDigests returns, per table, the row count and a SHA-256 of every row's
+// content over the columns the table has now, so a later added column does
+// not change the digest but any changed, lost or extra row does.
+func tableDigests(t *testing.T, db *sql.DB, columns map[string][]string) map[string]string {
+	t.Helper()
+	if columns == nil {
+		columns = targetColumns(t, db)
+	}
+	out := map[string]string{}
+	for table, cols := range columns {
+		quoted := make([]string, len(cols))
+		for i, col := range cols {
+			quoted[i] = `quote("` + col + `")`
+		}
+		rows, err := db.Query(`SELECT ` + strings.Join(quoted, ` || '|' || `) + ` FROM "` + table + `" ORDER BY rowid`)
+		if err != nil {
+			t.Fatalf("digest %s: %v", table, err)
+		}
+		h, n := sha256.New(), 0
+		for rows.Next() {
+			var line string
+			if err := rows.Scan(&line); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = io.WriteString(h, line+"\n")
+			n++
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+		out[table] = fmt.Sprintf("%d rows %s", n, hex.EncodeToString(h.Sum(nil))[:16])
+	}
+	return out
+}
+
+func targetColumns(t *testing.T, db *sql.DB) map[string][]string {
+	t.Helper()
+	sizes, err := tableSizes(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	columns := map[string][]string{}
+	for table := range sizes {
+		rows, err := db.Query(`SELECT name FROM pragma_table_info(?) ORDER BY cid`, table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				t.Fatal(err)
+			}
+			columns[table] = append(columns[table], name)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return columns
+}
+
+// G5 / P-15, P-16, P-48: the first patch release upgrades the alpha's target
+// (v57) databases. Every post-057 row must survive a future migration, a
+// failing one must change nothing, and the backup taken must restore every row.
+func TestUpgradeFromTheTargetSchemaKeepsEveryRow(t *testing.T) {
+	migrations, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := len(migrations)
+	seeded := func(t *testing.T) (string, *sql.DB, map[string][]string, map[string]string) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "runtime.sqlite")
+		db := openUpgraded(t, path)
+		seedEveryTargetTable(t, db)
+		for table, rows := range func() map[string]int { s, _ := tableSizes(context.Background(), db); return s }() {
+			if table != "schema_migrations" && rows == 0 {
+				t.Fatalf("seed left %s empty", table)
+			}
+		}
+		columns := targetColumns(t, db)
+		return path, db, columns, tableDigests(t, db, columns)
+	}
+
+	t.Run("a future migration keeps every row", func(t *testing.T) {
+		ctx := context.Background()
+		path, db, columns, before := seeded(t)
+		next := migration{version: target + 1, name: "058_future.sql",
+			sql: `ALTER TABLE executions ADD COLUMN qa_future TEXT NOT NULL DEFAULT ''; CREATE INDEX qa_future_idx ON usage(model)`}
+		if err := upgradeDatabase(ctx, db, path, append(append([]migration{}, migrations...), next), target); err != nil {
+			t.Fatalf("upgrade from %d: %v", target, err)
+		}
+		if got := count(t, db, `SELECT MAX(version) FROM schema_migrations`); got != target+1 {
+			t.Fatalf("version = %d, want %d", got, target+1)
+		}
+		delete(before, "schema_migrations")
+		after := tableDigests(t, db, columns)
+		delete(after, "schema_migrations")
+		if !maps.Equal(after, before) {
+			t.Fatalf("rows changed across the upgrade:\n%v\nwant\n%v", after, before)
+		}
+		if got := count(t, db, `SELECT count(*) FROM pragma_foreign_key_check`); got != 0 {
+			t.Fatalf("foreign key violations = %d", got)
+		}
+		backups := filesMatching(t, path+"*.bak")
+		if len(backups) != 1 {
+			t.Fatalf("backups = %v, want one", backups)
+		}
+		if reports := filesMatching(t, path+"*.report.json"); len(reports) != 0 {
+			t.Fatalf("an upgrade that removes nothing left reports %v", reports)
+		}
+		// Documented restore (docs/v2/sqlite-architecture.md): the backup replaces
+		// the file and opens with the same (v57) build, keeping every row.
+		restored := filepath.Join(t.TempDir(), "restored.sqlite")
+		raw, err := os.ReadFile(backups[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(restored, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		back := openUpgraded(t, restored)
+		got := tableDigests(t, back, columns)
+		delete(got, "schema_migrations")
+		if !maps.Equal(got, before) {
+			t.Fatalf("the restored backup lost rows:\n%v\nwant\n%v", got, before)
+		}
+	})
+
+	t.Run("a failing future migration changes nothing", func(t *testing.T) {
+		ctx := context.Background()
+		path, db, columns, before := seeded(t)
+		failing := migration{version: target + 1, name: "058_fails.sql",
+			sql: `ALTER TABLE executions ADD COLUMN qa_future TEXT; SELECT * FROM no_such_table`}
+		err := upgradeDatabase(ctx, db, path, append(append([]migration{}, migrations...), failing), target)
+		if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("unchanged at version %d", target)) {
+			t.Fatalf("upgrade = %v", err)
+		}
+		if got := tableDigests(t, db, columns); !maps.Equal(got, before) {
+			t.Fatalf("a failed upgrade changed rows:\n%v\nwant\n%v", got, before)
+		}
+		if got := count(t, db, `SELECT count(*) FROM pragma_table_info('executions') WHERE name = 'qa_future'`); got != 0 {
+			t.Fatal("a failed upgrade left a schema change")
+		}
+	})
 }
