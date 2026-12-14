@@ -104,3 +104,59 @@ func TestEventWriterBackpressuresAndFlushesOnTimer(t *testing.T) {
 		t.Fatalf("saturated enqueue = %v", err)
 	}
 }
+
+// G1 / P-25: one transient write failure must not poison the application-wide
+// event writer. Every running execution shares this writer
+// (cmd/collaboration.go), so a sticky failure fails all of them until restart.
+func TestEventWriterAcceptsLaterBatchesAfterATransientFailure(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	transient := errors.New("fixture transient write failure")
+	var (
+		mu      sync.Mutex
+		calls   int
+		written []int
+	)
+	cfg := EventConfig{Size: 10, Capacity: 20, Interval: time.Hour, WriteTimeout: time.Second}
+	writer, err := StartEventWriter(ctx, cfg, func(_ context.Context, batch []models.ExecutionEvent) error {
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		if calls == 1 {
+			return transient
+		}
+		for _, event := range batch {
+			written = append(written, event.Sequence)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Close(ctx) }()
+
+	// Execution A's batch hits the transient failure; its own flush may report it.
+	if err := writer.Enqueue(ctx, models.ExecutionEvent{Sequence: 1}); err != nil {
+		t.Fatal(err)
+	}
+	_ = writer.Flush(ctx)
+
+	// Execution B's later events must still be accepted and written.
+	if err := writer.Enqueue(ctx, models.ExecutionEvent{Sequence: 2}); err != nil {
+		t.Fatalf("enqueue after a transient failure = %v, want the writer to recover", err)
+	}
+	if err := writer.Flush(ctx); err != nil {
+		t.Fatalf("flush after a transient failure = %v, want the writer to recover", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	found := false
+	for _, seq := range written {
+		if seq == 2 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("written = %v, want the later event 2 persisted", written)
+	}
+}
