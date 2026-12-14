@@ -237,6 +237,20 @@ func (s *service) failOperation(ctx context.Context, d api.Delivery, r models.De
 	return s.fail(ctx, d, r, class, reason, next)
 }
 
+// blockOperation closes the started operation as FAILED before blocking the
+// repository, so the ledger never keeps a PENDING entry for a delivery that
+// stopped.
+func (s *service) blockOperation(ctx context.Context, d api.Delivery, r models.DeliveryRepository, kind models.DeliveryOperationKind, reason, next string) (stepResult, error) {
+	if err := ctx.Err(); err != nil {
+		return stepResult{}, err
+	}
+	if err := s.store.FinishOperation(ctx, r.ID, kind, models.DeliveryOperationStatusFailed, nil, reason); err != nil {
+		s.log.WithName("Delivery.blockOperation").Error(err, "Store.FinishOperation", "repository_id", r.ID, "operation", kind)
+		return stepResult{}, err
+	}
+	return s.block(ctx, d, r, models.RecoveryClassReviewRequired, reason, next)
+}
+
 func (s *service) begin(ctx context.Context, r models.DeliveryRepository, kind models.DeliveryOperationKind, intent models.DeliveryOperationData) (api.Operation, error) {
 	operation, err := s.store.StartOperation(ctx, r.ID, kind, intent)
 	if err != nil {
@@ -387,10 +401,10 @@ func (s *service) openPullRequest(ctx context.Context, d api.Delivery, r models.
 		}
 	}
 	if pr.State == remote.Closed {
-		return s.block(ctx, d, r, models.RecoveryClassReviewRequired, fmt.Sprintf("Pull request #%d was closed without merging.", pr.Number), "Open a new delivery from a new review.")
+		return s.blockOperation(ctx, d, r, models.DeliveryOperationKindCreatePullRequest, fmt.Sprintf("Pull request #%d was closed without merging.", pr.Number), "Open a new delivery from a new review.")
 	}
 	if pr.Head != commit {
-		return s.block(ctx, d, r, models.RecoveryClassReviewRequired, fmt.Sprintf("Pull request #%d has head %s, not the reviewed commit %s.", pr.Number, shortID(pr.Head), shortID(commit)), "The content changed after review. Run the issue again so it is reviewed.")
+		return s.blockOperation(ctx, d, r, models.DeliveryOperationKindCreatePullRequest, fmt.Sprintf("Pull request #%d has head %s, not the reviewed commit %s.", pr.Number, shortID(pr.Head), shortID(commit)), "The content changed after review. Run the issue again so it is reviewed.")
 	}
 	result := models.DeliveryOperationData{Number: pr.Number, URL: pr.URL, Head: pr.Head}
 	if err := s.finish(ctx, r, models.DeliveryOperationKindCreatePullRequest, result); err != nil {

@@ -23,6 +23,9 @@ const (
 	eventWindow  = 100
 	historyEvent = 50
 	maxHistory   = 20
+
+	firstRedrive = time.Second
+	maxRedrive   = 5 * time.Minute
 )
 
 type Service interface {
@@ -89,16 +92,20 @@ type service struct {
 	log         logr.Logger
 	parallelism int
 	now         func() time.Time
+	// redriveDelay says how long to wait before driving a delivery again
+	// after its n-th failure in a row.
+	redriveDelay func(failures int) time.Duration
 
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	mu      sync.Mutex
-	closed  bool
-	running map[int64]bool
-	rerun   map[int64]bool
-	locks   map[int64]*repositoryLock
+	mu       sync.Mutex
+	closed   bool
+	running  map[int64]bool
+	rerun    map[int64]bool
+	failures map[int64]int
+	locks    map[int64]*repositoryLock
 }
 
 type repositoryLock struct {
@@ -121,7 +128,10 @@ func New(ctx context.Context, cfg Config) (Service, error) {
 		now:         cfg.Now,
 		running:     map[int64]bool{},
 		rerun:       map[int64]bool{},
+		failures:    map[int64]int{},
 		locks:       map[int64]*repositoryLock{},
+
+		redriveDelay: backoff,
 	}
 	if s.parallelism <= 0 {
 		s.parallelism = DefaultParallelism
@@ -185,9 +195,8 @@ func (s *service) kick(deliveryID int64) {
 func (s *service) drive(deliveryID int64) {
 	defer s.wg.Done()
 	for {
-		if err := s.Drive(s.ctx, deliveryID); err != nil {
-			s.log.WithName("Delivery.drive").V(1).Info("delivery stopped", "delivery_id", deliveryID, "error", err.Error())
-		}
+		err := s.Drive(s.ctx, deliveryID)
+		s.settleDrive(deliveryID, err)
 		s.mu.Lock()
 		if !s.rerun[deliveryID] || s.closed {
 			delete(s.running, deliveryID)
@@ -198,6 +207,35 @@ func (s *service) drive(deliveryID int64) {
 		delete(s.rerun, deliveryID)
 		s.mu.Unlock()
 	}
+}
+
+// settleDrive keeps a delivery from staying RUNNING after a pass stopped on an
+// error, such as a busy database: the error is logged and the delivery is
+// driven again later, waiting longer after each failure in a row.
+func (s *service) settleDrive(deliveryID int64, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil {
+		delete(s.failures, deliveryID)
+		return
+	}
+	if s.closed || s.ctx.Err() != nil {
+		return
+	}
+	s.failures[deliveryID]++
+	failures := s.failures[deliveryID]
+	delay := s.redriveDelay(failures)
+	s.log.WithName("Delivery.drive").Error(err, "delivery stopped, driving it again later",
+		"delivery_id", deliveryID, "failures", failures, "retry_in", delay.String())
+	time.AfterFunc(delay, func() { s.kick(deliveryID) })
+}
+
+func backoff(failures int) time.Duration {
+	delay := firstRedrive
+	for i := 1; i < failures && delay < maxRedrive; i++ {
+		delay *= 2
+	}
+	return min(delay, maxRedrive)
 }
 
 func (s *service) lockRepository(id int64) func() {
