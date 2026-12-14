@@ -30,6 +30,13 @@ var idleInvariants = []invariant{
 			WHERE s.status = 'ACTIVE' AND e.phase IN ('ACCEPTED', 'CANCELLED')`,
 	},
 	{
+		name: "an idle execution has no active session that never ran a turn",
+		query: `SELECT s.id FROM execution_sessions s JOIN execution_participants p ON p.id = s.participant_id
+			JOIN executions e ON e.id = p.execution_id
+			WHERE s.status = 'ACTIVE' AND e.phase NOT IN ('PREPARING', 'RUNNING', 'STOPPING', 'ACCEPTING')
+			AND NOT EXISTS (SELECT 1 FROM execution_turns t WHERE t.session_id = s.id)`,
+	},
+	{
 		name:  "a turn that ended has an end time and a running turn has none",
 		query: `SELECT id FROM execution_turns WHERE (status = 'RUNNING') <> (ended_at IS NULL)`,
 	},

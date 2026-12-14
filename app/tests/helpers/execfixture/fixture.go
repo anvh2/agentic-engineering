@@ -362,6 +362,7 @@ func (f *Fixture) Close(t *testing.T) {
 	f.open = false
 	ctx, cancel := context.WithTimeout(context.Background(), waitTimeout)
 	defer cancel()
+	f.runner.Drain()
 	if err := f.Service.Close(ctx); err != nil {
 		t.Errorf("close issue service: %v", err)
 	}

@@ -66,6 +66,13 @@ func upgradeDatabase(ctx context.Context, db *sql.DB, path string, ms []migratio
 	if err == nil || backup == "" {
 		return err
 	}
+	// An error can follow the commit (the deferred pragma or closing the
+	// connection). Only a database still at its old version is unchanged;
+	// otherwise keep the backup and the report, and say so.
+	var after int
+	if readErr := db.QueryRowContext(context.WithoutCancel(ctx), `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&after); readErr != nil || after != current {
+		return fmt.Errorf("the upgrade from version %d reported an error and may have changed the database; the backup is kept at %s: %w", current, backup, errors.Join(err, readErr))
+	}
 	if reportPath != "" {
 		if removeErr := os.Remove(reportPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
 			err = errors.Join(err, removeErr)

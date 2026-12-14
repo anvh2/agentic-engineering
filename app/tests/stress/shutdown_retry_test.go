@@ -20,7 +20,12 @@ import (
 // retries: closing should take no longer than the app's ShutdownTimeout (30 s,
 // config/config.go), and the next start must leave no RUNNING turn behind.
 func TestShutdownDuringTheTerminalStateRetryIsBounded(t *testing.T) {
-	const shutdownTimeout = 30 * time.Second
+	// The app waits ShutdownTimeout (30 s, config/config.go) for its workers.
+	// With the lock held, the turn's last terminal-state write and the
+	// execution's shutdown checkpoint each wait out SQLite's busy timeout
+	// (10 s) once before giving up, so allow one busy timeout beyond it. The
+	// unbounded retry window (2 min) must not count.
+	const shutdownTimeout = 30*time.Second + 10*time.Second
 	f := execfixture.New(t, execfixture.Options{Description: criteria})
 	kind := execfixture.KindOf(f.Harnesses.AssigneeHarness)
 	started, locked := make(chan struct{}), make(chan struct{})

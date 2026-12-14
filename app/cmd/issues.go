@@ -153,6 +153,9 @@ func rolePreferences(roles func(context.Context) ([]models.Role, error)) exemode
 func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log logr.Logger) {
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
+	if r.collaboration != nil {
+		r.collaboration.runner.Drain()
+	}
 	closeErr := r.service.Close(shutdown)
 	if closeErr != nil {
 		log.Error(closeErr, "wait for issue shutdown")

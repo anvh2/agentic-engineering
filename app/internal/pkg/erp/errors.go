@@ -135,7 +135,7 @@ var messages = [end]string{
 	IssueReviewUnresolved:        "the reviewer rejected the same unchanged change again and the agents made no further progress; read the execution summary, decide, then comment with guidance and retry",
 	IssueSettlementPending:       "the change was accepted, but closing its sessions is incomplete; retry Accept or restart the application to reconcile it",
 	AgentEffortUnsupported:       "the agent's reasoning effort is not supported by its harness: Claude accepts low, medium or high, Codex a lowercase effort its model advertises; clear it to use the native default",
-	IssueBudgetUnverifiable:      "the budget could not be verified before the next turn, so a hard budget cannot be promised; retry, or switch the budget to warn only",
+	IssueBudgetUnverifiable:      "the budget could not be verified before the next turn, so a hard budget cannot be promised; switch the budget to warn only to continue",
 	IssueBudgetReached:           "the issue reached the Director's budget before the next turn; raise the budget or switch it to warn only, then retry",
 	DeliveryInvalid:              "the delivery request is invalid; review the delivery plan and try again",
 	DeliveryPlanChanged:          "the delivery plan changed after you reviewed it; review it again before accepting",

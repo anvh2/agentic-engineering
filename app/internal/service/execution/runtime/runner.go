@@ -122,6 +122,15 @@ func (r *Runner) NotifyMessage(executionID int64) {
 	}
 }
 
+// Drain marks the runner as closing without waiting for its turns. The app
+// calls it before it stops the executions, so a turn's terminal-state retry
+// gives up early instead of holding the shutdown while the database is busy.
+func (r *Runner) Drain() {
+	r.mu.Lock()
+	r.closing = true
+	r.mu.Unlock()
+}
+
 func (r *Runner) Close() {
 	r.mu.Lock()
 	r.closing = true
@@ -324,13 +333,23 @@ func (r *Runner) finish(ctx context.Context, turnID int64, outcome exemodels.Tur
 		if err == nil || attempt > 1 && errors.Is(err, erp.Conflict) {
 			return nil
 		}
-		if errors.Is(err, erp.Conflict) || time.Now().Add(backoff).After(window) {
+		if errors.Is(err, erp.Conflict) || time.Now().Add(backoff).After(window) || r.isClosing() {
+			// Startup interrupts a turn left RUNNING, so a closing app does
+			// not wait for the database to free up.
 			return err
 		}
 		r.log.WithName("Runner.finish").Info("retrying the turn's terminal state", "turn_id", turnID, "attempt", attempt, "error", err.Error())
-		time.Sleep(backoff)
+		for wait := time.Now().Add(backoff); time.Now().Before(wait) && !r.isClosing(); {
+			time.Sleep(min(100*time.Millisecond, time.Until(wait)))
+		}
 		backoff = min(2*backoff, finishDeadline)
 	}
+}
+
+func (r *Runner) isClosing() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.closing
 }
 
 func (r *Runner) reserveNativeTurn(kind agent.Kind) error {
