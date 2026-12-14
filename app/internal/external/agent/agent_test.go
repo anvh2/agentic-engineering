@@ -50,6 +50,9 @@ func TestProviderLimited(t *testing.T) {
 		{text: "Codex turn failed: max turns limit reached"},
 		{text: "Codex turn failed: stream disconnected"},
 		{text: "Codex turn failed: model_not_found"},
+		{text: "Claude turn failed: Weekly limit reached ∙ resets Mon 9am", want: true},
+		{text: "Claude turn failed: context window limit reached, conversation too long"},
+		{text: "Codex turn failed: tool output limit reached"},
 		{text: ""},
 	}
 	for _, tc := range cases {
