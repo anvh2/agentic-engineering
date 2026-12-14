@@ -63,6 +63,31 @@ type PullRequest struct {
 	Draft      bool
 }
 
+// Values reported for a pull request's current head. NONE means GitHub
+// reported no check at all, which is not a pass.
+const (
+	CIPassed  = "PASSED"
+	CIFailed  = "FAILED"
+	CIPending = "PENDING"
+	CINone    = "NONE"
+
+	Satisfied         = "SATISFIED"
+	Pending           = "PENDING"
+	ChangesRequested  = "CHANGES_REQUESTED"
+	Blocked           = "BLOCKED"
+	protectionUnknown = "UNKNOWN"
+)
+
+// Status is what GitHub reports for a pull request's current head.
+type Status struct {
+	PullRequest
+	CI         string
+	Approvals  string
+	Protection string
+	// Detail explains a merge gate that is not satisfied, without secrets.
+	Detail string
+}
+
 type CreateRequest struct {
 	Repository Repository
 	Base       string

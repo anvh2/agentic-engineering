@@ -6,6 +6,8 @@ export function IssueDelivery(arg1:number,arg2:number):Promise<delivery.View>;
 
 export function IssueDeliveryHistory(arg1:number,arg2:number,arg3:number,arg4:number):Promise<Array<delivery.View>>;
 
+export function PullRequestStatus(arg1:number,arg2:number,arg3:number):Promise<delivery.PullRequestStatus>;
+
 export function ProjectDeliveries(arg1:number):Promise<Array<delivery.View>>;
 
 export function RetryDelivery(arg1:number,arg2:number,arg3:number):Promise<void>;

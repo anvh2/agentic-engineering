@@ -15,7 +15,7 @@ func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 			"RunAgentContextChat", "RunPrompt", "SaveChatRepository", "ScanProjectFolder", "StopPrompt",
 		},
 		"*cmd.DeliveryRuntime": {
-			"IssueDelivery", "IssueDeliveryHistory", "ProjectDeliveries", "RetryDelivery",
+			"IssueDelivery", "IssueDeliveryHistory", "ProjectDeliveries", "PullRequestStatus", "RetryDelivery",
 		},
 		"*cmd.ExecutionTracer": {"GetExecutionTrace", "ListAttemptSummaries"},
 		"*cmd.IssueRuntime": {

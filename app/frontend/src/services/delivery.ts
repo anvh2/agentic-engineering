@@ -1,4 +1,5 @@
-import {IssueDelivery,IssueDeliveryHistory,ProjectDeliveries,RetryDelivery} from "../wailsjs/go/cmd/DeliveryRuntime";
+import {IssueDelivery,IssueDeliveryHistory,ProjectDeliveries,PullRequestStatus,RetryDelivery} from "../wailsjs/go/cmd/DeliveryRuntime";
+import {toPullRequestStatus,type PullRequestStatusView} from "./pr-status";
 import {PreviewDelivery} from "../wailsjs/go/cmd/IssueRuntime";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 import {issues,loadBoard} from "./work-board";
@@ -106,4 +107,10 @@ export async function retryDelivery(projectId:string,issueId:string,path:string,
   if(!repository)throw new Error("The delivery repository is no longer available. Reload and retry.");
   await RetryDelivery(dbId(issueId),dbId(repository.id),Number(revision));
  }finally{await loadDelivery(projectId,issueId);}
+}
+
+// checkPullRequest reads what GitHub reports for a delivered pull request. It
+// changes nothing, so it does not reload the delivery.
+export async function checkPullRequest(projectId:string,issueId:string,repositoryId:string):Promise<PullRequestStatusView>{
+ return toPullRequestStatus(await PullRequestStatus(dbId(projectId),dbId(issueId),dbId(repositoryId)));
 }

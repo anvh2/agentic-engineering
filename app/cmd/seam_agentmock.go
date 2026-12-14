@@ -66,4 +66,8 @@ func (refusedProvider) CreateDraft(context.Context, remote.CreateRequest) (remot
 	return remote.PullRequest{}, errMockProvider
 }
 
+func (refusedProvider) Status(context.Context, remote.Repository, int) (remote.Status, error) {
+	return remote.Status{}, errMockProvider
+}
+
 func deliveryProvider() delivery.Provider { return refusedProvider{} }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -145,4 +146,79 @@ func (g *GitHub) CreateDraft(ctx context.Context, request CreateRequest) (PullRe
 		return PullRequest{}, errors.New("the provider did not list the pull request it created")
 	}
 	return record, nil
+}
+
+type statusJSON struct {
+	pullRequestJSON
+	ReviewDecision   string `json:"reviewDecision"`
+	MergeStateStatus string `json:"mergeStateStatus"`
+	Mergeable        string `json:"mergeable"`
+	Checks           []struct {
+		Status     string `json:"status"`
+		Conclusion string `json:"conclusion"`
+		State      string `json:"state"`
+	} `json:"statusCheckRollup"`
+}
+
+// Status reads CI, review and merge state for the pull request's current
+// head. It only reads: nothing on GitHub or in Antra changes.
+func (g *GitHub) Status(ctx context.Context, repository Repository, number int) (Status, error) {
+	if number <= 0 {
+		return Status{}, errors.New("a pull request number is required")
+	}
+	output, err := g.run(ctx, "pr", "view", strconv.Itoa(number), "--repo", repository.String(),
+		"--json", pullRequestFields+",reviewDecision,mergeStateStatus,mergeable,statusCheckRollup")
+	if err != nil {
+		return Status{}, err
+	}
+	var raw statusJSON
+	if err := json.Unmarshal(output, &raw); err != nil {
+		return Status{}, fmt.Errorf("decode the pull request status: %w", err)
+	}
+	return mapStatus(raw), nil
+}
+
+func mapStatus(raw statusJSON) Status {
+	status := Status{PullRequest: raw.record(), CI: CINone}
+	var failed, pending int
+	for _, check := range raw.Checks {
+		switch conclusion := strings.ToUpper(check.Conclusion + check.State); {
+		case check.Status != "" && strings.ToUpper(check.Status) != "COMPLETED":
+			pending++
+		case conclusion == "SUCCESS", conclusion == "NEUTRAL", conclusion == "SKIPPED":
+		case conclusion == "PENDING", conclusion == "EXPECTED", conclusion == "STALE", conclusion == "":
+			pending++
+		default: // FAILURE, ERROR, CANCELLED, TIMED_OUT, ACTION_REQUIRED, STARTUP_FAILURE
+			failed++
+		}
+	}
+	switch {
+	case failed > 0:
+		status.CI = CIFailed
+	case pending > 0:
+		status.CI = CIPending
+	case len(raw.Checks) > 0:
+		status.CI = CIPassed
+	}
+	switch strings.ToUpper(raw.ReviewDecision) {
+	case "", "APPROVED":
+		status.Approvals = Satisfied
+	case "CHANGES_REQUESTED":
+		status.Approvals = ChangesRequested
+	default:
+		status.Approvals = Pending
+	}
+	switch merge := strings.ToUpper(raw.MergeStateStatus); {
+	case merge == "CLEAN", merge == "HAS_HOOKS", merge == "UNSTABLE":
+		status.Protection = Satisfied
+	case merge == "DRAFT" && strings.ToUpper(raw.Mergeable) == "MERGEABLE":
+		// Only the draft flag blocks it.
+		status.Protection = Satisfied
+	case merge == "BLOCKED", merge == "BEHIND", merge == "DIRTY", strings.ToUpper(raw.Mergeable) == "CONFLICTING":
+		status.Protection = Blocked
+		status.Detail = "Branch protection or the base branch blocks the merge (" + strings.ToLower(raw.MergeStateStatus) + ")."
+	default:
+		status.Protection = protectionUnknown
+	}
+	return status
 }

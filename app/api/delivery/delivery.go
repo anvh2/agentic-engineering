@@ -1,6 +1,10 @@
 package delivery
 
-import "github.com/anvh2/agentic-engineering/app/internal/models"
+import (
+	"time"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+)
 
 type Delivery struct {
 	models.Delivery
@@ -65,4 +69,22 @@ type View struct {
 	AttemptNumber int               `json:"attempt_number"`
 	Repositories  []RepositoryState `json:"repositories"`
 	Events        []Event           `json:"events"`
+}
+
+// PullRequestStatus is what GitHub reports for a delivered pull request when
+// the Director asks. Reading it changes nothing in Antra or on GitHub.
+type PullRequestStatus struct {
+	RepositoryID int64  `json:"repository_id"`
+	Number       int    `json:"number"`
+	URL          string `json:"url"`
+	State        string `json:"state"`
+	Draft        bool   `json:"draft"`
+	Head         string `json:"head"`
+	// HeadMoved says the pull request no longer points at the delivered commit.
+	HeadMoved  bool      `json:"head_moved"`
+	CI         string    `json:"ci"`
+	Approvals  string    `json:"approvals"`
+	Protection string    `json:"protection"`
+	Detail     string    `json:"detail,omitempty"`
+	CheckedAt  time.Time `json:"checked_at"`
 }

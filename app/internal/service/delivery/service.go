@@ -39,6 +39,7 @@ type Service interface {
 	History(ctx context.Context, projectID, issueID int64, beforeAttempt, limit int) ([]api.View, error)
 	Project(ctx context.Context, projectID int64) ([]api.View, error)
 	Drive(ctx context.Context, deliveryID int64) error
+	PullRequestStatus(ctx context.Context, projectID, issueID, repositoryID int64) (api.PullRequestStatus, error)
 }
 
 type Store interface {
@@ -70,6 +71,7 @@ type Git interface {
 type Provider interface {
 	FindPullRequest(ctx context.Context, repository remote.Repository, head string) (remote.PullRequest, bool, error)
 	CreateDraft(ctx context.Context, request remote.CreateRequest) (remote.PullRequest, error)
+	Status(ctx context.Context, repository remote.Repository, number int) (remote.Status, error)
 }
 
 type Config struct {

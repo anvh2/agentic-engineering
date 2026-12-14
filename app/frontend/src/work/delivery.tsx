@@ -2,6 +2,7 @@ import {useEffect,useState} from "react";
 import {BrowserOpenURL} from "../wailsjs/runtime/runtime";
 import {ExternalLink} from "lucide-react";
 import type {Execution} from "../services/issue-runtime";
+import {pullRequestLines,type PullRequestStatusView} from "../services/pr-status";
 
 export const policies = [
  {value:"KEEP_ISOLATED",label:"Keep isolated",description:"Accept without publishing."},
@@ -14,7 +15,7 @@ export type DeliveryPolicy = typeof policies[number]["value"];
 export type DeliveryPlan = {revision:string;blockers?:string[];repositories:{path:string;targetBranch:string;deliveryBranch:string}[]};
 export type DeliveryAcceptance = {policy:DeliveryPolicy;note:string;planRevision:string;remoteAuthorized:boolean};
 export type DeliveryRepositoryView = {
- path:string; status:string; recovery?:{retryAllowed:boolean;reason:string;nextAction?:string;revision:string}; targetBranch?:string; blocker?:string; branch?:string; commit?:string; prUrl?:string; prHead?:string;
+ id?:string; path:string; status:string; recovery?:{retryAllowed:boolean;reason:string;nextAction?:string;revision:string}; targetBranch?:string; blocker?:string; branch?:string; commit?:string; prUrl?:string; prHead?:string;
 
 };
 export type DeliveryGroupView = {status:string;policy:string;repositories:DeliveryRepositoryView[];events?:DeliveryEvent[]};
@@ -30,6 +31,20 @@ export function PullRequestLink({url}:{url?:string}){
  let safe:URL|undefined;
  try{if(url){const parsed=new URL(url);if(parsed.protocol==="https:"&&!parsed.username&&!parsed.password)safe=parsed}}catch{}
  return <div className="wk-delivery-pr"><small>Pull request: {safe?<button type="button" className="wk-delivery-pr-link" title={safe.href} onClick={()=>{try{BrowserOpenURL(safe!.href);setError("")}catch{setError("Unable to open browser.")}}}>Open PR <ExternalLink size={12}/></button>:url?"Invalid PR URL":"Unavailable"}</small>{error&&<small role="alert">{error}</small>}</div>;
+}
+
+export function PullRequestCheck({onCheck}:{onCheck:()=>Promise<PullRequestStatusView>}){
+ const [status,setStatus]=useState<PullRequestStatusView>();
+ const [checking,setChecking]=useState(false);
+ const [error,setError]=useState("");
+ const check=async()=>{setChecking(true);setError("");try{setStatus(await onCheck())}catch(e){setError(e instanceof Error?e.message:"GitHub could not be read.")}finally{setChecking(false)}};
+ const checked=status?.checkedAt?new Date(status.checkedAt):undefined;
+ return <div className="wk-delivery-pr-check">
+  <button type="button" disabled={checking} onClick={()=>void check()}>{checking?"Checking…":status?"Check again":"Check status on GitHub"}</button>
+  {status&&<ul aria-label={"Pull request #"+status.number+" status"}>{pullRequestLines(status).map(line=><li key={line.label}><small>{line.label}: <span className="wk-delivery-status" data-tone={line.tone}><span aria-hidden="true"/>{line.value}</span></small></li>)}</ul>}
+  {checked&&!Number.isNaN(checked.getTime())&&<small>Checked {checked.toLocaleTimeString()}. Reading the status changes nothing in Antra.</small>}
+  {error&&<small role="alert" className="wk-error">{error}</small>}
+ </div>;
 }
 
 export type DeliveryEvent = {id:string;text:string;at?:string;repository?:string;kind?:string;status?:string};
@@ -110,7 +125,7 @@ export function RepositoryRecovery({repository,busy,onRetry}:{repository:Deliver
  </section>;
 }
 
-export function DeliveryDetail({run,group,onRetry,history,historyLoading,historyError,onReloadHistory,historyMore,onMoreHistory,loading=false,loadError,onReload}:{run?:Execution;group?:DeliveryGroupView;history?:HistoricalDeliveryGroup[];historyLoading?:boolean;historyError?:string;onReloadHistory?:()=>void;historyMore?:boolean;onMoreHistory?:()=>void;loading?:boolean;loadError?:string;onReload?:()=>void;onRetry?:(path:string,revision:string)=>Promise<void>}){
+export function DeliveryDetail({run,group,onRetry,onCheckPullRequest,history,historyLoading,historyError,onReloadHistory,historyMore,onMoreHistory,loading=false,loadError,onReload}:{run?:Execution;group?:DeliveryGroupView;history?:HistoricalDeliveryGroup[];historyLoading?:boolean;historyError?:string;onReloadHistory?:()=>void;historyMore?:boolean;onMoreHistory?:()=>void;loading?:boolean;loadError?:string;onReload?:()=>void;onRetry?:(path:string,revision:string)=>Promise<void>;onCheckPullRequest?:(repositoryId:string)=>Promise<PullRequestStatusView>}){
  const [retryTarget,setRetryTarget]=useState<{path:string;revision:string}>();
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
@@ -124,7 +139,7 @@ export function DeliveryDetail({run,group,onRetry,history,historyLoading,history
  if(loading)return <section aria-busy="true" className="wk-delivery-detail"><h2>Delivery</h2><p role="status">Loading delivery…</p></section>;
  if(loadError)return <section className="wk-delivery-detail"><h2>Delivery</h2><p role="alert" className="wk-error">{loadError}</p>{onReload&&<button type="button" onClick={onReload}>Retry loading</button>}</section>;
  return <section className="wk-evidence wk-delivery-detail" aria-label="Delivery detail"><h2>Delivery</h2><div className="wk-execution-body"><DeliveryStatus status={group?.status}/><small>Execution: {run?.phase??"Not started"}{run?" · Attempt "+run.attempt:""}</small><small>Policy: {group?.policy??"Unavailable"}</small>{group?<><progress max={Math.max(1,group.repositories.length)} value={completed??0}/><small>{completed}/{group.repositories.length} repositories completed</small>{(blocked>0||failed>0)&&<p className="wk-notice">{blocked} blocked · {failed} failed. Completed deliveries are preserved.</p>}</>:<p className="wk-unavailable">{run?.phase==="ACCEPTED"?"This execution was accepted without a delivery plan. Repository evidence below is from the execution.":"No delivery yet. Accepting the execution creates one."}</p>}</div>
- {repositories.map(r=>{const item=group?.repositories.find(x=>x.path===r.path);return <details className="wk-evidence-group" key={r.path}><summary><span>{r.name}</span><DeliveryStatus status={item?.status}/></summary><div className="wk-execution-body"><small>Reviewed snapshot: {r.snapshotCommit||"Unavailable"}</small><small>Base: {r.baseCommit||"Unavailable"}</small><small>Target branch: {item?.targetBranch??"Unavailable"}</small><small>Delivery branch: {item?.branch??"Unavailable"}</small><small>Commit: {item?.commit??"Unavailable"}</small><PullRequestLink url={item?.prUrl}/><small>Review, checks and merge happen on GitHub.</small><ul className="wk-files">{r.files.map(f=><li key={f.path}>{f.status} {f.path}</li>)}</ul>{item&&<RepositoryRecovery repository={item} busy={busy} onRetry={onRetry?()=>{if(item.recovery?.retryAllowed&&item.recovery.revision){setError("");setRetryTarget({path:item.path,revision:item.recovery.revision})}}:undefined}/>}</div></details>})}
+ {repositories.map(r=>{const item=group?.repositories.find(x=>x.path===r.path);return <details className="wk-evidence-group" key={r.path}><summary><span>{r.name}</span><DeliveryStatus status={item?.status}/></summary><div className="wk-execution-body"><small>Reviewed snapshot: {r.snapshotCommit||"Unavailable"}</small><small>Base: {r.baseCommit||"Unavailable"}</small><small>Target branch: {item?.targetBranch??"Unavailable"}</small><small>Delivery branch: {item?.branch??"Unavailable"}</small><small>Commit: {item?.commit??"Unavailable"}</small><PullRequestLink url={item?.prUrl}/>{item?.prUrl&&item.id&&onCheckPullRequest&&<PullRequestCheck key={item.id} onCheck={()=>onCheckPullRequest(item.id!)}/>}<small>Review, checks and merge happen on GitHub.</small><ul className="wk-files">{r.files.map(f=><li key={f.path}>{f.status} {f.path}</li>)}</ul>{item&&<RepositoryRecovery repository={item} busy={busy} onRetry={onRetry?()=>{if(item.recovery?.retryAllowed&&item.recovery.revision){setError("");setRetryTarget({path:item.path,revision:item.recovery.revision})}}:undefined}/>}</div></details>})}
  {!repositories.length&&<p className="wk-unavailable">No changed repository evidence.</p>}<DeliveryTimeline events={group?.events}/><DeliveryHistory history={history} loading={historyLoading} error={historyError} onReload={onReloadHistory} more={historyMore} onMore={onMoreHistory}/>{error&&<p className="wk-error" role="alert">{error}</p>}
  {retryTarget&&<div className="wk-overlay"><section className="wk-modal wk-delivery-modal" role="dialog" aria-modal="true" aria-label="Confirm repository retry"><header><strong>Retry repository delivery</strong></header><div className="wk-modal-body"><p>{retryTarget.path}</p><small>Retry the existing reviewed delivery. No agent execution will be restarted.</small>{!canRetry&&<p role="alert">Recovery eligibility changed. Close and review the latest delivery state.</p>}{error&&<p role="alert" className="wk-error">{error}</p>}</div><footer><button type="button" disabled={busy} onClick={()=>setRetryTarget(undefined)}>Cancel</button><button type="button" className="wk-primary" disabled={busy||!canRetry||!onRetry} onClick={()=>{if(onRetry&&canRetry)void action(()=>onRetry(retryTarget.path,retryTarget.revision))}}>{busy?"Retrying…":"Retry delivery"}</button></footer></section></div>}
 </section>;

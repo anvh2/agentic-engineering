@@ -28,6 +28,11 @@ func (p noRemote) CreateDraft(context.Context, remote.CreateRequest) (remote.Pul
 	return remote.PullRequest{}, errors.New("no provider")
 }
 
+func (p noRemote) Status(context.Context, remote.Repository, int) (remote.Status, error) {
+	p.t.Error("the provider was asked for a pull request status")
+	return remote.Status{}, errors.New("no provider")
+}
+
 func deliveryFixture(t *testing.T) *execfixture.Fixture {
 	t.Helper()
 	return execfixture.New(t, execfixture.Options{

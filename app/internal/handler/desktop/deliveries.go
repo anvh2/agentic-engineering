@@ -12,6 +12,7 @@ type DeliveryService interface {
 	History(ctx context.Context, projectID, issueID int64, beforeAttempt, limit int) ([]deliveryapi.View, error)
 	Project(ctx context.Context, projectID int64) ([]deliveryapi.View, error)
 	Retry(ctx context.Context, issueID, repositoryID, version int64) error
+	PullRequestStatus(ctx context.Context, projectID, issueID, repositoryID int64) (deliveryapi.PullRequestStatus, error)
 }
 
 type DeliveryRuntime struct {
@@ -68,4 +69,15 @@ func (r *DeliveryRuntime) RetryDelivery(issueID, repositoryID, version int64) er
 		return err
 	}
 	return workflow.PublicError(service.Retry(ctx, issueID, repositoryID, version))
+}
+
+// PullRequestStatus reads what GitHub reports for a delivered pull request. It
+// changes nothing.
+func (r *DeliveryRuntime) PullRequestStatus(projectID, issueID, repositoryID int64) (deliveryapi.PullRequestStatus, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return deliveryapi.PullRequestStatus{}, err
+	}
+	status, err := service.PullRequestStatus(ctx, projectID, issueID, repositoryID)
+	return status, workflow.PublicError(err)
 }

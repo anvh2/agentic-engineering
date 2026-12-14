@@ -91,6 +91,7 @@ const (
 	TurnBudgetReached
 	IssueEscalationNeedsDecision
 	IssueProviderLimited
+	DeliveryStatusUnavailable
 	end
 )
 
@@ -178,6 +179,7 @@ var messages = [end]string{
 	IssueCheckpointFailed:        "the application could not save the execution's progress to its database (for example the disk was full or busy), so the run was stopped to protect the record; the partial work and recorded usage are kept: check free disk space and system load, then retry to resume",
 	IssueEscalationNeedsDecision: "the agents escalated a decision to you; write your decision as a comment to the assignee or the reviewer, then retry, or choose Start fresh",
 	TurnBudgetReached:            "the turn used what was left of the Director's budget and its harness stopped it; the partial work and the reported usage are kept: raise the budget or switch it to warn only, then retry",
+	DeliveryStatusUnavailable:    "GitHub could not be read for this pull request; check that the gh CLI is signed in and online, then check again",
 }
 
 func (code Code) Error() string {

@@ -14,6 +14,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -32,6 +33,11 @@ type fakeRemote struct {
 	createErr []error
 	// headOf replaces the head GitHub reports for a newly created draft.
 	headOf func(commit string) string
+	// status is what GitHub reports for every pull request's checks and
+	// reviews; statusErr fails the lookup.
+	status    remote.Status
+	statusErr error
+	looked    int
 }
 
 func newFakeRemote() *fakeRemote {
@@ -100,6 +106,23 @@ func (r *fakeRemote) CreateDraft(_ context.Context, request remote.CreateRequest
 	}
 	r.prs[request.Repository.Name+"@"+request.Head] = pr
 	return pr, nil
+}
+
+func (r *fakeRemote) Status(_ context.Context, repository remote.Repository, number int) (remote.Status, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.looked++
+	if r.statusErr != nil {
+		return remote.Status{}, r.statusErr
+	}
+	for key, pr := range r.prs {
+		if pr.Number == number && strings.HasPrefix(key, repository.Name+"@") {
+			status := r.status
+			status.PullRequest = pr
+			return status, nil
+		}
+	}
+	return remote.Status{}, errors.New("no such pull request")
 }
 
 func (r *fakeRemote) createdCount() int {
@@ -353,5 +376,92 @@ func TestPullRequestsCreateFailureRetriesWithoutPushingAgain(t *testing.T) {
 	}
 	if fake.createdCount() != 2 {
 		t.Fatalf("drafts created = %d, want 2", fake.createdCount())
+	}
+}
+
+func TestPullRequestStatusReadsGitHubWithoutChangingAnything(t *testing.T) {
+	fake := newFakeRemote()
+	fake.status = remote.Status{CI: remote.CIFailed, Approvals: remote.ChangesRequested, Protection: remote.Blocked, Detail: "Branch protection blocks the merge (blocked)."}
+	f := prFixture(t, fake)
+	acceptPR(t, f)
+	waitUntil(t, "the issue to be done", func() bool { return f.IssueStatus(t) == models.IssueStatusDone })
+	before := current(t, f)
+
+	for _, r := range before.Repositories {
+		got, err := f.Deliveries.PullRequestStatus(context.Background(), f.Project, f.IssueID, r.ID)
+		if err != nil {
+			t.Fatalf("%s: PullRequestStatus() = %v", r.Path, err)
+		}
+		if got.RepositoryID != r.ID || got.Number == 0 || got.URL != r.PullRequestURL || got.State != string(remote.Open) || !got.Draft ||
+			got.CI != remote.CIFailed || got.Approvals != remote.ChangesRequested || got.Protection != remote.Blocked || got.HeadMoved || got.CheckedAt.IsZero() {
+			t.Fatalf("%s: status = %+v", r.Path, got)
+		}
+	}
+
+	after := current(t, f)
+	if f.IssueStatus(t) != models.IssueStatusDone || after.Status != before.Status || len(after.Events) != len(before.Events) {
+		t.Fatalf("reading the status changed the delivery: %s -> %s, events %d -> %d, issue %s", before.Status, after.Status, len(before.Events), len(after.Events), f.IssueStatus(t))
+	}
+	for i, r := range after.Repositories {
+		if r.Version != before.Repositories[i].Version || r.Status != before.Repositories[i].Status {
+			t.Fatalf("reading the status changed %s", r.Path)
+		}
+	}
+}
+
+func TestPullRequestStatusShowsAHeadThatMovedAfterDelivery(t *testing.T) {
+	fake := newFakeRemote()
+	f := prFixture(t, fake)
+	acceptPR(t, f)
+	waitUntil(t, "the issue to be done", func() bool { return f.IssueStatus(t) == models.IssueStatusDone })
+	r := current(t, f).Repositories[0]
+	fake.mu.Lock()
+	for key, pr := range fake.prs {
+		pr.Head = "0123456789abcdef0123456789abcdef01234567"
+		fake.prs[key] = pr
+	}
+	fake.mu.Unlock()
+	got, err := f.Deliveries.PullRequestStatus(context.Background(), f.Project, f.IssueID, r.ID)
+	if err != nil || !got.HeadMoved {
+		t.Fatalf("PullRequestStatus() = %+v, %v: want the moved head reported", got, err)
+	}
+}
+
+func TestPullRequestStatusRefusals(t *testing.T) {
+	fake := newFakeRemote()
+	f := prFixture(t, fake)
+	acceptPR(t, f)
+	waitUntil(t, "the issue to be done", func() bool { return f.IssueStatus(t) == models.IssueStatusDone })
+	r := current(t, f).Repositories[0]
+	ctx := context.Background()
+
+	if _, err := f.Deliveries.PullRequestStatus(ctx, f.Project, f.IssueID, r.ID+999); !errors.Is(err, erp.DeliveryNotFound) {
+		t.Fatalf("unknown repository: %v", err)
+	}
+	if _, err := f.Deliveries.PullRequestStatus(ctx, f.Project+999, f.IssueID, r.ID); err == nil {
+		t.Fatal("another project read this issue's pull request")
+	}
+	fake.mu.Lock()
+	fake.statusErr = errors.New("gh: not logged in")
+	fake.mu.Unlock()
+	if _, err := f.Deliveries.PullRequestStatus(ctx, f.Project, f.IssueID, r.ID); !errors.Is(err, erp.DeliveryStatusUnavailable) {
+		t.Fatalf("GitHub unreadable: %v", err)
+	}
+}
+
+func TestPullRequestStatusNeedsAPullRequest(t *testing.T) {
+	fake := newFakeRemote()
+	f := prFixture(t, fake)
+	reviewedChange(t, f)
+	if _, err := f.Service.AcceptWithDelivery(context.Background(), f.IssueID, "", policyChoice(t, f, models.DeliveryPolicyLocalCommits)); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the issue to be done", func() bool { return f.IssueStatus(t) == models.IssueStatusDone })
+	r := current(t, f).Repositories[0]
+	if _, err := f.Deliveries.PullRequestStatus(context.Background(), f.Project, f.IssueID, r.ID); !errors.Is(err, erp.DeliveryNotFound) {
+		t.Fatalf("local commits: %v", err)
+	}
+	if fake.looked != 0 {
+		t.Fatal("GitHub was asked about a delivery that opened no pull request")
 	}
 }

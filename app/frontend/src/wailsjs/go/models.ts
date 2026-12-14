@@ -680,6 +680,41 @@ export namespace delivery {
 		    return a;
 		}
 	}
+	export class PullRequestStatus {
+	    repository_id: number;
+	    number: number;
+	    url: string;
+	    state: string;
+	    draft: boolean;
+	    head: string;
+	    head_moved: boolean;
+	    ci: string;
+	    approvals: string;
+	    protection: string;
+	    detail?: string;
+	    // Go type: time
+	    checked_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new PullRequestStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repository_id = source["repository_id"];
+	        this.number = source["number"];
+	        this.url = source["url"];
+	        this.state = source["state"];
+	        this.draft = source["draft"];
+	        this.head = source["head"];
+	        this.head_moved = source["head_moved"];
+	        this.ci = source["ci"];
+	        this.approvals = source["approvals"];
+	        this.protection = source["protection"];
+	        this.detail = source["detail"];
+	        this.checked_at = source["checked_at"];
+	    }
+	}
 	export class RepositoryState {
 	    id: number;
 	    delivery_id: number;

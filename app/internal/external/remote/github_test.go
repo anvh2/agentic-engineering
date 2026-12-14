@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -97,5 +98,67 @@ func TestProviderErrorsPropagate(t *testing.T) {
 	garbage := NewGitHubWithRunner((&script{t: t, replies: []string{"not json"}}).run)
 	if _, _, err := garbage.FindPullRequest(context.Background(), repository, "delivery/x"); err == nil {
 		t.Fatal("an undecodable provider reply was accepted")
+	}
+}
+
+func TestStatusMapsCIReviewAndMergeState(t *testing.T) {
+	check := func(status, conclusion, state string) map[string]string {
+		return map[string]string{"status": status, "conclusion": conclusion, "state": state}
+	}
+	tests := []struct {
+		name       string
+		reviews    string
+		merge      string
+		mergeable  string
+		checks     []map[string]string
+		ci         string
+		approvals  string
+		protection string
+	}{
+		{name: "everything satisfied", merge: "CLEAN", mergeable: "MERGEABLE", ci: CIPassed, approvals: Satisfied, protection: Satisfied,
+			checks: []map[string]string{check("COMPLETED", "SUCCESS", ""), check("", "", "SUCCESS"), check("COMPLETED", "SKIPPED", "")}},
+		{name: "no checks is not a pass", merge: "CLEAN", ci: CINone, approvals: Satisfied, protection: Satisfied},
+		{name: "a failed check wins over a pending one", merge: "CLEAN", ci: CIFailed, approvals: Satisfied, protection: Satisfied,
+			checks: []map[string]string{check("COMPLETED", "FAILURE", ""), check("IN_PROGRESS", "", "")}},
+		{name: "running checks", merge: "CLEAN", ci: CIPending, approvals: Satisfied, protection: Satisfied,
+			checks: []map[string]string{check("QUEUED", "", "")}},
+		{name: "pending status context", merge: "CLEAN", ci: CIPending, approvals: Satisfied, protection: Satisfied,
+			checks: []map[string]string{check("", "", "PENDING")}},
+		{name: "cancelled check", merge: "CLEAN", ci: CIFailed, approvals: Satisfied, protection: Satisfied,
+			checks: []map[string]string{check("COMPLETED", "CANCELLED", "")}},
+		{name: "review required", reviews: "REVIEW_REQUIRED", merge: "BLOCKED", ci: CINone, approvals: Pending, protection: Blocked},
+		{name: "changes requested", reviews: "CHANGES_REQUESTED", merge: "CLEAN", ci: CINone, approvals: ChangesRequested, protection: Satisfied},
+		{name: "draft only blocked by being a draft", merge: "DRAFT", mergeable: "MERGEABLE", ci: CINone, approvals: Satisfied, protection: Satisfied},
+		{name: "conflicting draft", merge: "DRAFT", mergeable: "CONFLICTING", ci: CINone, approvals: Satisfied, protection: Blocked},
+		{name: "behind the base", merge: "BEHIND", ci: CINone, approvals: Satisfied, protection: Blocked},
+		{name: "unknown merge state", merge: "UNKNOWN", ci: CINone, approvals: Satisfied, protection: protectionUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			payload := map[string]any{"number": 4, "headRefOid": head, "state": "OPEN", "reviewDecision": test.reviews,
+				"mergeStateStatus": test.merge, "mergeable": test.mergeable, "statusCheckRollup": test.checks}
+			data, err := json.Marshal(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := &script{t: t, replies: []string{string(data)}}
+			got, err := NewGitHubWithRunner(s.run).Status(context.Background(), repository, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.CI != test.ci || got.Approvals != test.approvals || got.Protection != test.protection || got.Head != head || got.Number != 4 {
+				t.Fatalf("Status() = ci %s approvals %s protection %s head %s", got.CI, got.Approvals, got.Protection, got.Head)
+			}
+			if args := strings.Join(s.calls[0].args, " "); !strings.HasPrefix(args, "pr view 4 --repo org/repo --json ") {
+				t.Fatalf("gh args = %s", args)
+			}
+		})
+	}
+}
+
+func TestStatusNeedsAPullRequestNumber(t *testing.T) {
+	s := &script{t: t}
+	if _, err := NewGitHubWithRunner(s.run).Status(context.Background(), repository, 0); err == nil || len(s.calls) != 0 {
+		t.Fatalf("Status(0) = %v after %d gh calls", err, len(s.calls))
 	}
 }

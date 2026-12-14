@@ -14,6 +14,10 @@ export function ProjectDeliveries(arg1) {
   return window['go']['cmd']['DeliveryRuntime']['ProjectDeliveries'](arg1);
 }
 
+export function PullRequestStatus(arg1, arg2, arg3) {
+  return window['go']['cmd']['DeliveryRuntime']['PullRequestStatus'](arg1, arg2, arg3);
+}
+
 export function RetryDelivery(arg1, arg2, arg3) {
   return window['go']['cmd']['DeliveryRuntime']['RetryDelivery'](arg1, arg2, arg3);
 }
