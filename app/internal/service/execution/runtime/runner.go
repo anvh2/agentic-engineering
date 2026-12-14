@@ -72,8 +72,11 @@ type Runner struct {
 	mu      sync.Mutex
 	active  map[int64]context.CancelFunc
 	closing bool
-	observe func(executionID int64)
-	wg      sync.WaitGroup
+	// draining only stops the terminal-state retry early; new turns are
+	// still refused by closing alone.
+	draining bool
+	observe  func(executionID int64)
+	wg       sync.WaitGroup
 
 	telemetry           func() TelemetryTargets
 	onTelemetryDegraded func(agent.Kind, string)
@@ -127,7 +130,7 @@ func (r *Runner) NotifyMessage(executionID int64) {
 // gives up early instead of holding the shutdown while the database is busy.
 func (r *Runner) Drain() {
 	r.mu.Lock()
-	r.closing = true
+	r.draining = true
 	r.mu.Unlock()
 }
 
@@ -349,7 +352,7 @@ func (r *Runner) finish(ctx context.Context, turnID int64, outcome exemodels.Tur
 func (r *Runner) isClosing() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.closing
+	return r.closing || r.draining
 }
 
 func (r *Runner) reserveNativeTurn(kind agent.Kind) error {

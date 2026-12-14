@@ -83,15 +83,26 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 	if current > len(ms) {
 		return fmt.Errorf("%w: database at version %d, application knows %d", ErrNewerSchema, current, len(ms))
 	}
+	// A legacy database (older than the 057 reset) holds only data the Owner
+	// accepted to discard, so a history or checksum mismatch sets it aside
+	// like a failed upgrade instead of keeping the app from starting.
+	legacy := current > 0 && current < legacyResetVersion
 	if first != 1 || count != current {
-		return fmt.Errorf("%w: migration history must contain every version from 1 to %d (first %d, %d records)", ErrSchemaDrift, current, first, count)
+		err := fmt.Errorf("%w: migration history must contain every version from 1 to %d (first %d, %d records)", ErrSchemaDrift, current, first, count)
+		if legacy {
+			return &legacyUpgradeError{from: current, cause: err}
+		}
+		return err
 	}
 	if err := verifyChecksums(ctx, db, ms); err != nil {
+		if legacy {
+			return &legacyUpgradeError{from: current, cause: err}
+		}
 		return err
 	}
 	if current < len(ms) {
 		if err := upgradeDatabase(ctx, db, path, ms, current); err != nil {
-			if current > 0 && current < legacyResetVersion {
+			if legacy {
 				return &legacyUpgradeError{from: current, cause: err}
 			}
 			return err

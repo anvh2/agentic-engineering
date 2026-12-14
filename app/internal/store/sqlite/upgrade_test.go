@@ -819,3 +819,45 @@ func TestLegacyDatabaseWithAHotWALIsSetAsideWhole(t *testing.T) {
 		t.Fatalf("the kept legacy database lost what its WAL held:\n%v\nwant\n%v", got, want)
 	}
 }
+
+// R2-1: a legacy database that applied an earlier edit of a pre-057 migration
+// fails the checksum check before any upgrade runs. Its data is discarded by
+// 057 anyway, so it is set aside like a failed upgrade and the app starts.
+func TestLegacyDatabaseWithAChangedMigrationStartsFresh(t *testing.T) {
+	path, before := seededAtV43(t, seedRuntimeV43, nil)
+	raw := openRaw(t, path)
+	if _, err := raw.Exec(`UPDATE schema_migrations SET checksum = 'edited-since' WHERE version = 21`); err != nil {
+		t.Fatal(err)
+	}
+	before = databaseState(t, raw)
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	migrations, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatalf("a legacy database with a changed migration keeps the app from starting: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if got := count(t, db, `SELECT MAX(version) FROM schema_migrations`); got != len(migrations) {
+		t.Fatalf("schema version = %d, want %d", got, len(migrations))
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := false
+	for _, entry := range entries {
+		name := filepath.Join(filepath.Dir(path), entry.Name())
+		if strings.Contains(entry.Name(), ".legacy-v43-") && !strings.HasSuffix(name, ".json") &&
+			!strings.HasSuffix(name, "-wal") && !strings.HasSuffix(name, "-shm") {
+			kept = maps.Equal(databaseState(t, openRaw(t, name)), before)
+		}
+	}
+	if !kept {
+		t.Fatal("the legacy database was not kept unchanged beside the new one")
+	}
+}
