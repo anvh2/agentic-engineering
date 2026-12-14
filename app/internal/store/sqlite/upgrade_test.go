@@ -757,5 +757,65 @@ func TestUpgradeFromTheTargetSchemaKeepsEveryRow(t *testing.T) {
 		if got := count(t, db, `SELECT count(*) FROM pragma_table_info('executions') WHERE name = 'qa_future'`); got != 0 {
 			t.Fatal("a failed upgrade left a schema change")
 		}
+		// 4bdbbd59: the database is unchanged, so the backup taken for the
+		// refused upgrade is removed instead of piling up per launch. (Whether a
+		// v57+ database is set aside is decided in migrate, which this direct
+		// call does not reach; no 058 exists to drive it through Open.)
+		if backups := filesMatching(t, path+"*.bak"); len(backups) != 0 {
+			t.Fatalf("a refused upgrade left backups %v", backups)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("the database file is gone after a refused upgrade: %v", err)
+		}
 	})
+}
+
+// G4 verification: a legacy database left by a crash, with committed rows only
+// in its WAL, is set aside whole: the rows in the WAL reach the kept file and
+// the new database starts at the target schema.
+func TestLegacyDatabaseWithAHotWALIsSetAsideWhole(t *testing.T) {
+	path, _ := guardTrippingV43(t)
+	live := openRaw(t, path)
+	live.SetMaxOpenConns(1)
+	exec(t, live, `PRAGMA wal_autocheckpoint = 0`)
+	exec(t, live, `CREATE TABLE qa_wal_only(note TEXT)`)
+	exec(t, live, `INSERT INTO qa_wal_only VALUES ('committed only in the WAL')`)
+	want := databaseState(t, live)
+	crashed := filepath.Join(t.TempDir(), "runtime.sqlite")
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		raw, err := os.ReadFile(path + suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if suffix == "-wal" && len(raw) == 0 {
+			t.Fatal("the WAL is empty: the fixture left no rows in it")
+		}
+		if err := os.WriteFile(crashed+suffix, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	migrations, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(context.Background(), crashed)
+	if err != nil {
+		t.Fatalf("a crashed legacy database keeps the app from starting: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if got := count(t, db, `SELECT MAX(version) FROM schema_migrations`); got != len(migrations) {
+		t.Fatalf("schema version = %d, want %d", got, len(migrations))
+	}
+	var kept []string
+	for _, name := range filesMatching(t, crashed+".legacy-v43-*") {
+		if !strings.HasSuffix(name, ".report.json") && !strings.HasSuffix(name, "-wal") && !strings.HasSuffix(name, "-shm") {
+			kept = append(kept, name)
+		}
+	}
+	if len(kept) != 1 {
+		t.Fatalf("kept legacy files = %v, want one", kept)
+	}
+	if got := databaseState(t, openRaw(t, kept[0])); !maps.Equal(got, want) {
+		t.Fatalf("the kept legacy database lost what its WAL held:\n%v\nwant\n%v", got, want)
+	}
 }
