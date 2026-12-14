@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"sync"
 
 	"github.com/go-logr/logr"
 
@@ -50,6 +51,16 @@ type service struct {
 	usage       Usage
 	log         logr.Logger
 	credentials *credentialRegistry
+	// committed holds turns whose terminal state is stored but whose later
+	// steps (usage, session failure) have not all succeeded yet, so a retry of
+	// FinishTurn redoes only those steps.
+	committed sync.Map
+}
+
+// committedTurn is what a FinishTurn retry needs once the turn's terminal state
+// is stored.
+type committedTurn struct {
+	failSession bool
 }
 
 func New(store Store, usage Usage, log logr.Logger) Service {

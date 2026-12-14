@@ -191,6 +191,12 @@ func (s *service) RecordNativeSession(ctx context.Context, turnID int64, nativeI
 func (s *service) FinishTurn(ctx context.Context, turnID int64, outcome exemodels.TurnOutcome) error {
 	logger := s.log.WithName("Runtime.FinishTurn")
 	result := outcome.Result
+	if done, ok := s.committed.Load(turnID); ok {
+		// An earlier call stored the terminal state and then failed, so only
+		// the steps after it are redone. Usage rows are unique per turn,
+		// harness and model, so reporting again cannot count twice.
+		return s.afterFinish(ctx, turnID, result.Usage, nil, done.(committedTurn))
+	}
 	status := models.TurnStatusSucceeded
 	if outcome.StartErr != nil || result.NativeError != "" || result.ExitCode != 0 {
 		status = models.TurnStatusFailed
@@ -248,17 +254,38 @@ func (s *service) FinishTurn(ctx context.Context, turnID int64, outcome exemodel
 		return erp.Internal
 	}
 	s.credentials.revoke(turnID)
-	if reportErr != nil {
-		return erp.Internal
-	}
 	unconfirmed := result.NativeSessionID == "" && !outcome.HarnessNotStarted &&
 		(status == models.TurnStatusFailed || status == models.TurnStatusInterrupted && !outcome.Resumed)
-	if !identityChanged && !unconfirmed {
-		return nil
+	return s.afterFinish(ctx, turnID, result.Usage, reportErr, committedTurn{failSession: identityChanged || unconfirmed})
+}
+
+// afterFinish runs the steps that follow a stored terminal state. When one of
+// them fails, the turn is remembered so the caller's retry redoes only these
+// steps instead of meeting a turn that is no longer running.
+func (s *service) afterFinish(ctx context.Context, turnID int64, usage []agent.Usage,
+	reportErr error, done committedTurn) (err error) {
+	logger := s.log.WithName("Runtime.FinishTurn")
+	defer func() {
+		if err != nil {
+			s.committed.Store(turnID, done)
+		} else {
+			s.committed.Delete(turnID)
+		}
+	}()
+	if _, retry := s.committed.Load(turnID); retry {
+		reportErr = s.usage.Report(ctx, turnID, usage)
+		if reportErr != nil {
+			logger.Error(reportErr, "Usage.Report")
+		}
 	}
-	err = s.store.FailSession(ctx, turnID)
-	if err != nil && !errors.Is(err, store.ErrStale) {
-		logger.Error(err, "Store.FailSession")
+	if done.failSession {
+		err := s.store.FailSession(ctx, turnID)
+		if err != nil && !errors.Is(err, store.ErrStale) {
+			logger.Error(err, "Store.FailSession")
+			return erp.Internal
+		}
+	}
+	if reportErr != nil {
 		return erp.Internal
 	}
 	return nil
