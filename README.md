@@ -2,6 +2,10 @@
 
 A macOS desktop workspace where AI coding agents running in their native Claude Code and Codex harnesses work on engineering issues under human direction. It is one Go application built with Wails, SQLite, DuckDB (observability only) and an embedded MCP server.
 
+Its purpose is to let one person delegate real engineering work to AI agents without giving up control: agents own the engineering judgment, the runtime owns orchestration, isolation and evidence, and the human Director alone accepts the result.
+
+Core capabilities:
+
 - **Issue-driven work.** The Director writes an issue and assigns a Developer and a Reviewer. The runtime prepares worktrees and runs native turns. The Developer's final response is the handoff; an independent Reviewer records a verdict. Only the Director accepts.
 - **Native harnesses.** Agents keep their own tools, sandbox, permissions and sessions. The runtime adds four MCP tools and observes the native stream.
 - **Scoped knowledge.** Each agent gets the applicable engineering DNA, role and standards from [engineering-knowledge](https://github.com/anvh2/engineering-knowledge), with further documents available on demand.
