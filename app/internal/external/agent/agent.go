@@ -65,7 +65,9 @@ func ProviderLimited(nativeError string) bool {
 		"hit your usage limit",
 		"usage limit reached",
 		"usage limit exceeded",
-		"limit reached",
+		"hour limit reached",
+		"weekly limit reached",
+		"daily limit reached",
 		"rate limit",
 		"rate_limit",
 		"insufficient_quota",
@@ -76,7 +78,9 @@ func ProviderLimited(nativeError string) bool {
 			return true
 		}
 	}
-	return false
+	// A bare "limit reached" also names unrelated failures such as a full
+	// context window, so it only counts when the message promises a reset.
+	return strings.Contains(text, "limit reached") && strings.Contains(text, "reset")
 }
 
 const MaxNativeErrorBytes = 600
