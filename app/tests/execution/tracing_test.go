@@ -85,8 +85,9 @@ func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 			t.Fatalf("every span of a finished attempt must be finalized: %+v", span)
 		}
 	}
+	// Delivery runs in its own service after acceptance and is not part of the execution trace.
 	for kind, want := range map[string]int{"EXECUTION": 1, "RUN": 1, "PREPARATION": 1, "CONTEXT": 3, "PREFLIGHT": 1,
-		"AGENT": 4, "REVIEW": 2, "REVISION": 1, "IMPLEMENTATION": 1, "DELIVERY": 1, "MODEL": 4} {
+		"AGENT": 4, "REVIEW": 2, "REVISION": 1, "IMPLEMENTATION": 1, "DELIVERY": 0, "MODEL": 4} {
 		if kinds[kind] != want {
 			t.Errorf("span kind %s = %d, want %d (all: %v)", kind, kinds[kind], want, kinds)
 		}

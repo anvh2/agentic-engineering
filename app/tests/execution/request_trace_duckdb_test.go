@@ -74,18 +74,33 @@ func TestRequestToolCompactionAndEffortEvidencePersistInDuckDB(t *testing.T) {
 		counts["context.compacted"] != 1 || counts["effort.effective"] != 1 || counts["effort.requested"] != 2 {
 		t.Fatalf("persisted evidence: %v", counts)
 	}
+	// Effort is recorded as events on each turn's own span, not as span attributes.
+	effort := map[string]map[string]map[string]string{}
+	for _, e := range detail.Events {
+		if e.Name == "effort.requested" || e.Name == "effort.effective" {
+			if effort[e.SpanUID] == nil {
+				effort[e.SpanUID] = map[string]map[string]string{}
+			}
+			effort[e.SpanUID][e.Name] = e.Attributes
+		}
+	}
 	var claudeTurnSeen, codexTurnSeen bool
 	for _, span := range detail.Spans {
-		a := span.Attributes
-		switch {
-		case a["requested_effort"] == "high":
-			claudeTurnSeen = a["effective_effort"] == "UNAVAILABLE" && a["effort_check"] == agent.ModelUnavailable &&
-				a["native_compactions"] == "1" && a["requests_observed"] == "2" && a["native_id_dedup"] == agent.DedupExact
-		case a["requested_effort"] == "xhigh":
-			codexTurnSeen = a["effective_effort"] == "xhigh" && a["effort_check"] == agent.ModelMatch
+		if span.Name != "agent.turn" {
+			continue
+		}
+		a, requested, effective := span.Attributes, effort[span.UID]["effort.requested"], effort[span.UID]["effort.effective"]
+		switch a["harness"] {
+		case string(models.HarnessClaude):
+			claudeTurnSeen = requested["requested_effort"] == "high" && requested["effective_effort"] == "UNAVAILABLE" &&
+				effective == nil && a["native_compactions"] == "1" && a["requests_observed"] == "2" &&
+				a["native_id_dedup"] == agent.DedupExact
+		case string(models.HarnessCodex):
+			codexTurnSeen = requested["requested_effort"] == "xhigh" &&
+				effective["effective_effort"] == "xhigh" && effective["check"] == agent.ModelMatch
 		}
 	}
 	if !claudeTurnSeen || !codexTurnSeen {
-		t.Fatalf("turn identity attributes missing: claude=%v codex=%v", claudeTurnSeen, codexTurnSeen)
+		t.Fatalf("turn evidence missing: claude=%v codex=%v", claudeTurnSeen, codexTurnSeen)
 	}
 }
