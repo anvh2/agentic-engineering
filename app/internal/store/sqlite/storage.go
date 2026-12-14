@@ -72,6 +72,11 @@ func OpenWithConfig(ctx context.Context, path string, config Config) (*sql.DB, e
 		if !errors.As(err, &legacy) {
 			return nil, closeAfterOpenFailure(db, err)
 		}
+		// Fold the WAL into the main file first, so a crash between the
+		// renames of the set-aside cannot leave committed pages behind.
+		if _, ckErr := db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); ckErr != nil {
+			return nil, closeAfterOpenFailure(db, errors.Join(err, fmt.Errorf("checkpoint the legacy database: %w", ckErr)))
+		}
 		if closeErr := db.Close(); closeErr != nil {
 			return nil, errors.Join(err, fmt.Errorf("close database after open failure: %w", closeErr))
 		}

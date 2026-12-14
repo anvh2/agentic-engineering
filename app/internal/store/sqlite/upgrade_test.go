@@ -815,6 +815,20 @@ func TestLegacyDatabaseWithAHotWALIsSetAsideWhole(t *testing.T) {
 	if len(kept) != 1 {
 		t.Fatalf("kept legacy files = %v, want one", kept)
 	}
+	// R2-5: the WAL is folded into the kept file before the renames, so the
+	// main file alone holds every committed row and a crash between the
+	// renames cannot strand pages in a WAL under another name.
+	alone := filepath.Join(t.TempDir(), "main-only.sqlite")
+	raw, err := os.ReadFile(kept[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(alone, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := databaseState(t, openRaw(t, alone)); !maps.Equal(got, want) {
+		t.Fatalf("the kept main file needs its WAL to hold the committed rows:\n%v\nwant\n%v", got, want)
+	}
 	if got := databaseState(t, openRaw(t, kept[0])); !maps.Equal(got, want) {
 		t.Fatalf("the kept legacy database lost what its WAL held:\n%v\nwant\n%v", got, want)
 	}
