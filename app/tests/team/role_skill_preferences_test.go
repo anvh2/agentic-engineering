@@ -48,7 +48,7 @@ func TestRoleSkillPreferencesPersistAcrossReopen(t *testing.T) {
 			}
 		}
 	}
-	store, service, closeDB := open()
+	_, service, closeDB := open()
 	developer := saveRole(t, service, "Developer")
 	reviewer := saveRole(t, service, "Reviewer")
 	if err := service.SaveRoleSkillExclusions(ctx, developer.ID, models.HarnessClaude, []string{"ui-ux-pro-max", "comfy", "comfy"}); err != nil {
@@ -56,7 +56,7 @@ func TestRoleSkillPreferencesPersistAcrossReopen(t *testing.T) {
 	}
 	closeDB()
 
-	store, service, closeDB = open()
+	store, service, closeDB := open()
 	defer closeDB()
 	if got := roleExclusions(t, store, developer.ID, models.HarnessClaude); !slices.Equal(got, []string{"ui-ux-pro-max", "comfy"}) {
 		t.Fatalf("reloaded %v", got)

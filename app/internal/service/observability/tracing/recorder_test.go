@@ -197,7 +197,8 @@ func TestIdentifiersAreStableAndReplaySafe(t *testing.T) {
 	if a.UID() != b.UID() {
 		t.Fatal("explicit keys must give stable span IDs")
 	}
-	if first.Ordinal("t1") != first.Ordinal("t1") || first.Ordinal("t2") == first.Ordinal("t1") {
+	t1 := first.Ordinal("t1")
+	if first.Ordinal("t1") != t1 || first.Ordinal("t2") == t1 {
 		t.Fatal("a replayed turn must keep its ordinal and a new turn must get the next one")
 	}
 }

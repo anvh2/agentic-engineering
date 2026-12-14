@@ -268,7 +268,7 @@ func TestStartFreshReplacesTheActiveExecutionOnlyAfterTheOldOneIsTerminal(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`UPDATE execution_attempts SET status = 'CANCELLED' WHERE execution_id = ?`, g.execution.ID); err != nil {
 		t.Fatal(err)
 	}

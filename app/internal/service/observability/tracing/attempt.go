@@ -438,25 +438,6 @@ func clean(value, fallback string) string {
 	return value
 }
 
-func enumish(value string) string {
-	var out strings.Builder
-	for _, r := range strings.ToUpper(value) {
-		if r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' {
-			out.WriteRune(r)
-		} else {
-			out.WriteByte('_')
-		}
-	}
-	text := out.String()
-	if text == "" || text[0] < 'A' || text[0] > 'Z' {
-		text = "X_" + text
-	}
-	if len(text) > 80 {
-		text = text[:80]
-	}
-	return text
-}
-
 func Fingerprint(parts ...string) []byte {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x1f")))
 	return sum[:]

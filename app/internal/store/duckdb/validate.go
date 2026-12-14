@@ -279,10 +279,3 @@ func optionalString(value string) any {
 func utc(value time.Time) time.Time {
 	return value.UTC()
 }
-
-func optionalUTC(value *time.Time) any {
-	if value == nil {
-		return nil
-	}
-	return value.UTC()
-}
