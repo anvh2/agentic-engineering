@@ -27,15 +27,22 @@ func DefaultEventConfig() EventConfig {
 type eventRequest struct {
 	event   models.ExecutionEvent
 	barrier chan error
+	turn    *int64
 }
 
+// EventWriter batches execution events for every running execution. A write
+// failure is scoped to the turns whose events could not be written: the writer
+// retries the batch once, then writes each turn's events on their own, so one
+// turn's refused events never fail another execution.
 type EventWriter struct {
 	mu     sync.RWMutex
 	closed bool
 	queue  chan eventRequest
 	done   chan struct{}
-	failed chan struct{}
 	result error
+
+	failedMu sync.Mutex
+	failed   map[int64]error
 }
 
 func StartEventWriter(ctx context.Context, cfg EventConfig, write func(context.Context, []models.ExecutionEvent) error) (*EventWriter, error) {
@@ -45,19 +52,36 @@ func StartEventWriter(ctx context.Context, cfg EventConfig, write func(context.C
 	w := &EventWriter{
 		queue:  make(chan eventRequest, cfg.Capacity),
 		done:   make(chan struct{}),
-		failed: make(chan struct{}),
+		failed: map[int64]error{},
 	}
 	go w.run(context.WithoutCancel(ctx), cfg, write)
 	return w, nil
 }
 
+// Enqueue queues one event. It fails when an earlier event of the same turn
+// could not be written.
 func (w *EventWriter) Enqueue(ctx context.Context, event models.ExecutionEvent) error {
+	if err := w.turnFailure(event.TurnID); err != nil {
+		return err
+	}
 	return w.submit(ctx, eventRequest{event: event})
 }
 
+// Flush writes every queued event and returns the error of the write it
+// triggered, if that write failed for any turn.
 func (w *EventWriter) Flush(ctx context.Context) error {
+	return w.barrier(ctx, nil)
+}
+
+// FlushTurn writes every queued event and reports only the given turn's
+// failure, so another turn's refused events do not fail this turn.
+func (w *EventWriter) FlushTurn(ctx context.Context, turnID int64) error {
+	return w.barrier(ctx, &turnID)
+}
+
+func (w *EventWriter) barrier(ctx context.Context, turn *int64) error {
 	barrier := make(chan error, 1)
-	if err := w.submit(ctx, eventRequest{barrier: barrier}); err != nil {
+	if err := w.submit(ctx, eventRequest{barrier: barrier, turn: turn}); err != nil {
 		return err
 	}
 	select {
@@ -65,6 +89,20 @@ func (w *EventWriter) Flush(ctx context.Context) error {
 		return err
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+}
+
+func (w *EventWriter) turnFailure(turnID int64) error {
+	w.failedMu.Lock()
+	defer w.failedMu.Unlock()
+	return w.failed[turnID]
+}
+
+func (w *EventWriter) failTurn(turnID int64, err error) {
+	w.failedMu.Lock()
+	defer w.failedMu.Unlock()
+	if _, ok := w.failed[turnID]; !ok {
+		w.failed[turnID] = err
 	}
 }
 
@@ -90,13 +128,6 @@ func (w *EventWriter) submit(ctx context.Context, request eventRequest) error {
 		return errors.New("event writer is closed")
 	}
 	select {
-	case <-w.failed:
-		return w.result
-	default:
-	}
-	select {
-	case <-w.failed:
-		return w.result
 	case <-ctx.Done():
 		return ctx.Err()
 	case w.queue <- request:
@@ -110,41 +141,85 @@ func (w *EventWriter) run(ctx context.Context, cfg EventConfig, write func(conte
 	timer.Stop()
 	defer timer.Stop()
 	batch := make([]models.ExecutionEvent, 0, cfg.Size)
-	flush := func() {
-		timer.Stop()
-		if len(batch) == 0 || w.result != nil {
-			return
-		}
+	attempt := func(events []models.ExecutionEvent) error {
 		callCtx, cancel := context.WithTimeout(ctx, cfg.WriteTimeout)
-		err := write(callCtx, batch)
-		cancel()
-		clear(batch)
-		batch = batch[:0]
-		if err != nil {
-			w.result = err
-			close(w.failed)
+		defer cancel()
+		return write(callCtx, events)
+	}
+	// flush writes the batch and returns the first failure. A failed batch is
+	// retried once (writes are idempotent by turn and sequence), then written
+	// turn by turn so only the turns that still fail are marked failed.
+	flush := func() error {
+		timer.Stop()
+		if len(batch) == 0 {
+			return nil
 		}
+		defer func() {
+			clear(batch)
+			batch = batch[:0]
+		}()
+		err := attempt(batch)
+		if err == nil {
+			return nil
+		}
+		if err = attempt(batch); err == nil {
+			return nil
+		}
+		var first error
+		for _, group := range byTurn(batch) {
+			if err := attempt(group); err != nil {
+				w.failTurn(group[0].TurnID, err)
+				if first == nil {
+					first = err
+				}
+			}
+		}
+		if first != nil && w.result == nil {
+			w.result = first
+		}
+		return first
 	}
 	for {
 		select {
 		case <-timer.C:
-			flush()
+			_ = flush()
 		case item, open := <-w.queue:
 			if !open {
-				flush()
+				_ = flush()
 				return
 			}
 			if item.barrier != nil {
-				flush()
-				item.barrier <- w.result
-			} else if w.result == nil {
-				batch = append(batch, item.event)
-				if len(batch) == cfg.Size {
-					flush()
-				} else if len(batch) == 1 {
-					timer.Reset(cfg.Interval)
+				err := flush()
+				if item.turn != nil {
+					err = w.turnFailure(*item.turn)
 				}
+				item.barrier <- err
+				continue
+			}
+			if w.turnFailure(item.event.TurnID) != nil {
+				continue
+			}
+			batch = append(batch, item.event)
+			if len(batch) == cfg.Size {
+				_ = flush()
+			} else if len(batch) == 1 {
+				timer.Reset(cfg.Interval)
 			}
 		}
 	}
+}
+
+func byTurn(events []models.ExecutionEvent) [][]models.ExecutionEvent {
+	index := map[int64]int{}
+	var groups [][]models.ExecutionEvent
+	for _, event := range events {
+		i, ok := index[event.TurnID]
+		if !ok {
+			i = len(groups)
+			index[event.TurnID] = i
+			groups = append(groups, nil)
+		}
+		groups[i] = append(groups[i], event)
+	}
+	return groups
 }

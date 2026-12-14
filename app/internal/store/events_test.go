@@ -160,3 +160,58 @@ func TestEventWriterAcceptsLaterBatchesAfterATransientFailure(t *testing.T) {
 		t.Fatalf("written = %v, want the later event 2 persisted", written)
 	}
 }
+
+// A turn whose events are refused for good fails only that turn: events of
+// another turn in the same batch are written, and its flush succeeds.
+func TestEventWriterScopesAPermanentFailureToItsTurn(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	refused := errors.New("fixture refused turn")
+	var (
+		mu      sync.Mutex
+		written []int64
+	)
+	cfg := EventConfig{Size: 10, Capacity: 20, Interval: time.Hour, WriteTimeout: time.Second}
+	writer, err := StartEventWriter(ctx, cfg, func(_ context.Context, batch []models.ExecutionEvent) error {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, event := range batch {
+			if event.TurnID == 1 {
+				return refused
+			}
+		}
+		for _, event := range batch {
+			written = append(written, event.TurnID)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Close(ctx) }()
+	for _, turn := range []int64{1, 2, 1, 2} {
+		if err := writer.Enqueue(ctx, models.ExecutionEvent{TurnID: turn}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.FlushTurn(ctx, 2); err != nil {
+		t.Fatalf("flush of the healthy turn = %v, want nil", err)
+	}
+	if err := writer.FlushTurn(ctx, 1); !errors.Is(err, refused) {
+		t.Fatalf("flush of the refused turn = %v, want %v", err, refused)
+	}
+	if err := writer.Enqueue(ctx, models.ExecutionEvent{TurnID: 1}); !errors.Is(err, refused) {
+		t.Fatalf("enqueue for the refused turn = %v, want %v", err, refused)
+	}
+	if err := writer.Enqueue(ctx, models.ExecutionEvent{TurnID: 3}); err != nil {
+		t.Fatalf("enqueue for a new turn = %v, want nil", err)
+	}
+	if err := writer.FlushTurn(ctx, 3); err != nil {
+		t.Fatalf("flush of a new turn = %v, want nil", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(written) != 3 || written[0] != 2 || written[1] != 2 || written[2] != 3 {
+		t.Fatalf("written turns = %v, want [2 2 3]", written)
+	}
+}

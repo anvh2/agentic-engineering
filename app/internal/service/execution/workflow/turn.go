@@ -209,7 +209,7 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 			}
 			return nil
 		},
-		BeforeFinish: s.events.Flush,
+		BeforeFinish: func(ctx context.Context) error { return s.events.FlushTurn(ctx, turnID) },
 	}
 	report, err := s.turns.RunTurn(turnCtx, turnRequest)
 	stopped := guard.end()
