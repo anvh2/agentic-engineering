@@ -91,6 +91,9 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 	}
 	if current < len(ms) {
 		if err := upgradeDatabase(ctx, db, path, ms, current); err != nil {
+			if current > 0 && current < legacyResetVersion {
+				return &legacyUpgradeError{from: current, cause: err}
+			}
 			return err
 		}
 	}

@@ -68,7 +68,17 @@ func OpenWithConfig(ctx context.Context, path string, config Config) (*sql.DB, e
 		return nil, closeAfterOpenFailure(db, fmt.Errorf("secure database permissions: %w", err))
 	}
 	if err := migrate(ctx, db, path); err != nil {
-		return nil, closeAfterOpenFailure(db, err)
+		var legacy *legacyUpgradeError
+		if !errors.As(err, &legacy) {
+			return nil, closeAfterOpenFailure(db, err)
+		}
+		if closeErr := db.Close(); closeErr != nil {
+			return nil, errors.Join(err, fmt.Errorf("close database after open failure: %w", closeErr))
+		}
+		if err := setLegacyAside(path, legacy); err != nil {
+			return nil, err
+		}
+		return OpenWithConfig(ctx, path, config)
 	}
 	return db, nil
 }

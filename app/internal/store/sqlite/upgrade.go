@@ -71,7 +71,68 @@ func upgradeDatabase(ctx context.Context, db *sql.DB, path string, ms []migratio
 			err = errors.Join(err, removeErr)
 		}
 	}
-	return fmt.Errorf("the upgrade failed and the database is unchanged at version %d (backup %s): %w", current, backup, err)
+	// The database is unchanged, so the backup is a redundant copy: keeping it
+	// would add one full-size file per refused launch.
+	if removeErr := os.Remove(backup); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+		err = errors.Join(err, removeErr)
+	}
+	return fmt.Errorf("the upgrade failed and the database is unchanged at version %d: %w", current, err)
+}
+
+// legacyResetVersion is the migration (057_target_models) that discards every
+// row written before it. A database older than it holds only legacy data the
+// Owner accepted to reset before release.
+const legacyResetVersion = 57
+
+type legacyUpgradeError struct {
+	from  int
+	cause error
+}
+
+func (e *legacyUpgradeError) Error() string {
+	return fmt.Sprintf("the legacy database at version %d could not be upgraded: %v", e.from, e.cause)
+}
+
+func (e *legacyUpgradeError) Unwrap() error { return e.cause }
+
+type legacyReport struct {
+	FromVersion int    `json:"fromVersion"`
+	SetAsideAt  string `json:"setAsideAt"`
+	LegacyFile  string `json:"legacyFile"`
+	Reason      string `json:"reason"`
+}
+
+// setLegacyAside moves a legacy database that cannot be upgraded, with its WAL
+// files, to a new name beside it and writes a report naming it, so the next
+// open starts with the target schema. Nothing is deleted.
+func setLegacyAside(path string, legacy *legacyUpgradeError) error {
+	stamp := time.Now().UTC().Format("20060102T150405Z")
+	aside := fmt.Sprintf("%s.legacy-v%d-%s", path, legacy.from, stamp)
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if err := os.Rename(path+suffix, aside+suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return errors.Join(legacy, fmt.Errorf("set the legacy database aside: %w", err))
+		}
+	}
+	if err := os.Rename(path, aside); err != nil {
+		return errors.Join(legacy, fmt.Errorf("set the legacy database aside: %w", err))
+	}
+	return writeLegacyReport(aside+".report.json", legacyReport{
+		FromVersion: legacy.from,
+		SetAsideAt:  utcNow(),
+		LegacyFile:  aside,
+		Reason:      legacy.cause.Error(),
+	})
+}
+
+func writeLegacyReport(path string, report legacyReport) error {
+	data, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return fmt.Errorf("write legacy report: %w", err)
+	}
+	return nil
 }
 
 func applyMigrations(ctx context.Context, db *sql.DB, ms []migration, accept func(*sql.Tx, map[string]float64) error) (err error) {

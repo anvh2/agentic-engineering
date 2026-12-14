@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -227,16 +228,30 @@ func TestRuntimeConsolidationRefusesToLoseData(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			// The guard refuses the upgrade, so the legacy rows are never
+			// migrated. The Owner accepted resetting legacy data before
+			// release: the refused database is set aside unchanged, a report
+			// names it with the refusal, and the application starts fresh.
 			db, err := Open(ctx, path)
-			if err == nil {
-				_ = db.Close()
-				t.Fatal("the migration ran over data it would have dropped")
+			if err != nil {
+				t.Fatalf("a refused legacy upgrade keeps the application from starting: %v", err)
 			}
-			if !strings.Contains(err.Error(), test.refusal) {
-				t.Fatalf("refused with %v, want %q", err, test.refusal)
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
 			}
-
-			after, err := sql.Open("sqlite", "file:"+path)
+			reports := filesMatching(t, path+".legacy-v43-*.report.json")
+			if len(reports) != 1 {
+				t.Fatalf("legacy reports = %v, want one", reports)
+			}
+			raw, err := os.ReadFile(reports[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(raw), test.refusal) {
+				t.Fatalf("report %s does not name the refusal %q", raw, test.refusal)
+			}
+			aside := strings.TrimSuffix(reports[0], ".report.json")
+			after, err := sql.Open("sqlite", "file:"+aside)
 			if err != nil {
 				t.Fatal(err)
 			}
