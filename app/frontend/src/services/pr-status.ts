@@ -30,9 +30,9 @@ export function pullRequestLines(s:PullRequestStatusView):StatusLine[]{
   :s.approvals==="PENDING"?{label:"Review",value:"Waiting for review",tone:"warning"}
   :s.approvals==="SATISFIED"?{label:"Review",value:"Approved or not required",tone:"success"}
   :{label:"Review",value:"Unknown",tone:"neutral"};
- const merge:StatusLine=s.protection==="SATISFIED"?{label:"Merge",value:s.draft?"Mergeable once marked ready":"Mergeable",tone:"success"}
+ const merge:StatusLine=s.protection==="SATISFIED"?{label:"Merge",value:"Mergeable",tone:"success"}
   :s.protection==="BLOCKED"?{label:"Merge",value:s.detail||"Blocked",tone:"warning"}
-  :{label:"Merge",value:"Unknown",tone:"neutral"};
+  :{label:"Merge",value:s.detail||"Unknown",tone:"neutral"};
  const lines=[state,ci,review];
  if(s.state!=="MERGED"&&s.state!=="CLOSED")lines.push(merge);
  if(s.headMoved)lines.push({label:"Head",value:"Changed after delivery: GitHub shows commits that Antra did not review",tone:"warning"});

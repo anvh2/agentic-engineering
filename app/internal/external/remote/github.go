@@ -212,8 +212,10 @@ func mapStatus(raw statusJSON) Status {
 	case merge == "CLEAN", merge == "HAS_HOOKS", merge == "UNSTABLE":
 		status.Protection = Satisfied
 	case merge == "DRAFT" && strings.ToUpper(raw.Mergeable) == "MERGEABLE":
-		// Only the draft flag blocks it.
-		status.Protection = Satisfied
+		// GitHub reports DRAFT in place of BLOCKED for every draft, so a
+		// draft without conflicts says nothing about branch protection.
+		status.Protection = protectionUnknown
+		status.Detail = "No conflicts; GitHub checks branch protection once the pull request is marked ready."
 	case merge == "BLOCKED", merge == "BEHIND", merge == "DIRTY", strings.ToUpper(raw.Mergeable) == "CONFLICTING":
 		status.Protection = Blocked
 		status.Detail = "Branch protection or the base branch blocks the merge (" + strings.ToLower(raw.MergeStateStatus) + ")."

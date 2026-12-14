@@ -128,7 +128,7 @@ func TestStatusMapsCIReviewAndMergeState(t *testing.T) {
 			checks: []map[string]string{check("COMPLETED", "CANCELLED", "")}},
 		{name: "review required", reviews: "REVIEW_REQUIRED", merge: "BLOCKED", ci: CINone, approvals: Pending, protection: Blocked},
 		{name: "changes requested", reviews: "CHANGES_REQUESTED", merge: "CLEAN", ci: CINone, approvals: ChangesRequested, protection: Satisfied},
-		{name: "draft only blocked by being a draft", merge: "DRAFT", mergeable: "MERGEABLE", ci: CINone, approvals: Satisfied, protection: Satisfied},
+		{name: "a draft hides branch protection", merge: "DRAFT", mergeable: "MERGEABLE", ci: CINone, approvals: Satisfied, protection: protectionUnknown},
 		{name: "conflicting draft", merge: "DRAFT", mergeable: "CONFLICTING", ci: CINone, approvals: Satisfied, protection: Blocked},
 		{name: "behind the base", merge: "BEHIND", ci: CINone, approvals: Satisfied, protection: Blocked},
 		{name: "unknown merge state", merge: "UNKNOWN", ci: CINone, approvals: Satisfied, protection: protectionUnknown},
