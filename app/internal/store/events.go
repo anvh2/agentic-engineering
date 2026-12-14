@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"sync"
 	"time"
@@ -141,14 +142,13 @@ func (w *EventWriter) run(ctx context.Context, cfg EventConfig, write func(conte
 	timer.Stop()
 	defer timer.Stop()
 	batch := make([]models.ExecutionEvent, 0, cfg.Size)
-	attempt := func(events []models.ExecutionEvent) error {
-		callCtx, cancel := context.WithTimeout(ctx, cfg.WriteTimeout)
-		defer cancel()
-		return write(callCtx, events)
-	}
 	// flush writes the batch and returns the first failure. A failed batch is
-	// retried once (writes are idempotent by turn and sequence), then written
-	// turn by turn so only the turns that still fail are marked failed.
+	// retried once (writes are idempotent by turn and sequence) unless the
+	// failure is a refusal that cannot clear, then written turn by turn so only
+	// the turns that still fail are marked failed. All attempts of one flush
+	// share a budget of two write timeouts, so a busy database stalls the
+	// single writer, and every turn waiting on it, for a bounded time rather
+	// than once more per turn in the batch.
 	flush := func() error {
 		timer.Stop()
 		if len(batch) == 0 {
@@ -158,12 +158,26 @@ func (w *EventWriter) run(ctx context.Context, cfg EventConfig, write func(conte
 			clear(batch)
 			batch = batch[:0]
 		}()
+		budget := time.Now().Add(2 * cfg.WriteTimeout)
+		var last error
+		attempt := func(events []models.ExecutionEvent) error {
+			remaining := time.Until(budget)
+			if remaining <= 0 {
+				return fmt.Errorf("events were not written within the flush budget: %w", last)
+			}
+			callCtx, cancel := context.WithTimeout(ctx, min(cfg.WriteTimeout, remaining))
+			defer cancel()
+			last = write(callCtx, events)
+			return last
+		}
 		err := attempt(batch)
 		if err == nil {
 			return nil
 		}
-		if err = attempt(batch); err == nil {
-			return nil
+		if !refused(err) {
+			if err = attempt(batch); err == nil {
+				return nil
+			}
 		}
 		var first error
 		for _, group := range byTurn(batch) {
@@ -207,6 +221,12 @@ func (w *EventWriter) run(ctx context.Context, cfg EventConfig, write func(conte
 			}
 		}
 	}
+}
+
+// refused reports a write failure that a retry cannot clear: the events
+// conflict with stored ones or their turn does not exist.
+func refused(err error) bool {
+	return errors.Is(err, ErrStale) || errors.Is(err, ErrMissing)
 }
 
 func byTurn(events []models.ExecutionEvent) [][]models.ExecutionEvent {

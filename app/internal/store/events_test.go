@@ -215,3 +215,84 @@ func TestEventWriterScopesAPermanentFailureToItsTurn(t *testing.T) {
 		t.Fatalf("written turns = %v, want [2 2 3]", written)
 	}
 }
+
+// R2-4: while the database is busy every write waits out its timeout. One
+// flush must not hold the single writer, and every turn waiting on it, for
+// one more timeout per turn in the batch.
+func TestEventWriterBoundsAFlushWhileTheDatabaseIsBusy(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	const timeout = 100 * time.Millisecond
+	var (
+		mu    sync.Mutex
+		calls int
+	)
+	cfg := EventConfig{Size: 20, Capacity: 40, Interval: time.Hour, WriteTimeout: timeout}
+	writer, err := StartEventWriter(ctx, cfg, func(ctx context.Context, _ []models.ExecutionEvent) error {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Close(ctx) }()
+	for turn := int64(1); turn <= 6; turn++ {
+		if err := writer.Enqueue(ctx, models.ExecutionEvent{TurnID: turn}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := time.Now()
+	if err := writer.FlushTurn(ctx, 3); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("flush during a busy database = %v, want a deadline failure", err)
+	}
+	if took := time.Since(start); took > 3*timeout+200*time.Millisecond {
+		t.Fatalf("one flush held the writer for %v, want about two write timeouts (%v)", took, 2*timeout)
+	}
+	for turn := int64(1); turn <= 6; turn++ {
+		if writer.turnFailure(turn) == nil {
+			t.Fatalf("turn %d is not failed although its events were not written", turn)
+		}
+	}
+}
+
+// A refusal that a retry cannot clear goes straight to the per-turn split.
+func TestEventWriterDoesNotRetryARefusedBatch(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var (
+		mu    sync.Mutex
+		calls int
+	)
+	cfg := EventConfig{Size: 10, Capacity: 20, Interval: time.Hour, WriteTimeout: time.Second}
+	writer, err := StartEventWriter(ctx, cfg, func(_ context.Context, batch []models.ExecutionEvent) error {
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		for _, event := range batch {
+			if event.TurnID == 1 {
+				return ErrStale
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Close(ctx) }()
+	for _, turn := range []int64{1, 2} {
+		if err := writer.Enqueue(ctx, models.ExecutionEvent{TurnID: turn}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.FlushTurn(ctx, 2); err != nil {
+		t.Fatalf("flush of the healthy turn = %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 3 {
+		t.Fatalf("writes = %d, want 3 (the batch once, then each turn)", calls)
+	}
+}
