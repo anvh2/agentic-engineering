@@ -210,6 +210,14 @@ func (s *service) FinishTurn(ctx context.Context, turnID int64, outcome exemodel
 			return erp.Internal
 		}
 	}
+	// Usage is written before the turn is finished: a turn only leaves RUNNING
+	// with its usage recorded, so a crash in between leaves a RUNNING turn that
+	// startup recovery interrupts and reconciles. Usage rows are unique per turn,
+	// harness and model, so recovery can never count them twice.
+	reportErr := s.usage.Report(ctx, turnID, result.Usage)
+	if reportErr != nil {
+		logger.Error(reportErr, "Usage.Report")
+	}
 	exitCode := result.ExitCode
 	err := s.store.FinishTurn(ctx, models.ExecutionTurn{
 		ID:        turnID,
@@ -231,9 +239,7 @@ func (s *service) FinishTurn(ctx context.Context, turnID int64, outcome exemodel
 		return erp.Internal
 	}
 	s.credentials.revoke(turnID)
-	err = s.usage.Report(ctx, turnID, result.Usage)
-	if err != nil {
-		logger.Error(err, "Usage.Report")
+	if reportErr != nil {
 		return erp.Internal
 	}
 	unconfirmed := result.NativeSessionID == "" && !outcome.HarnessNotStarted &&
