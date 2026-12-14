@@ -26,6 +26,10 @@ import (
 const (
 	turnDeadline   = 4 * time.Hour
 	finishDeadline = 10 * time.Second
+	// finishWindow bounds how long a turn's terminal state is retried when the
+	// database is busy, so a lock held past busy_timeout does not leave the
+	// turn RUNNING under a finished execution until the next restart.
+	finishWindow = 2 * time.Minute
 )
 
 type Participants interface {
@@ -275,9 +279,7 @@ func (r *Runner) RunTurn(ctx context.Context, req exemodels.TurnRequest) (exemod
 			err = outcome.StartErr
 		}
 	}
-	terminalCtx, cancelTerminal := context.WithTimeout(context.WithoutCancel(ctx), finishDeadline)
-	defer cancelTerminal()
-	if finishErr := r.service.FinishTurn(terminalCtx, lease.TurnID, outcome); finishErr != nil {
+	if finishErr := r.finish(ctx, lease.TurnID, outcome); finishErr != nil {
 		return report, fmt.Errorf("persist terminal state for turn %d: %w", lease.TurnID, finishErr)
 	}
 	report.FinalText = result.FinalText
@@ -306,6 +308,29 @@ func (r *Runner) RunTurn(ctx context.Context, req exemodels.TurnRequest) (exemod
 		}
 	}
 	return report, nil
+}
+
+// finish persists the turn's terminal state, retrying with backoff within
+// finishWindow. Every step of FinishTurn is idempotent; a conflict on a retry
+// means an earlier attempt already finished the turn. The retry ignores the
+// turn's cancellation on purpose: a stopped turn must still leave RUNNING.
+func (r *Runner) finish(ctx context.Context, turnID int64, outcome exemodels.TurnOutcome) error {
+	window := time.Now().Add(finishWindow)
+	backoff := 500 * time.Millisecond
+	for attempt := 1; ; attempt++ {
+		terminalCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishDeadline)
+		err := r.service.FinishTurn(terminalCtx, turnID, outcome)
+		cancel()
+		if err == nil || attempt > 1 && errors.Is(err, erp.Conflict) {
+			return nil
+		}
+		if errors.Is(err, erp.Conflict) || time.Now().Add(backoff).After(window) {
+			return err
+		}
+		r.log.WithName("Runner.finish").Info("retrying the turn's terminal state", "turn_id", turnID, "attempt", attempt, "error", err.Error())
+		time.Sleep(backoff)
+		backoff = min(2*backoff, finishDeadline)
+	}
 }
 
 func (r *Runner) reserveNativeTurn(kind agent.Kind) error {
