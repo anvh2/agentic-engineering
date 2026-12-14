@@ -18,8 +18,8 @@ import (
 func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 	cases := []struct {
 		name     string
-		assignee string
-		reviewer string
+		assignee models.Harness
+		reviewer models.Harness
 		kind     agent.Kind
 	}{
 		{
@@ -80,16 +80,18 @@ func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 				t.Fatal("assignee turn did not send")
 			}
 			live := f.View(t)
-			if !live.Active || !slices.ContainsFunc(live.Messages, func(m collaborationapi.ConversationMessage) bool { return m.From == "dev" && m.To == "rev" }) {
-				t.Fatalf("message not visible while the turn runs: %+v", live.Messages)
+			messages := f.Conversation(t, live.IssueID, 0)
+			if !live.Active || !slices.ContainsFunc(messages, func(m collaborationapi.Message) bool { return m.Sender == "dev" && m.Recipient == "rev" }) {
+				t.Fatalf("message not visible while the turn runs: %+v", messages)
 			}
 			close(release)
 			view := f.Wait(t, models.ExecutionPhaseInReview)
-			if view.ReviewRounds != 2 || len(view.Runs) != 4 || len(view.Messages) < 5 {
-				t.Fatalf("rounds=%d runs=%d messages=%d", view.ReviewRounds, len(view.Runs), len(view.Messages))
+			messages = f.Conversation(t, view.IssueID, 0)
+			if view.Metadata.ReviewRounds != 2 || len(view.Runs) != 4 || len(messages) < 5 {
+				t.Fatalf("rounds=%d runs=%d messages=%d", view.Metadata.ReviewRounds, len(view.Runs), len(messages))
 			}
 			for _, run := range view.Runs {
-				if run.State != "SUCCEEDED" {
+				if run.Status != models.TurnStatusSucceeded {
 					t.Fatalf("run = %+v", run)
 				}
 			}

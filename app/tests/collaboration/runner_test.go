@@ -12,6 +12,8 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/turntest"
 	"github.com/go-logr/logr"
@@ -40,12 +42,12 @@ func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 	r, participant := turntest.New(t, fixture, endpoint.URL, probe)
 	binary := agent.Binary{Kind: agent.Codex, Path: "/bin/true", Version: "fixture"}
 	type outcome struct {
-		report runtimeapi.TurnReport
+		report exemodels.TurnReport
 		err    error
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		report, err := r.RunTurn(ctx, turntest.Request(participant, "test socket", "bootstrap", binary))
+		report, err := r.RunTurn(ctx, turntest.Request(participant, "test socket", binary))
 		done <- outcome{report, err}
 	}()
 	var spec agent.TurnSpec
@@ -54,7 +56,7 @@ func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("turn did not start")
 	}
-	if _, err := r.RunTurn(ctx, turntest.Request(participant, "concurrent", "", binary)); err == nil {
+	if _, err := r.RunTurn(ctx, turntest.Request(participant, "concurrent", binary)); err == nil {
 		t.Fatal("participant accepted a concurrent turn")
 	}
 	call := func(token string, method string) int {
@@ -90,7 +92,7 @@ func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 	close(probe.Release)
 	select {
 	case finished := <-done:
-		if finished.err != nil || finished.report.State != "SUCCEEDED" {
+		if finished.err != nil || finished.report.Status != models.TurnStatusSucceeded {
 			t.Fatalf("turn failed: %+v %v", finished.report, finished.err)
 		}
 	case <-time.After(3 * time.Second):
