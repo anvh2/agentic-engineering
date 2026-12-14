@@ -108,6 +108,12 @@ func (s *service) BeginTurn(ctx context.Context, input exemodels.BeginTurnInput)
 		}},
 	}
 	lease.TurnID, err = s.store.StartTurn(ctx, turn)
+	if err != nil && lease.NewSession {
+		// Do not leave behind an active session that never ran a turn.
+		if retireErr := s.store.RetireIdleSession(ctx, lease.SessionID); retireErr != nil {
+			logger.Error(retireErr, "Store.RetireIdleSession", "session_id", lease.SessionID)
+		}
+	}
 	if errors.Is(err, store.ErrTurnRunning) {
 		return exemodels.TurnLease{}, erp.Conflictf("a turn is already running for %s", participant.Username)
 	}
@@ -156,7 +162,10 @@ func (s *service) stale(ctx context.Context, session models.ExecutionSession, pa
 	if err == nil {
 		previous = latest.Metadata.Launch.LaunchProfile
 	}
-	return session.NativeSessionID == "" ||
+	// A session that never started a turn was never created by the native CLI,
+	// so it cannot be resumed.
+	return errors.Is(err, store.ErrMissing) ||
+		session.NativeSessionID == "" ||
 		session.Metadata.BinaryPath != launch.Binary.Path ||
 		session.Metadata.BinaryVersion != launch.Binary.Version ||
 		session.Workdir != participant.Workdir ||
