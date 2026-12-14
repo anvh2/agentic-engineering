@@ -61,7 +61,16 @@ type service struct {
 // is stored.
 type committedTurn struct {
 	failSession bool
+	// usagePending is set while the turn's usage is not recorded.
+	usagePending bool
+	// usageRetries counts the retries that reported usage again.
+	usageRetries int
 }
+
+// maxUsageRetries bounds how often a retry reports usage again. A report that
+// still fails is left out: the turn then counts as without usage, which a hard
+// budget refuses, instead of failing a turn whose work is stored.
+const maxUsageRetries = 2
 
 func New(store Store, usage Usage, log logr.Logger) Service {
 	return &service{store: store, usage: usage, log: log, credentials: newCredentialRegistry()}

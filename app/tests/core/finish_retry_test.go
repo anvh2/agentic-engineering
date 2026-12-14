@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"cmp"
 	"context"
 	"testing"
 
@@ -59,6 +60,28 @@ func TestFinishRetryAfterTheTerminalStateRedoesTheLaterSteps(t *testing.T) {
 		}
 		if err := f.svc.FinishTurn(ctx, lease.TurnID, outcome); err == nil {
 			t.Fatal("a call after a complete finish must still report that the turn is not running")
+		}
+	})
+	t.Run("usage that never clears", func(t *testing.T) {
+		f := newFixture(t)
+		ctx := context.Background()
+		_, lease := f.principal(f.claude)
+		f.exec(`CREATE TRIGGER refuse_usage BEFORE INSERT ON usage BEGIN SELECT RAISE(ABORT, 'injected'); END`)
+		outcome := exemodels.TurnOutcome{Result: agent.TurnResult{NativeSessionID: cmp.Or(lease.NativeSessionID, codexThread),
+			Usage: []agent.Usage{sessionTotal("claude-sonnet-4-6", 10, 0, 0, 5, 0.01, nil)}}}
+		var errs []error
+		for range 3 {
+			errs = append(errs, f.svc.FinishTurn(ctx, lease.TurnID, outcome))
+		}
+		if errs[0] == nil || errs[1] == nil || errs[2] != nil {
+			t.Fatalf("errors = %v; want two failures, then the turn finished without its usage", errs)
+		}
+		if got := f.turnStatus(lease.TurnID); got != "SUCCEEDED" {
+			t.Fatalf("turn status = %q; a usage failure must not change the stored outcome", got)
+		}
+		spend, err := f.store.ExecutionSpend(ctx, f.obj.ID)
+		if err != nil || spend.TurnsWithoutUsage != 1 {
+			t.Fatalf("the turn must count as without usage for budget coverage: %+v %v", spend, err)
 		}
 	})
 }

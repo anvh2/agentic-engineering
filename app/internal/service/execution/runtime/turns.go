@@ -272,12 +272,18 @@ func (s *service) afterFinish(ctx context.Context, turnID int64, usage []agent.U
 			s.committed.Delete(turnID)
 		}
 	}()
-	if _, retry := s.committed.Load(turnID); retry {
+	if _, retry := s.committed.Load(turnID); retry && done.usagePending {
+		done.usageRetries++
 		reportErr = s.usage.Report(ctx, turnID, usage)
 		if reportErr != nil {
-			logger.Error(reportErr, "Usage.Report")
+			logger.Error(reportErr, "Usage.Report", "retry", done.usageRetries)
+		}
+		if reportErr != nil && done.usageRetries >= maxUsageRetries {
+			logger.Info("leaving the turn without usage after repeated report failures", "turn_id", turnID)
+			reportErr = nil
 		}
 	}
+	done.usagePending = reportErr != nil
 	if done.failSession {
 		err := s.store.FailSession(ctx, turnID)
 		if err != nil && !errors.Is(err, store.ErrStale) {
