@@ -168,7 +168,7 @@ func errorAttributes(err error) map[string]string {
 		return map[string]string{"error_code": "CANCELED"}
 	}
 	if failure := exemodels.AsPreflightError(err); failure != nil {
-		attributes := map[string]string{"error_code": failure.Code, "requirement": failure.Key}
+		attributes := map[string]string{"error_code": failure.Code, "failed_phase": exemodels.Phase, "requirement": failure.Key}
 		if failure.Repository != "" {
 			attributes["repository"] = exemodels.Identifier(failure.Repository)
 		}
