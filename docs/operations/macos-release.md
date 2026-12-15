@@ -1,8 +1,8 @@
 # macOS alpha distribution
 
-The release workflow packages the existing desktop bundle for Apple Silicon. It does not change the bundle identifier or data directory.
+The release workflow packages the Antra.app desktop bundle for Apple Silicon. It does not change the bundle identifier or data directory.
 
-Run the workflow manually to obtain a development DMG from Actions artifacts. After reviewing CI and native acceptance on master, create an alpha tag:
+The packaging job also runs on relevant pull requests. Run the workflow manually to obtain a development DMG from Actions artifacts. After reviewing CI and native acceptance on master, create an alpha tag:
 
 ```sh
 git switch master

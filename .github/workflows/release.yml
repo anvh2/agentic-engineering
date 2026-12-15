@@ -1,6 +1,11 @@
 name: macOS alpha release
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'app/wails.json'
+      - 'app/build/**'
   push:
     tags:
       - 'v*-alpha.*'
@@ -11,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   package:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -40,9 +45,12 @@ jobs:
           mkdir -p dist
           staging="$(mktemp -d)"
           trap 'rm -rf "$staging"' EXIT
-          app="app/build/bin/AgenticEngineering.app"
+          app="app/build/bin/Antra.app"
           test -d "$app"
-          ditto "$app" "$staging/AgenticEngineering.app"
+          test -x "$app/Contents/MacOS/Antra"
+          file "$app/Contents/MacOS/Antra" | grep -q arm64
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$app/Contents/Info.plist" | grep -x Antra
+          ditto "$app" "$staging/Antra.app"
           ln -s /Applications "$staging/Applications"
           name="Antra-$version-darwin-arm64.dmg"
           hdiutil create -volname Antra -srcfolder "$staging" -format UDZO -ov "dist/$name"
