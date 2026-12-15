@@ -1,0 +1,20 @@
+=== RUN   TestRevisionKnowledgeSelectionUsesCurrentTurnInLogAndTraceDuckDB
+--- PASS: TestRevisionKnowledgeSelectionUsesCurrentTurnInLogAndTraceDuckDB (15.22s)
+=== RUN   TestDirectorMessageAfterReviewKeepsTelemetryCompleteDuckDB
+--- PASS: TestDirectorMessageAfterReviewKeepsTelemetryCompleteDuckDB (9.29s)
+=== RUN   TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB
+--- PASS: TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB (8.15s)
+=== RUN   TestRequestToolCompactionAndEffortEvidencePersistInDuckDB
+--- PASS: TestRequestToolCompactionAndEffortEvidencePersistInDuckDB (8.96s)
+=== RUN   TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText
+--- PASS: TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText (8.42s)
+=== RUN   TestFailedPreflightIsTracedWithItsCauseInDuckDB
+--- PASS: TestFailedPreflightIsTracedWithItsCauseInDuckDB (7.41s)
+=== RUN   TestExecutionTraceThroughTheRealOrchestrationInDuckDB
+--- PASS: TestExecutionTraceThroughTheRealOrchestrationInDuckDB (8.43s)
+=== RUN   TestATurnLimitAndItsCauseAreTracedInDuckDB
+--- PASS: TestATurnLimitAndItsCauseAreTracedInDuckDB (7.60s)
+=== RUN   TestPartialUsageAgreesBetweenSQLiteAndDuckDB
+--- PASS: TestPartialUsageAgreesBetweenSQLiteAndDuckDB (7.55s)
+PASS
+ok  	github.com/anvh2/agentic-engineering/app/tests/execution	82.078s

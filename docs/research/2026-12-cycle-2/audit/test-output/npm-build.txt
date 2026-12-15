@@ -1,0 +1,30 @@
+
+> agentic-engineering-desktop-ui@0.1.0 build
+> tsc --noEmit && vite build --base ./
+
+vite v6.4.6 building for production...
+transforming...
+../../../ae/app/frontend/node_modules/@radix-ui/react-select/dist/index.mjs (1:0): Module level directives cause errors when bundled, "use client" in "../../../ae/app/frontend/node_modules/@radix-ui/react-select/dist/index.mjs" was ignored.
+../../../ae/app/frontend/node_modules/@radix-ui/react-direction/dist/index.mjs (1:0): Module level directives cause errors when bundled, "use client" in "../../../ae/app/frontend/node_modules/@radix-ui/react-direction/dist/index.mjs" was ignored.
+../../../ae/app/frontend/node_modules/@radix-ui/react-focus-guards/dist/index.mjs (1:0): Module level directives cause errors when bundled, "use client" in "../../../ae/app/frontend/node_modules/@radix-ui/react-focus-guards/dist/index.mjs" was ignored.
+../../../ae/app/frontend/node_modules/@radix-ui/react-collection/dist/index.mjs (1:0): Module level directives cause errors when bundled, "use client" in "../../../ae/app/frontend/node_modules/@radix-ui/react-collection/dist/index.mjs" was ignored.
+../../../ae/app/frontend/node_modules/@radix-ui/react-dismissable-layer/dist/index.mjs (1:0): Module level directives cause errors when bundled, "use client" in "../../../ae/app/frontend/node_modules/@radix-ui/react-dismissable-layer/dist/index.mjs" was ignored.
+../../../ae/app/frontend/node_modules/@radix-ui/react-portal/dist/index.mjs (1:0): Module level directives cause errors when bundled, "use client" in "../../../ae/app/frontend/node_modules/@radix-ui/react-portal/dist/index.mjs" was ignored.
+../../../ae/app/frontend/node_modules/@radix-ui/react-primitive/dist/index.mjs (1:0): Module level directives cause errors when bundled, "use client" in "../../../ae/app/frontend/node_modules/@radix-ui/react-primitive/dist/index.mjs" was ignored.
+../../../ae/app/frontend/node_modules/@radix-ui/react-popper/dist/index.mjs (1:0): Module level directives cause errors when bundled, "use client" in "../../../ae/app/frontend/node_modules/@radix-ui/react-popper/dist/index.mjs" was ignored.
+../../../ae/app/frontend/node_modules/@radix-ui/react-presence/dist/index.mjs (1:0): Module level directives cause errors when bundled, "use client" in "../../../ae/app/frontend/node_modules/@radix-ui/react-presence/dist/index.mjs" was ignored.
+../../../ae/app/frontend/node_modules/@radix-ui/react-visually-hidden/dist/index.mjs (1:0): Module level directives cause errors when bundled, "use client" in "../../../ae/app/frontend/node_modules/@radix-ui/react-visually-hidden/dist/index.mjs" was ignored.
+../../../ae/app/frontend/node_modules/@radix-ui/react-focus-scope/dist/index.mjs (1:0): Module level directives cause errors when bundled, "use client" in "../../../ae/app/frontend/node_modules/@radix-ui/react-focus-scope/dist/index.mjs" was ignored.
+../../../ae/app/frontend/node_modules/@radix-ui/react-arrow/dist/index.mjs (1:0): Module level directives cause errors when bundled, "use client" in "../../../ae/app/frontend/node_modules/@radix-ui/react-arrow/dist/index.mjs" was ignored.
+✓ 1720 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.36 kB │ gzip:   0.26 kB
+dist/assets/index-CWe1-_Es.css   86.40 kB │ gzip:  16.85 kB
+dist/assets/index-C4eCkKzV.js   712.06 kB │ gzip: 212.18 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 4.69s

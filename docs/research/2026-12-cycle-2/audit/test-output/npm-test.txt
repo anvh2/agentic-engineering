@@ -1,0 +1,161 @@
+
+> agentic-engineering-desktop-ui@0.1.0 test
+> node --test tests/*.test.mjs
+
+TAP version 13
+# activity status ok
+# Subtest: tests/activity-status.test.mjs
+ok 1 - tests/activity-status.test.mjs
+  ---
+  duration_ms: 228.341813
+  type: 'test'
+  ...
+# Subtest: tests/chat-usage.test.mjs
+ok 2 - tests/chat-usage.test.mjs
+  ---
+  duration_ms: 294.425872
+  type: 'test'
+  ...
+# Subtest: tests/done-override.test.mjs
+ok 3 - tests/done-override.test.mjs
+  ---
+  duration_ms: 281.805794
+  type: 'test'
+  ...
+# execution status: ok
+# Subtest: tests/execution-status.test.mjs
+ok 4 - tests/execution-status.test.mjs
+  ---
+  duration_ms: 907.509932
+  type: 'test'
+  ...
+# issue-commands: all checks passed
+# Subtest: tests/issue-commands.test.mjs
+ok 5 - tests/issue-commands.test.mjs
+  ---
+  duration_ms: 304.656253
+  type: 'test'
+  ...
+# Subtest: tests/issue-composer.test.mjs
+ok 6 - tests/issue-composer.test.mjs
+  ---
+  duration_ms: 1935.334496
+  type: 'test'
+  ...
+# issue-message-format: all checks passed
+# Subtest: tests/issue-message-format.test.mjs
+ok 7 - tests/issue-message-format.test.mjs
+  ---
+  duration_ms: 267.825049
+  type: 'test'
+  ...
+# knowledge-source-ok
+# Subtest: tests/knowledge-source.test.mjs
+ok 8 - tests/knowledge-source.test.mjs
+  ---
+  duration_ms: 142.38962
+  type: 'test'
+  ...
+# Subtest: renders table headers, rows and inline formatting
+ok 9 - renders table headers, rows and inline formatting
+  ---
+  duration_ms: 1.734678
+  type: 'test'
+  ...
+# Subtest: escaped pipe stays inside a cell
+ok 10 - escaped pipe stays inside a cell
+  ---
+  duration_ms: 0.37826
+  type: 'test'
+  ...
+# Subtest: table cells escape HTML and reject unsafe links
+ok 11 - table cells escape HTML and reject unsafe links
+  ---
+  duration_ms: 0.357175
+  type: 'test'
+  ...
+# Subtest: malformed separator remains plain text
+ok 12 - malformed separator remains plain text
+  ---
+  duration_ms: 0.743967
+  type: 'test'
+  ...
+# Subtest: only HTTP and HTTPS links are accepted
+ok 13 - only HTTP and HTTPS links are accepted
+  ---
+  duration_ms: 0.193266
+  type: 'test'
+  ...
+# Subtest: tests/pr-status.test.mjs
+ok 10 - tests/pr-status.test.mjs
+  ---
+  duration_ms: 173.230647
+  type: 'test'
+  ...
+# Subtest: tests/projects.test.mjs
+ok 11 - tests/projects.test.mjs
+  ---
+  duration_ms: 129.044201
+  type: 'test'
+  ...
+# Subtest: tests/readiness.test.mjs
+ok 12 - tests/readiness.test.mjs
+  ---
+  duration_ms: 141.839294
+  type: 'test'
+  ...
+# Subtest: tests/release-scope.test.mjs
+ok 13 - tests/release-scope.test.mjs
+  ---
+  duration_ms: 219.655284
+  type: 'test'
+  ...
+# review independence: ok
+# Subtest: tests/review-independence.test.mjs
+ok 14 - tests/review-independence.test.mjs
+  ---
+  duration_ms: 176.183061
+  type: 'test'
+  ...
+# role exclusions: ok
+# Subtest: tests/role-exclusions.test.mjs
+ok 15 - tests/role-exclusions.test.mjs
+  ---
+  duration_ms: 183.179541
+  type: 'test'
+  ...
+# Subtest: a role is found under any letter case and reports its stored spelling
+ok 20 - a role is found under any letter case and reports its stored spelling
+  ---
+  duration_ms: 1.313446
+  type: 'test'
+  ...
+# Subtest: a new name is not taken
+ok 21 - a new name is not taken
+  ---
+  duration_ms: 0.259298
+  type: 'test'
+  ...
+# tracer usage ok
+# Subtest: tests/tracer-usage.test.mjs
+ok 17 - tests/tracer-usage.test.mjs
+  ---
+  duration_ms: 186.793164
+  type: 'test'
+  ...
+# usage totals ok
+# Subtest: tests/usage-totals.test.mjs
+ok 18 - tests/usage-totals.test.mjs
+  ---
+  duration_ms: 129.732537
+  type: 'test'
+  ...
+1..23
+# tests 23
+# suites 0
+# pass 23
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2317.72139

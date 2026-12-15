@@ -1,0 +1,36 @@
+module                                          stmts  covered    pct
+(root)                                              3        0   0.0%
+api                                                 9        9 100.0%
+cmd                                               413       75  18.2%
+config                                             50       42  84.0%
+frontend                                            1        0   0.0%
+internal/external/acpadapter                      472      402  85.2%
+internal/external/acpclient                       508      376  74.0%
+internal/external/agent                          2025     1683  83.1%
+internal/external/discovery                       239      179  74.9%
+internal/external/github                          147       65  44.2%
+internal/external/remote                          102       80  78.4%
+internal/external/workspace                       478      382  79.9%
+internal/handler/desktop                          589       71  12.1%
+internal/handler/mcp                              140      119  85.0%
+internal/handler/otlp                             114       88  77.2%
+internal/models                                    23       23 100.0%
+internal/models (generated)                      3997      255   6.4%
+internal/pkg                                       56       53  94.6%
+internal/service/collaboration                    806      609  75.6%
+internal/service/configuration                     68       32  47.1%
+internal/service/delivery                         560      443  79.1%
+internal/service/execution                       3704     3044  82.2%
+internal/service/knowledge                        508      398  78.3%
+internal/service/observability                    999      852  85.3%
+internal/service/project                           54       49  90.7%
+internal/service/team                             306      232  75.8%
+internal/service/work                              59       51  86.4%
+internal/store                                    104       98  94.2%
+internal/store/duckdb                             653      330  50.5%
+internal/store/sqlite                            1544     1316  85.2%
+tests (helpers)                                  1043      734  70.4%
+tools                                              89       74  83.1%
+TOTAL (all)                                     19863    12164  61.2%
+TOTAL (hand-written production)                 14823    11175  75.4%
+Source: go test -count=1 -coverpkg=./... -coverprofile ./... on Linux, no build tags; blocks merged across test binaries (covered if any binary ran them). Linux-only gaps: process-table code in internal/external/agent and acpclient fails here; darwin-only files not compiled.

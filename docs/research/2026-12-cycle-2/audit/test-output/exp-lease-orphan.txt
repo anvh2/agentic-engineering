@@ -1,0 +1,6 @@
+=== RUN   TestAuditLeaseHeldByOrphanedDescendant
+    zz_audit_lease_test.go:37: restart refused while the orphan lives: acquire local lease: resource temporarily unavailable
+    zz_audit_lease_test.go:33: lease free again after 6s (when the orphaned background process exited)
+--- PASS: TestAuditLeaseHeldByOrphanedDescendant (6.02s)
+PASS
+ok  	github.com/anvh2/agentic-engineering/app/internal/external/agent	6.025s

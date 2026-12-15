@@ -1,0 +1,18 @@
+npm-typecheck rc=0 dur=7s
+npm-build rc=0 dur=10s (run in byte-identical copy of app/frontend)
+npm-test rc=0 dur=3s
+gofmt_-l rc=0 dur=1s lines=0
+go_vet rc=0 dur=109s lines=0
+go_build rc=0 dur=7s lines=0
+go_vet_-tags_integration_tests_collaboration rc=0 dur=15s lines=0
+go_vet_-tags_nativeacceptance_tests rc=0 dur=17s lines=0
+golangci-lint rc=0 dur=120s
+govulncheck rc=1 dur=16s
+gitleaks-dir rc=0 dur=26s
+go-test-race rc=1 dur=2229s
+go-test-knowledge-real-ek rc=0 dur=11s (ek@4a278a7)
+go-test-race-integration-tests rc=0 dur=1977s
+go-test-cover rc=1 dur=207s
+DONE
+go-test-duckdb-integration rc=0 dur=19s
+go-test-duckdb-execution rc=0 dur=89s
