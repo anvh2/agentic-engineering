@@ -51,6 +51,7 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence,onRevi
   {attempt.runs>0&&<small data-attempt-usage title={usageNote}>This attempt · Non-cache-read tokens: {nonCacheReadTokens(attempt)}{partialRuns(attempt.nonCacheReadRuns,attempt.runs)} · Peak request context: {tokens(attempt.peakContext)}{partialRuns(attempt.peakRuns,attempt.runs)} · Cache hit rate: {cacheShare(attempt)} · Est. cost: {money(attempt.cost)}{partialRuns(attempt.costRuns,attempt.runs)}</small>}
   {summary&&<details data-execution-summary><summary>Execution summary</summary><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{summary.body}</p></details>}
   {retry&&<label style={{display:"grid",gap:6}}><small>Retry guidance (optional)</small><textarea aria-label="Retry guidance" placeholder="Add guidance for the next attempt…" rows={2} value={guidance} onChange={event=>setGuidance(event.target.value)} style={fieldStyle}/></label>}
+  {phase==="IN_REVIEW"&&(onReviewChanges||onInspectEvidence)&&<button type="button" style={{...executionButton,width:"100%",background:"#28282c",border:"1px solid #39393f",justifyContent:"center"}} onClick={onReviewChanges??onInspectEvidence}><GitBranch size={15}/>{onReviewChanges?"Review changes":"Inspect Evidence first"}{onReviewChanges&&<span aria-hidden="true">↗</span>}</button>}
   {phase==="IN_REVIEW"&&<label style={{display:"grid",gap:6}}><small>Note to the assignee or for acceptance</small><textarea aria-label="Acceptance note" placeholder="Required to request changes; optional when accepting…" rows={2} value={note} onChange={e=>setNote(e.target.value)} style={fieldStyle}/></label>}
   <div className="wk-run-actions" style={{display:"flex",gap:6,alignItems:"center"}}>
    {phase==="IN_REVIEW"&&<button type="button" className="wk-primary" data-review-accept style={{...executionButton,flex:1}} onClick={()=>setShowDeliveryAccept(true)}><Check size={14}/>Accept &amp; Deliver</button>}
@@ -61,7 +62,7 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence,onRevi
    {retry&&confirmFresh!==issue.id&&<button type="button" style={executionButton} title="Replace the worktrees and native sessions, and apply changes to the agents, scope or description" onClick={()=>setConfirmFresh(issue.id)}>Start fresh…</button>}
   </div>
 
-  {phase==="IN_REVIEW"&&onInspectEvidence&&<button type="button" onClick={onReviewChanges??onInspectEvidence}>{onReviewChanges?"Review changes":"Inspect Evidence first"}</button>}
+
   {retry&&confirmFresh===issue.id&&<div style={{display:"grid",gap:8,padding:11,border:"1px solid #ffffff20",borderRadius:7,background:"var(--surface, #1c1c20)"}}>
    <strong>Start a fresh execution?</strong>
    <small style={{lineHeight:1.6}}>New worktrees and native sessions. Earlier worktrees, runs and evidence are kept; earlier reviews leave this view. Director comments on the issue are carried over to the new Developer with a note that they predate the fresh start.</small>
