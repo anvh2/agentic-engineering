@@ -8,36 +8,64 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  integration-race:
-    name: Go integration race shard ${{ matrix.shard }}/4
-    runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
+  # Decides which jobs a pull request needs. A change that touches only docs,
+  # the engineering handbook or benchmarks skips the Go and macOS jobs; a
+  # frontend-only change skips the Go test jobs but still builds the desktop
+  # app. Manual runs and anything unexpected run everything.
+  changes:
+    name: Changed areas
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      go: ${{ steps.filter.outputs.go }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-      - uses: ./.github/actions/setup-go-app
-      - name: Run integration race shard
-        working-directory: app
-        shell: bash
+      - name: Classify changed files
+        id: filter
         env:
-          GOTOOLCHAIN: local
-          SHARD: ${{ matrix.shard }}
-          SCOPE: ./tests/...
-          GO_TAGS: integration
-          RACE_TIMEOUT: 60m
-        run: tools/shard-race.sh
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          CHANGED: ${{ github.event.pull_request.changed_files }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" != pull_request || "${CHANGED:-0}" -ge 3000 ]]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "go=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate --jq '.[].filename' > files
+          count=$(wc -l < files)
+          if [[ "$count" -ne "$CHANGED" ]]; then
+            echo "Listed $count of $CHANGED changed files; running everything."
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "go=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          docs='^(docs/|engineering/|benchmarks/|[^/]+\.md$|LICENSE$)'
+          code=false
+          go=false
+          if grep -qvE "$docs" files; then code=true; fi
+          if grep -vE "$docs" files | grep -qvE '^app/frontend/'; then go=true; fi
+          echo "code=$code go=$go"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+
+  # Every Go package except the two that read the macOS process table and the
+  # SQLite store, which runs in its own job. The integration tag only adds
+  # tests/collaboration, so one sharded run covers what the separate
+  # integration matrix used to run a second time.
   race-tests:
-    name: Go race shard ${{ matrix.shard }}/4
-    runs-on: macos-latest
+    name: Go race shard ${{ matrix.shard }}/6
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 4
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,44 +77,36 @@ jobs:
         env:
           GOTOOLCHAIN: local
           SHARD: ${{ matrix.shard }}
+          SHARDS: 6
           SCOPE: ./...
+          GO_TAGS: integration
+          EXCLUDE: '/internal/external/(agent|acpclient)$|/internal/store/sqlite(/|$)'
           RACE_TIMEOUT: 45m
         run: tools/shard-race.sh
-  duckdb:
-    name: DuckDB integration
-    runs-on: macos-latest
+  sqlite-race:
+    name: SQLite store race
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
-      - uses: ./.github/actions/setup-go-app
-      - name: DuckDB checks
-        working-directory: app
-        env:
-          GOTOOLCHAIN: local
-        run: |
-          go vet -tags duckdbintegration ./tests/integration/duckdb ./tests/execution
-          go test -race -count=1 -tags duckdbintegration ./internal/store/duckdb ./tests/integration/duckdb
-          go test -race -count=1 -tags duckdbintegration -run 'DuckDB' ./tests/execution
-  agentmock:
-    name: AgentMock isolation
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
-          fetch-depth: 1
-      - uses: ./.github/actions/setup-go-app
-      - name: AgentMock checks
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+      - name: SQLite store under -race
         working-directory: app
         env:
           GOTOOLCHAIN: local
-        run: |
-          go vet -tags agentmock . ./cmd/... ./tests/mockisolation
-          go test -race -count=1 -tags agentmock ./tests/mockisolation
-          go test -race -count=1 -tags agentmock -run Mock ./cmd/
-  go-static:
+        # The package takes 5 to 10 minutes under -race.
+        run: go test -race -count=1 -timeout 25m ./internal/store/sqlite/...
+  go-lint:
     name: Go lint, vet and build
-    runs-on: macos-latest
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -105,30 +125,61 @@ jobs:
           GOTOOLCHAIN: local
         run: |
           go vet ./...
+          go vet -tags integration ./tests/collaboration
           go vet -tags nativeacceptance ./tests/...
           go build ./...
-  desktop-build:
-    name: Production desktop build
+
+  # The only two macOS jobs. Everything here needs macOS itself: the process
+  # table, the DuckDB and cgo libraries the desktop app ships with, the darwin
+  # build tags and the production desktop build.
+  macos-tests:
+    name: macOS tests
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
       - uses: ./.github/actions/setup-go-app
-      - name: Production desktop build
+      - name: Process-table packages
         working-directory: app
+        env:
+          GOTOOLCHAIN: local
+        run: go test -race -count=1 ./internal/external/agent ./internal/external/acpclient
+      - name: AgentMock checks
+        working-directory: app
+        env:
+          GOTOOLCHAIN: local
         run: |
-          go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
-          "$(go env GOPATH)/bin/wails" build -skipbindings -ldflags "$(tools/ldflags.sh)"
-          rm -rf build/bin
-  vulncheck:
-    name: Go vulnerability scan
+          go vet -tags agentmock . ./cmd/... ./tests/mockisolation
+          go test -race -count=1 -tags agentmock ./tests/mockisolation
+          go test -race -count=1 -tags agentmock -run Mock ./cmd/
+      - name: DuckDB checks
+        working-directory: app
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go vet -tags duckdbintegration ./tests/integration/duckdb ./tests/execution
+          go test -race -count=1 -tags duckdbintegration ./internal/store/duckdb ./tests/integration/duckdb
+          go test -race -count=1 -tags duckdbintegration -run 'DuckDB' ./tests/execution
+  macos-build:
+    name: macOS vet, scan and desktop build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
       - uses: ./.github/actions/setup-go-app
+      - name: Vet and build for darwin
+        working-directory: app
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go vet ./...
+          go build ./...
       - name: Go vulnerability scan
         working-directory: app
         env:
@@ -136,6 +187,13 @@ jobs:
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
           govulncheck -tags desktop ./...
+      - name: Production desktop build
+        working-directory: app
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
+          "$(go env GOPATH)/bin/wails" build -skipbindings -ldflags "$(tools/ldflags.sh)"
+          rm -rf build/bin
+
   frontend:
     name: Frontend and efficiency tools
     runs-on: ubuntu-latest
@@ -182,20 +240,22 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ always() }}
     needs:
-      - integration-race
+      - changes
       - race-tests
-      - duckdb
-      - agentmock
-      - go-static
-      - desktop-build
-      - vulncheck
+      - sqlite-race
+      - go-lint
+      - macos-tests
+      - macos-build
       - frontend
       - secret-scan
     steps:
       - name: Require all checks
         env:
+          CHANGES: ${{ needs.changes.result }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
+          # The classifier itself must succeed; a job it skipped is fine.
+          test "$CHANGES" = success
           for result in $RESULTS; do
-            test "$result" = success
+            test "$result" = success -o "$result" = skipped
           done

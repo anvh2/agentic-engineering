@@ -12,6 +12,12 @@ trap 'rm -rf "$work"' EXIT
 
 execution="$(go list $tagflag ./tests/execution)"
 go list $tagflag "$SCOPE" > "$work/packages"
+# EXCLUDE is an extended regular expression on import paths. CI uses it to keep
+# packages that need macOS, or that run in a job of their own, out of the shards.
+if [[ -n "${EXCLUDE:-}" ]]; then
+  grep -vE "$EXCLUDE" "$work/packages" > "$work/packages.kept" || true
+  mv "$work/packages.kept" "$work/packages"
+fi
 
 awk -v execution="$execution" -v shard="$SHARD" -v shards="$SHARDS" '
   $0 != execution { if (n++ % shards == shard - 1) print }

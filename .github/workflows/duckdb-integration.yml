@@ -17,13 +17,14 @@ on:
       - 'app/go.mod'
       - 'app/go.sum'
       - '.github/workflows/duckdb-integration.yml'
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+# Linux only. CI's macOS tests job already runs the DuckDB tests on macOS for
+# every pull request, and CI's SQLite store race job runs the SQLite package.
 jobs:
   integration:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: app
@@ -41,10 +42,6 @@ jobs:
         run: go build -mod=readonly ./internal/store/duckdb ./internal/store/sqlite/...
       - name: Vet storage and integration tests
         run: go vet -mod=readonly -tags duckdbintegration ./internal/store/duckdb ./tests/integration/duckdb ./tests/fixtures/observability
-      - name: SQLite regression
-        # The package takes 5 to 8 minutes under -race; the default 10 minutes
-        # left too little margin on a slow runner.
-        run: go test -mod=readonly -race -count=1 -timeout 20m ./internal/store/sqlite/...
       - name: Test actual DuckDB
         env:
           CGO_ENABLED: '1'

@@ -1,0 +1,37 @@
+name: macOS nightly race
+# The full race suite on macOS, once a day and on demand. Pull requests run it
+# on Linux to keep macOS runners free; this keeps a daily check that nothing in
+# the shipped platform behaves differently.
+on:
+  schedule:
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  race-tests:
+    name: macOS race shard ${{ matrix.shard }}/4
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: ./.github/actions/setup-go-app
+      - name: Run race shard
+        working-directory: app
+        shell: bash
+        env:
+          GOTOOLCHAIN: local
+          SHARD: ${{ matrix.shard }}
+          SHARDS: 4
+          SCOPE: ./...
+          GO_TAGS: integration
+          RACE_TIMEOUT: 60m
+        run: tools/shard-race.sh
