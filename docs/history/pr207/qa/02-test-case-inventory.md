@@ -1,5 +1,7 @@
 # 2. Complete test case inventory
 
+> **Historical** (dated 2026-12-14, PR #207 head `035bff08`). Kept as evidence; may not match `master`. Current docs: [map](../../../README.md).
+
 Revision verified: `035bff08199a2ca92a49149083bfc189f43a6c7a` (branch `refactor/service-modules`). Status is from one `go test -race -count=1 -json ./...` run on that revision, 2026-12-14. Every case is a Go test function, identified by package and name; its preconditions are its fixture, its steps and expected result are its body, and its evidence is the pass record of that run. A passing status is never carried over to a revision other than the one above.
 
 ## Additional cases outside the default run

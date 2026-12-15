@@ -1,5 +1,7 @@
 # Runtime optimization plan (AEP-12 follow-up)
 
+> **Historical** (dated 2026-12-09). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Branch `feat/runtime-optimization-aep12`, stacked on `fix/m0.1-usage-reliability`. Started 2026-12-09.
 
 Goal: raise the completion rate of real engineering tasks while lowering processed tokens, turns, attempts and sessions, without weakening quality, security, independent review or evidence. A cheap failed execution is not an optimization.

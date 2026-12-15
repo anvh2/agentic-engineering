@@ -13,7 +13,7 @@ Status: **Current**, checked against `.github/workflows/release.yml`, `app/wails
 | Data directory | Unchanged: `~/Library/Application Support/agentic-engineering/v2` unless `AE_DATA_DIR` is set | `app/config/config.go` |
 | Signing | Not Developer ID signed and not notarized | `release.yml` release notes |
 
-Renaming the bundle to Antra did not change the bundle identifier or the data directory, so an existing installation keeps its data.
+Renaming the bundle to Antra did not change the bundle identifier or the data directory. **An existing installation does not keep its data.** A data directory created by a build before migration 057 is upgraded on first launch, and every project, agent, role, setting, knowledge source, issue, execution and usage row is discarded. A verified backup `collaboration.sqlite.v<N>-*.bak` and a `*.report.json` are left beside the database, and the app does not say so (engineering audit finding A-01, 2026-12-15). A fresh install is not affected. Putting the backup back in place does not help with this build, because the next launch upgrades it again; the old rows can be read only with an earlier build or with SQLite tools. Details: [database](../architecture/database.md#migrations-and-upgrades). This paragraph must be revised once the Owner decides how the alpha handles A-01.
 
 ## How the workflow packages it
 
@@ -33,7 +33,7 @@ The release workflow checks the frontend and `go vet` and builds; it does **not*
 
 ## How to cut an alpha
 
-After CI and native acceptance have been reviewed on `master`:
+After CI has passed on the head of the merged pull request (CI does not run on pushes to `master`; see [CI/CD](ci-cd.md)) and a native acceptance run has been recorded for the SHA you are about to tag ([testing](testing.md)):
 
 ```sh
 git switch master
@@ -48,6 +48,9 @@ Then, before publishing the draft by hand, on a clean Mac:
 - [ ] Install, start, and check the startup log's `revision`.
 - [ ] Check native adapter detection under **Team > Harnesses**.
 - [ ] Check that data persists across a restart.
+- [ ] Install over a data directory from an earlier build (before migration 057) and confirm that what happens matches the Owner's decision on audit finding A-01, and that the release notes say it.
+- [ ] Launch from Finder (not from Terminal), so the app gets the GUI `PATH`, and run one delivery through to a draft pull request. This checks that `gh` is found (audit finding A-02).
+- [ ] Check that the [install and first-run steps](../product/overview.md#installing-and-first-run-alpha) still match the build.
 - [ ] Review the release notes.
 
 Downloads follow the repository's access controls. No separate public distribution repository is configured. Do not treat the DMG as a public-ready installer.

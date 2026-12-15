@@ -1,5 +1,7 @@
 # M1 final acceptance — native runtime (2026-12-09)
 
+> **Historical** (dated 2026-12-09). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 PR #154 (`fix/m0.1-usage-reliability`). Tracking #140 (efficiency M1) and #78 (V2 functional M1). Author: Claude; the owner has not reviewed this report.
 
 ## 0. Verdict

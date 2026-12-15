@@ -32,8 +32,8 @@ go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run --time
 ```
 
 - The default `go test -race ./...` is hermetic: it drives the issue workflow, retry, restart and crash recovery with AgentMock, temporary Git repositories and temporary SQLite files, and launches no native CLI.
-- Slow packages: `internal/store/sqlite` takes 5 to 10 minutes under `-race` (CI gives it 25 minutes); `tests/execution` needs more than Go's default 10-minute timeout.
-- `internal/external/agent` and `internal/external/acpclient` read the macOS process table; run them on macOS.
+- Slow packages: `internal/store/sqlite` takes 5 to 15 minutes under `-race` (CI gives it 25 minutes); `tests/execution` takes about 30 to 35 minutes on a 4-CPU machine, close to the 45-minute timeout, which is why CI splits the suite across six shards. Measured in the engineering audit of 2026-12-15 (Linux, 4 CPUs, overlapping runs, so an upper bound): `internal/store/sqlite` 880 s, `tests/execution` 2031 s (1938 s with `-tags integration`), the whole default race suite 2229 s.
+- `internal/external/agent` and `internal/external/acpclient` read the macOS process table; run them on macOS. On Linux they fail (20 tests, "list processes: unsupported operation"), so exclude them there, as CI does.
 - Layering and test layout only: `go test ./tools`.
 - If a local `vendor/` directory is out of date, set `GOFLAGS=-mod=readonly`.
 
@@ -45,9 +45,9 @@ go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run --time
 | `agentmock` | The AgentMock desktop binary and its isolation guards (`cmd`, `external/agent`, `external/discovery`, `tests/mockisolation`) | `go test -race -tags agentmock ./tests/mockisolation` and `go test -race -tags agentmock -run Mock ./cmd/` | macOS tests |
 | `duckdbintegration` | Real DuckDB: `internal/store/duckdb`, `tests/integration/duckdb`, DuckDB cases in `tests/execution` | `go test -race -tags duckdbintegration ./internal/store/duckdb ./tests/integration/duckdb` and `… -run DuckDB ./tests/execution` | macOS tests; Linux `DuckDB integration` workflow on relevant paths |
 | `stress` | PR #207 QA scenarios: contention, busy timeout, shutdown retry (`tests/stress`) | `go test -race -tags stress ./tests/stress` | Not in CI |
-| `nativeacceptance` | Paid native scenarios (`tests/execution/execution_test.go`, `tests/native`) | See below | Not in CI (CI only vets them) |
+| `nativeacceptance` | Paid native scenarios (`tests/execution/execution_test.go`, `tests/native`) and their wiring in `cmd/acceptance.go` | See below | Not in CI (CI only vets them) |
 
-`app/tests/` also holds `acceptance`, `agent`, `chat`, `core`, `knowledge`, `observability`, `recovery`, `store` and `team` (default build), and shared helpers under `tests/helpers`. `app/tests/efficiency` holds Python measurement tools tested with `python3 -m unittest discover -s app/tests/efficiency -v`.
+`app/tests/` also holds `acceptance`, `agent`, `chat`, `core`, `knowledge`, `observability`, `recovery`, `store` and `team` (default build), shared helpers under `tests/helpers` and test data under `tests/fixtures`. `app/tests/efficiency` holds Python measurement tools tested with `python3 -m unittest discover -s app/tests/efficiency -v`.
 
 ## Desktop runs without inference
 

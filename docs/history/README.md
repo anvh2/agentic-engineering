@@ -2,7 +2,7 @@
 
 Status: **Historical**. Everything under this folder is a dated snapshot. It was true at its date and is kept as evidence: measurements, decisions in context, audits and lessons. Package names, table names, schema versions and line references may no longer match the code. For the system as it is, start at the [documentation map](../README.md).
 
-Files keep their content; only their location and link targets changed in the 2026-12-15 consolidation (most came from `docs/v2/`). A short banner at the top of each moved page says what has changed since.
+Files keep their content; only their location and link targets changed in the 2026-12-15 consolidation (most came from `docs/v2/`). A banner at the top of every page gives its date and links back to the current documentation; some banners also say what has changed since.
 
 | Page | Date | Why keep it |
 |---|---|---|

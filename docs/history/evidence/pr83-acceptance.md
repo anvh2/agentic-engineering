@@ -1,5 +1,7 @@
 # PR83 acceptance evidence
 
+> **Historical** (dated 2026-12-04). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Final issue-by-issue audit, correctness findings, exact SHA, skipped checks and CI: [pr83-final-audit.md](pr83-final-audit.md).
 
 Date: 2026-12-04. Branch: `feat/v2-runtime-efficiency-observability`.

@@ -1,5 +1,7 @@
 # Experiment 2 readiness (prepared, not run)
 
+> **Historical** (dated 2026-12-05). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 No native inference was run to prepare this. Running it needs the owner's explicit authorization, a quota check and a decision on which of the questions below to answer. AEP-07 and its attempts 11 and 12 are not touched, and the experiment starts from the owner's snapshot `fe3cf178b3` as the audit planned.
 
 ## Preconditions (audit G.1) and where they stand

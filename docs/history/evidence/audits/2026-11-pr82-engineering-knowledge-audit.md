@@ -1,5 +1,7 @@
 # PR #82 Engineering Knowledge Audit
 
+> **Historical** (dated 2026-11-29). Kept as evidence; may not match `master`. Current docs: [map](../../../README.md).
+
 - **Author:** Codex
 - **Date:** 2026-11-29
 - **Branch:** `feat/v2-m1-runtime-hardening`

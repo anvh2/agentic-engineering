@@ -1,5 +1,7 @@
 # M1 benchmark-driven runtime hardening
 
+> **Historical** (dated 2026-12-12). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Date: 2026-12-12. Pull request: #168. Issues: #185 to #191. Source of the findings: [Benchmark V1](../../../benchmarks/native-vs-antra/report.md).
 
 All evidence below is deterministic: recorded native streams, fault injection and scripted agents. No native inference was run for validation. The development of F6 and F5 ran through Antra itself with real agents (see [Dogfooding](#dogfooding)).

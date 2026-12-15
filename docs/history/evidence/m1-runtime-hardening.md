@@ -1,5 +1,7 @@
 # M1 runtime hardening
 
+> **Historical** (last changed 2026-12-11). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Follow-up to merged PR #79; tracks #78. Baseline: 23df9d05c22ffec1f7ac5920b281cd7d521b4d25. Native Claude-to-Codex collaboration was observed in AEP-01, but full task acceptance was not established. See PR #79 evidence comments and issue #78.
 
 ## Remaining scope — dependency-ordered checklist

@@ -12,6 +12,7 @@ Every page carries one of three labels in its first lines:
 |---|---|
 | A new engineer | [Product overview](product/overview.md), [Architecture overview](architecture/overview.md), [Engineering conventions](engineering/conventions.md), [Testing](engineering/testing.md). Then the topic page for the area you change. |
 | Reviewing a pull request | [Engineering conventions](engineering/conventions.md), [AGENTS.md](../AGENTS.md), the topic page for the touched area, [CI/CD](engineering/ci-cd.md). |
+| Installing an alpha build | [Product overview: installing and first run](product/overview.md#installing-and-first-run-alpha), then [known limitations](product/overview.md#known-limitations-current). |
 | Cutting a release | [Release](engineering/release.md), [CI/CD](engineering/ci-cd.md), [ACP adapter licences](engineering/acp-adapter-licenses.md). |
 | Asking why something is the way it is | [Decisions (ADRs)](architecture/decisions.md), then [history](history/README.md). |
 
@@ -19,7 +20,7 @@ Every page carries one of three labels in its first lines:
 
 | Page | What it answers |
 |---|---|
-| [product/overview.md](product/overview.md) | What Antra is, who uses it, the issue workflow, what is hidden or not built |
+| [product/overview.md](product/overview.md) | What Antra is, who it is for, the issue workflow, known limitations, what has been measured, installing and first run, what is hidden or not built |
 | [architecture/overview.md](architecture/overview.md) | Processes, code layout, interfaces (Wails, MCP, OTLP), configuration, data locations, enforced boundaries |
 | [architecture/runtime.md](architecture/runtime.md) | How an issue is executed: phases, turns, review, recovery, delivery, budgets |
 | [architecture/database.md](architecture/database.md) | SQLite schema, migrations, backups and upgrade; DuckDB telemetry; files on disk |

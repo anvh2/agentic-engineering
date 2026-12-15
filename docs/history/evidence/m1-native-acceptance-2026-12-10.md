@@ -1,5 +1,7 @@
 # M1 native acceptance exercises — delegated Engineering Lead, 2026-12-10
 
+> **Historical** (dated 2026-12-10). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Branch `fix/m0.1-usage-reliability` (PR #154), exercised through the owner's app (`wails dev`, one instance) with real Claude and Codex turns. This is **delegated-Lead evidence, not the owner's acceptance**: the owner's own P1 to P7 run, independent human code review, `wails build` on macOS and the OTLP smoke (#149) remain the owner's.
 
 Evidence labels: **native** = a real harness turn through the app; **hermetic** = unit, fixture or AgentMock test; **observed** = read from the owner database (read-only copies) or the harness's own record.

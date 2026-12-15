@@ -1,5 +1,7 @@
 # M1 stabilization checkpoint and handover
 
+> **Historical** (last changed 2026-12-10). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Program branch `qa/m1-stabilization`, draft PR #168, from master `04cb3947baf4260d3699489abf96f6fc9658b303` (PR #154). Code described here ends at `310aa5d`; `git log origin/master..HEAD` lists the increments. Merging and release acceptance belong to the owner. Performance evidence is in [performance-engineering.md](performance-engineering.md).
 
 ## Status

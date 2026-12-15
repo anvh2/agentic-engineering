@@ -1,5 +1,7 @@
 # Benchmark readiness: AEP-08 smoke test and AEP-07 benchmark
 
+> **Historical** (dated 2026-12-05). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Audit only, 2026-12-05. No native inference, no AEP-07 or AEP-08 run, no change to the owner database, running application, global configuration or worktrees. The owner SQLite database was opened with `mode=ro`; the owner DuckDB file was not opened. Previous audits and the full test suite were not repeated; `pr83-final-audit.md` is the code baseline.
 
 ## Verdict

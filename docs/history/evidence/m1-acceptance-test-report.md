@@ -1,5 +1,7 @@
 # Antra M1 — independent acceptance test report
 
+> **Historical** (dated 2026-12-06). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Tester: Claude (independent QA, tester-only; no production code changed). Date: 2026-12-06.
 Evidence root: `m1-acceptance-evidence/` (local, never committed) (scripts, logs, screenshots, Playwright traces). Raw per-scenario results are in `m1-acceptance-evidence/logs/*.results.json`.
 

@@ -1,5 +1,7 @@
 # 4. AgentMock stress and fault injection report
 
+> **Historical** (dated 2026-12-14, PR #207 head `035bff08`). Kept as evidence; may not match `master`. Current docs: [map](../../../README.md).
+
 Revision verified: `035bff08199a2ca92a49149083bfc189f43a6c7a`. Evidence class: **mock**. AgentMock replaces only the external harness; the store, workflow service, MCP server, workspaces and recovery are the production code. All runs use `-race`. Code under test: `app/tests/stress` (tag `stress`), invariants in `app/tests/helpers/execfixture/invariants.go`.
 
 ## Results on the final code

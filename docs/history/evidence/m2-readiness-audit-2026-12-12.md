@@ -1,5 +1,7 @@
 # Runtime stability and M2 extensibility readiness audit
 
+> **Historical** (dated 2026-12-12). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Date: 2026-12-12. Revision: PR #168 after migration 042. Scope: the M2 management epic [#192](https://github.com/anvh2/agentic-engineering/issues/192) and issues #193 to #197.
 
 Follow-up: the [M1 extensibility hardening proposal](../m1-extensibility-hardening.md) measures the lock and the change callback that this audit left unmeasured, and decides what M1 changes.

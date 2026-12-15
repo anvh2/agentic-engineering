@@ -1,5 +1,7 @@
 # Proposed engineering-knowledge changes (not applied)
 
+> **Historical** (last changed 2026-12-04). Kept as evidence; may not match `master`. Current docs: [map](../../../README.md).
+
 Status: PROPOSAL. The approved engineering-knowledge pack is not edited by this work. Each item needs the usual review before it becomes a document, and each cites the evidence that motivates it.
 
 ## P1. Filter-first tool usage for every role

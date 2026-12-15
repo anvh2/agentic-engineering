@@ -1,5 +1,7 @@
 # 1. QA test strategy
 
+> **Historical** (dated 2026-12-14, PR #207 head `035bff08`). Kept as evidence; may not match `master`. Current docs: [map](../../../README.md).
+
 ## Objective
 
 Decide whether Antra at the release candidate can be packaged and used for real work, from evidence the QA pass produced itself. The Owner's database is never touched; migration 057 deletes legacy rows by design.

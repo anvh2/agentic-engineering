@@ -1,5 +1,7 @@
 # M1 closeout: context and token efficiency, and the Execution Tracer
 
+> **Historical** (dated 2026-12-03). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 - **Branch / PR:** `feat/v2-m1-runtime-hardening`, PR #82 (draft), tracking issue #78. Do not merge; do not start M2.
 - **Written:** 2026-12-03. Evidence here is limited to what was run. **No native Claude or Codex inference was run** for this work, so nothing below is a native token, cost or savings claim.
 

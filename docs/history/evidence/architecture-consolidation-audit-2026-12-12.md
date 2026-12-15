@@ -1,5 +1,7 @@
 # Architecture consolidation — Phase A audit (2026-12-12)
 
+> **Historical** (dated 2026-12-12). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 **Gate:** architecture review. Nothing in this document is implemented. No migration, schema, service package or model package was changed, no pull request was merged and no paid native inference ran. The only code change made in this session, the removal of the legacy chat runtime and the ACP spike, is separate and does not touch the schema.
 
 **Recommendation: GO for incremental implementation, with seven Owner decisions (section 9).** The evidence-based plan reaches **23 tables**. Twenty-two needs one more merge that this audit rates unsafe as stated (delivery in two tables, D1). Declining the two conditional merges that need a design (chat messages, D3; objectives, D4) gives 25, the ceiling.

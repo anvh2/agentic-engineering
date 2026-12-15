@@ -1,5 +1,7 @@
 # AEP-08 Attempt 2 — Independent Audit, Remediation & Regression Acceptance
 
+> **Historical** (last changed 2026-12-05). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 - **Ngày:** 05/12/2026
 - **Branch / PR:** `feat/v2-runtime-efficiency-observability`, PR #83. Base audit `13ba90f`.
 - **Báo cáo gốc:** [AEP-08-attempt-2-report.md](AEP-08-attempt-2-report.md). Delivery evidence: PR #107 (không merge, không chỉnh sửa).

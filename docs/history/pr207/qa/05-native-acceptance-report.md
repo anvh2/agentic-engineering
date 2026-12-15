@@ -1,5 +1,7 @@
 # 5. Native acceptance report
 
+> **Historical** (dated 2026-12-14, PR #207 head `035bff08`). Kept as evidence; may not match `master`. Current docs: [map](../../../README.md).
+
 Runtime under test: the working tree that was committed as `035bff08199a` (the T1 usage-limit failure led to defect D-4; the tasks ran while that fix was being made, so the exact build of each run is the working tree of that time, not a recorded SHA). The fix itself is covered by hermetic tests, not by a native rerun. Evidence class: **native**, authenticated Claude Code and Codex through the real Antra runtime (`cmd.StartAcceptanceRuntime`, `app/tests/native`). Data directory, lab repository, hidden tests and run evidence are on the QA machine, outside this repository; the application's own data directory is never used.
 
 ## Setup

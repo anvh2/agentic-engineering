@@ -1,4 +1,7 @@
 # AEP-08 — Native Harness Smoke Test
+
+> **Historical** (last changed 2026-12-05). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 ## Execution Attempt 2 — Technical Assessment Report
 
 **Ngày thực hiện:** 05/12/2026  

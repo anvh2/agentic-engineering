@@ -1,5 +1,7 @@
 # 6. Defect register
 
+> **Historical** (dated 2026-12-14, PR #207 head `035bff08`). Kept as evidence; may not match `master`. Current docs: [map](../../../README.md).
+
 Severity: P0 blocks use, P1 breaks a core guarantee, P2 degrades behaviour or distribution, P3 minor or tooling. Revision verified: `035bff08199a2ca92a49149083bfc189f43a6c7a`.
 
 | ID | Sev | Status | Group | Finding | Root cause | Fix and regression |

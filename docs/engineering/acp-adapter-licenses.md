@@ -1,6 +1,6 @@
 # ACP adapter licensing and third-party notices
 
-Status: **one open blocker** (Claude adapter binary). Issue #132.
+Status: **Current**, checked against `app/internal/external/acpadapter/manifest.go` at `51554ae5` (2026-12-15). **One open blocker** (Claude adapter binary). Issue #132.
 
 The application never bundles or redistributes these components. On first use, or
 when the user asks, the user's machine downloads each pinned artifact from its

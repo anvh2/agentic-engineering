@@ -1,5 +1,7 @@
 # Native capability evidence
 
+> **Historical** (dated 2026-11-26). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Author: Codex. Captured 2026-11-26 UTC on darwin/arm64. No inference call, authentication change, global configuration change or existing daemon control was performed.
 
 | Probe | Actual result | Limit |

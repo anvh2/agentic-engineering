@@ -1,5 +1,7 @@
 # V2 execution efficiency, reliability and observability
 
+> **Historical** (last changed 2026-12-05). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Status: branch `feat/v2-runtime-efficiency-observability`. Baseline: the independent audit of AEP-07 attempts 11 and 12 (finding IDs F-01 to F-18 below refer to that audit; the report is kept outside the repository by the owner).
 
 Update at `68d4a829f7374981f33dae56eb3992997ac139d9`: this document records the original design decisions. The current acceptance and remaining defects are tracked in [pr83-final-audit.md](pr83-final-audit.md). Claude and Codex now have opt-in persistent transports; both default OFF. Codex app-server lifecycle, interruption, crash recovery, model response and token deltas are exercised by a protocol simulator, not native inference. The original status table and design discussion below are historical where they say persistent sessions are unimplemented.

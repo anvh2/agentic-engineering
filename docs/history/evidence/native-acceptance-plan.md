@@ -1,5 +1,7 @@
 # Native acceptance plan for PR #207
 
+> **Historical** (dated 2026-12-13). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Status: proposed, 2026-12-13. Nothing here has run. No paid inference starts until the Owner approves the budget below. Scripted-agent (AgentMock) results are not native acceptance and are not used as evidence for it.
 
 ## Rules

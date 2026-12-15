@@ -1,5 +1,7 @@
 # Performance engineering report
 
+> **Historical** (last changed 2026-12-10). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Companion to the [stabilization checkpoint](stabilization-qa.md), which holds the security findings, the gate results and the exact-head CI status. This file holds only performance evidence. Branch `qa/m1-stabilization`, draft PR #168.
 
 All figures come from one machine: MacBook Pro M2, 8 cores, 16 GB, macOS 15.7.9, Go 1.26.11. No other hardware or macOS version was tested. A figure that was not measured is written as "not measured", never as zero.

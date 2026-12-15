@@ -1,5 +1,7 @@
 # M1 final hardening: evidence index (2026-12-03)
 
+> **Historical** (dated 2026-12-03). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Scope: audit fixes A01 to A07, scenario-driven AgentMock (C), context evidence (D), Tracer completeness (E) and the non-native acceptance rounds (F). **Native Claude/Codex inference invocations: 0.** Every result below is unit, integration or AgentMock evidence. N01 to N08, B01 to B05 native and authenticated native E2E are unverified, and M1 is **not** fully accepted. No token or cost saving is claimed.
 
 ## Telemetry pipeline (A01 to A04)

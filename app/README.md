@@ -27,7 +27,7 @@ go test -race -timeout 45m ./...
 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run --timeout=5m ./...
 ```
 
-The default suite uses `agentmock`, temporary Git repositories and temporary SQLite files; it launches no native CLI. Tagged suites (`integration`, `duckdbintegration`, `stress`, `nativeacceptance`), native runs and CI equivalents: [testing](../docs/engineering/testing.md) and [CI/CD](../docs/engineering/ci-cd.md).
+The default suite uses `agentmock`, temporary Git repositories and temporary SQLite files; it launches no native CLI. Under `-race` it takes about 35 to 40 minutes on a 4-CPU machine. On Linux, exclude `internal/external/agent` and `internal/external/acpclient` (they read the macOS process table), as CI does. Tagged suites (`integration`, `duckdbintegration`, `stress`, `nativeacceptance`), native runs and CI equivalents: [testing](../docs/engineering/testing.md) and [CI/CD](../docs/engineering/ci-cd.md).
 
 ## Running and building
 

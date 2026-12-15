@@ -1,5 +1,7 @@
 # PR83 final acceptance audit
 
+> **Historical** (dated 2026-12-05). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 This is the single authoritative current report for M1 on PR83. The sections under "Historical audit records" further down are kept unchanged as earlier evidence; where they disagree with the current report, the current report describes the code.
 
 - Date: 2026-12-05 (final merge-readiness audit 2026-12-06 at `d3aef3b`, first section below). Branch `feat/v2-runtime-efficiency-observability`, PR #83.

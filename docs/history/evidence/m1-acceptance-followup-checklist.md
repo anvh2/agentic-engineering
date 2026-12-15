@@ -1,5 +1,7 @@
 # Antra M1 — follow-up acceptance checklist
 
+> **Historical** (dated 2026-12-06). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Companion to [m1-acceptance-test-report.md](m1-acceptance-test-report.md). Tester: independent QA, no production fixes. Status: **implementation handed off on 2026-12-06 (section E); waiting for the independent retest.** Tick a box only with evidence (command output, git state, screenshot or trace). No unrun test is marked passed.
 
 Rules for every retest: use an isolated `AE_DATA_DIR` unless a step says otherwise; use AgentMock for logic and native only for the final E2E; back up before touching any real database; do not push, merge or publish without explicit owner approval.

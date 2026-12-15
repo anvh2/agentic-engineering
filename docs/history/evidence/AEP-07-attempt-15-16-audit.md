@@ -1,5 +1,7 @@
 # AEP-07 Attempt 15–16 Audit
 
+> **Historical** (last changed 2026-12-06). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Scope: AEP-07 "[Chat] Fix ACP model selection for Claude and Codex", execution 14, attempts 15 and 16.
 Related: PR #83, issues #125, #128, #129, #130.
 Method: read-only inspection of the local runtime evidence. No native harness was run, no application was stopped,

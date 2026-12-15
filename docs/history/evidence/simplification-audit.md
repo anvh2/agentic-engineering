@@ -1,5 +1,7 @@
 # Product and architecture simplification audit (PR #207)
 
+> **Historical** (dated 2026-12-13). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Status: 2026-12-13, schema version 56. Replaces `schema-review-22-vs-32.md` (in git history). Native acceptance stays paused.
 
 Antra is an AI-native engineering workspace, not a workflow engine. The audit asks of every capability whether it serves native agent execution, human and agent collaboration, multi-agent coordination, session continuity, usage and cost efficiency, or runtime reliability and recovery.

@@ -1,5 +1,7 @@
 # M1 — Team Agent Identity Refactor (PR #79)
 
+> **Historical** (last changed 2026-11-29). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 ## Investigation
 
 Before this change, the M1 UI exposed `Claude` and `Codex` as the only two participant choices. The Wails `CreateM1Objective` method and the SQLite domain constrained the `agent` column to these two values and derived participant handles from `<provider>-<role>`. Meanwhile Team profiles had separate IDs, handles, roles, models and knowledge assignments, persisted in frontend demo state. This disconnected objective execution from Team configuration and prevented multiple Team agents using the same native harness.

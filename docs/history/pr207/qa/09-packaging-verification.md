@@ -1,5 +1,7 @@
 # 9. Packaging verification
 
+> **Historical** (dated 2026-12-14, PR #207 head `035bff08`). Kept as evidence; may not match `master`. Current docs: [map](../../../README.md).
+
 Revision: `035bff08199a2ca92a49149083bfc189f43a6c7a`, built from a clean tree (the tree contained no change at build time).
 
 ## Build

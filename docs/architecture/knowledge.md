@@ -26,7 +26,7 @@ The approval status of the pack does not approve its individual `draft` document
 
 ## Evidence rules
 
-Report actual native usage separately from the byte-based estimates above. `selected`, `available`, `injected` and observed tool reads are different evidence: do not present an available document as read. Context components are written to DuckDB `context_components` for the Tracer.
+The binding rule (report native usage separately from the byte-based estimates; keep `selected`, `available`, `injected` and observed reads distinct) is in [AGENTS.md, Engineering knowledge](../../AGENTS.md#engineering-knowledge). In code, the `knowledge.selected` and `knowledge.available` trace events above carry it, and context components are written to DuckDB `context_components` for the Tracer.
 
 ## Known gap
 

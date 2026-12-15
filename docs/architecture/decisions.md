@@ -1,6 +1,6 @@
-# V2 architecture decisions
+# Architecture decisions (ADRs)
 
-> **Status index** (added 2026-12-15 by the documentation consolidation; the ADR texts below are unchanged except for link targets). Each ADR's own "Status" line is its record at its date; the right column says how it relates to the code at `51554ae5`. Current architecture: [overview](overview.md), [runtime](runtime.md), [database](database.md).
+> **Status index** (added 2026-12-15 by the documentation consolidation; the ADR texts below are unchanged except for link targets and the dated status notes under ADR-008 and ADR-018). Each ADR's own "Status" line is its record at its date; the right column says how it relates to the code at `51554ae5`. Current architecture: [overview](overview.md), [runtime](runtime.md), [database](database.md).
 >
 > | ADR | Recorded status | Relation to current code |
 > |---|---|---|
@@ -12,7 +12,7 @@
 > | 006 Unknown telemetry stays unknown | proposed | In force (`usage` CHECK: unknown cost is `NULL`) |
 > | 007 Preserve data; separate packaging claims | proposed | Partly superseded: migration 057 discards pre-release rows by Owner decision (ADR-018); backups are kept |
 > | Reconciliation checkpoint (2026-11-26) | — | One process per turn and per-turn tokens are in force; "five collaboration tools" is now four, and wake coordination was removed by ADR-015 |
-> | 008 Runtime-provided turn context | implemented, amended by ADR-013 | In force as amended; the task assignment it mentions was removed by ADR-014 |
+> | 008 Runtime-provided turn context | implemented, amended by ADR-013 | In force as amended; the task assignment it mentions was removed by ADR-014. Its storage notes are superseded: see the status note of 2026-12-15 below |
 > | 009 Codex command telemetry reconciliation | accepted | In force (recovery reads the Codex rollout) |
 > | 010 Acceptance criteria | superseded | Superseded (#188); feature removed |
 > | 011 Instruction authority and Git ownership | accepted | In force as amended 2026-12-13: the order is stated to agents and enforced by harness and runtime; the test-only ranking function was removed |
@@ -22,7 +22,11 @@
 > | 015 One native process per turn | accepted | In force. Note: the `WAKE` trigger value is used again for review and revision turns (derived from duty), with no automatic wakes |
 > | 016 Escalation without using up an attempt | accepted | In force (`ESCALATION` cause, `EscalatedAttemptNumbers`) |
 > | 017 Issue status is the Director's | accepted | In force |
-> | 018 One Go application by owning module | implemented on PR #207 (merged) | In force as amended by its "Target models" paragraph: models in `internal/models`, contracts in `app/api/<module>` (the per-module `model`/`api` layout it first describes was replaced), no `generation`, 22 tables at migration 057 |
+> | 018 One Go application by owning module | implemented on PR #207 (merged) | In force as amended by its "Target models" paragraph: models in `internal/models`, contracts in `app/api/<module>` (the per-module `model`/`api` layout it first describes was replaced), no `generation`, 22 tables at migration 057. Its schema text (D3 message types, `ref_source`) describes a model older than migration 057: see the status note of 2026-12-15 below |
+>
+> **Status note (2026-12-15), schema as of migration 057.** Where an ADR names tables or columns, `database.md` is authoritative. ADR-018 D3 (message types `MAIL`, `HANDOFF`, `REVIEW`, `DIRECTOR`, `AGENT`, `SYSTEM`; `conversations.ref_source`) and its "Schema (migrations 043 to 056)" paragraph are superseded by migration 057: messages have `type` `TEXT`, `HANDOFF` or `REVIEW` and a separate `sender_type` (`HUMAN`, `AGENT`, `SYSTEM`), and conversations have `type` `ISSUE`, `AGENT` or `HARNESS` with a text `ref_id` (`app/db/migrations/057_target_models.sql:318-330,358-359`). ADR-008's notes that the launch fingerprint lives in `execution_runs.launch` and later `execution_turns.launch` are superseded: 057 has neither column, and the resolved launch is stored in `execution_turns.metadata` (057:290). Current schema: [database](database.md#tables-22).
+>
+> **Note (2026-12-15).** `codex-analysis.md`, cited by the 2026-11-26 header below, is no longer in the tree: it was added in commit `6cc2ec8c` and removed in `d38646ac` (2026-12-12); read it from git history.
 
 Author: Codex; 2026-11-26 UTC. Initial review candidates. User-confirmed product directions are distinguished from implementation proposals. See codex-analysis.md for source evidence.
 
@@ -82,6 +86,8 @@ V2 starts with a new database and explicit schema migrations. No automatic V1 im
 Headless native editing permissions, compaction survival and live cancellation remain gates for M2. The source-level MCP contract is frozen; native launcher corrections await Claude acknowledgement. Neither agent agreement nor these ADRs approve a master merge or permanent DNA change.
 
 ## ADR-008 — Runtime-provided turn context and the effective launch configuration (M1)
+
+> **Status note (2026-12-15).** Where this ADR says the fingerprint is stored (`execution_runs.launch`, `execution_turns.launch`) it is superseded by migration 057, which stores the resolved launch in `execution_turns.metadata`. See the status index above and [database](database.md).
 
 Amended 2026-12-12 by ADR-013: `claim_task` is removed and the runtime also submits and hands off.
 
@@ -269,6 +275,8 @@ Tests:
 - `app/frontend/tests/done-override.test.mjs`: the warnings, the stop decision and the history lines.
 
 ## ADR-018 — One Go application, organised by owning module
+
+> **Status note (2026-12-15).** D3's message and conversation types and the "Schema (migrations 043 to 056)" paragraph describe a model older than migration 057 (messages `TEXT`/`HANDOFF`/`REVIEW` with `sender_type`; conversations `type` with `ref_id`). See the status index above and [database](database.md).
 
 Date: 2026-12-13. Status: implemented on PR #207. The Owner approved decisions D1 to D7 of the [consolidation audit](../history/evidence/architecture-consolidation-audit-2026-12-12.md) on 2026-12-13. The same day the Owner's *Product & Architecture Simplification* brief replaced the typed-tables-only rule: single `settings`, `knowledge`, `conversations` and `messages`, `usage`, roles with a JSON skill exclusion, and two to four delivery tables. See the [simplification audit](../history/evidence/simplification-audit.md) for what was kept and what awaits a decision.
 

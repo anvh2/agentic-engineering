@@ -1,5 +1,7 @@
 # Review requirements and verification
 
+> **Historical** (dated 2026-12-11). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 The owner changed issue #188 on 2026-12-11 to remove Acceptance Criteria from Antra. The issue description is the source of requirements for both participants. There is no separate criteria editor, Properties list, execution table, MCP field, criterion kind, parser, command matcher, blocker classification, owner-verification state or automatic complete-verification turn.
 
 The independent reviewer reads the description, inspects the captured snapshot, chooses checks within the issue constraints, and submits APPROVED or CHANGES_REQUESTED. `submit_review.verification` remains bounded free text with the commands and observed results the reviewer reports. Stored JSON from an older review is displayed verbatim as text, safely escaped, rather than interpreted as criterion results. Observed commands, their test labels, sources and results remain separately visible in Evidence; those observations do not judge a review.

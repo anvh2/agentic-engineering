@@ -1,5 +1,7 @@
 # Execution Efficiency M0: Audit and Baseline (#139)
 
+> **Historical** (dated 2026-12-08). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Status: approved by the owner on 2026-12-08 as a descriptive baseline of the historical corpus, subject to the limitations in §9. Nothing was implemented, refactored or rerun.
 Parent: #138. Date: 2026-12-08.
 

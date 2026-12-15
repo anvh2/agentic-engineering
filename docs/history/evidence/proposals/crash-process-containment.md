@@ -1,5 +1,7 @@
 # Containment of native processes without an application restart
 
+> **Historical** (dated 2026-12-12). Kept as evidence; may not match `master`. Current docs: [map](../../../README.md).
+
 Status: option B APPROVED by the owner and IMPLEMENTED, 2026-12-12 (#189).
 
 ## As implemented

@@ -1,5 +1,7 @@
 # ACP integration spike
 
+> **Historical** (dated 2026-12-12). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 ## Decision
 Use the existing Apache-2.0 ACP adapters from agentclientprotocol/claude-agent-acp and agentclientprotocol/codex-acp, and the community Go SDK github.com/coder/acp-go-sdk v0.13.5. Start with stable ACP v1. No fork or custom protocol. Keep Wails, project selection, knowledge selection, and native permission boundaries.
 

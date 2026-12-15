@@ -1,5 +1,7 @@
 # Execution Tracer — approved UI direction
 
+> **Historical** (dated 2026-12-02). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Owner decision, 2026-12-02. UI direction approved; implementation and storage schema remain to be validated.
 
 ## Navigation and interaction

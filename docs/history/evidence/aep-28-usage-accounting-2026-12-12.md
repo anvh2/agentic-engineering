@@ -1,5 +1,7 @@
 # AEP-28 usage accounting and tracer accuracy (2026-12-12)
 
+> **Historical** (dated 2026-12-12). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Investigation of the token figures of AEP-28 attempt 1 (delivered as PR #200: one 9-line Markdown file). The stored figures were reconciled against the native evidence. No native inference was run; the validation replays the recorded files.
 
 ## Evidence used

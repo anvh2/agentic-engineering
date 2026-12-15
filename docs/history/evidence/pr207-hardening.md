@@ -1,5 +1,7 @@
 # PR #207 hardening: findings and evidence
 
+> **Historical** (dated 2026-12-13). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Branch `refactor/service-modules`, 2026-12-13. Feature development was frozen; the pull request is not merged. Standards: [engineering-knowledge](https://github.com/anvh2/engineering-knowledge) at `4a278a7`. The structural refactoring is described in the pull request and in [system-baseline.md](../system-baseline-2026-12-13.md); this file records what the hardening loop on top of it found.
 
 ## Findings fixed

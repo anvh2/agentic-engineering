@@ -1,5 +1,7 @@
 # Integration acceptance — PR #147 (M0.1 + M1 #153 + Environment Doctor #152)
 
+> **Historical** (dated 2026-12-09). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Branch `fix/m0.1-usage-reliability`. Base of this pass: `5767d69`. Date: 2026-12-09. Author: Claude, acting as integration engineer; independent review is still pending.
 
 **Evidence classes used below:**

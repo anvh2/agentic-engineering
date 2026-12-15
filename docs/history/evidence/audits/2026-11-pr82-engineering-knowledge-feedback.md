@@ -1,5 +1,7 @@
 # Engineering Knowledge Feedback — PR #82
 
+> **Historical** (dated 2026-11-29). Kept as evidence; may not match `master`. Current docs: [map](../../../README.md).
+
 - **Author:** Codex
 - **Date:** 2026-11-29
 - **Knowledge source:** `anvh2/engineering-knowledge/main`, manifest version `1.0.0`; current repository was also present locally but behind `main`.

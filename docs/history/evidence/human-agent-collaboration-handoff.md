@@ -1,5 +1,7 @@
 # Human–Agent Collaboration: handoff
 
+> **Historical** (dated 2026-12-06). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Branch `feat/v2-runtime-efficiency-observability`, PR #83. Issues #119, #120, #121 and #126 (V1 monitoring part).
 Written 2026-12-06. Head at the time of writing: `b431e43`.
 

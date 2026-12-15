@@ -1,5 +1,7 @@
 # Antra Engineering Benchmark V1: results
 
+> **Historical** (11 December 2026, revision `ace7ee3`). Not repeated on `master`; Benchmark V1.1 is planned. Current docs: [map](../../docs/README.md).
+
 Three tasks were solved with Claude Code and Codex used directly, and with the same harnesses, models and effort through Antra (revision `ace7ee3`, 11 December 2026). Every configuration ran once per task, so the figures show what happened in these runs. They do not show what usually happens, and no difference is statistically significant.
 
 ## Conclusions

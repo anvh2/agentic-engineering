@@ -1,5 +1,7 @@
 # 7. Product value assessment
 
+> **Historical** (dated 2026-12-14, PR #207 head `035bff08`). Kept as evidence; may not match `master`. Current docs: [map](../../../README.md).
+
 Revision: `035bff08199a2ca92a49149083bfc189f43a6c7a`. This assesses what the evidence shows, not what the product intends. Recommendations only: nothing is proposed for deletion or redesign.
 
 Labels: HIGH VALUE, VALUABLE, LOW VALUE, NEGATIVE VALUE, UNVALIDATED. **Measured** means observed in a run in this QA pass; **estimated** means inferred. No claim is made that Antra beats a bare native harness: the same tasks were not run on a bare harness, so that comparison is UNVALIDATED.

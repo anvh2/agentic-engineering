@@ -1,5 +1,7 @@
 # M1 — Runtime efficiency optimization
 
+> **Historical** (last changed 2026-12-12). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Tracking: #138, #140. PR #153 (branch `fix/m0.2-native-telemetry`). Candidate baseline: AEP-09 attempt 1 ([#140 comment](https://github.com/anvh2/agentic-engineering/issues/140), audit in PR #151). Related: PR #152 (Environment Doctor).
 
 **Evidence classes used in this document:**

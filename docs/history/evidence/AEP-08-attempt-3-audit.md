@@ -1,5 +1,7 @@
 # AEP-08 Attempt 3 — Independent Post-execution Audit (final)
 
+> **Historical** (last changed 2026-12-05). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Ngày: 05/12/2026. PR #83, nhánh `feat/v2-runtime-efficiency-observability`. Base thực tế của Attempt 3: `69ace62` (kỳ vọng `fac1d10`; commit thêm chỉ đổi 3 dòng format trong `verification.go`).
 
 Phương pháp: chỉ đọc. SQLite mở `immutable=1` sau khi app đã tắt sạch (WAL đã checkpoint, không còn writer). DuckDB mở `-readonly` sau khi owner giải phóng lock. Đối chiếu native log của từng turn và rollout Codex. Không chạy harness, không ghi database, không đổi code.

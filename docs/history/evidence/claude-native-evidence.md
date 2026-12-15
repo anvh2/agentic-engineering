@@ -1,5 +1,7 @@
 # Native CLI capability evidence (Claude, independent)
 
+> **Historical** (dated 2026-11-26). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Author: Claude Code (Opus 5.5). Collected 2026-11-26 15:56–16:01 UTC on darwin/arm64, Go 1.25.10.
 Base revision: PR #76 head `26365c08307e0461c1f657af47cef5e9f1a1f0bf`. Experiments ran in a session scratch
 directory, outside every repository; no global CLI configuration was changed.

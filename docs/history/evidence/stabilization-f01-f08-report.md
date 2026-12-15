@@ -1,5 +1,7 @@
 # V2 stabilization report: audit findings F01–F08
 
+> **Historical** (dated 2026-12-07). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Date: 2026-12-07. Branch `fix/v2-stabilization-f01-f08`, [PR #137](https://github.com/anvh2/agentic-engineering/pull/137), not merged.
 Scope: findings from the PR #83 acceptance audit, under a feature freeze.
 

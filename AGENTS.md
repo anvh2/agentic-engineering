@@ -20,7 +20,7 @@ Binding rules for people and agents changing this repository. The reasons and th
 - Treat all of `app/` as actively developed, not legacy. When you modify code that violates current standards, bring it into line; keep unrelated scope out of the change.
 - Code layout and import direction follow [ADR-018](docs/architecture/decisions.md#adr-018--one-go-application-organised-by-owning-module); `app/tools/dependencies.go` enforces them.
 - One test file per code file: `<file>_test.go` beside `<file>.go` (enforced by `app/tools/layout.go`). Tests that span files or need a build tag the code does not have go in `app/tests/`. When a test file grows too long, split the code, not the test.
-- Verify the frontend with `npm run typecheck`, `npm test` and `npm run build` in `app/frontend`; then Go with `gofmt`, `go vet ./...` and `go test -race ./...` in `app`. Verify the Wails build and native behaviour on macOS separately.
+- Verify the frontend with `npm run typecheck`, `npm test` and `npm run build` in `app/frontend`; then Go with `gofmt`, `go vet ./...` and `go test -race -timeout 45m ./...` in `app` (Go's default 10-minute timeout is too short: `tests/execution` alone takes about 30 to 35 minutes under `-race` on a 4-CPU machine; on Linux the two macOS process-table packages fail, see [testing](docs/engineering/testing.md)). Verify the Wails build and native behaviour on macOS separately.
 - When behaviour changes, update the Current documentation page in the same change.
 
 ## Engineering knowledge

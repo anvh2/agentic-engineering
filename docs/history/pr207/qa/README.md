@@ -1,5 +1,7 @@
 # PR #207 QA and release qualification
 
+> **Historical** (dated 2026-12-14, PR #207 head `035bff08`). Kept as evidence; may not match `master`. Current docs: [map](../../../README.md).
+
 Independent QA/QC pass over `refactor/service-modules` (PR #207). Every document is bound to one verified revision and says which evidence must be re-run if the source changes.
 
 | # | Document | Purpose |

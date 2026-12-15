@@ -31,10 +31,7 @@ Status: **Current**, 2026-12-15. The short, binding rules for people and agents 
 
 ## Safety and authority
 
-- Native harness first: keep Claude Code's and Codex's own tools, skills, permissions, sandbox and context management. Do not add a replacement harness, an external broker or a second application without explicit approval.
-- Keep the human boundaries: the Director's acceptance and permanent knowledge approval. Never bypass native permissions or expose credentials. No paid inference without the Owner's authorization.
-- Do not modify another checkout, terminate another session, delete local runtime evidence, force-push or merge `master` without authorization. Put new worktrees under the canonical checkout's `.worktrees/`.
-- Repository evidence wins over reports. The repository is public: never commit the Owner's data, real paths or row counts.
+The binding rules are in [AGENTS.md, Rules](../../AGENTS.md#rules): native harness first, the Director's acceptance and knowledge approval as human boundaries, no paid inference without the Owner's authorization, limits on other checkouts and on `master`, and the public-repository rule. They are not restated here so that the two cannot drift. No tool enforces them; review does. The secret scan in CI (Gitleaks, see [CI/CD](ci-cd.md)) catches credentials committed under `app/`, not the Owner's data or paths.
 
 ## Documentation
 

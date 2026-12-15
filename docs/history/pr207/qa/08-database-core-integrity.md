@@ -1,5 +1,7 @@
 # 8. Database and core integrity assessment
 
+> **Historical** (dated 2026-12-14, PR #207 head `035bff08`). Kept as evidence; may not match `master`. Current docs: [map](../../../README.md).
+
 Revision verified: `035bff08199a2ca92a49149083bfc189f43a6c7a`. Evidence: **integration** and **mock**. The Owner's real database was not opened or changed.
 
 ## Verdict: GO

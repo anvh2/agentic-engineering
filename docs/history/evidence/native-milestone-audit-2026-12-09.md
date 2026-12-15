@@ -1,5 +1,7 @@
 # Native-first milestone audit and stabilization — 2026-12-09
 
+> **Historical** (dated 2026-12-09). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Branch `fix/m0.1-usage-reliability` (follow-up to merged PR #147). Author: Claude (independent audit pass, owner unavailable). The owner has not reviewed this report; independent human review is still required.
 
 **Product direction applied:** NATIVE is the core product. LEAN was not touched, benchmarked or tuned. No native inference was run in this pass.

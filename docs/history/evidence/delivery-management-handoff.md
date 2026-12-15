@@ -1,5 +1,7 @@
 # Delivery Management: handoff
 
+> **Historical** (dated 2026-12-06). Kept as evidence; may not match `master`. Current docs: [map](../../README.md).
+
 Branch `feat/v2-runtime-efficiency-observability`, PR #83. Issues #102, #103, #104 and #105.
 Written 2026-12-06. UI handover baseline: `3e8534f`.
 
