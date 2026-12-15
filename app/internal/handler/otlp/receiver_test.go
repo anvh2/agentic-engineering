@@ -100,9 +100,6 @@ func TestReceiverGzip(t *testing.T) {
 	}
 }
 
-// Claude Code sends the percent-encoded bearer value of OTEL_EXPORTER_OTLP_HEADERS
-// as written; an exporter that decodes it sends the plain form. Both carry the
-// secret and are admitted, and nothing else is.
 func TestReceiverAcceptsBothBearerForms(t *testing.T) {
 	for _, tc := range []struct {
 		name, header string

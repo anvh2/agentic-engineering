@@ -10,12 +10,11 @@ func AssertEvidenceCounts(t *testing.T, db *sql.DB) {
 	queries := []string{
 		"SELECT count(*) FROM traces",
 		"SELECT count(*) FROM spans",
-		"SELECT count(*) FROM trace_agents",
-		"SELECT count(*) FROM agent_turns",
+		"SELECT count(*) FROM span_events",
+		"SELECT count(*) FROM usage",
 		"SELECT count(*) FROM context_components",
-		"SELECT count(*) FROM knowledge_accesses",
-		"SELECT count(*) FROM acceptance_evidence",
-		"SELECT count(*) FROM delivery_artifacts",
+		"SELECT count(*) FROM configuration_snapshots",
+		"SELECT count(*) FROM budget_snapshots",
 	}
 	for _, query := range queries {
 		var count int

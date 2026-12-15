@@ -11,13 +11,10 @@ import (
 	"strings"
 	"time"
 
-	team "github.com/anvh2/agentic-engineering/app/internal/models/team"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/harness"
 )
 
-// CodexArgs preserves user instructions, tools, skills, apps, plugins and
-// configuration under both profiles. Only this application's bounded MCP
-// tools are preapproved; execution remains in the native workspace-write
-// sandbox. The token itself is never an argument.
 func CodexArgs(spec TurnSpec) ([]string, error) {
 	if spec.Binary.Kind != Codex || !filepath.IsAbs(spec.Binary.Path) || !filepath.IsAbs(spec.Workdir) || spec.Token == "" || spec.Prompt == "" {
 		return nil, errors.New("invalid Codex turn specification")
@@ -30,14 +27,13 @@ func CodexArgs(spec TurnSpec) ([]string, error) {
 	if err != nil || port < 1 || port > 65535 {
 		return nil, errors.New("invalid MCP port")
 	}
-	// Quote TOML string values, not shell text: argv is passed directly to exec.
 	args := []string{"exec", "--json", "--sandbox", "workspace-write", "--cd", spec.Workdir,
 		"-c", "mcp_servers." + MCPServerName + ".url=" + strconv.Quote(spec.MCPURL),
 		"-c", "mcp_servers." + MCPServerName + ".bearer_token_env_var=" + strconv.Quote(TokenEnv),
 		"-c", "mcp_servers." + MCPServerName + ".default_tools_approval_mode=\"approve\"",
 	}
 	if len(spec.Launch.ExcludedSkills) > 0 {
-		return nil, ErrLaunchOverrideUnsupported // ResolveLaunch refuses it first; never launch without it
+		return nil, ErrLaunchOverrideUnsupported
 	}
 	args = append(args, spec.Launch.Native().CodexConfig...)
 	for _, dir := range spec.AddDirs {
@@ -50,13 +46,12 @@ func CodexArgs(spec TurnSpec) ([]string, error) {
 		args = append(args, "--model", spec.Model)
 	}
 	if spec.Effort != "" {
-		if err := team.ValidateEffort(team.HarnessCodex, spec.Effort); err != nil {
+		if err := harness.ValidateEffort(models.HarnessCodex, spec.Effort); err != nil {
 			return nil, err
 		}
 		args = append(args, "-c", "model_reasoning_effort="+strconv.Quote(spec.Effort))
 	}
 	if spec.NativeSessionID != "" {
-		// Never implicitly resume --last or accept a command-line switch as an ID.
 		if strings.HasPrefix(spec.NativeSessionID, "-") || strings.ContainsAny(spec.NativeSessionID, "\x00\r\n") {
 			return nil, errors.New("invalid native session ID")
 		}
@@ -64,7 +59,6 @@ func CodexArgs(spec TurnSpec) ([]string, error) {
 	} else if spec.Instructions != "" {
 		args = append(args, "-c", "developer_instructions="+strconv.Quote(spec.Instructions))
 	}
-	// Task text is consumed from stdin, not argv (which other processes can read).
 	args = append(args, "-")
 	return args, nil
 }
@@ -76,16 +70,11 @@ type codexStream struct {
 	completion []byte
 	token      string
 	emit       func(Event)
-	succeeded  int    // successful calls to this app's MCP tools
-	lastError  string // most recent non-fatal error event
-	// streamed holds the command of every command_execution the stream
-	// reported, and homes the Codex homes that may hold this thread's session
-	// record. finish reconciles the two; no homes means the record is unavailable.
-	streamed []string
-	homes    []string
-	// started is when the run began; an interrupted run is reconciled only
-	// from a turn Codex recorded after it.
-	started time.Time
+	succeeded  int
+	lastError  string
+	streamed   []string
+	homes      []string
+	started    time.Time
 }
 
 func (s *codexStream) line(line []byte) {
@@ -93,7 +82,6 @@ func (s *codexStream) line(line []byte) {
 	if len(line) == 0 {
 		return
 	}
-	// Credentials must never enter raw events or diagnostics.
 	line = redactLine(line, s.token)
 	var ev struct {
 		Type     string          `json:"type"`
@@ -139,7 +127,7 @@ func (s *codexStream) line(line []byte) {
 			s.streamed = append(s.streamed, ev.Item.Command)
 		}
 		if ev.Item.Type != "mcp_tool_call" || ev.Item.Server != MCPServerName {
-			return // A red test run or a denied native command is ordinary work.
+			return
 		}
 		if ev.Item.Status == "failed" || (len(ev.Item.Error) > 0 && string(ev.Item.Error) != "null") {
 			s.result.ToolFailures++
@@ -147,7 +135,6 @@ func (s *codexStream) line(line []byte) {
 			s.succeeded++
 		}
 	case "error":
-		// Codex reports retries and other recoverable conditions this way.
 		s.lastError = ev.Message
 	case "turn.failed":
 		var failure struct {
@@ -192,7 +179,6 @@ func codexUsage(raw json.RawMessage) (Usage, error) {
 		}
 		return &n, nil
 	}
-	// turn.completed reports the thread's running total, including earlier turns.
 	u := Usage{
 		Provider:             Codex,
 		NormalizationVersion: NormalizationVersion,
@@ -219,7 +205,6 @@ func codexUsage(raw json.RawMessage) (Usage, error) {
 		n := *input - *u.CacheRead
 		u.UncachedInput = &n
 	}
-	// No model or billed cost is invented from the caller's optional model alias.
 	return u, nil
 }
 func (s *codexStream) finish(exit int, interrupted bool, runErr error) (TurnResult, error) {
@@ -235,8 +220,6 @@ func (s *codexStream) finish(exit int, interrupted bool, runErr error) (TurnResu
 		return s.result, errors.New("native process failed")
 	}
 	if interrupted {
-		// The commands run before the stop are in Codex's own record, and a
-		// failed one must reach evidence. Whatever was in flight is not.
 		s.reconcileCommands(turnScope{Interrupted: true, Started: s.started})
 		return s.result, errors.New("native turn interrupted")
 	}

@@ -1,4 +1,3 @@
-// Package erp (error repository) defines the public errors shared by desktop and MCP handlers.
 package erp
 
 import (
@@ -91,6 +90,8 @@ const (
 	IssueCheckpointFailed
 	TurnBudgetReached
 	IssueEscalationNeedsDecision
+	IssueProviderLimited
+	DeliveryStatusUnavailable
 	end
 )
 
@@ -117,6 +118,7 @@ var messages = [end]string{
 	IssueRetryChanged:            "retry needs the original agents, repositories, workspace policy and issue scope; choose Start fresh (next to Retry) to apply changes",
 	IssueAttemptsExhausted:       "this issue reached its retry limit; choose Start fresh (next to Retry) to continue",
 	IssueModelUnavailable:        "the configured model is not available to this account; choose a listed model or Default and retry",
+	IssueProviderLimited:         "the model provider's usage or rate limit was reached; wait for it to reset (the run evidence shows when) and retry",
 	IssueHarnessUnavailable:      "the native harness login could not be verified",
 	IssueWorkspaceDirty:          "the current checkout has uncommitted changes; commit or move them before running",
 	IssueWorkspaceChanged:        "an execution worktree is missing or was changed; resolve it before retrying",
@@ -133,7 +135,7 @@ var messages = [end]string{
 	IssueReviewUnresolved:        "the reviewer rejected the same unchanged change again and the agents made no further progress; read the execution summary, decide, then comment with guidance and retry",
 	IssueSettlementPending:       "the change was accepted, but closing its sessions is incomplete; retry Accept or restart the application to reconcile it",
 	AgentEffortUnsupported:       "the agent's reasoning effort is not supported by its harness: Claude accepts low, medium or high, Codex a lowercase effort its model advertises; clear it to use the native default",
-	IssueBudgetUnverifiable:      "the budget could not be verified before the next turn, so a hard budget cannot be promised; retry, or switch the budget to warn only",
+	IssueBudgetUnverifiable:      "the budget could not be verified before the next turn, so a hard budget cannot be promised; retry if the reason is a read failure, otherwise switch the budget to warn only to continue",
 	IssueBudgetReached:           "the issue reached the Director's budget before the next turn; raise the budget or switch it to warn only, then retry",
 	DeliveryInvalid:              "the delivery request is invalid; review the delivery plan and try again",
 	DeliveryPlanChanged:          "the delivery plan changed after you reviewed it; review it again before accepting",
@@ -177,6 +179,7 @@ var messages = [end]string{
 	IssueCheckpointFailed:        "the application could not save the execution's progress to its database (for example the disk was full or busy), so the run was stopped to protect the record; the partial work and recorded usage are kept: check free disk space and system load, then retry to resume",
 	IssueEscalationNeedsDecision: "the agents escalated a decision to you; write your decision as a comment to the assignee or the reviewer, then retry, or choose Start fresh",
 	TurnBudgetReached:            "the turn used what was left of the Director's budget and its harness stopped it; the partial work and the reported usage are kept: raise the budget or switch it to warn only, then retry",
+	DeliveryStatusUnavailable:    "GitHub could not be read for this pull request; check that the gh CLI is signed in and online, then check again",
 }
 
 func (code Code) Error() string {
@@ -186,17 +189,22 @@ func (code Code) Error() string {
 	return messages[code]
 }
 
-// Invalid names why a request is invalid. The specific code is the public one,
-// and the error still matches the general invalid request code.
 func Invalid(reason Code) error {
 	return fmt.Errorf("%w: %w", reason, IssueInvalid)
 }
 
-// Public exposes only catalog messages even when an error carries a private cause.
 func Public(err error) Code {
 	var code Code
 	if errors.As(err, &code) {
 		return code
 	}
 	return Internal
+}
+
+func Invalidf(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", InvalidArgument, fmt.Sprintf(format, a...))
+}
+
+func Conflictf(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", Conflict, fmt.Sprintf(format, a...))
 }

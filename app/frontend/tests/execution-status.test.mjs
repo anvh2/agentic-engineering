@@ -1,6 +1,3 @@
-// Renders the Execution tab from a run view. It holds what the removed
-// Execution Report showed: usage with its coverage, the budget comparison and
-// the persisted summary. Run from app/frontend.
 import assert from "node:assert/strict";
 import {mkdtemp,rm,writeFile} from "node:fs/promises";
 import {join,dirname} from "node:path";
@@ -18,10 +15,10 @@ export const log=run=>renderToStaticMarkup(<AgentLog run={run} duty="assignee">D
  await build({entryPoints:[entry],bundle:true,platform:"node",format:"cjs",outfile,logLevel:"error",jsx:"automatic",loader:{".css":"empty"}});
  const {status,log}=(await import(pathToFileURL(outfile).href)).default;
 
- const turn=(turnId,current,usage,extra={})=>({turnId,current,attempt:current?2:1,duty:"ASSIGNEE",agentName:"Dev",purpose:"implement",harness:"claude",state:"SUCCEEDED",startedAt:"2026-12-12T00:00:00Z",events:1,usage,...extra});
+ const turn=(turnId,current,usage,extra={})=>({turnId,current,attempt:current?2:1,duty:"ASSIGNEE",agentName:"Dev",purpose:"implement",harness:"claude",state:"SUCCEEDED",startedAt:"2026-12-12T00:00:00Z",usage,...extra});
  const run={issueId:"i1",phase:"FAILED",attempt:2,reviewRounds:1,maxReviewRounds:3,active:false,error:"the native turn failed; see the run evidence",
-  assignee:{name:"Dev",username:"dev"},reviewer:{name:"Rev",username:"rev"},repositories:[],reviews:[],messages:[],
-  activity:[{seq:1,kind:"summary",actor:"Runtime",text:"old outcome"},{seq:2,kind:"summary",actor:"Runtime",text:"Outcome: FAILED after 2 turns"}],
+  assignee:{name:"Dev",username:"dev"},reviewer:{name:"Rev",username:"rev"},repositories:[],reviews:[],
+  messages:[{seq:1,from:"system",to:"human",body:"old outcome",at:""},{seq:2,from:"system",to:"human",body:"Outcome: FAILED after 2 turns",at:""}],
   commands:[],
   runs:[turn("t1",false,[{inputTokens:999,outputTokens:9,costUsd:1}],{error:"earlier failure"}),
    turn("t2",true,[{inputTokens:1200,uncachedInput:600,cacheRead:100,cacheWrite:500,outputTokens:340,costUsd:0.5,peakContext:900}]),turn("t3",true,[])]};
@@ -35,15 +32,12 @@ export const log=run=>renderToStaticMarkup(<AgentLog run={run} duty="assignee">D
  assert.match(shown,/View trace/);
  assert.doesNotMatch(shown,/View report/);
 
- // Unreported usage is unknown, not zero, and is no budget comparison.
  const unknown=text(status({...run,runs:[turn("t3",true,[])]},1000));
  assert.match(unknown,/Non-cache-read tokens: Unavailable · Peak request context: Unavailable · Cache hit rate: Unavailable · Est\. cost: Unavailable/);
- // A run's detail keeps every component and the cumulative processed figure.
  assert.match(text(log(run)),/600 uncached · 100 cache read · 500 cache creation · 340 out[\s\S]*1,540 cumulative processed/);
  assert.match(unknown,/Budget: \$10\.0000 limit; no run reported a cost/);
  assert.doesNotMatch(text(status(undefined,1000)),/This attempt|Budget:|Execution summary/);
 
- // Earlier attempts and their errors stay listed.
  assert.match(text(log(run)),/attempt 1[\s\S]*earlier failure/);
 }finally{await rm(dir,{recursive:true,force:true})}
 console.log("execution status: ok");

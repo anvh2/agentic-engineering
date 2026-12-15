@@ -28,8 +28,6 @@ func (f fixture) git(args ...string) string {
 	return strings.TrimSpace(output)
 }
 
-// newFixture builds a repository with one commit on main and a captured
-// snapshot of an isolated worktree that added a file and changed another.
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	ctx := context.Background()
@@ -44,7 +42,7 @@ func newFixture(t *testing.T) fixture {
 	}
 	f.git("add", "app.txt")
 	f.git("-c", "user.name=Fixture", "-c", "user.email=test@localhost", "commit", "--quiet", "-m", "base")
-	checkout, err := Create(ctx, Repository{ID: "r", Name: "fixture", Path: dir}, "assignee")
+	checkout, err := Create(ctx, Repository{ID: 3, Name: "fixture", Path: dir}, "assignee")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,8 +59,6 @@ func newFixture(t *testing.T) fixture {
 	return f
 }
 
-// checkoutState is everything a delivery must leave untouched in the
-// Director's checkout.
 func (f fixture) checkoutState() string {
 	f.t.Helper()
 	return strings.Join([]string{
@@ -164,7 +160,6 @@ func TestCommitBranchIsIdempotentAndNeverOverwrites(t *testing.T) {
 	if err != nil || again != first {
 		t.Fatalf("a repeat created another commit: %s, %v", again, err)
 	}
-	// The commit is deterministic, so a lost outcome is reproduced exactly.
 	other, err := CommitBranch(ctx, f.dir, f.reviewed, "delivery/two", "message", at)
 	if err != nil || other != first {
 		t.Fatalf("equal input gave another commit: %s, %v", other, err)
@@ -222,7 +217,7 @@ func TestPushAndReconcile(t *testing.T) {
 	if head, err := RemoteRef(ctx, f.dir, remote, "refs/heads/delivery/push"); err != nil || head != "" {
 		t.Fatalf("RemoteRef() before the push = %q, %v", head, err)
 	}
-	for range 2 { // pushing the same commit again is a no-op, not a failure
+	for range 2 {
 		if err := Push(ctx, f.dir, remote, commit, "delivery/push"); err != nil {
 			t.Fatalf("Push() error = %v", err)
 		}
@@ -230,8 +225,6 @@ func TestPushAndReconcile(t *testing.T) {
 	if head, err := RemoteRef(ctx, f.dir, remote, "refs/heads/delivery/push"); err != nil || head != commit {
 		t.Fatalf("RemoteRef() after the push = %q, %v; want %s", head, err, commit)
 	}
-	// A branch with other content is never overwritten: pushing the base
-	// (not a descendant of the delivery commit) must be refused.
 	if err := Push(ctx, f.dir, remote, f.reviewed.Base, "delivery/push"); err == nil {
 		t.Fatal("a non-fast-forward push was accepted")
 	}
@@ -252,21 +245,21 @@ func TestTargetBranch(t *testing.T) {
 	}
 }
 
-// A patch captured before full blob IDs carries Git's default abbreviation of
-// that time. The repository grows, the default lengthens, and the same change
-// must still verify, export and commit (AEP-29).
 func TestVerifySnapshotAcceptsAPatchReviewedWithAShorterAbbreviation(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	earlier := f.git(append([]string{"-c", "core.abbrev=7"}, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color",
 		"--ignore-submodules=none", "--binary", f.reviewed.Base, f.reviewed.Snapshot, "--")...)
-	// git() trims the output; the reviewed patch is Git's output as written.
 	earlier += "\n"
 	if !regexp.MustCompile(`(?m)^index [0-9a-f]{7}\.\.[0-9a-f]{7}`).MatchString(earlier) {
 		t.Fatalf("setup: no abbreviated index line in\n%s", earlier)
 	}
 	sum := sha256.Sum256([]byte(earlier))
-	reviewed := Reviewed{Base: f.reviewed.Base, Snapshot: f.reviewed.Snapshot, PatchSHA256: hex.EncodeToString(sum[:])}
+	reviewed := Reviewed{
+		Base:        f.reviewed.Base,
+		Snapshot:    f.reviewed.Snapshot,
+		PatchSHA256: hex.EncodeToString(sum[:]),
+	}
 	f.git("config", "core.abbrev", "9")
 
 	patch, err := VerifySnapshot(ctx, f.dir, reviewed)
@@ -287,15 +280,12 @@ func TestVerifySnapshotAcceptsAPatchReviewedWithAShorterAbbreviation(t *testing.
 		t.Fatalf("CommitBranch() error = %v", err)
 	}
 
-	// Another digest is still refused in every form.
 	reviewed.PatchSHA256 = strings.Repeat("0", 64)
 	if _, err := VerifySnapshot(ctx, f.dir, reviewed); !errors.Is(err, ErrSnapshotChanged) {
 		t.Fatalf("VerifySnapshot() with another digest = %v", err)
 	}
 }
 
-// A new capture names full blob IDs, so its patch does not depend on the size
-// of the repository.
 func TestCaptureRecordsFullBlobIDs(t *testing.T) {
 	f := newFixture(t)
 	f.git("config", "core.abbrev", "7")

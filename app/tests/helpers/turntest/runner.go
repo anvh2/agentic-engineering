@@ -7,56 +7,44 @@ import (
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
-func New(t *testing.T, service *core.Service, mcpURL string, adapter collaboration.Adapter) (*collaboration.Runner, string) {
+func New(t *testing.T, fixture *coretest.Fixture, mcpURL string, adapter execruntime.Adapter) (*execruntime.Runner, coretest.Execution) {
 	t.Helper()
-	ctx := context.Background()
-	cfg := collaboration.Config{
-		Service:     service,
-		MCPURL:      mcpURL,
-		EvidenceDir: t.TempDir(),
-		Adapters:    []collaboration.Adapter{adapter},
-		Log:         logr.Discard(),
-	}
-	runner, err := collaboration.Start(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(runner.Close)
-	service.SetMessageNotifier(runner.NotifyMessage)
-	project, err := service.CreateProject(ctx, "fixture", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	role := "Developer"
-	if adapter.Kind() == agent.Claude {
-		role = "Reviewer"
-	}
-	objective, err := service.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID:    project.ID,
-		Title:        "M1 real socket",
-		Description:  "durable evidence",
-		Participants: []core.ParticipantInput{{Agent: string(adapter.Kind()), Role: role, Workdir: t.TempDir()}},
+	runner, err := execruntime.Start(context.Background(), execruntime.Config{
+		Service:      fixture.Service.Runtime,
+		Participants: fixture.Store,
+		MCPURL:       mcpURL,
+		EvidenceDir:  t.TempDir(),
+		Adapters:     []execruntime.Adapter{adapter},
+		Log:          logr.Discard(),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range objective.Participants {
-		return runner, id
+	t.Cleanup(runner.Close)
+	fixture.Service.Mailbox.SetMessageNotifier(runner.NotifyMessage)
+	member := coretest.Member{Username: "runner-developer", Role: "Developer", Harness: models.HarnessCodex, Duty: models.DutyAssignee, Workdir: t.TempDir()}
+	if adapter.Kind() == agent.Claude {
+		member = coretest.Member{Username: "runner-reviewer", Role: "Reviewer", Harness: models.HarnessClaude, Duty: models.DutyReviewer, Workdir: t.TempDir()}
 	}
-	t.Fatal("no participant")
-	return nil, ""
+	return runner, coretest.SeedExecution(t, fixture.Store, member)
 }
 
-func Request(participant, prompt, instructions string, binary agent.Binary) collaboration.TurnRequest {
-	return collaboration.TurnRequest{
-		ParticipantID: participant,
-		Trigger:       core.TriggerHuman,
+func Request(execution coretest.Execution, prompt string, binary agent.Binary) exemodels.TurnRequest {
+	var participantID int64
+	for _, id := range execution.Participants {
+		participantID = id
+	}
+	return exemodels.TurnRequest{
+		ParticipantID: participantID,
+		AttemptID:     execution.AttemptID,
+		Trigger:       models.TurnTriggerHuman,
 		Prompt:        prompt,
-		Instructions:  instructions,
 		Binary:        binary,
 	}
 }

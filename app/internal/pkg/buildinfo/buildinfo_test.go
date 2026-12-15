@@ -17,20 +17,31 @@ func TestFromBuildInfo(t *testing.T) {
 		{
 			name: "clean stamped build",
 			ok:   true,
-			info: &debug.BuildInfo{GoVersion: "go1.26.11", Settings: []debug.BuildSetting{
-				{Key: "vcs.revision", Value: "881813cfeedfacefeedface0123456789abcdef01"}, {Key: "vcs.modified", Value: "false"}}},
+			info: &debug.BuildInfo{
+				GoVersion: "go1.26.11",
+				Settings: []debug.BuildSetting{
+					{Key: "vcs.revision", Value: "881813cfeedfacefeedface0123456789abcdef01"}, {Key: "vcs.modified", Value: "false"}},
+			},
 			want:  Identity{Revision: "881813cfeedfacefeedface0123456789abcdef01", Known: true, GoVersion: "go1.26.11"},
 			label: "881813cfeedf",
 		},
 		{
 			name: "dirty build",
 			ok:   true,
-			info: &debug.BuildInfo{Settings: []debug.BuildSetting{
-				{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.modified", Value: "true"}}},
+			info: &debug.BuildInfo{
+				Settings: []debug.BuildSetting{
+					{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.modified", Value: "true"}},
+			},
 			want:  Identity{Revision: "abc", Known: true, Dirty: true},
 			label: "abc+dirty",
 		},
-		{name: "unstamped build", ok: true, info: &debug.BuildInfo{GoVersion: "go1.26.11"}, want: Identity{Revision: "unknown", GoVersion: "go1.26.11"}, label: "unknown"},
+		{
+			name:  "unstamped build",
+			ok:    true,
+			info:  &debug.BuildInfo{GoVersion: "go1.26.11"},
+			want:  Identity{Revision: "unknown", GoVersion: "go1.26.11"},
+			label: "unknown",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -42,8 +53,6 @@ func TestFromBuildInfo(t *testing.T) {
 	}
 }
 
-// D-17: a Wails build carries no toolchain VCS record, so the link-time stamp
-// identifies it; a toolchain record is never overridden.
 func TestLinkTimeStamp(t *testing.T) {
 	unstamped := Identity{Revision: "unknown", GoVersion: "go1.26.11"}
 	if got := stamped(unstamped, "", ""); got != unstamped {

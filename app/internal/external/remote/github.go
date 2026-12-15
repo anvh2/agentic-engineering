@@ -3,7 +3,6 @@ package remote
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,23 +16,17 @@ import (
 )
 
 const (
-	// DefaultTimeout bounds one provider call (GO-15).
 	DefaultTimeout = time.Minute
 	maxOutputBytes = 4 << 20
 	maxStderrBytes = 4 << 10
 )
 
-// Runner runs the GitHub command-line client with fixed arguments and no shell.
 type Runner func(ctx context.Context, args ...string) ([]byte, error)
 
-// GitHub drives the user's own `gh` login. It never reads or stores a token:
-// authorization stays with the tool the Director already signed in to.
 type GitHub struct {
 	run Runner
 }
 
-// NewGitHub returns an adapter that runs `gh` with the given per-call timeout.
-// A zero timeout selects DefaultTimeout.
 func NewGitHub(timeout time.Duration) *GitHub {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
@@ -41,7 +34,6 @@ func NewGitHub(timeout time.Duration) *GitHub {
 	return &GitHub{run: ghRunner(timeout)}
 }
 
-// NewGitHubWithRunner uses a caller-supplied runner, for tests.
 func NewGitHubWithRunner(run Runner) *GitHub { return &GitHub{run: run} }
 
 func ghRunner(timeout time.Duration) Runner {
@@ -59,7 +51,6 @@ func ghRunner(timeout time.Duration) Runner {
 	}
 }
 
-// limited keeps the first limit bytes and drops the rest without failing.
 type limited struct {
 	bytes.Buffer
 	limit int
@@ -81,14 +72,7 @@ func checkBranch(name string) error {
 	return nil
 }
 
-func checkHead(sha string) error {
-	if _, err := hex.DecodeString(sha); err != nil || (len(sha) != 40 && len(sha) != 64) {
-		return errors.New("the pull request head must be a full commit ID")
-	}
-	return nil
-}
-
-const pullRequestFields = "number,url,headRefOid,headRefName,baseRefName,state,isDraft,mergeCommit"
+const pullRequestFields = "number,url,headRefOid,headRefName,baseRefName,state,isDraft"
 
 type pullRequestJSON struct {
 	Number      int    `json:"number"`
@@ -98,13 +82,10 @@ type pullRequestJSON struct {
 	BaseRefName string `json:"baseRefName"`
 	State       string `json:"state"`
 	IsDraft     bool   `json:"isDraft"`
-	MergeCommit *struct {
-		Oid string `json:"oid"`
-	} `json:"mergeCommit"`
 }
 
 func (p pullRequestJSON) record() PullRequest {
-	record := PullRequest{
+	return PullRequest{
 		Number:     p.Number,
 		URL:        p.URL,
 		Head:       p.HeadRefOid,
@@ -113,14 +94,8 @@ func (p pullRequestJSON) record() PullRequest {
 		State:      State(strings.ToUpper(p.State)),
 		Draft:      p.IsDraft,
 	}
-	if p.MergeCommit != nil {
-		record.MergeCommit = p.MergeCommit.Oid
-	}
-	return record
 }
 
-// FindPullRequest returns the newest pull request opened from head, preferring
-// an open one. It makes pull request creation safe to repeat.
 func (g *GitHub) FindPullRequest(ctx context.Context, repository Repository, head string) (PullRequest, bool, error) {
 	if err := checkBranch(head); err != nil {
 		return PullRequest{}, false, err
@@ -149,7 +124,6 @@ func (g *GitHub) FindPullRequest(ctx context.Context, repository Repository, hea
 	return *best, true, nil
 }
 
-// CreateDraft opens a draft pull request and returns its record.
 func (g *GitHub) CreateDraft(ctx context.Context, request CreateRequest) (PullRequest, error) {
 	for _, branch := range []string{request.Base, request.Head} {
 		if err := checkBranch(branch); err != nil {
@@ -180,16 +154,18 @@ type statusJSON struct {
 	MergeStateStatus string `json:"mergeStateStatus"`
 	Mergeable        string `json:"mergeable"`
 	Checks           []struct {
-		Typename   string `json:"__typename"`
 		Status     string `json:"status"`
 		Conclusion string `json:"conclusion"`
 		State      string `json:"state"`
 	} `json:"statusCheckRollup"`
 }
 
-// Status reads CI, approvals and branch protection for the pull request's
-// current head. The checks reported by the provider belong to that head.
+// Status reads CI, review and merge state for the pull request's current
+// head. It only reads: nothing on GitHub or in Antra changes.
 func (g *GitHub) Status(ctx context.Context, repository Repository, number int) (Status, error) {
+	if number <= 0 {
+		return Status{}, errors.New("a pull request number is required")
+	}
 	output, err := g.run(ctx, "pr", "view", strconv.Itoa(number), "--repo", repository.String(),
 		"--json", pullRequestFields+",reviewDecision,mergeStateStatus,mergeable,statusCheckRollup")
 	if err != nil {
@@ -207,7 +183,7 @@ func mapStatus(raw statusJSON) Status {
 	var failed, pending int
 	for _, check := range raw.Checks {
 		switch conclusion := strings.ToUpper(check.Conclusion + check.State); {
-		case strings.ToUpper(check.Status) != "" && strings.ToUpper(check.Status) != "COMPLETED":
+		case check.Status != "" && strings.ToUpper(check.Status) != "COMPLETED":
 			pending++
 		case conclusion == "SUCCESS", conclusion == "NEUTRAL", conclusion == "SKIPPED":
 		case conclusion == "PENDING", conclusion == "EXPECTED", conclusion == "STALE", conclusion == "":
@@ -236,8 +212,10 @@ func mapStatus(raw statusJSON) Status {
 	case merge == "CLEAN", merge == "HAS_HOOKS", merge == "UNSTABLE":
 		status.Protection = Satisfied
 	case merge == "DRAFT" && strings.ToUpper(raw.Mergeable) == "MERGEABLE":
-		// Only the draft flag blocks it, and the merge flow clears that flag.
-		status.Protection = Satisfied
+		// GitHub reports DRAFT in place of BLOCKED for every draft, so a
+		// draft without conflicts says nothing about branch protection.
+		status.Protection = protectionUnknown
+		status.Detail = "No conflicts; GitHub checks branch protection once the pull request is marked ready."
 	case merge == "BLOCKED", merge == "BEHIND", merge == "DIRTY", strings.ToUpper(raw.Mergeable) == "CONFLICTING":
 		status.Protection = Blocked
 		status.Detail = "Branch protection or the base branch blocks the merge (" + strings.ToLower(raw.MergeStateStatus) + ")."
@@ -245,31 +223,4 @@ func mapStatus(raw statusJSON) Status {
 		status.Protection = protectionUnknown
 	}
 	return status
-}
-
-// MarkReady takes a draft pull request out of draft.
-func (g *GitHub) MarkReady(ctx context.Context, repository Repository, number int) error {
-	_, err := g.run(ctx, "pr", "ready", strconv.Itoa(number), "--repo", repository.String())
-	return err
-}
-
-// Merge merges the pull request only if its head still is expectedHead, and
-// returns the pull request as it was merged. The provider enforces the head
-// match, so a push after review can never be merged by mistake. It cannot
-// enforce the target branch, so the caller must check the returned one.
-func (g *GitHub) Merge(ctx context.Context, repository Repository, number int, expectedHead string) (PullRequest, error) {
-	if err := checkHead(expectedHead); err != nil {
-		return PullRequest{}, err
-	}
-	if _, err := g.run(ctx, "pr", "merge", strconv.Itoa(number), "--repo", repository.String(), "--merge", "--match-head-commit", expectedHead); err != nil {
-		return PullRequest{}, err
-	}
-	status, err := g.Status(ctx, repository, number)
-	if err != nil {
-		return PullRequest{}, err
-	}
-	if status.State != Merged {
-		return PullRequest{}, errors.New("the provider did not report the pull request as merged")
-	}
-	return status.PullRequest, nil
 }

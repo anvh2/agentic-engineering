@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
 )
 
@@ -23,15 +24,6 @@ type GitSource interface {
 	ListRefs(context.Context, string) ([]github.GitRef, error)
 }
 
-// The GitHub source's refusals, re-exported so the desktop boundary can tell
-// the Director what to correct without depending on the GitHub client.
-var (
-	ErrInvalidURL = github.ErrInvalidURL
-	ErrInvalidRef = github.ErrInvalidRef
-	ErrTooLarge   = github.ErrTooLarge
-)
-
-// Source manages the cached and imported knowledge sources.
 type Source struct {
 	cacheDir string
 	git      GitSource
@@ -41,13 +33,13 @@ func NewSource(cacheDir string, git GitSource) *Source {
 	return &Source{cacheDir: cacheDir, git: git}
 }
 
-func (s *Source) SyncRepository(ctx context.Context, url, selectedRef, manifest string) (KnowledgePack, error) {
+func (s *Source) SyncRepository(ctx context.Context, url, selectedRef, manifest string) (knowledgeapi.KnowledgePack, error) {
 	if manifest != "" && manifest != "manifest.json" {
-		return KnowledgePack{}, errors.New("GitHub source requires root manifest.json")
+		return knowledgeapi.KnowledgePack{}, errors.New("GitHub source requires root manifest.json")
 	}
 	root, ref, err := s.git.Sync(ctx, url, selectedRef)
 	if err != nil {
-		return KnowledgePack{}, err
+		return knowledgeapi.KnowledgePack{}, err
 	}
 	p, err := LoadLocal(ctx, root)
 	if err != nil {
@@ -55,7 +47,7 @@ func (s *Source) SyncRepository(ctx context.Context, url, selectedRef, manifest 
 	}
 	repo, _, err := github.ParseURL(url)
 	if err != nil {
-		return KnowledgePack{}, err
+		return knowledgeapi.KnowledgePack{}, err
 	}
 	p.Ref = ref
 	p.Repository = repo
@@ -66,8 +58,6 @@ func (s *Source) ListGitRefs(ctx context.Context, url string) ([]github.GitRef, 
 	return s.git.ListRefs(ctx, url)
 }
 
-// readFile checks the open descriptor and confines symlink resolution to the
-// pack directory. Nonblocking open also lets us reject a named pipe safely.
 func readFile(root *os.Root, path string, limit int64) (_ []byte, err error) {
 	clean, err := safeKnowledgeRelativePath(path)
 	if err != nil {

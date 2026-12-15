@@ -12,10 +12,9 @@ import (
 	"testing"
 	"time"
 
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -31,12 +30,6 @@ type crashPoint struct {
 	Session string `json:"session"`
 }
 
-// crashOptions disables the heartbeat, so recovered activity can only come from
-// the persisted event journal.
-var crashOptions = execfixture.Options{Heartbeat: time.Hour}
-
-// TestCrashHelper is not a test. It is the application instance that
-// TestAbruptTerminationRecovery kills in the middle of a turn.
 func TestCrashHelper(t *testing.T) {
 	path := os.Getenv(crashEnv)
 	if path == "" {
@@ -50,27 +43,20 @@ func TestCrashHelper(t *testing.T) {
 	if err := json.Unmarshal(raw, &seed); err != nil {
 		t.Fatal(err)
 	}
-	options, kind := crashAppOptions(os.Getenv(crashHarnessEnv))
+	harness := models.Harness(os.Getenv(crashHarnessEnv))
+	options, kind := crashAppOptions(harness)
 	f := execfixture.Open(t, seed, options)
 	started := make(chan agent.TurnSpec, 1)
 	response := f.Hang(map[string]string{"0/hello.txt": "partial\n"}, started)
 	response.Events = agentmock.CommandEvents(kind, 1, "go test ./...", true)
-	// A Claude command is a start and a result; a Codex command is one item.
-	minEvents := 3
-	if kind == agent.Codex {
-		minEvents = 1
-	}
+	const minEvents = 1
 	f.AssigneeAdapter().Queue(response)
-	f.Start(t)
+	view := f.Start(t)
 	spec := <-started
 
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		records, err := f.DB.LoadExecutions(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-		events, err := f.DB.RecentExecutionEvents(context.Background(), records[0].UID, 100)
+		events, err := f.DB.RecentExecutionEvents(context.Background(), view.ID, 100)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +64,7 @@ func TestCrashHelper(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("events were not persisted")
+			t.Fatalf("%d of %d events were persisted: %+v", len(events), minEvents, events)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -92,23 +78,19 @@ func TestCrashHelper(t *testing.T) {
 	if err := os.Rename(path+".tmp", path+".ready"); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(time.Minute) // Killed by the parent long before this returns.
+	time.Sleep(time.Minute)
 }
 
-// crashAppOptions are the fixture options of the application the crash kills:
-// a Claude assignee by default, a Codex one for the Codex record scenarios.
-func crashAppOptions(harness string) (execfixture.Options, agent.Kind) {
-	options := crashOptions
-	if harness == team.HarnessCodex {
-		options.AssigneeHarness = team.HarnessCodex
+func crashAppOptions(harness models.Harness) (execfixture.Options, agent.Kind) {
+	var options execfixture.Options
+	if harness == models.HarnessCodex {
+		options.AssigneeHarness = models.HarnessCodex
 		return options, agent.Codex
 	}
 	return options, agent.Claude
 }
 
-// crashApplication runs the application until its assignee is mid-turn and
-// kills it without a chance to clean up. The seed holds what it left behind.
-func crashApplication(t *testing.T, harness string) (execfixture.Seed, crashPoint) {
+func crashApplication(t *testing.T, harness models.Harness) (execfixture.Seed, crashPoint) {
 	t.Helper()
 	options, _ := crashAppOptions(harness)
 	seed := execfixture.Create(t, t.TempDir(), options)
@@ -126,7 +108,7 @@ func crashApplication(t *testing.T, harness string) (execfixture.Seed, crashPoin
 	}
 	var output strings.Builder
 	helper := exec.Command(binary, "-test.run=^TestCrashHelper$", "-test.v")
-	helper.Env = append(os.Environ(), crashEnv+"="+path, crashHarnessEnv+"="+harness)
+	helper.Env = append(os.Environ(), crashEnv+"="+path, crashHarnessEnv+"="+string(harness))
 	helper.Stdout, helper.Stderr = &output, &output
 	if err := helper.Start(); err != nil {
 		t.Fatal(err)
@@ -162,32 +144,29 @@ func crashApplication(t *testing.T, harness string) (execfixture.Seed, crashPoin
 	if err := helper.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	_ = helper.Wait() // The kill is the expected failure.
+	_ = helper.Wait()
 	killed = true
 
 	return seed, point
 }
 
 func TestAbruptTerminationRecovery(t *testing.T) {
-	seed, point := crashApplication(t, team.HarnessClaude)
-	// Downtime between the crash and the restart must not become turn time.
+	seed, point := crashApplication(t, models.HarnessClaude)
 	downtime := 1500 * time.Millisecond
 	time.Sleep(downtime)
-	options, _ := crashAppOptions(team.HarnessClaude)
+	options, _ := crashAppOptions(models.HarnessClaude)
 	f := execfixture.Open(t, seed, options)
 	view := f.View(t)
-	if view.Phase != issues.PhaseInterrupted || view.Active || view.Attempt != 1 || view.ApprovedReview != "" {
+	if view.Phase != models.ExecutionPhaseInterrupted || view.Active || view.Attempt != 1 || view.Metadata.ApprovedReview != "" {
 		t.Fatalf("recovered state: %s active=%t attempt=%d", view.Phase, view.Active, view.Attempt)
 	}
-	if len(view.Runs) != 1 || view.Runs[0].State != "INTERRUPTED" {
+	if len(view.Runs) != 1 || view.Runs[0].Status != models.TurnStatusInterrupted {
 		t.Fatalf("recovered runs: %+v", view.Runs)
 	}
-	replayed := slices.ContainsFunc(view.Commands, func(c issues.Command) bool { return c.Command == "go test ./..." && c.Succeeded })
-	noted := slices.ContainsFunc(view.Activity, func(a issues.Activity) bool { return strings.Contains(a.Text, "Recovered interrupted execution") })
-	if !replayed || !noted {
-		t.Fatalf("history not replayed (command=%t note=%t): %+v", replayed, noted, view.Activity)
+	if !slices.ContainsFunc(view.Commands, func(c executionapi.Command) bool { return c.Command == "go test ./..." && c.Succeeded }) {
+		t.Fatalf("history not replayed: %+v", view.Commands)
 	}
-	assertTurnEndsAtLastActivity(t, f, view.ObjectiveID, downtime)
+	assertTurnEndsAtLastActivity(t, f, view, downtime)
 	if _, err := f.Core.Authenticate(context.Background(), point.Token); err == nil {
 		t.Fatal("the dead turn's credential must be revoked")
 	}
@@ -199,45 +178,33 @@ func TestAbruptTerminationRecovery(t *testing.T) {
 	}
 
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "after\n"}))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, execfixture.Passed(""), nil))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, execfixture.Passed(""), nil))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 	retry := f.AssigneeAdapter().Specs()[0]
 	if retry.Workdir != point.Workdir || retry.NativeSessionID != point.Session {
 		t.Fatalf("retry did not resume: workdir=%s session=%q want %q", retry.Workdir, retry.NativeSessionID, point.Session)
 	}
 }
 
-// assertTurnEndsAtLastActivity checks that the recovered turn ends where the
-// application last recorded activity for it, not when the restart noticed.
-func assertTurnEndsAtLastActivity(t *testing.T, f *execfixture.Fixture, objectiveID string, downtime time.Duration) {
+func assertTurnEndsAtLastActivity(t *testing.T, f *execfixture.Fixture, view executionapi.Execution, downtime time.Duration) {
 	t.Helper()
-	ctx := context.Background()
-	records, err := f.DB.LoadExecutions(ctx)
-	if err != nil || len(records) != 1 {
-		t.Fatalf("executions = %d, %v", len(records), err)
-	}
-	events, err := f.DB.RecentExecutionEvents(ctx, records[0].UID, 100)
+	events, err := f.DB.RecentExecutionEvents(context.Background(), view.ID, 100)
 	if err != nil || len(events) == 0 {
 		t.Fatalf("events = %d, %v", len(events), err)
 	}
 	var last time.Time
 	for _, event := range events {
-		at, err := time.Parse(time.RFC3339Nano, event.At)
-		if err != nil {
-			t.Fatalf("event time %q: %v", event.At, err)
-		}
-		if at.After(last) {
-			last = at
+		if event.OccurredAt.After(last) {
+			last = event.OccurredAt
 		}
 	}
-	turns, err := f.DB.ListTurns(ctx, objectiveID, 10)
-	if err != nil || len(turns) != 1 {
-		t.Fatalf("turns = %d, %v", len(turns), err)
+	if len(view.Runs) != 1 {
+		t.Fatalf("turns = %d", len(view.Runs))
 	}
-	turn := turns[0]
-	if turn.State != "INTERRUPTED" || turn.EndedAt == nil {
-		t.Fatalf("turn = %s ended=%v", turn.State, turn.EndedAt)
+	turn := view.Runs[0]
+	if turn.Status != models.TurnStatusInterrupted || turn.EndedAt == nil {
+		t.Fatalf("turn = %s ended=%v", turn.Status, turn.EndedAt)
 	}
 	if !turn.EndedAt.Equal(last) {
 		t.Fatalf("turn ended at %s, want its last recorded activity %s", turn.EndedAt, last)

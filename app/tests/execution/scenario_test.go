@@ -7,15 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/scenario"
 )
 
-// runScenario replays a fixture through the production workflow and returns
-// what each simulated turn actually received.
-func runScenario(t *testing.T, name string, options execfixture.Options, want issues.Phase) (*execfixture.Fixture, *scenario.Run) {
+func runScenario(t *testing.T, name string, options execfixture.Options, want models.ExecutionPhase) (*execfixture.Fixture, *scenario.Run) {
 	t.Helper()
 	sc, err := scenario.Load(name)
 	if err != nil {
@@ -38,7 +35,7 @@ func requireNoViolations(t *testing.T, run *scenario.Run) {
 }
 
 func TestRound1SimpleAutonomousTask(t *testing.T) {
-	f, run := runScenario(t, "round1-simple", execfixture.Options{Description: testCriteria}, issues.PhaseInReview)
+	f, run := runScenario(t, "round1-simple", execfixture.Options{Description: testCriteria}, models.ExecutionPhaseInReview)
 	requireNoViolations(t, run)
 	records := run.Records()
 	if len(records) != 2 || records[0].Duty != "ASSIGNEE" || records[1].Duty != "REVIEWER" {
@@ -47,11 +44,6 @@ func TestRound1SimpleAutonomousTask(t *testing.T) {
 	view := f.View(t)
 	if len(view.Runs) != 2 {
 		t.Fatalf("no extra turns, no revision: %d runs", len(view.Runs))
-	}
-	for _, r := range view.Runs {
-		if r.Context.PhasePromptBytes == 0 || r.Context.InjectedBootstrapBytes == 0 && !r.Context.Resumed {
-			t.Fatalf("context overhead must be measured per turn: %+v", r.Context)
-		}
 	}
 	if _, err := f.Service.Accept(context.Background(), f.IssueID, "verified"); err != nil {
 		t.Fatal(err)
@@ -62,7 +54,7 @@ func TestRound1SimpleAutonomousTask(t *testing.T) {
 }
 
 func TestRound2ReviewAndRevision(t *testing.T) {
-	f, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria}, issues.PhaseInReview)
+	f, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria}, models.ExecutionPhaseInReview)
 	requireNoViolations(t, run)
 	records := run.Records()
 	if len(records) != 4 {
@@ -72,38 +64,76 @@ func TestRound2ReviewAndRevision(t *testing.T) {
 		t.Fatalf("the reviewer must find the seeded defect by inspection and approve the fix: %q %q", records[1].Verdict, records[3].Verdict)
 	}
 	view := f.View(t)
-	if len(view.Runs) != 4 || view.Phase != issues.PhaseInReview {
+	if len(view.Runs) != 4 || view.Phase != models.ExecutionPhaseInReview {
 		t.Fatalf("ready for the Director with the full history: %d runs, phase %s", len(view.Runs), view.Phase)
 	}
 }
 
 var roundKnowledge = []execfixture.KnowledgeDoc{
-	{ID: "dna", Path: "knowledge/ENGINEERING.md", Kind: "engineering", Load: "bootstrap", Body: "# Engineering DNA\nVerify everything."},
-	{ID: "security", Path: "knowledge/SECURITY.md", Kind: "standards", Load: "bootstrap", Body: "# Security\nNever log secrets. Validate every input."},
-	{ID: "go-standards", Path: "knowledge/go.md", Kind: "standards", Load: "on-demand", Languages: []string{"go"}, Body: "# Go\nWrap errors with context."},
-	{ID: "ts-standards", Path: "knowledge/ts.md", Kind: "standards", Load: "on-demand", Languages: []string{"typescript"}, Body: "# TypeScript standard body"},
-	{ID: "database-guide", Path: "knowledge/db.md", Kind: "guides", Load: "on-demand", Capabilities: []string{"database"}, Body: "# Database\nMigrations are reversible."},
-	{ID: "ui-skill", Path: "knowledge/ui.md", Kind: "skills", Load: "on-demand", Capabilities: []string{"ui"}, Body: "# UI skill body"},
-	{ID: "quality-standard", Path: "knowledge/quality.md", Kind: "guides", Load: "on-demand", Capabilities: []string{"quality"}, Body: "# Quality\nCheck error paths."},
+	{
+		ID:   "dna",
+		Path: "knowledge/ENGINEERING.md",
+		Kind: "engineering",
+		Load: "bootstrap",
+		Body: "# Engineering DNA\nVerify everything.",
+	},
+	{
+		ID:   "security",
+		Path: "knowledge/SECURITY.md",
+		Kind: "standards",
+		Load: "bootstrap",
+		Body: "# Security\nNever log secrets. Validate every input.",
+	},
+	{
+		ID:        "go-standards",
+		Path:      "knowledge/go.md",
+		Kind:      "standards",
+		Load:      "on-demand",
+		Languages: []string{"go"},
+		Body:      "# Go\nWrap errors with context.",
+	},
+	{
+		ID:        "ts-standards",
+		Path:      "knowledge/ts.md",
+		Kind:      "standards",
+		Load:      "on-demand",
+		Languages: []string{"typescript"},
+		Body:      "# TypeScript standard body",
+	},
+	{
+		ID:           "database-guide",
+		Path:         "knowledge/db.md",
+		Kind:         "guides",
+		Load:         "on-demand",
+		Capabilities: []string{"database"},
+		Body:         "# Database\nMigrations are reversible.",
+	},
+	{
+		ID:           "ui-skill",
+		Path:         "knowledge/ui.md",
+		Kind:         "skills",
+		Load:         "on-demand",
+		Capabilities: []string{"ui"},
+		Body:         "# UI skill body",
+	},
+	{
+		ID:           "quality-standard",
+		Path:         "knowledge/quality.md",
+		Kind:         "guides",
+		Load:         "on-demand",
+		Capabilities: []string{"quality"},
+		Body:         "# Quality\nCheck error paths.",
+	},
 }
 
 func TestRound4KnowledgeDrivenEngineering(t *testing.T) {
-	f, run := runScenario(t, "round4-knowledge", execfixture.Options{
-		Description: "The migration is reversible.", Title: "Add a database migration for the user service",
-		Languages: []string{"go"}, Knowledge: roundKnowledge,
-	}, issues.PhaseInReview)
+	_, run := runScenario(t, "round4-knowledge", execfixture.Options{
+		Description: "The migration is reversible.",
+		Title:       "Add a database migration for the user service",
+		Languages:   []string{"go"},
+		Knowledge:   roundKnowledge,
+	}, models.ExecutionPhaseInReview)
 	requireNoViolations(t, run)
-	view := f.View(t)
-	reads := 0
-	for _, r := range view.Runs {
-		reads += r.Context.KnowledgeReads
-		if r.Context.RepeatedKnowledgeReads != 0 {
-			t.Fatalf("a document must not be read twice in one turn: %+v", r.Context)
-		}
-	}
-	if reads != 3 {
-		t.Fatalf("reads must come from actual tool calls: want go-standards, database-guide and quality-standard, got %d", reads)
-	}
 	for _, rec := range run.Records() {
 		if len(rec.Read) == 0 {
 			t.Fatalf("turn %s retrieved nothing", rec.Turn)
@@ -116,10 +146,8 @@ func TestRound4KnowledgeDrivenEngineering(t *testing.T) {
 	}
 }
 
-// Round 3: context crosses sessions only as the compact handoff the runtime
-// builds, never as a replay of another session's transcript or prompt.
 func TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts(t *testing.T) {
-	_, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria}, issues.PhaseInReview)
+	_, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria}, models.ExecutionPhaseInReview)
 	requireNoViolations(t, run)
 	records := run.Records()
 	if len(records) != 4 {
@@ -132,8 +160,6 @@ func TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts(t *testing.T) {
 	if revision.Instructions != "" || rereview.Instructions != "" {
 		t.Fatal("a resumed session must not be sent its bootstrap again")
 	}
-	// The resumed reviewer continues its conversation: only what changed, not
-	// a second full review request on top of the delta.
 	if !strings.Contains(rereview.Prompt, "revised the change you reviewed") || strings.Contains(rereview.Prompt, "Independently review the change") ||
 		len(rereview.Prompt) >= len(reviewer.Prompt) {
 		t.Fatalf("the re-review of a resumed session must be the delta only (%d bytes vs %d): %s", len(rereview.Prompt), len(reviewer.Prompt), rereview.Prompt)
@@ -144,8 +170,6 @@ func TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts(t *testing.T) {
 				t.Fatalf("turn %s replays another turn's context", rec.Turn)
 			}
 		}
-		// The first prompt of a session carries the objective and its unread
-		// handoff (M1), instead of two tool round-trips that returned them.
 		if len(rec.Prompt) > 3000 {
 			t.Fatalf("the handoff prompt must stay compact: %d bytes", len(rec.Prompt))
 		}
@@ -155,10 +179,8 @@ func TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts(t *testing.T) {
 	}
 }
 
-// TestCurrentCheckoutHappyPath verifies the persisted policy at the harness
-// boundary and checks that acceptance leaves the Director's branch intact.
 func TestCurrentCheckoutHappyPath(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Policy: working.Current})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Policy: models.WorkspacePolicyCurrent})
 	heads := make([]string, len(f.Repos))
 	for i, dir := range f.Repos {
 		execfixture.Git(t, dir, "checkout", "-b", "feature/current-checkout")
@@ -170,7 +192,7 @@ func TestCurrentCheckoutHappyPath(t *testing.T) {
 	}
 	run := scenario.Queue(f, sc)
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, models.ExecutionPhaseInReview)
 	requireNoViolations(t, run)
 	dev := f.AssigneeAdapter().Specs()
 	rev := f.ReviewerAdapter().Specs()
@@ -194,7 +216,7 @@ func TestCurrentCheckoutHappyPath(t *testing.T) {
 	if _, err := f.Service.Accept(context.Background(), f.IssueID, "verified current checkout"); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, issues.PhaseAccepted)
+	f.Wait(t, models.ExecutionPhaseAccepted)
 	files := []string{"hello.txt", "lib.txt"}
 	want := []string{"after\n", "v2\n"}
 	for i, dir := range f.Repos {

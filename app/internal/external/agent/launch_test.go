@@ -74,7 +74,7 @@ func TestCancelSendsSIGINTFirst(t *testing.T) {
 	t.Cleanup(cancel)
 	script := `trap 'echo interrupted; exit 3' INT; echo ready; while :; do sleep 0.05; done`
 	var lines []string
-	res, err := RunProcess(ctx, ProcessSpec{
+	process := ProcessSpec{
 		Path:  "/bin/sh",
 		Args:  []string{"-c", script},
 		Env:   CleanEnv(nil),
@@ -86,7 +86,8 @@ func TestCancelSendsSIGINTFirst(t *testing.T) {
 				cancel()
 			}
 		},
-	})
+	}
+	res, err := RunProcess(ctx, process)
 	if err != nil || !res.Interrupted || res.ExitCode != 3 || strings.Join(lines, ",") != "ready,interrupted" {
 		t.Fatalf("lines=%v res=%+v err=%v", lines, res, err)
 	}
@@ -95,11 +96,10 @@ func TestCancelSendsSIGINTFirst(t *testing.T) {
 func TestCancelKillsGroupWhenSIGINTIgnored(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	// The grandchild ignores SIGINT too and would keep stdout open forever.
 	script := `trap '' INT; sleep 30 & echo $!; wait`
 	var grandchild int
 	start := time.Now()
-	res, err := RunProcess(ctx, ProcessSpec{
+	process := ProcessSpec{
 		Path:  "/bin/sh",
 		Args:  []string{"-c", script},
 		Env:   CleanEnv(nil),
@@ -113,7 +113,8 @@ func TestCancelKillsGroupWhenSIGINTIgnored(t *testing.T) {
 			}
 			cancel()
 		},
-	})
+	}
+	res, err := RunProcess(ctx, process)
 	if err != nil || !res.Interrupted {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
@@ -123,8 +124,6 @@ func TestCancelKillsGroupWhenSIGINTIgnored(t *testing.T) {
 	if grandchild == 0 {
 		t.Fatal("grandchild pid not reported")
 	}
-	// SIGKILL delivery and orphan reaping are asynchronous. The direct
-	// child has been waited for, but its descendant may still have a PID.
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		err := syscall.Kill(grandchild, 0)

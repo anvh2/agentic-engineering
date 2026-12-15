@@ -11,35 +11,32 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-logr/logr"
-	"github.com/google/uuid"
-
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
 	"github.com/anvh2/agentic-engineering/app/cmd"
 	"github.com/anvh2/agentic-engineering/app/config"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
+	"github.com/go-logr/logr"
 )
 
-// These deliberate live scenarios launch at most one native turn per provider
-// and use paid inference. Each needs its own new AE_M1_EVIDENCE directory.
 func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
-	runNativeM1(t, team.HarnessCodex, team.HarnessClaude)
+	runNativeM1(t, models.HarnessCodex, models.HarnessClaude)
 }
 
 func TestNativeM1ClaudeImplementationCodexReview(t *testing.T) {
-	runNativeM1(t, team.HarnessClaude, team.HarnessCodex)
+	runNativeM1(t, models.HarnessClaude, models.HarnessCodex)
 }
 
-func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
+func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness models.Harness) {
 	t.Helper()
-	models := map[string]string{
-		team.HarnessClaude: os.Getenv("AE_M1_CLAUDE_MODEL"),
-		team.HarnessCodex:  os.Getenv("AE_M1_CODEX_MODEL"),
+	modelOf := map[models.Harness]string{
+		models.HarnessClaude: os.Getenv("AE_M1_CLAUDE_MODEL"),
+		models.HarnessCodex:  os.Getenv("AE_M1_CODEX_MODEL"),
 	}
-	for harness, model := range models {
+	for harness, model := range modelOf {
 		if model == "" {
-			models[harness] = "Default"
+			modelOf[harness] = "Default"
 		}
 	}
 	dir := os.Getenv("AE_M1_EVIDENCE")
@@ -85,61 +82,64 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		t.Fatal(err)
 	}
 	cfg.DataDir, cfg.NativeTurnLimit = dir, 1
-	log := logr.Discard()
-	service, agents, stop, err := cmd.StartAcceptanceRuntime(ctx, cfg, log)
+
+	db, err := sqlite.OpenStore(ctx, filepath.Join(dir, "collaboration.sqlite"), sqlite.DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	member := func(name, username, role string, harness models.Harness) int64 {
+		t.Helper()
+		roleID, err := db.SaveRole(ctx, models.Role{Name: role, Instructions: "Act as " + role + ".", Status: models.RoleStatusActive})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := db.SaveAgent(ctx, models.Agent{
+			Name:     name,
+			Username: username,
+			RoleID:   roleID,
+			Status:   models.AgentStatusActive,
+			Harness:  harness,
+			Model:    modelOf[harness],
+			Metadata: models.AgentMetadata{KnowledgeRoot: knowledge, Languages: []string{"shell"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	assignee := member("Implementation", "implementation", "Developer", assigneeHarness)
+	reviewer := member("Review", "review", "Reviewer", reviewerHarness)
+	projectID, err := db.SaveProject(ctx, projectapi.Project{
+		Project:      models.Project{Name: "Acceptance fixture", Key: "LIVE", DeliveryPolicy: models.DeliveryPolicyKeepIsolated},
+		Repositories: []models.Repository{{Name: "fixture", LocalPath: fixture}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	issueID, err := db.CreateIssue(ctx, models.Issue{
+		ProjectID:       projectID,
+		Title:           "Adjust greeting",
+		Description:     "Edit greet.sh to print hello-m1 instead of hello. Run sh test.sh and report the result. Leave the commit and other files unchanged. Afterwards greet.sh prints exactly hello-m1.",
+		AssigneeID:      &assignee,
+		ReviewerID:      &reviewer,
+		Priority:        models.IssuePriorityNoPriority,
+		Status:          models.IssueStatusTodo,
+		WorkspacePolicy: models.WorkspacePolicyCurrent,
+		CommitPolicy:    models.CommitPolicyNoCommits,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	service, _, _, stop, err := cmd.StartAcceptanceRuntime(ctx, cfg, logr.Discard())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stop()
-	assignee := team.Profile{
-		ID:            uuid.NewString(),
-		Name:          "Implementation",
-		Username:      "implementation",
-		Role:          "Developer",
-		Harness:       assigneeHarness,
-		Model:         models[assigneeHarness],
-		KnowledgeRoot: knowledge,
-		Languages:     []string{"shell"},
-	}
-	reviewer := team.Profile{
-		ID:            uuid.NewString(),
-		Name:          "Review",
-		Username:      "review",
-		Role:          "Reviewer",
-		Harness:       reviewerHarness,
-		Model:         models[reviewerHarness],
-		KnowledgeRoot: knowledge,
-		Languages:     []string{"shell"},
-	}
-	if err := agents.Save(ctx, []team.Profile{assignee, reviewer}); err != nil {
-		t.Fatal(err)
-	}
-	project := working.Project{
-		ID:           "fixture",
-		Name:         "Acceptance fixture",
-		Repositories: []working.Repository{{ID: "fixture-repository", Name: "fixture", Path: fixture}},
-	}
-	if _, err := service.Projects(ctx, []working.Project{project}, false); err != nil {
-		t.Fatal(err)
-	}
-	issue := working.Issue{
-		ID:              uuid.NewString(),
-		IssueKey:        "LIVE",
-		Project:         "fixture",
-		Title:           "Adjust greeting",
-		Description:     "Edit greet.sh to print hello-m1 instead of hello. Run sh test.sh and report the result. Leave the commit and other files unchanged. Afterwards greet.sh prints exactly hello-m1.",
-		Assignee:        assignee.ID,
-		Reviewer:        reviewer.ID,
-		Priority:        working.NoPriority,
-		Status:          working.Todo,
-		WorkspacePolicy: working.Current,
-		CommitPolicy:    working.NoCommits,
-	}
-	if _, err := service.SaveIssue(ctx, issue); err != nil {
-		t.Fatal(err)
-	}
-	req := issues.StartRequest{IssueID: issue.ID}
-	if _, err := service.Start(ctx, req); err != nil {
+	if _, err := service.Start(ctx, executionapi.StartRequest{IssueID: issueID}); err != nil {
 		t.Fatal(err)
 	}
 	ticker := time.NewTicker(time.Second)
@@ -149,24 +149,19 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		case <-ticker.C:
-			view, err := service.Get(ctx, issue.ID)
+			view, err := service.Get(ctx, issueID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if view.Active {
 				continue
 			}
-			t.Logf("phase=%s error=%q runs=%d reviews=%d commands=%d messages=%d", view.Phase, view.Error, len(view.Runs), len(view.Reviews), len(view.Commands), len(view.Messages))
-			for _, activity := range view.Activity {
-				if activity.Kind == "preflight" {
-					t.Log(activity.Text)
-				}
-			}
+			t.Logf("phase=%s error=%q runs=%d commands=%d", view.Phase, view.Metadata.Error, len(view.Runs), len(view.Commands))
 			for _, run := range view.Runs {
-				t.Logf("harness=%s purpose=%s state=%s usage_rows=%d evidence_sha256=%s", run.Harness, run.Purpose, run.State, len(run.Usage), run.EvidenceSHA256)
+				t.Logf("harness=%s duty=%s status=%s usage_rows=%d log_checksum=%s", run.Participant.Harness, run.Participant.Duty, run.Status, len(run.Usage), run.Metadata.LogChecksum)
 			}
-			if view.Phase != issues.PhaseInReview || len(view.Runs) != 2 {
-				t.Fatalf("native acceptance did not reach Director review: %s", view.Error)
+			if view.Phase != models.ExecutionPhaseInReview || len(view.Runs) != 2 {
+				t.Fatalf("native acceptance did not reach Director review: %s", view.Metadata.Error)
 			}
 			if git("rev-parse", "HEAD") != base || !strings.Contains(git("diff", "--", "greet.sh"), "+printf '%s\\n' hello-m1") {
 				t.Fatal("expected delivered code in the selected current checkout with unchanged HEAD")

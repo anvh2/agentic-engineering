@@ -9,12 +9,11 @@ import (
 	"testing"
 )
 
-// submoduleFixture is a worktree of a repository with one submodule, lib.
 type submoduleFixture struct {
 	*testing.T
 	root     string
 	checkout Checkout
-	commit   string // the commit recorded for lib
+	commit   string
 }
 
 func newSubmoduleFixture(t *testing.T) *submoduleFixture {
@@ -28,7 +27,7 @@ func newSubmoduleFixture(t *testing.T) *submoduleFixture {
 cd ../repo; git init -q; echo a > a; git update-index --add --cacheinfo 160000,$(git -C ../seed rev-parse HEAD),lib
 printf '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = none\n' > .gitmodules; git add a .gitmodules; git commit -qm base; mkdir lib`)
 	f.commit = f.sh(root+"/seed", "git rev-parse HEAD")
-	if f.checkout, err = Create(t.Context(), Repository{ID: "repo", Name: "repo", Path: root + "/repo"}, "task"); err != nil {
+	if f.checkout, err = Create(t.Context(), Repository{ID: 1, Name: "repo", Path: root + "/repo"}, "task"); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -47,20 +46,16 @@ func (f *submoduleFixture) sh(dir, script string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// populate initializes the submodule at its recorded commit.
 func (f *submoduleFixture) populate() {
 	f.Helper()
 	f.sh(f.checkout.Dir, "rm -rf lib; cp -R '"+f.root+"/seed' lib")
 }
 
-// entry returns what a tree records at path.
 func (f *submoduleFixture) entry(tree, path string) string {
 	f.Helper()
 	return f.sh(f.checkout.Dir, "git ls-tree "+tree+" -- "+path)
 }
 
-// A submodule's metadata is written by the participant, so what it configures
-// must never run in the application.
 func TestSubmoduleConfigurationIsNeverRun(t *testing.T) {
 	for _, content := range []struct{ name, change string }{
 		{"changed", "echo two > file"},
@@ -76,7 +71,7 @@ func TestSubmoduleConfigurationIsNeverRun(t *testing.T) {
 				"VerifyClean":  func() error { return f.checkout.VerifyClean(ctx) },
 				"ChangedSince": func() error { _, err := f.checkout.ChangedSince(ctx, f.checkout.Base+"^{tree}"); return err },
 				"BindCurrent": func() error {
-					_, err := BindCurrent(ctx, Repository{ID: "w", Name: "w", Path: f.checkout.Dir})
+					_, err := BindCurrent(ctx, Repository{ID: 2, Name: "w", Path: f.checkout.Dir})
 					return err
 				},
 				"Discard": func() error { return Discard(ctx, f.checkout) },
@@ -172,13 +167,9 @@ func TestSubmodulesAreCapturedExactly(t *testing.T) {
 	})
 }
 
-// A submodule can contain submodules, whose files Git also compares only by
-// running a command inside them.
 func TestNestedSubmodulesAreVerified(t *testing.T) {
 	nested := func(t *testing.T) *submoduleFixture {
 		f := newSubmoduleFixture(t)
-		// lib records the seed repository again at inner, and is recorded itself
-		// at that commit. Both are initialized.
 		f.populate()
 		f.commit = f.sh(f.checkout.Dir+"/lib", `git update-index --add --cacheinfo 160000,`+f.commit+`,inner
 git commit -qm inner; cp -R '`+f.root+`/seed' inner; git rev-parse HEAD`)
@@ -213,7 +204,6 @@ git config core.fsmonitor "touch '`+marker+`'"`)
 	}
 }
 
-// A submodule whose commit cannot be read must not be recorded as unchanged.
 func TestUnreadableSubmoduleIsNotCaptured(t *testing.T) {
 	f := newSubmoduleFixture(t)
 	f.populate()

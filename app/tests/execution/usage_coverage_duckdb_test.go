@@ -9,16 +9,11 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// #125: a turn with complete usage and a turn with partial usage are stored
-// alike in SQLite and DuckDB. The execution view and the trace both say which
-// one is partial, and the tokens agree between the two stores.
 func TestPartialUsageAgreesBetweenSQLiteAndDuckDB(t *testing.T) {
 	store, closeStore := openTraceStore(t, filepath.Join(t.TempDir(), "observability.duckdb"))
 	defer closeStore()
@@ -28,24 +23,43 @@ func TestPartialUsageAgreesBetweenSQLiteAndDuckDB(t *testing.T) {
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Description: testCriteria, Tracer: recorder,
+		AssigneeHarness: models.HarnessClaude,
+		ReviewerHarness: models.HarnessClaude,
+		Description:     testCriteria,
+		Tracer:          recorder,
 	})
 	n := func(v int64) *int64 { return &v }
-	complete := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-5-5", NormalizationVersion: agent.NormalizationVersion,
-		UncachedInput: n(4), CacheRead: n(200), CacheWrite: n(20), Output: n(9), Raw: json.RawMessage(`{}`)}
-	partial := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-5-5", NormalizationVersion: agent.NormalizationVersion,
-		UncachedInput: n(7), CacheRead: n(900), CacheWrite: n(30), Partial: true, Raw: json.RawMessage(`null`)}
+	complete := agent.Usage{
+		Provider:             agent.Claude,
+		Model:                "claude-sonnet-5-5",
+		NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput:        n(4),
+		CacheRead:            n(200),
+		CacheWrite:           n(20),
+		Output:               n(9),
+		Raw:                  json.RawMessage(`{}`),
+	}
+	partial := agent.Usage{
+		Provider:             agent.Claude,
+		Model:                "claude-sonnet-5-5",
+		NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput:        n(7),
+		CacheRead:            n(900),
+		CacheWrite:           n(30),
+		Partial:              true,
+		Raw:                  json.RawMessage(`null`),
+	}
 	f.AssigneeAdapter().Queue(f.Implement(change, complete))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Claude), partial))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Claude), partial))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, models.ExecutionPhaseInReview)
 
-	sqlite := map[bool]issues.Usage{}
+	sqlite := map[bool]models.Usage{}
 	for _, run := range view.Runs {
 		if len(run.Usage) != 1 {
-			t.Fatalf("run %s usage: %+v", run.Purpose, run.Usage)
+			t.Fatalf("turn %d usage: %+v", run.ID, run.Usage)
 		}
-		sqlite[run.Usage[0].Partial] = run.Usage[0]
+		sqlite[run.Usage[0].Coverage == models.UsageCoveragePartial] = run.Usage[0]
 	}
 	if len(sqlite) != 2 || sqlite[true].Output != nil || *sqlite[true].CacheRead != 900 || *sqlite[false].CacheRead != 200 {
 		t.Fatalf("execution view: %+v", sqlite)
@@ -58,7 +72,7 @@ func TestPartialUsageAgreesBetweenSQLiteAndDuckDB(t *testing.T) {
 	if err != nil || len(traces) != 1 {
 		t.Fatalf("traces: %v %d", err, len(traces))
 	}
-	detail, err := store.GetTrace(t.Context(), traces[0].Trace.ExecutionUID, view.Attempt)
+	detail, err := store.GetTrace(t.Context(), traces[0].Trace.AttemptID)
 	if err != nil {
 		t.Fatal(err)
 	}

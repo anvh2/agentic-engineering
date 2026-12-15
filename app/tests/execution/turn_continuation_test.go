@@ -7,16 +7,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// replayClaude makes a scripted turn report what the real Claude adapter reads
-// from a process that writes the given recording, in the turn's own session.
 func replayClaude(t *testing.T, response agentmock.Response, recording string) agentmock.Response {
 	t.Helper()
 	script := filepath.Join(t.TempDir(), "claude")
@@ -45,30 +42,32 @@ func replayClaude(t *testing.T, response agentmock.Response, recording string) a
 	return response
 }
 
-// A turn that Claude continued twice after its first result (#185) is one turn:
-// one handoff, one review, and its whole usage counted once, also after the
-// application restarts.
 func TestContinuedClaudeTurnIsHandedOffAndReviewedOnce(t *testing.T) {
 	recording, err := filepath.Abs("../../internal/external/agent/testdata/bench-t03-claude-continuation.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: models.HarnessClaude,
+		ReviewerHarness: models.HarnessCodex,
+		Description:     testCriteria,
+	})
 	f.AssigneeAdapter().Queue(replayClaude(t, f.Implement(change), recording))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
-	assertOnce := func(view issues.Execution) {
+	f.Wait(t, models.ExecutionPhaseInReview)
+	assertOnce := func(view executionapi.Execution) {
 		t.Helper()
-		if len(view.Runs) != 2 || view.ReviewRounds != 1 || view.Runs[0].State != "SUCCEEDED" || view.Runs[0].Error != "" {
-			t.Fatalf("rounds=%d runs=%+v", view.ReviewRounds, view.Runs)
+		if len(view.Runs) != 2 || view.Metadata.ReviewRounds != 1 || view.Runs[0].Status != "SUCCEEDED" || view.Runs[0].Metadata.NativeError != "" {
+			t.Fatalf("rounds=%d runs=%+v", view.Metadata.ReviewRounds, view.Runs)
 		}
 		if len(view.Runs[0].Usage) != 1 {
 			t.Fatalf("usage = %+v", view.Runs[0].Usage)
 		}
 		u := view.Runs[0].Usage[0]
-		if *u.InputTokens != 106+3_520_773+83_562 || *u.Output != 17_076 || *u.CostUSD != 0.8572973 || u.Partial {
-			t.Fatalf("usage = %d in, %d out, $%v, partial=%t", *u.InputTokens, *u.Output, *u.CostUSD, u.Partial)
+		input := *u.UncachedInput + *u.CacheRead + *u.CacheWrite
+		if input != 106+3_520_773+83_562 || *u.Output != 17_076 || *u.CostMicroUSD != 857_297 || u.Coverage == models.UsageCoveragePartial {
+			t.Fatalf("usage = %d in, %d out, %d micro-USD, coverage=%s", input, *u.Output, *u.CostMicroUSD, u.Coverage)
 		}
 	}
 	assertOnce(f.View(t))
@@ -79,15 +78,20 @@ func TestContinuedClaudeTurnIsHandedOffAndReviewedOnce(t *testing.T) {
 	}
 }
 
-// A contradiction in the stream still fails the turn, and the record names it
-// instead of pointing at the evidence file.
 func TestContradictoryClaudeTurnKeepsItsReason(t *testing.T) {
 	const reason = "duplicate Claude terminal event"
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria})
-	f.AssigneeAdapter().Queue(agentmock.Response{Result: agent.TurnResult{NativeError: reason}, Do: func(context.Context, agent.TurnSpec) error { return nil }})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: models.HarnessClaude,
+		ReviewerHarness: models.HarnessCodex,
+		Description:     testCriteria,
+	})
+	f.AssigneeAdapter().Queue(agentmock.Response{
+		Result: agent.TurnResult{NativeError: reason},
+		Do:     func(context.Context, agent.TurnSpec) error { return nil },
+	})
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseFailed)
-	if len(view.Runs) != 1 || view.Runs[0].State != "FAILED" || view.Runs[0].Error != reason {
+	view := f.Wait(t, models.ExecutionPhaseFailed)
+	if len(view.Runs) != 1 || view.Runs[0].Status != "FAILED" || view.Runs[0].Metadata.NativeError != reason {
 		t.Fatalf("runs = %+v", view.Runs)
 	}
 	if f.ReviewerAdapter().Calls() != 0 {

@@ -7,8 +7,6 @@ import (
 	"strconv"
 )
 
-// ClaudeTelemetry is an opt-in process-local export target. Credentials must
-// never be serialized with a turn or included in command arguments.
 type ClaudeTelemetry struct {
 	Endpoint string
 	Token    string

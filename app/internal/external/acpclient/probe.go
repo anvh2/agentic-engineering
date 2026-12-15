@@ -16,11 +16,8 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 )
 
-// probeDeadline bounds one handshake.
 const probeDeadline = 20 * time.Second
 
-// Probe starts the adapter and completes the ACP initialize handshake, then
-// stops it. It starts no session and sends no prompt, so it spends no quota.
 func Probe(ctx context.Context, harness, cliPath string, launch acpadapter.Launch) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, probeDeadline)
 	defer cancel()
@@ -51,7 +48,7 @@ func Probe(ctx context.Context, harness, cliPath string, launch acpadapter.Launc
 		if errors.Is(killErr, syscall.ESRCH) {
 			killErr = nil
 		}
-		_ = cmd.Wait() // the process was killed; its exit status is expected to be a signal
+		_ = cmd.Wait()
 		<-conn.Done()
 		err = errors.Join(err, killErr, closeACPStream(stdin, "stdin"), closeACPStream(stdout, "stdout"))
 	}()

@@ -9,10 +9,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 )
 
-// Chat stands in for the ACP adapters behind direct Chat. It streams a scripted
-// reply, honours cancellation and keeps one session ID per conversation.
 type Chat struct {
-	// Steps progress chunks are emitted, Pace apart, before the reply.
 	Steps int
 	Pace  time.Duration
 
@@ -20,7 +17,6 @@ type Chat struct {
 	sessions map[string]string
 }
 
-// Run answers one prompt.
 func (c *Chat) Run(ctx context.Context, req acpclient.Prompt, emit func(acpclient.Update), onStart func(acpclient.Start)) (acpclient.Result, error) {
 	key := req.Harness + "\x00" + req.Conversation
 	c.mu.Lock()
@@ -58,5 +54,4 @@ func (c *Chat) Run(ctx context.Context, req acpclient.Prompt, emit func(acpclien
 	return result, nil
 }
 
-// Close implements the chat transport.
 func (*Chat) Close() error { return nil }

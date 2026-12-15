@@ -14,9 +14,17 @@ func TestCheckDelivery(t *testing.T) {
 	}{
 		{name: "unchanged checkout", want: DeliveryApplies},
 		{name: "unrelated commit", other: map[string]string{"other.txt": "x"}, want: DeliveryApplies},
-		{name: "conflicting commit", other: map[string]string{"shared.txt": "theirs\n"}, want: DeliveryConflicts},
+		{
+			name:  "conflicting commit",
+			other: map[string]string{"shared.txt": "theirs\n"},
+			want:  DeliveryConflicts,
+		},
 		{name: "unrelated local work", local: map[string]string{"notes.txt": "mine"}, want: DeliveryApplies},
-		{name: "local work in a changed file", local: map[string]string{"shared.txt": "mine\n"}, want: DeliveryLocalChanges},
+		{
+			name:  "local work in a changed file",
+			local: map[string]string{"shared.txt": "mine\n"},
+			want:  DeliveryLocalChanges,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

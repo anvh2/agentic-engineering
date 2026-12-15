@@ -10,9 +10,6 @@ import (
 	"testing"
 )
 
-// fakeClaudeHome builds a Claude configuration directory with personal and
-// synced skills, so a test can prove the runtime leaves them alone. HOME
-// points at it for the test.
 func fakeClaudeHome(t *testing.T) {
 	t.Helper()
 	home := t.TempDir()
@@ -53,9 +50,6 @@ func mustLaunch(t *testing.T, kind Kind, lean bool, excluded ...string) LaunchCo
 	return config
 }
 
-// Neither profile changes a native capability: without an explicit owner
-// override, LEAN launches Claude and Codex with exactly the NATIVE arguments
-// (the MCP configuration file is the only LEAN difference, see below).
 func TestLeanPreservesNativeCapabilitiesOnBothHarnesses(t *testing.T) {
 	fakeClaudeHome(t)
 	for _, access := range []Access{AccessImplement, AccessReview, AccessNative} {
@@ -108,8 +102,6 @@ func TestLeanPreservesNativeCapabilitiesOnBothHarnesses(t *testing.T) {
 	}
 }
 
-// LEAN's one launch difference: the app's own MCP server is loaded up front on
-// Claude, so the collaboration tools need no ToolSearch round-trip.
 func TestLeanClaudeLoadsCollaborationSchemasUpFront(t *testing.T) {
 	if !mustLaunch(t, Claude, true).Native().AlwaysLoadCollaborationTools {
 		t.Fatal("LEAN Claude must load the collaboration tools up front")
@@ -132,9 +124,6 @@ func TestLeanClaudeLoadsCollaborationSchemasUpFront(t *testing.T) {
 	}
 }
 
-// An owner's explicit exclusion is the only way a native capability is turned
-// off, it applies only to the role it was configured for, and a harness that
-// cannot enforce it refuses it instead of launching without it.
 func TestExplicitSkillExclusionsAreEnforcedOrRefused(t *testing.T) {
 	input := []string{"ui-ux-pro-max", "comfy", "ui-ux-pro-max"}
 	backend := mustLaunch(t, Claude, false, input...)
@@ -178,8 +167,6 @@ func TestExplicitSkillExclusionsAreEnforcedOrRefused(t *testing.T) {
 	}
 }
 
-// The fingerprint covers the whole effective configuration: profile and
-// overrides. Without overrides it is the profile name sessions already record.
 func TestLaunchFingerprintCoversTheEffectiveConfiguration(t *testing.T) {
 	if (LaunchConfig{}).Fingerprint() != LaunchNative || mustLaunch(t, Claude, false).Fingerprint() != LaunchNative ||
 		mustLaunch(t, Claude, true).Fingerprint() != LaunchLean {

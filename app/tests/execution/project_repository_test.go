@@ -8,7 +8,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -16,19 +17,19 @@ import (
 func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{})
 	ctx := context.Background()
-	stored := func() []working.Project {
+	stored := func() []projectapi.Project {
 		t.Helper()
-		projects, err := f.Service.Projects(ctx, nil, false)
+		projects, err := f.DB.Projects(ctx)
 		if err != nil || len(projects) == 0 {
 			t.Fatalf("projects = %+v, %v", projects, err)
 		}
 		return projects
 	}
 	before := stored()
-	adding := func(path string) []working.Project {
+	adding := func(path string) projectapi.Project {
 		changed := stored()
-		changed[0].Repositories = append(slices.Clone(changed[0].Repositories), working.Repository{ID: "added", Name: "added", Path: path})
-		return changed
+		changed[0].Repositories = append(slices.Clone(changed[0].Repositories), models.Repository{Name: "added", LocalPath: path})
+		return changed[0]
 	}
 
 	plain := t.TempDir()
@@ -39,7 +40,7 @@ func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 	for name, path := range map[string]string{
 		"nonexistent": filepath.Join(plain, "missing"), "plain directory": plain, "file": file, "relative": "relative/path",
 	} {
-		if _, err := f.Service.Projects(ctx, adding(path), false); !errors.Is(err, erp.RepositoryPathInvalid) {
+		if _, err := f.Projects.Save(ctx, adding(path)); !errors.Is(err, erp.RepositoryPathInvalid) {
 			t.Fatalf("%s path: %v", name, err)
 		}
 		if got := stored(); len(got[0].Repositories) != len(before[0].Repositories) {
@@ -49,19 +50,18 @@ func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 
 	added := t.TempDir()
 	execfixture.Git(t, added, "init", "-q")
-	saved, err := f.Service.Projects(ctx, adding(added), false)
-	if err != nil || len(saved[0].Repositories) != len(before[0].Repositories)+1 {
+	saved, err := f.Projects.Save(ctx, adding(added))
+	if err != nil || len(saved.Repositories) != len(before[0].Repositories)+1 {
 		t.Fatalf("a Git root: %+v, %v", saved, err)
 	}
 
-	// A stored checkout that has since disappeared does not block later saves.
 	if err := os.RemoveAll(added); err != nil {
 		t.Fatal(err)
 	}
 	renamed := stored()
 	renamed[0].Name = "Renamed"
-	saved, err = f.Service.Projects(ctx, renamed, false)
-	if err != nil || saved[0].Name != "Renamed" {
+	saved, err = f.Projects.Save(ctx, renamed[0])
+	if err != nil || saved.Name != "Renamed" {
 		t.Fatalf("save beside a missing stored checkout: %v", err)
 	}
 }

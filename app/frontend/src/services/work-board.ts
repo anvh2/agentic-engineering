@@ -1,19 +1,33 @@
-import {ImportWorkingIssues, ListWorkingIssues, SaveWorkingIssue} from "../wailsjs/go/cmd/IssueRuntime";
-import {working} from "../wailsjs/go/models";
+import {ListWorkingIssues, SaveWorkingIssue} from "../wailsjs/go/cmd/IssueRuntime";
+import {models, type work} from "../wailsjs/go/models";
+import {dbId,viewId} from "./views";
+import type {StatusChange} from "./done-override";
 
 export const statuses = ["BACKLOG", "TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"] as const;
 export const priorities = ["URGENT", "HIGH", "MEDIUM", "LOW", "LOWEST", "NO_PRIORITY"] as const;
-export type Issue = Omit<working.Issue, "status" | "priority" | "comments" | "convertValues"> & {
+export interface Issue {
+  id: string;
+  issueKey: string;
+  project: string;
+  title: string;
+  description: string;
+  assignee: string;
+  reviewer: string;
+  repository: string;
   status: typeof statuses[number];
   priority: typeof priorities[number];
+  createdAt: string;
+  revision: number;
+  workspacePolicy: string;
+  commitPolicy: string;
   comments: {id?: string; body: string; at: string}[];
-};
+  history?: StatusChange[];
+}
+const unassigned = "Unassigned";
 
-/** The Director's override that put an issue in Done, if one did. */
 export {manualDone as manualCompletion} from "./done-override";
 
 export const enumLabel = (value: string) => value.toLowerCase().split("_").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-const legacyKey = "ae-work-board-v1";
 let records: Issue[] = [];
 let projectPrefixes = new Map<string,string>();
 
@@ -24,45 +38,63 @@ export function setProjectPrefixes(entries: Iterable<readonly [string,string]>):
 function isDesktop(): boolean {
   return Boolean((window as unknown as {go?: {cmd?: {IssueRuntime?: unknown}}}).go?.cmd?.IssueRuntime);
 }
-function asIssue(record: working.Issue): Issue {
+function asIssue(record: work.Issue): Issue {
+  const changes = (record.activities ?? []).filter(activity => activity.kind === "STATUS_CHANGED" || activity.kind === "COMPLETED_MANUALLY");
   return {
-    ...record,
+    id: viewId(record.id),
+    issueKey: record.key,
+    project: viewId(record.project_id),
+    title: record.title,
+    description: record.description,
+    assignee: viewId(record.assignee_id) || unassigned,
+    reviewer: viewId(record.reviewer_id) || unassigned,
+    repository: "",
     status: statuses.find(status => status === record.status) ?? "BACKLOG",
     priority: priorities.find(priority => priority === record.priority) ?? "NO_PRIORITY",
-    comments: record.comments ?? [],
+    createdAt: record.created_at ?? "",
+    revision: record.version,
+    workspacePolicy: record.workspace_policy,
+    commitPolicy: record.commit_policy,
+    comments: (record.comments ?? []).map(comment => ({id: viewId(comment.id), body: comment.content, at: comment.created_at ?? ""})),
+    history: changes.map(activity => ({
+      from: activity.metadata?.from ?? "",
+      to: activity.metadata?.to ?? (activity.kind === "COMPLETED_MANUALLY" ? "DONE" : ""),
+      actor: activity.actor === "HUMAN" ? "Director" : "System",
+      at: activity.created_at ?? "",
+      override: activity.kind === "COMPLETED_MANUALLY" || Boolean(activity.metadata?.override),
+      reason: activity.metadata?.reason,
+    })),
   };
+}
+
+function asRecord(issue: Issue): models.Issue {
+  return models.Issue.createFrom({
+    id: dbId(issue.id),
+    key: issue.issueKey,
+    project_id: dbId(issue.project),
+    assignee_id: dbId(issue.assignee) || null,
+    reviewer_id: dbId(issue.reviewer) || null,
+    title: issue.title,
+    description: issue.description,
+    priority: issue.priority,
+    status: issue.status,
+    workspace_policy: issue.workspacePolicy,
+    commit_policy: issue.commitPolicy,
+    version: issue.revision,
+  });
 }
 
 export function issues(): readonly Issue[] { return records; }
 
-export async function loadBoard(migrate = false): Promise<void> {
+export async function loadBoard(): Promise<void> {
   if (!isDesktop()) return;
-  let result: working.Issue[];
-  if (migrate) {
-    try {
-      const source = JSON.parse(localStorage.getItem(legacyKey) || "[]");
-      const old = Array.isArray(source) ? source : [];
-      const normalize = (value: string) => value.trim().toUpperCase().replace(/\s+/g, "_");
-      // Forward legacy fields to the Go import decoder before generated models discard them.
-      result = await ImportWorkingIssues(old.map(issue => ({
-        ...issue,
-        status: normalize(issue.status || "BACKLOG"),
-        priority: normalize(issue.priority || "NO_PRIORITY"),
-      } as working.Issue)));
-    } catch (error) {
-      if (String(error).includes("desktop is not ready")) throw error;
-      window.alert("Some Working issues could not be imported. The original issues are still on this desktop. " + String(error));
-      result = await ListWorkingIssues();
-    }
-  } else {
-    result = await ListWorkingIssues();
-  }
+  const result: work.Issue[] = await ListWorkingIssues();
   records = (result ?? []).map(asIssue);
 }
 
 export async function saveIssue(issue: Issue): Promise<Issue> {
   if (!isDesktop()) throw new Error("Open the desktop application to save Working issues.");
-  const saved = asIssue(await SaveWorkingIssue(working.Issue.createFrom(issue)));
+  const saved = asIssue(await SaveWorkingIssue(asRecord(issue)));
   const index = records.findIndex(existing => existing.id === saved.id);
   if (index < 0) records = [...records, saved];
   else records = records.map(existing => existing.id === saved.id ? saved : existing);

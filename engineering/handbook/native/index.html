@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Native findings & lessons | Antra Engineering Handbook</title><link rel="stylesheet" href="../assets/handbook.css">
+</head>
+<body>
+<nav aria-label="Handbook">
+  <a href="../index.html">Handbook</a>
+  <a href="../vision/index.html">Purpose &amp; principles</a>
+  <a href="../market/index.html">Market &amp; positioning</a>
+  <a href="../architecture/index.html">Architecture</a>
+  <a href="../decisions/index.html">Decision history</a>
+  <a href="../learnings/index.html">Engineering Learnings</a>
+  <a href="../native/index.html" aria-current="page">Native findings</a>
+  <a href="../benchmark/index.html">Benchmarks</a>
+  <a href="../roadmap/index.html">Roadmap</a>
+</nav>
+<main>
+<header><small class="edition">Handbook v1.0 · 12 December 2026 · Internal</small>
+<h1>Native findings & lessons</h1>
+<p class="lead">Observed failures are design inputs, not marketing claims.</p>
+</header>
+<p>Historical failures below are paired with the implementation response at <code>49ce21fa</code>. Authenticated validation of the simplified M1 runtime is pending.</p>
+<table>
+<tr><th>Observation</th><th>Engineering response</th>
+</tr>
+<tr><td>Claude can emit multiple successful results in a single turn; V1 lost 631,021 tokens and $0.12.</td><td>Handle continuation events and reconcile usage (#185).</td>
+</tr>
+<tr><td>Codex batched command stream can omit commands; sandbox denied Git writes.</td><td>Reconcile owned rollout records with provenance; runtime owns Git (ADR-009/011).</td>
+</tr>
+<tr><td>Checkpoint failure probably appeared as owner Stop.</td><td>Preserve first cause; reproduce before asserting causality (#186).</td>
+</tr>
+<tr><td>Native descendants can survive app SIGKILL.</td><td>The watcher cleans up recorded process groups. A descendant that escapes its group after the last scan can survive. Transcript recovery records partial usage (#189).</td>
+</tr>
+<tr><td>Inapplicable checks and chained commands triggered extra review turns.</td><td>Preflight now accounts for lockfiles and declared dependencies (#187). Migration 038 moved criteria into issue descriptions and retired command matching (#188). <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/docs/v2/evidence/m1-benchmark-hardening-report.md">Hardening evidence</a>.</td>
+</tr>
+<tr><td>Claude skill exclusions are enforceable; Codex parity is unavailable.</td><td>Gate unsupported configuration explicitly; never silently disable capabilities.</td>
+</tr>
+<tr><td>ACP chat on-demand directory access is unverified.</td><td>The explicit legacy chat mode supplies the directory. Its removal depends on a successful native read through ACP (#198).</td>
+</tr>
+<tr><td>At application revision <code>49ce21fa</code>, Director Chat spend is absent from totals.</td><td>Separate accounting, avoid duplicate issue usage (#199).</td>
+</tr>
+</table>
+<h2>Telemetry contract</h2>
+<div class="flow"><span>Native events</span><b>→</b><span>Typed identity</span><b>→</b><span>Deduplicate / reconcile</span><b>→</b><span>Complete / partial / unknown</span>
+</div>
+<p>Separate cached reads, input/output, estimated cost and actual charges. Subscription quota is not money. Never infer hidden reasoning or claim a document was read merely because it was available.</p>
+<p><a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/benchmarks/native-vs-antra/report.md">Benchmark V1</a> · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/docs/v2/decisions.md">ADR register</a>
+</p>
+<footer><a href="../index.html#classification">Knowledge classifications</a> · <a href="../index.html#audience">Publication scope</a>
+</footer>
+</main>
+</body>
+</html>

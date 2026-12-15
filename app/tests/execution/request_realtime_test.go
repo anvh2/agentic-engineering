@@ -4,16 +4,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// Request and tool events are recorded for every request and tool of a turn:
-// a start and a completed call for the tool, one event per request. That they
-// are emitted while the turn runs, not after it, is proved at the unit level.
 func TestRequestAndToolEventsAreEmittedBeforeTheTurnEnds(t *testing.T) {
 	sink := &batchSink{}
 	recorder, err := tracing.New(sink, tracing.Config{})
@@ -21,14 +16,17 @@ func TestRequestAndToolEventsAreEmittedBeforeTheTurnEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria, Tracer: recorder,
+		AssigneeHarness: models.HarnessClaude,
+		ReviewerHarness: models.HarnessCodex,
+		Description:     testCriteria,
+		Tracer:          recorder,
 	})
 	turn := f.Implement(change)
 	turn.Observe = claudeTurn("Grep", 2_000, [4]int64{5, 0, 30_000, 20}, [4]int64{5, 30_000, 500, 30}, [4]int64{5, 30_500, 400, 10})
 	f.AssigneeAdapter().Queue(turn)
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests("CODEX")))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests("CODEX")))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}

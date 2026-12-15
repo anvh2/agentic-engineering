@@ -8,16 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 const transcriptModel = "claude-haiku-5-5"
 
-// transcriptRequest is one usage line of a Claude Code session transcript.
 func transcriptRequest(t *testing.T, at time.Time, session, id, model string, input, read, write, output int64) string {
 	t.Helper()
 	line, err := json.Marshal(map[string]any{
@@ -32,8 +29,6 @@ func transcriptRequest(t *testing.T, at time.Time, session, id, model string, in
 	return string(line) + "\n"
 }
 
-// lostRequests are the three requests of the lost turn. Claude repeats a
-// request once per content block; only its last counters are the request's.
 func lostRequests(t *testing.T, at time.Time, session string) string {
 	t.Helper()
 	return transcriptRequest(t, at, session, "msg_1", transcriptModel, 3, 0, 35000, 2) +
@@ -54,39 +49,35 @@ func writeTranscript(t *testing.T, home, project, session, content string) {
 	}
 }
 
-// recoveredClaudeRun kills the application in a Claude turn, lets write leave
-// the transcripts, and starts the application again.
-func recoveredClaudeRun(t *testing.T, write func(home, session string, now time.Time)) (issues.Execution, *execfixture.Fixture) {
+func recoveredClaudeRun(t *testing.T, write func(home, session string, now time.Time)) (executionapi.Execution, *execfixture.Fixture) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", home)
-	seed, point := crashApplication(t, team.HarnessClaude)
+	seed, point := crashApplication(t, models.HarnessClaude)
 	write(home, point.Session, time.Now())
-	options, _ := crashAppOptions(team.HarnessClaude)
+	options, _ := crashAppOptions(models.HarnessClaude)
 	f := execfixture.Open(t, seed, options)
 	view := f.View(t)
-	if view.Phase != issues.PhaseInterrupted || len(view.Runs) != 1 {
+	if view.Phase != models.ExecutionPhaseInterrupted || len(view.Runs) != 1 {
 		t.Fatalf("recovered %s with %d runs", view.Phase, len(view.Runs))
 	}
 	return view, f
 }
 
-// The tokens of a Claude turn the application lost come from Claude Code's own
-// transcript: each request once, only this turn's, as a lower bound.
 func TestRestartRecoversTheUsageOfALostClaudeTurn(t *testing.T) {
 	view, f := recoveredClaudeRun(t, func(home, session string, now time.Time) {
 		writeTranscript(t, home, "-work", session,
-			transcriptRequest(t, now.Add(-time.Hour), session, "msg_0", transcriptModel, 9, 9000, 900, 99)+ // an earlier turn
+			transcriptRequest(t, now.Add(-time.Hour), session, "msg_0", transcriptModel, 9, 9000, 900, 99)+
 				lostRequests(t, now, session)+
 				transcriptRequest(t, now, "another-session", "msg_x", transcriptModel, 9, 9000, 900, 99)+
 				transcriptRequest(t, now, session, "msg_s", "<synthetic>", 0, 0, 0, 0)+
-				`{"type":"assistant","sessionId":"`) // cut off by the crash
+				`{"type":"assistant","sessionId":"`)
 	})
-	turn := view.Runs[0].TurnID
+	turn := view.Runs[0].ID
 	check := func() {
 		t.Helper()
-		lost := turnUsage(t, f, view.ObjectiveID, turn)
-		if len(lost) != 1 || lost[0].Model != transcriptModel || lost[0].Coverage != coordination.UsageCoveragePartial || lost[0].CostUSD != nil {
+		lost := turnUsage(t, f, turn)
+		if len(lost) != 1 || lost[0].Model != transcriptModel || lost[0].Coverage != models.UsageCoveragePartial || lost[0].CostMicroUSD != nil {
 			t.Fatalf("lost turn usage = %+v, want one PARTIAL row without a cost", lost)
 		}
 		if input := got(lost[0].UncachedInput) + got(lost[0].CacheRead) + got(lost[0].CacheWrite); input != 110937 || got(lost[0].Output) != 1830 || got(lost[0].PeakContext) != 39129 {
@@ -97,16 +88,13 @@ func TestRestartRecoversTheUsageOfALostClaudeTurn(t *testing.T) {
 	f.Restart(t)
 	check()
 
-	// The recovered row does not stand in the way of a retry.
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "after\n"}))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, execfixture.Passed(""), nil))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, execfixture.Passed(""), nil))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 	check()
 }
 
-// A transcript that cannot be tied to the turn proves nothing: its usage stays
-// unknown, never zero, and the application still starts.
 func TestLostClaudeTurnWithoutAReadableTranscriptStaysUnknown(t *testing.T) {
 	for name, write := range map[string]func(home, session string, now time.Time){
 		"missing": func(string, string, time.Time) {},
@@ -134,7 +122,7 @@ func TestLostClaudeTurnWithoutAReadableTranscriptStaysUnknown(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			view, f := recoveredClaudeRun(t, write)
-			if usage := turnUsage(t, f, view.ObjectiveID, view.Runs[0].TurnID); len(usage) != 0 {
+			if usage := turnUsage(t, f, view.Runs[0].ID); len(usage) != 0 {
 				t.Fatalf("usage = %+v, want none", usage)
 			}
 		})

@@ -43,10 +43,6 @@ func materializeKnowledge(ctx context.Context, docs []selectedKnowledge) (_ stri
 	return dir, nil
 }
 
-// materializeKnowledgeAt refreshes selected files inside a stable, scoped
-// directory. OpenRoot confines every write to that directory even if a native
-// agent changed a file into a symlink during an earlier turn. Files selected in
-// earlier phases remain available to that logical session.
 func materializeKnowledgeAt(ctx context.Context, dir string, docs []selectedKnowledge) (resultErr error) {
 	if !filepath.IsAbs(dir) {
 		return errors.New("stable knowledge directory must be absolute")

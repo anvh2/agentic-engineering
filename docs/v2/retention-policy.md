@@ -40,7 +40,7 @@ Growth comes mostly from raw streams and events, about 90 KB per turn, and from 
 
 | Class | Data | Rule |
 |---|---|---|
-| **Permanent** | Ledger tables, `usage_records`, reviews, messages, patches | Never deleted automatically. They are small, and attribution, cost and audit depend on them. Deleting one is an explicit Director action per issue, with its own approval. |
+| **Permanent** | Ledger tables, `usage`, messages (reviews included), patches | Never deleted automatically. They are small, and attribution, cost and audit depend on them. Deleting one is an explicit Director action per issue, with its own approval. |
 | **Hot, then archived** | `execution_events`, raw native streams | Kept as they are while the execution is not terminal, and for 30 days after it becomes terminal (`ACCEPTED`, `STOPPED`, `FAILED`). After that they are archived, not deleted (section 4). |
 | **Regenerable** | Knowledge materializations | May be removed 30 days after the execution is terminal. The pack revision and `sessions.context_text` record what was injected. |
 | **Rollback** | Pre-migration backups | Keep the two most recent. Also keep each backup taken before a migration that removed rows: v39 (040 removed `tasks`) and v40 (041 and 042 removed redundant tables). Every other backup becomes eligible for deletion after a dry-run report the owner approves. On the owner's data, after the next upgrade writes v40, this keeps v39 and v40 and frees 57.8 MiB (v21 to v38). |

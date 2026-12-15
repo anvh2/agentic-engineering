@@ -1,6 +1,5 @@
 //go:build integration
 
-// The real-socket test has a dedicated target for CI.
 package collaboration_test
 
 import (
@@ -11,19 +10,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/turntest"
+	"github.com/go-logr/logr"
 )
 
 func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 	ctx := context.Background()
-	service := coretest.New(t).Service
-	endpoint, err := mcp.Start(ctx, service, logr.Discard())
+	fixture := coretest.New(t)
+	service := fixture.Service
+	endpoint, err := mcp.Start(ctx, service.Runtime, service.Mailbox, logr.Discard())
 	if err != nil {
 		t.Fatalf("start loopback MCP: %v", err)
 	}
@@ -39,15 +39,15 @@ func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 		Started:   make(chan agent.TurnSpec, 1),
 		Release:   make(chan struct{}),
 	}
-	r, participant := turntest.New(t, service, endpoint.URL, probe)
+	r, participant := turntest.New(t, fixture, endpoint.URL, probe)
 	binary := agent.Binary{Kind: agent.Codex, Path: "/bin/true", Version: "fixture"}
 	type outcome struct {
-		report collaboration.TurnReport
+		report exemodels.TurnReport
 		err    error
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		report, err := r.RunTurn(ctx, turntest.Request(participant, "test socket", "bootstrap", binary))
+		report, err := r.RunTurn(ctx, turntest.Request(participant, "test socket", binary))
 		done <- outcome{report, err}
 	}()
 	var spec agent.TurnSpec
@@ -56,7 +56,7 @@ func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("turn did not start")
 	}
-	if _, err := r.RunTurn(ctx, turntest.Request(participant, "concurrent", "", binary)); err == nil {
+	if _, err := r.RunTurn(ctx, turntest.Request(participant, "concurrent", binary)); err == nil {
 		t.Fatal("participant accepted a concurrent turn")
 	}
 	call := func(token string, method string) int {
@@ -92,7 +92,7 @@ func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 	close(probe.Release)
 	select {
 	case finished := <-done:
-		if finished.err != nil || finished.report.State != "SUCCEEDED" {
+		if finished.err != nil || finished.report.Status != models.TurnStatusSucceeded {
 			t.Fatalf("turn failed: %+v %v", finished.report, finished.err)
 		}
 	case <-time.After(3 * time.Second):

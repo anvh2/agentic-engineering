@@ -1,13 +1,15 @@
+import { releaseScope, comingSoon } from "../release-scope";
 import { profiles } from "../services/agent-chat";
 import type { ViewContext } from "../view-context";
 import { escapeHTML, action, panel, line, emptyState } from "../components/primitives";
-import { agentNames, agentStatus, configuredPath, harnessLabel, harnessReady, installErrors } from "../services/agent-connection";
+import { agentNames, agentProduct, stateLabel, agentStatus, configuredPath, harnessLabel, harnessReady, installErrors } from "../services/agent-connection";
 import { modelCatalog } from "../services/agent-models";
 import { agentActivity, inactiveAgents } from "../services/team-registry";
 import type { Agent } from "../types";
 import { knowledgeForAgent, knowledgeDisplayName, knowledgeRoleName, knowledgeApplicable } from "../services/knowledge-source";
 import { PreviewExecutionContext } from "../wailsjs/go/cmd/IssueRuntime";
-import { issues } from "../wailsjs/go/models";
+import type { models } from "../wailsjs/go/models";
+import { dbId } from "../services/views";
 import { nativeRuntime } from "../services/issue-runtime";
 import { roleReadOnly } from "../services/roles";
 function runtimeLines(name:Agent):string {
@@ -29,8 +31,17 @@ type SkillCandidate = {name:string;source:string;scope:string;path:string};
 type SkillInventory = {skills:SkillCandidate[];warnings:string[]};
 type DoctorBridge = {go?:{cmd?:{AgentConnection?:{DiscoverUserSkills(name:Agent):Promise<SkillInventory>}}}};
 type LaunchPreview={profile:string;fingerprint?:string;native:{skillOverrides?:Record<string,string>;alwaysLoadCollaborationTools?:boolean;codexConfig?:string[]};refusal?:string};
-type PreferenceBridge={PreviewRoleLaunch(harness:string,names:string[]):Promise<LaunchPreview>;WorkingRoleSkillPreferences(role:string,harness:string):Promise<string[]>;SaveWorkingRoleSkillPreferences(role:string,harness:string,names:string[]):Promise<void>};
+type StoredRole={id:number;name:string;metadata?:{skill_exclusions?:Record<string,string[]>}};
+type PreferenceBridge={PreviewRoleLaunch(harness:string,names:string[]):Promise<LaunchPreview>;ListRoles():Promise<StoredRole[]>;SaveRoleSkillExclusions(roleID:number,harness:string,names:string[]):Promise<void>};
 function preferenceBridge():PreferenceBridge|undefined{return (window as unknown as {go?:{cmd?:{IssueRuntime?:PreferenceBridge}}}).go?.cmd?.IssueRuntime;}
+async function storedRole(api:PreferenceBridge,name:string):Promise<StoredRole>{
+ const role=((await api.ListRoles())??[]).find(r=>r.name.toLowerCase()===name.toLowerCase());
+ if(!role)throw new Error("Role not saved");
+ return role;
+}
+async function storedExclusions(api:PreferenceBridge,name:string,harness:string):Promise<string[]>{
+ return (await storedRole(api,name)).metadata?.skill_exclusions?.[harness]??[];
+}
 const previewRequests=new WeakMap<HTMLElement,object>();
 const drafts=new WeakMap<HTMLElement,{role:string;harness:string;names:Set<string>;saved:Set<string>;busy:boolean}>();
 document.addEventListener("click",event=>{
@@ -82,7 +93,7 @@ async function refreshRoleSkills(root:HTMLElement,_force=false):Promise<void>{
  skillRequests.set(root,request);
  const harness=root.querySelector<HTMLSelectElement>("[data-skill-harness]")?.value;
  const output=root.querySelector<HTMLElement>("[data-skill-results]");
- if(!output||(harness!=="Claude"&&harness!=="Codex"))return;
+ if(!output||(harness!=="CLAUDE"&&harness!=="CODEX"))return;
  drafts.delete(root);
  output.textContent="Discovering global and workspace skills…";
  const native=(window as unknown as {go?:{cmd?:{IssueRuntime?:{DiscoverSelectedWorkspaceSkills(name:string):Promise<SkillInventory>}}}}).go?.cmd?.IssueRuntime;
@@ -90,20 +101,18 @@ async function refreshRoleSkills(root:HTMLElement,_force=false):Promise<void>{
  try{
   const api=preferenceBridge();
   const role=root.dataset.roleName||"";
-  // Saved exclusions are read independently of discovery, so a failed scan never hides or locks them.
-  const [discovered,stored]=await Promise.all([Promise.resolve().then(()=>native?.DiscoverSelectedWorkspaceSkills(harness)??null).catch(()=>null),api?.WorkingRoleSkillPreferences(role,harness.toUpperCase())??Promise.reject(new Error("Preferences unavailable"))]);
+  const [discovered,stored]=await Promise.all([Promise.resolve().then(()=>native?.DiscoverSelectedWorkspaceSkills(harness)??null).catch(()=>null),api?storedExclusions(api,role,harness.toUpperCase()):Promise.reject(new Error("Preferences unavailable"))]);
   const result:SkillInventory=discovered??{skills:[],warnings:["Skill discovery failed. Saved exclusions can still be removed; use Refresh to browse skills again."]};
   if(skillRequests.get(root)!==request||!root.isConnected)return;
   const esc=escapeHTML;
   const draft={role,harness:harness.toUpperCase(),names:new Set(stored??[]),saved:new Set(stored??[]),busy:false};
   drafts.set(root,draft);
-  // Only Claude can enforce an exclusion; Codex turns of a role with one are refused.
   const enforceable=draft.harness==="CLAUDE";
   result.skills=result.skills??[];
   result.warnings=result.warnings??[];
   const discoveredNames=new Set(result.skills.map(skill=>skill.name));
   const skills=[...result.skills,...[...draft.saved].filter(name=>!discoveredNames.has(name)).map(name=>({name,source:"Unavailable",scope:"Unavailable",path:"Saved preference; not discovered"}))];
-  output.innerHTML=`<div class="cap-metrics"><div>Discovered<strong data-cap-metric="total"></strong></div><div>Inherited<strong data-cap-metric="inherited"></strong></div><div>Requested exclusions<strong data-cap-metric="excluded"></strong></div></div>${enforceable?"":`<div class="cap-search" data-codex-exclusion-warning><p class="team-note cap-warning">Codex execution is blocked by saved unsupported exclusions until removals are saved.</p><button type="button" data-exclusion-clear>Clear all</button></div>`}<div class="cap-search"><input type="search" data-skill-search placeholder="Search skills" aria-label="Search skills"><select data-skill-scope aria-label="Skill scope"><option value="">All scopes</option><option>Global</option><option>Local</option></select>${enforceable?'<button type="button" data-cap-review>Review suggestions</button>':""}</div><div class="cap-filters" role="group" aria-label="Configuration filter">${["All","Inherited","Excluded","Unused"].map(f=>`<button data-cap-filter="${f}" aria-pressed="${f==="All"}">${f}</button>`).join("")}<span class="cap-bulk" hidden><span data-cap-count></span><button data-cap-bulk="inherit">Inherit</button>${enforceable?'<button type="button" data-cap-bulk="exclude">Exclude</button>':""}<button data-cap-bulk="clear" aria-label="Clear selection">Clear</button></span></div><div class="cap-suggestions" hidden><div class="cap-search"><strong>Review suggestions</strong><button data-cap-review>Close</button></div><p class="team-note">Role relevance only. Historical usage and token overhead have not been measured.</p><div data-cap-recommendations></div><button data-cap-apply>Apply to draft</button></div>
+  output.innerHTML=`<div class="cap-metrics"><div>Discovered<strong data-cap-metric="total"></strong></div><div>Inherited<strong data-cap-metric="inherited"></strong></div><div>Requested exclusions<strong data-cap-metric="excluded"></strong></div></div>${enforceable?"":`<div class="cap-search" data-codex-exclusion-warning><p class="team-note cap-warning">Codex execution is blocked by saved unsupported exclusions until removals are saved.</p><button type="button" data-exclusion-clear>Clear all</button></div>`}<div class="cap-search"><input type="search" data-skill-search placeholder="Search skills" aria-label="Search skills"><select data-skill-scope aria-label="Skill scope"><option value="">All scopes</option><option>Global</option><option>Local</option></select>${enforceable?(releaseScope.skillSuggestions?'<button type="button" data-cap-review>Review suggestions</button>':comingSoon("Review suggestions")):""}</div><div class="cap-filters" role="group" aria-label="Configuration filter">${["All","Inherited","Excluded","Unused"].map(f=>`<button data-cap-filter="${f}" aria-pressed="${f==="All"}">${f}</button>`).join("")}<span class="cap-bulk" hidden><span data-cap-count></span><button data-cap-bulk="inherit">Inherit</button>${enforceable?'<button type="button" data-cap-bulk="exclude">Exclude</button>':""}<button data-cap-bulk="clear" aria-label="Clear selection">Clear</button></span></div><div class="cap-suggestions" hidden><div class="cap-search"><strong>Review suggestions</strong><button data-cap-review>Close</button></div><p class="team-note">Role relevance only. Historical usage and token overhead have not been measured.</p><div data-cap-recommendations></div><button data-cap-apply>Apply to draft</button></div>
    <div class="overflow cap-table"><table><thead><tr><th><label class="cap-skill-label"><input type="checkbox" data-cap-select-all aria-label="Select visible skills">Skill</label></th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody>${skills.map(skill=>`<tr data-skill-discovered="${discoveredNames.has(skill.name)}" data-skill-name="${esc(skill.name.toLowerCase())}" data-skill-scope-value="${esc(skill.scope)}"><td title="${esc(skill.path)}"><label class="cap-skill-label"><input type="checkbox" data-cap-selected aria-label="Select ${esc(skill.name)}">${esc(skill.name)}</label></td><td>${esc(skill.source)} / ${esc(skill.scope)}</td><td>Not measured</td><td><select data-skill-preference="${esc(skill.name)}" aria-label="Configuration for ${esc(skill.name)}"><option value="INHERIT" ${draft.names.has(skill.name)?"":"selected"}>Inherit</option>${enforceable||draft.saved.has(skill.name)?`<option value="EXCLUDE" ${draft.names.has(skill.name)?"selected":""}>${enforceable?"Exclude":"Legacy exclusion"}</option>`:""}</select></td></tr>`).join("")}</tbody></table><p data-cap-empty class="team-note" hidden>No matching skills.</p></div>
    ${result.skills.length?"":'<p class="team-note">No global or workspace skill files found.</p>'}
    <p class="team-note cap-warning">Filesystem inventory only; usage is not measured. ${enforceable?"Saved exclusions apply to this role's Working and Chat turns on Claude through skillOverrides; everything else inherits native defaults.":"Codex cannot enforce skill exclusions: Working and Chat turns of this role on Codex are refused while any are saved."}</p>${result.warnings.length?`<details class="cap-warnings"><summary>Discovery details</summary>${result.warnings.map(w=>`<p class="team-note">${esc(w)}</p>`).join("")}</details>`:""}<details><summary>Preview desired configuration</summary><pre data-preference-preview></pre><p class="team-note">Effective launch of this role's next Working turn under the current runtime profile, from the same resolver execution uses. Chat applies the same skill overrides.</p><pre data-native-settings-preview></pre></details><div class="cap-footer"><span data-preference-status aria-live="polite"></span><button type="button" data-preference-reset>Reset</button><button type="button" class="primary" data-preference-save>Save preferences</button></div>`;
@@ -150,14 +159,14 @@ document.addEventListener("click",async event=>{
  const status=root.querySelector<HTMLElement>("[data-preference-status]");
  const api=preferenceBridge();
  if(!status)return;
- if(!api?.SaveWorkingRoleSkillPreferences){status.textContent="Save unavailable. Restart the updated desktop build.";return;}
+ if(!api?.SaveRoleSkillExclusions){status.textContent="Save unavailable. Restart the updated desktop build.";return;}
  event.preventDefault();
  draft.busy=true;
  const controls=Array.from(root.querySelectorAll<HTMLButtonElement|HTMLSelectElement>("[data-preference-save],[data-preference-reset],[data-skill-preference],[data-skill-harness],[data-skill-rescan],[data-cap-bulk],[data-exclusion-remove],[data-exclusion-clear]"));
  for(const control of controls)control.disabled=true;
  const submitted=[...draft.names].sort();
  status.textContent="Saving preferences…";
- try{await api.SaveWorkingRoleSkillPreferences(draft.role,draft.harness,submitted);const persisted=await api.WorkingRoleSkillPreferences(draft.role,draft.harness);draft.saved=new Set(persisted??[]);if(submitted.length!==draft.saved.size||submitted.some(name=>!draft.saved.has(name)))throw new Error("Persistence mismatch");status.textContent="Preferences saved. They apply from the role's next turn, which starts a new native session.";}
+ try{await api.SaveRoleSkillExclusions((await storedRole(api,draft.role)).id,draft.harness,submitted);const persisted=await storedExclusions(api,draft.role,draft.harness);draft.saved=new Set(persisted??[]);if(submitted.length!==draft.saved.size||submitted.some(name=>!draft.saved.has(name)))throw new Error("Persistence mismatch");status.textContent="Preferences saved. They apply from the role's next turn, which starts a new native session.";}
  catch{status.textContent="Save failed. Retry without leaving this role.";}
  finally{draft.busy=false;for(const control of controls)if(control.isConnected)control.disabled=false;const message=status.textContent;syncSkillDraft(root);status.textContent=message;}
 });
@@ -230,7 +239,6 @@ function renderRoleSuggestions(root:HTMLElement,skills:SkillCandidate[]):void{
  const apply=root.querySelector<HTMLButtonElement>("[data-cap-apply]");
  const draft=drafts.get(root);
  if(!output||!apply||!draft)return;
- // Conservative name-based hints, not usage evidence or verified skill semantics.
  const backend=/backend/i.test(draft.role);
  const candidates=backend?skills.filter(skill=>/^comfy(?:-|$)/i.test(skill.name)||skill.name==="ui-ux-pro-max"): [];
  const unique=Array.from(new Set(candidates.map(skill=>skill.name)));
@@ -360,7 +368,6 @@ document.addEventListener("change",event=>{
  if(root&&root.querySelector('[data-capability-tab="plugins"][aria-pressed="true"]'))void refreshRolePlugins(root);
 });
 
-// Scan once per mounted role detail, not on every DOM mutation or render of results.
 const scannedRoleSections=new WeakSet<HTMLElement>();
 const roleDiscoveryObserver=new MutationObserver(()=>{
  for(const root of Array.from(document.querySelectorAll<HTMLElement>("[data-role-native-capabilities]"))){
@@ -371,7 +378,6 @@ const roleDiscoveryObserver=new MutationObserver(()=>{
 });
 roleDiscoveryObserver.observe(document.documentElement,{childList:true,subtree:true});
 
-// Discovery is read-only until preference persistence and enforcement are verified.
 function nativeCapabilitiesSection(name:string):string {
  return `<style>
 [data-role-native-capabilities] .cap-heading,[data-role-native-capabilities] .cap-search,[data-role-native-capabilities] .cap-footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -399,14 +405,16 @@ function nativeCapabilitiesSection(name:string):string {
 .role-base-knowledge textarea.editor{min-height:100px;height:150px}
 [data-role-native-capabilities] [hidden]{display:none!important}
 </style><div class="team-section" data-role-native-capabilities data-role-name="${escapeHTML(name)}">
-  <div class="cap-heading"><div><h3>Native capabilities</h3><p class="team-note">Role-scoped preferences. Native defaults are preserved.</p></div><label class="cap-harness-label" for="role-capability-harness">Harness</label><select id="role-capability-harness" data-skill-harness><option value="Claude">Claude Code</option><option value="Codex">Codex CLI</option></select><button data-skill-rescan>Refresh</button></div>
+  <div class="cap-heading"><div><h3>Native capabilities</h3><p class="team-note">Role-scoped preferences. Native defaults are preserved.</p></div><label class="cap-harness-label" for="role-capability-harness">Harness</label><select id="role-capability-harness" data-skill-harness><option value="CLAUDE">Claude Code</option><option value="CODEX">Codex CLI</option></select><button data-skill-rescan>Refresh</button></div>
   <div class="cap-tabs" role="group" aria-label="Capability category"><button data-capability-tab="skills" aria-pressed="true">Skills</button><button data-capability-tab="mcp" aria-pressed="false">MCP servers</button><button data-capability-tab="plugins" aria-pressed="false">Plugins</button></div><div class="team-assignment" data-capability-panel="skills"><div data-skill-results aria-live="polite"><p class="team-note">Discovering user skill files…</p></div></div>
-  <div class="team-assignment" data-capability-panel="mcp" hidden><div data-mcp-results aria-live="polite"><p class="team-note">Discovering MCP declarations…</p></div></div>
-  <div class="team-assignment" data-capability-panel="plugins" hidden><div data-plugin-results aria-live="polite"><p class="team-note">Discovering installed plugins…</p></div></div>
+  <div class="team-assignment" data-capability-panel="mcp" hidden><div data-mcp-results aria-live="polite"><p class="team-note">Discovering MCP declarations…</p></div>${releaseScope.mcpPluginControls?"":'<p class="team-note">'+comingSoon("Inheritance and exclusion")+" Manage MCP servers in your harness's own settings.</p>"}</div>
+  <div class="team-assignment" data-capability-panel="plugins" hidden><div data-plugin-results aria-live="polite"><p class="team-note">Discovering installed plugins…</p></div>${releaseScope.mcpPluginControls?"":'<p class="team-note">'+comingSoon("Inheritance and exclusion")+" Manage plugins in your harness's own settings.</p>"}</div>
   <p class="note">Required tools, authentication, sandbox, permissions and telemetry are preserved. Personal harness settings are not modified.</p>
   
  </div>`;
 }
+
+const harnessOptions=(current:string)=>agentNames.map(n=>`<option value="${n}"${n===current?" selected":""}>${agentProduct(n)}</option>`).join("");
 
 function renderRoles(ctx:ViewContext):string {
  const {state,nav}=ctx;
@@ -434,7 +442,7 @@ async function refreshEnvironment(root:HTMLElement):Promise<void>{
   const checks=await native.CheckEnvironment();
   if(environmentRequests.get(root)!==request||!root.isConnected)return;
   const esc=escapeHTML;
-  output.innerHTML=`<div class="overflow"><table><thead><tr><th>Check</th><th>Status</th><th>Details</th></tr></thead><tbody>${checks.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.state)}</td><td style="white-space:normal">${esc(c.detail)}${c.action?`<p class="team-note">${esc(c.action)}</p>`:""}</td></tr>`).join("")}</tbody></table></div>`;
+  output.innerHTML=`<div class="overflow"><table><thead><tr><th>Check</th><th>Status</th><th>Details</th></tr></thead><tbody>${checks.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(stateLabel(c.state))}</td><td style="white-space:normal">${esc(c.detail)}${c.action?`<p class="team-note">${esc(c.action)}</p>`:""}</td></tr>`).join("")}</tbody></table></div>`;
  }catch{
   if(environmentRequests.get(root)===request&&root.isConnected)output.textContent="Environment diagnostics failed. Retry the scan.";
  }
@@ -453,14 +461,12 @@ function renderHarnesses(ctx:ViewContext):string {
  const name=agentNames.find(name=>name===nav.detail);
  if(name){
   const s=agentStatus(name);
-  return '<div class="team-toolbar"><button data-team-resource-back>← All harnesses</button><h2>'+ (name==="Claude"?"Claude Code":"Codex CLI")+'</h2></div><div class="team-profile"><h2 class="team-identity">'+(name==="Claude"?"Claude Code":"Codex CLI")+'</h2><div class="team-section">'+line("Status",harnessStatus(name))+line("Version",escapeHTML(s.version||"Not detected"))+line("Executable",escapeHTML(s.path||"Not detected"))+line("Authentication",escapeHTML(s.authentication))+line("MCP","Not verified")+runtimeLines(name)+ '<label for="agent-path-'+name+'">Executable override (optional)</label><input id="agent-path-'+name+'" value="'+escapeHTML(configuredPath(name))+'" placeholder="Automatic discovery"><div class="right"><button data-check-agent="'+name+'" '+(s.state==="Checking"?"disabled":"")+'>Test connection</button></div><p class="note">'+escapeHTML(s.diagnostic)+'</p></div></div>';
+  return '<div class="team-toolbar"><button data-team-resource-back>← All harnesses</button><h2>'+ agentProduct(name)+'</h2></div><div class="team-profile"><h2 class="team-identity">'+agentProduct(name)+'</h2><div class="team-section">'+line("Status",harnessStatus(name))+line("Version",escapeHTML(s.version||"Not detected"))+line("Executable",escapeHTML(s.path||"Not detected"))+line("Authentication",escapeHTML(s.authentication))+line("MCP","Not verified")+runtimeLines(name)+ '<label for="agent-path-'+name+'">Executable override (optional)</label><input id="agent-path-'+name+'" value="'+escapeHTML(configuredPath(name))+'" placeholder="Automatic discovery"><div class="right"><button data-check-agent="'+name+'" '+(s.state==="Checking"?"disabled":"")+'>Test connection</button></div><p class="note">'+escapeHTML(s.diagnostic)+'</p></div></div>';
  }
- return '<div class="team-toolbar"><h2>All harnesses</h2><button data-rescan>Rescan all</button></div><div class="overflow"><table><thead><tr><th>Harness</th><th>Status</th><th>CLI version</th><th>Adapter version</th></tr></thead><tbody>'+agentNames.map(name=>{const s=agentStatus(name);return '<tr><td><button class="team-link" data-harness="'+name+'"><span class="team-avatar">'+name[0]+'</span>'+(name==="Claude"?"Claude Code":"Codex CLI")+'</button></td><td>'+harnessStatus(name)+'</td><td>'+escapeHTML(s.version||"—")+'</td><td>'+escapeHTML(s.runtime?.adapter.version||"—")+'</td></tr>';}).join("")+'</tbody></table></div><p class="team-note">'+agentNames.length+' harnesses</p>'+environmentDoctorSection();
+ return '<div class="team-toolbar"><h2>All harnesses</h2><button data-rescan>Rescan all</button></div><div class="overflow"><table><thead><tr><th>Harness</th><th>Status</th><th>CLI version</th><th>Adapter version</th></tr></thead><tbody>'+agentNames.map(name=>{const s=agentStatus(name);return '<tr><td><button class="team-link" data-harness="'+name+'"><span class="team-avatar">'+name[0]+'</span>'+agentProduct(name)+'</button></td><td>'+harnessStatus(name)+'</td><td>'+escapeHTML(s.version||"—")+'</td><td>'+escapeHTML(s.runtime?.adapter.version||"—")+'</td></tr>';}).join("")+'</tbody></table></div><p class="team-note">'+agentNames.length+' harnesses</p>'+environmentDoctorSection();
 }
 
 
-// Shows which manifest documents apply to the agent. It is configuration, not
-// runtime telemetry: nothing here claims that a document was read.
 const expandedKnowledgeGroups=new Set<string>();
 
 const knowledgePlaybackPhases=["Waiting","Bootstrap","Repository discovery","Planning","Implementation","Debugging","Verification"];
@@ -493,8 +499,6 @@ function updateKnowledgePlayback(root:Element,step:number){
  }
 }
 let knowledgePlaybackTimer=0;
-// The playback timer runs only while a knowledge preview is on screen: it is
-// started when the preview renders and stops itself once the preview is gone.
 function startKnowledgePlayback(){
  if(!knowledgePlaybackTimer)knowledgePlaybackTimer=window.setInterval(tickKnowledgePlayback,100);
 }
@@ -512,11 +516,13 @@ document.addEventListener("click",event=>{
  }
 });
 
+const ownsInstructions=(ctx:ViewContext,role:string):boolean=>ctx.state.roleOrigins?.[role]==="CUSTOM"&&!!ctx.state.roles[role];
+
 function knowledgePreview(agent:{id:string;name:string;role:string;harness:string},ctx:ViewContext):string{
  startKnowledgePlayback();
  const esc=escapeHTML;
  const pack=ctx.state.knowledgePack;
- const eligible=knowledgeForAgent(pack,agent.role,ctx.state.agentKnowledge?.[agent.id]??[],ctx.state.agentLanguages?.[agent.id]??[],ctx.state.agentKnowledgeGroups?.[agent.id]??[]);
+ const eligible=knowledgeForAgent(pack,agent.role,ctx.state.agentKnowledge?.[agent.id]??[],ctx.state.agentLanguages?.[agent.id]??[],ctx.state.agentKnowledgeGroups?.[agent.id]??[],ownsInstructions(ctx,agent.role));
  if(!pack)return panel("Knowledge trace",'<p class="team-note">Connect engineering-knowledge to see the files selected for this agent.</p><button data-page="Engineering DNA">Connect knowledge source</button>');
  const entries=eligible.map(e=>({
   id:e.id,name:knowledgeDisplayName(e),kind:e.kind==="engineering"?"DNA":e.kind==="roles"?"Role":e.kind==="skills"?"Skill":e.kind==="standards"?"Standard":"Reference",
@@ -528,7 +534,6 @@ function knowledgePreview(agent:{id:string;name:string;role:string;harness:strin
  const loaded=entries.filter(e=>e.phase<=step);
  const total=loaded.reduce((sum,e)=>sum+e.tokens,0);
  const motion='<style>@keyframes knowledge-flow{from{stroke-dasharray:5 7;stroke-dashoffset:24}to{stroke-dasharray:5 7;stroke-dashoffset:0}}@keyframes knowledge-node{from{opacity:.45}to{opacity:1}}.knowledge-flow-active{animation:knowledge-flow .65s linear 2}.knowledge-node-active{animation:knowledge-node .65s ease-out}[data-knowledge-node],[data-knowledge-edge]{transition:stroke .35s ease,fill .35s ease}[data-knowledge-bar]{transition:width .4s ease}@media(prefers-reduced-motion:reduce){.knowledge-flow-active,.knowledge-node-active{animation:none}}</style>';
- // Grouping is presentation-only; entries and their playback phases remain unchanged.
  const groupEntries=(items:typeof entries)=>{
   const groups=new Map<string,{title:string;docs:typeof entries}>();
   for(const e of items){
@@ -567,7 +572,7 @@ function knowledgePreview(agent:{id:string;name:string;role:string;harness:strin
  };
  const edge=(phase:number,d:string)=>'<path data-knowledge-edge="'+phase+'" class="'+(phase===step?'knowledge-flow-active':'')+'" d="'+d+'" fill="none" stroke="'+(phase<=step?'#79a98e':'var(--edge)')+'" stroke-dasharray="'+(phase<=step?'none':'4 4')+'"/>';
  const graph='<div class="overflow"><svg role="img" aria-label="Target knowledge runtime flow, simulated preview" viewBox="0 0 660 '+height+'" style="width:100%;min-width:460px;display:block;border:1px solid var(--edge);border-radius:7px">'+
- box(220,18,220,58,agent.name,agent.role+" · "+(agent.harness==="Claude"?"Claude Code":agent.harness),palette.agent)+
+ box(220,18,220,58,agent.name,agent.role+" · "+agentProduct(agent.harness),palette.agent)+
  edge(1,"M330 76V99")+
  '<rect x="24" y="99" width="612" height="'+(bootstrapBottom-99)+'" rx="8" fill="#25332d22" stroke="#455c4e"/>'+
  label(40,120,"01 · BOOTSTRAP CONTEXT")+
@@ -575,7 +580,7 @@ function knowledgePreview(agent:{id:string;name:string;role:string;harness:strin
  label(40,bootstrapBottom-20,"Task objective · Compact knowledge index (target)")+
  edge(2,"M330 "+bootstrapBottom+"V"+(harnessY-22)+"H157V"+harnessY)+
  label(24,harnessY-10,"02 · NATIVE HARNESS")+label(362,harnessY-10,"03 · LOCAL KNOWLEDGE")+
- box(24,harnessY,266,60,agent.harness==="Claude"?"Claude Code":agent.harness,"Native read / search tools (target)",agent.harness==="Claude"?palette.claude:palette.codex)+
+ box(24,harnessY,266,60,agentProduct(agent.harness),"Native read / search tools (target)",agent.harness==="CLAUDE"?palette.claude:palette.codex)+
  local.map((g,i)=>[...new Set(g.docs.map(e=>e.phase))].map(phase=>edge(phase,"M290 "+(harnessY+30)+"H340V"+(harnessY+localOffsets[i]+26)+"H362")).join("")+groupNode(g,362,harnessY+localOffsets[i],274,"local")).join("")+
  (!local.length?label(362,harnessY+25,"No assigned documents"):"")+
  edge(3,"M157 "+(harnessY+60)+"V"+(harnessY+94))+
@@ -590,7 +595,6 @@ function knowledgePreview(agent:{id:string;name:string;role:string;harness:strin
  return '<div data-knowledge-preview data-knowledge-entries="'+esc(JSON.stringify(entries))+'">'+motion+'<section class="panel"><div class="between"><h3>Knowledge preview</h3><small class="muted" title="Selected files from '+esc(pack.id)+' '+esc(pack.version)+'; playback is illustrative, not native read telemetry">Preview</small></div><div class="chips" role="group" aria-label="Knowledge view">'+["Graph","Timeline","Context"].map(v=>'<button data-tab="Knowledge '+v+'" aria-pressed="'+(v===view)+'" style="padding:5px 10px;'+(v===view?'background:var(--raised);':'')+'">'+v+'</button>').join("")+'</div><div class="between space" style="flex-wrap:wrap;gap:8px"><span data-knowledge-phase>'+esc(phases[step])+'</span><span class="muted"><span data-knowledge-count>'+loaded.length+" / "+entries.length+'</span> loaded · <span title="Size-derived estimate (bytes / 4); not actual model token usage"><span data-knowledge-total>'+total.toLocaleString()+'</span> est. tokens</span></span></div>'+(view==="Graph"?graph:view==="Timeline"?timeline:usage)+'<div class="between space"><small class="muted">Simulated playback · No model calls</small><button data-knowledge-replay>↻ Replay</button></div></section></div>';
 }
 
-// Agents refer to document IDs, not copied skill or standard contents.
 function assignmentPanel(ctx:ViewContext,id:string,role:string):string{
  const esc=escapeHTML;
  const pack=ctx.state.knowledgePack;
@@ -598,7 +602,7 @@ function assignmentPanel(ctx:ViewContext,id:string,role:string):string{
  const saved=ctx.state.agentKnowledge?.[id]??[];
  const languages=ctx.state.agentLanguages?.[id]??[];
  const availableLanguages=[...new Set(pack.entries.flatMap(e=>e.languages??[]).map(x=>x.toLowerCase()))].sort();
- const inherited=pack.entries.filter(e=>e.load==="bootstrap"&&knowledgeApplicable(e,role,languages));
+ const inherited=knowledgeForAgent(pack,role,[],languages,[],ownsInstructions(ctx,role)).filter(e=>e.load==="bootstrap");
 
  const assignedGroups=ctx.state.agentKnowledgeGroups?.[id]??[];
  const groupPanel='<section class="team-assignment"><strong>Knowledge groups</strong><p class="team-note">Assign groups to make applicable on-demand knowledge available. Files are loaded only when relevant.</p>'+
@@ -633,7 +637,7 @@ export function toggleKnowledgeGroup(target:Element,ctx:ViewContext):boolean {
  return true;
 }
 
-const contextPreviewCache = new Map<string, {loading?: boolean; error?: string; data?: issues.ExecutionContextPreview}>();
+const contextPreviewCache = new Map<string, {loading?: boolean; error?: string; data?: models.ContextPreview}>();
 
 export function invalidateExecutionContextPreview(): void {
  contextPreviewCache.clear();
@@ -653,7 +657,7 @@ async function fetchExecutionContextPreview(agentId: string, projectId: string):
  const pending = {loading: true};
  contextPreviewCache.set(key, pending);
  try {
-  const data = await PreviewExecutionContext(agentId, projectId);
+  const data = await PreviewExecutionContext(dbId(agentId), dbId(projectId));
   if (contextPreviewCache.get(key) !== pending) return;
   contextPreviewCache.set(key, {data});
  } catch (error) {
@@ -682,36 +686,35 @@ function executionContextSection(agent: {id: string; name: string; role: string;
   return `<div class="team-section" data-execution-context-preview><div class="between"><h3>Execution Context Preview</h3><button data-refresh-context-preview="${esc(agent.id)}">↻ Retry</button></div><p class="team-note">${esc(entry.error)}</p></div>`;
  }
  const p = entry.data!;
- const globalDocs = Object.entries(p.globalDocuments ?? {});
- const projectKnowledge = Object.entries(p.projectKnowledge ?? {});
- const projectTools = Object.entries(p.projectTools ?? {}).filter(([, t]) => t.enabled);
- const projectEnvs = p.projectEnvironments ?? [];
+ const globalDocs = Object.entries(p.global_documents ?? {});
+ const projectKnowledge = Object.entries(p.project_knowledge ?? {});
+ const projectTools = Object.entries(p.project_tools ?? {}).filter(([, t]) => t.enabled);
+ const projectEnvs = p.project_environments ?? [];
  const assigned = p.assigned ?? [];
- const assignedGroups = p.assignedGroups ?? [];
- const loaded = p.loadedDocuments ?? [];
- const available = p.availableDocuments ?? [];
+ const assignedGroups = p.assigned_groups ?? [];
+ const loaded = p.loaded_documents ?? [];
+ const available = p.available_documents ?? [];
  return `<div class="team-section" data-execution-context-preview>
   <div class="between"><h3>Execution Context Preview</h3><div><small class="muted" style="margin-right:8px">Read-only · No agent run</small></div></div>
-  <p class="team-note">${esc(p.issueSpecificNote || "Configuration context only; issue-specific instructions are added when execution starts.")}</p>
-  <div class="team-library-row"><b>Global project</b>: ${esc(p.projectName || projectName)}</div>
-  <div class="team-library-row"><b>Knowledge source</b>: ${esc(p.knowledgeRoot || "Not configured")} · <b>Version</b>: ${esc(p.knowledgeVersion || "—")} (${esc(p.knowledgeStatus || "—")}) · <b>Revision</b>: <code>${esc(p.knowledgeRevision ? p.knowledgeRevision.slice(0, 12) : "—")}</code></div>
-  <div class="team-library-row"><b>Estimated token usage</b>: ${Number(p.estimatedTokens || 0).toLocaleString()} est. tokens <small class="muted">(size-derived bytes / 4; not actual provider usage)</small></div>
+  <p class="team-note">${esc(p.issue_specific_note || "Configuration context only; issue-specific instructions are added when execution starts.")}</p>
+  <div class="team-library-row"><b>Global project</b>: ${esc(p.project_name || projectName)}</div>
+  <div class="team-library-row"><b>Knowledge source</b>: ${esc(p.knowledge_root || "Not configured")} · <b>Version</b>: ${esc(p.knowledge_version || "—")} (${esc(p.knowledge_status || "—")}) · <b>Revision</b>: <code>${esc(p.knowledge_revision ? p.knowledge_revision.slice(0, 12) : "—")}</code></div>
+  <div class="team-library-row"><b>Estimated token usage</b>: ${Number(p.estimated_tokens || 0).toLocaleString()} est. tokens <small class="muted">(size-derived bytes / 4; not actual provider usage)</small></div>
   <div class="team-library-row"><b>Bootstrap documents (${loaded.length})</b>: ${loaded.length ? loaded.map(id => `<code>${esc(id)}</code>`).join(", ") : '<span class="team-note">None</span>'}</div>
   <div class="team-library-row"><b>Assigned knowledge</b>: ${assigned.length ? assigned.map(id => `<code>${esc(id)}</code>`).join(", ") : '<span class="team-note">None</span>'} · <b>Groups</b>: ${assignedGroups.length ? assignedGroups.map(id => `<code>${esc(id)}</code>`).join(", ") : '<span class="team-note">None</span>'} · <b>Available on-demand</b>: ${available.length}</div>
-  <details style="margin-top:10px"><summary>Role instructions (${esc(p.role || "None")})</summary><pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:10px;border-radius:6px">${esc(p.roleInstructions || "No role instructions recorded in SQLite.")}</pre></details>
+  <details style="margin-top:10px"><summary>Role instructions (${esc(p.role || "None")})</summary><pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:10px;border-radius:6px">${esc(p.role_instructions || "No role instructions recorded in SQLite.")}</pre></details>
   <details style="margin-top:8px"><summary>Global Knowledge (${globalDocs.length} approved documents; drafts excluded)</summary>${globalDocs.length ? globalDocs.map(([name, content]) => `<div style="margin:6px 0"><b>${esc(name)}</b><pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:8px;border-radius:6px">${esc(content)}</pre></div>`).join("") : '<p class="team-note">No global knowledge documents.</p>'}</details>
-  <details style="margin-top:8px"><summary>Project Configuration (${esc(p.projectName || "None")})</summary>${p.projectId ? `
-    <p class="team-note">Profile: ${esc(p.projectProfile?.application || "—")} · Languages: ${esc(p.projectProfile?.languages || "—")} · Frameworks: ${esc(p.projectProfile?.frameworks || "—")}</p>
-    ${p.projectProfile?.instructions ? `<pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:8px;border-radius:6px">${esc(p.projectProfile.instructions)}</pre>` : ""}
+  <details style="margin-top:8px"><summary>Project Configuration (${esc(p.project_name || "None")})</summary>${p.project_id ? `
+    <p class="team-note">Profile: ${esc(p.project_profile?.application || "—")} · Languages: ${esc(p.project_profile?.languages || "—")} · Frameworks: ${esc(p.project_profile?.frameworks || "—")}</p>
+    ${p.project_profile?.instructions ? `<pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:8px;border-radius:6px">${esc(p.project_profile.instructions)}</pre>` : ""}
     <p class="team-note">Enabled tools: ${projectTools.length ? projectTools.map(([n]) => esc(n)).join(", ") : "None"} · Environments: ${projectEnvs.length ? projectEnvs.map(e => esc(e.name)).join(", ") : "None"} · Project knowledge: ${projectKnowledge.length}</p>
   ` : '<p class="team-note">No project selected globally.</p>'}</details>
-  <details open style="margin-top:10px"><summary>Effective instructions (digest: <code>${esc((p.contextDigest || "").slice(0, 12))}</code>)</summary><pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:10px;border-radius:6px;max-height:320px;overflow:auto">${esc(p.effectiveInstructions || "No instructions composed.")}</pre></details>
+  <details open style="margin-top:10px"><summary>Effective instructions (digest: <code>${esc((p.context_digest || "").slice(0, 12))}</code>)</summary><pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:10px;border-radius:6px;max-height:320px;overflow:auto">${esc(p.effective_instructions || "No instructions composed.")}</pre></details>
  </div>`;
 }
 
-/** Model picker body for one harness: a select of what the CLI offers, or free text when the CLI cannot say. */
 function modelLabel(harness:string,value:string):string{
- const catalog=harness==="Claude"||harness==="Codex"?modelCatalog(harness as Agent):undefined;
+ const catalog=harness==="CLAUDE"||harness==="CODEX"?modelCatalog(harness as Agent):undefined;
  const label=catalog?.options?.find(o=>o.value===value)?.label;
  return label||({haiku:"Haiku",sonnet:"Sonnet",opus:"Opus"} as Record<string,string>)[value]||value;
 }
@@ -724,7 +727,7 @@ function agentActions(id:string,inactive=false):string{
 }
 function modelControl(id:string,harness:string,current:string):string{
  const esc=escapeHTML,value=current||"Default";
- const catalog=harness==="Claude"||harness==="Codex"?modelCatalog(harness as Agent):undefined;
+ const catalog=harness==="CLAUDE"||harness==="CODEX"?modelCatalog(harness as Agent):undefined;
  if(!catalog)return `<div class="team-model-row"><select aria-label="Model" id="${id}" data-model-input disabled><option>${esc(value)}</option></select></div><small class="team-note">Loading models from the ${esc(harness)} CLI…</small>`;
  if(catalog.state==="error")return `<div class="team-model-row"><input aria-label="Model (Default or custom model identifier)" id="${id}" data-model-input value="${esc(value)}">${modelRefresh(harness)}</div><small class="team-note">${esc(harness)} models are unavailable (${esc(catalog.error)}). Enter Default or a model identifier.</small>`;
  const known=catalog.options.some(o=>o.value===value);
@@ -736,7 +739,6 @@ function modelControl(id:string,harness:string,current:string):string{
 function modelField(id:string,harnessField:string,harness:string,current:string):string{
  return `<div class="team-prop" data-model-field data-harness-field="${harnessField}"><span>Model</span><div class="model-control">${modelControl(id,harness,current)}</div></div>`;
 }
-/** Redraws the model pickers on screen after the harness or the CLI model list changed. */
 export function syncModelFields(root:HTMLElement,reset:boolean):void{
  for(const field of Array.from(root.querySelectorAll<HTMLElement>("[data-model-field]"))){
   const harness=root.querySelector<HTMLSelectElement>("#"+field.dataset.harnessField)?.value;
@@ -747,12 +749,11 @@ export function syncModelFields(root:HTMLElement,reset:boolean):void{
   control.innerHTML=modelControl(id,harness,current);
  }
 }
-/** Harnesses whose model list the open page still needs. */
 export function missingModelHarnesses(root:HTMLElement):Agent[]{
  const found=new Set<Agent>();
  for(const field of Array.from(root.querySelectorAll<HTMLElement>("[data-model-field]"))){
   const harness=root.querySelector<HTMLSelectElement>("#"+field.dataset.harnessField)?.value;
-  if((harness==="Claude"||harness==="Codex")&&!modelCatalog(harness))found.add(harness);
+  if((harness==="CLAUDE"||harness==="CODEX")&&!modelCatalog(harness))found.add(harness);
  }
  return [...found];
 }
@@ -760,10 +761,9 @@ export function missingModelHarnesses(root:HTMLElement):Agent[]{
 function inactiveSection():string{
  const esc=escapeHTML,list=inactiveAgents();
  if(!list.length)return "";
- return `<details class="team-section team-inactive" data-inactive-agents><summary>Inactive agents (${list.length})</summary><p class="team-note">Kept with their history; not offered for assignment.</p><div class="overflow"><table><thead><tr>${["Agent","Role","Harness","Model",""].map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${list.map(a=>`<tr><td>${esc(a.name)} <small class="muted">@${esc(a.username)}</small></td><td>${esc(a.role)}</td><td>${a.harness==="Claude"?"Claude Code":"Codex"}</td><td>${esc(modelLabel(a.harness,a.model))}</td><td>${agentActions(a.id,true)}</td></tr>`).join("")}</tbody></table></div></details>`;
+ return `<details class="team-section team-inactive" data-inactive-agents><summary>Inactive agents (${list.length})</summary><p class="team-note">Kept with their history; not offered for assignment.</p><div class="overflow"><table><thead><tr>${["Agent","Role","Harness","Model",""].map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${list.map(a=>`<tr><td>${esc(a.name)} <small class="muted">@${esc(a.username)}</small></td><td>${esc(a.role)}</td><td>${agentProduct(a.harness)}</td><td>${esc(modelLabel(a.harness,a.model))}</td><td>${agentActions(a.id,true)}</td></tr>`).join("")}</tbody></table></div></details>`;
 }
 
-// "—" only means the run summary could not be read.
 function activityCells(id:string):string {
  const activity=agentActivity(id);
  if(!activity)return `<td>—</td><td>—</td>`;
@@ -781,8 +781,7 @@ export function renderTeam(ctx:ViewContext):string {
  if(nav.tab==="Roles"||nav.tab==="Harnesses")return css+`<div class="team-view">${nav.tab==="Roles"?renderRoles(ctx):renderHarnesses(ctx)}</div>`;
  const avatar=(a:typeof agents[number])=>`<span class="team-avatar">${esc(a.name[0])}</span>`;
  const prop=(k:string,v:string)=>`<div class="team-prop"><span>${esc(k)}</span><span>${esc(v)}</span></div>`;
- const body=nav.detail==="new-agent"?`<div class="team-toolbar"><button data-back>← All agents</button><h2>New agent</h2></div><div class="team-profile"><div class="team-prop"><span>Name</span><input id="new-agent-name" maxlength="80"></div><div class="team-prop"><span>Username</span><input id="new-agent-username" maxlength="40"></div><div class="team-prop"><span>Role</span><select id="new-agent-role">${ctx.options([...new Set([...Object.keys(state.roles),...(state.knowledgePack?.entries.filter(e=>e.kind==="roles").map(knowledgeRoleName)??[])])],"")}</select></div><div class="team-prop"><span>Harness</span><select id="new-agent-harness">${ctx.options(["Claude","Codex"],"Claude")}</select></div>${modelField("new-agent-model","new-agent-harness","Claude","Default")}<div class="team-prop"><span>Reasoning effort</span><input id="new-agent-effort" aria-label="Reasoning effort" maxlength="32" list="team-effort-options" placeholder="Native default"></div><button data-agent-create>Create agent</button><p data-profile-status class="team-note"></p></div>`:selected? `<div class="team-toolbar"><button data-back>← All agents</button><h2>${esc(selected.name)}</h2><button data-profile-chat="${selected.id}">Chat</button>${agentActions(selected.id)}</div><div class="team-split"><div class="team-profile"><h2 class="team-identity">${avatar(selected)}${esc(selected.name)}</h2><p class="team-note">${esc(selected.role)} · @${esc(selected.username)}</p><div class="team-section">${knowledgePreview(selected,ctx)}</div>${executionContextSection(selected,ctx)}<div class="team-section"><h3>Recent work</h3><p class="team-note">Agent-specific run history is not connected.</p></div><div class="team-section"><h3>Instructions</h3><details><summary>View role instructions</summary><p>${esc(state.roles[selected.role]||"No role knowledge configured.")}</p></details></div></div><aside class="team-properties"><h3>Properties</h3><div class="team-prop"><span>Status</span>${harnessStatus(selected.harness)}</div><div class="team-prop"><span>Name</span><input aria-label="Name" id="profile-name" maxlength="80" value="${esc(selected.name)}"></div><div class="team-prop"><span>Username</span><input aria-label="Username" id="profile-username" value="${esc(selected.username)}"></div><div class="team-prop"><span>Role</span><select aria-label="Role" id="profile-role">${ctx.options([...new Set([selected.role,...(state.knowledgePack?.entries.filter(e=>e.kind==="roles").map(knowledgeRoleName)??Object.keys(state.roles))])],selected.role)}</select></div><div class="team-prop"><span>Harness</span><select aria-label="Harness" id="profile-harness">${ctx.options(["Claude","Codex"],selected.harness)}</select></div>${modelField("profile-model","profile-harness",selected.harness,selected.model)}<div class="team-prop"><span>Reasoning effort</span><input id="profile-effort" aria-label="Reasoning effort" maxlength="32" list="team-effort-options" value="${esc(selected.effort??"")}" placeholder="Native default"></div><button class="primary team-save-properties" data-profile-save="${selected.id}">Save changes</button><p data-profile-status class="team-note"></p>${assignmentPanel(ctx,selected.id,selected.role)}</aside></div>`:`<div class="team-toolbar"><h2>All agents</h2><button data-agent-new>+ New agent</button></div><div class="overflow"><table><thead><tr>${["Agent","Role","Status","Harness","Model","Last active","Runs",""].map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${agents.map(a=>`<tr><td><button class="team-link" data-harness="${a.id}">${avatar(a)}${esc(a.name)}</button></td><td>${esc(a.role)}</td><td>${harnessStatus(a.harness)}</td><td>${a.harness==="Claude"?"Claude Code":"Codex"}</td><td>${esc(modelLabel(a.harness,a.model))}${a.effort?` <small class="muted">· ${esc(a.effort)}</small>`:""}</td>${activityCells(a.id)}<td>${agentActions(a.id)}</td></tr>`).join("")}</tbody></table></div><p class="team-note">${agents.length} agents</p>${inactiveSection()}`;
- // Suggestions only; Codex also accepts other efforts its model advertises.
+ const body=nav.detail==="new-agent"?`<div class="team-toolbar"><button data-back>← All agents</button><h2>New agent</h2></div><div class="team-profile"><div class="team-prop"><span>Name</span><input id="new-agent-name" maxlength="80"></div><div class="team-prop"><span>Username</span><input id="new-agent-username" maxlength="40"></div><div class="team-prop"><span>Role</span><select id="new-agent-role">${ctx.options([...new Set([...Object.keys(state.roles),...(state.knowledgePack?.entries.filter(e=>e.kind==="roles").map(knowledgeRoleName)??[])])],"")}</select></div><div class="team-prop"><span>Harness</span><select id="new-agent-harness">${harnessOptions("CLAUDE")}</select></div>${modelField("new-agent-model","new-agent-harness","CLAUDE","Default")}<div class="team-prop"><span>Reasoning effort</span><input id="new-agent-effort" aria-label="Reasoning effort" maxlength="32" list="team-effort-options" placeholder="Native default"></div><button data-agent-create>Create agent</button><p data-profile-status class="team-note"></p></div>`:selected? `<div class="team-toolbar"><button data-back>← All agents</button><h2>${esc(selected.name)}</h2><button data-profile-chat="${selected.id}">Chat</button>${agentActions(selected.id)}</div><div class="team-split"><div class="team-profile"><h2 class="team-identity">${avatar(selected)}${esc(selected.name)}</h2><p class="team-note">${esc(selected.role)} · @${esc(selected.username)}</p><div class="team-section">${knowledgePreview(selected,ctx)}</div>${executionContextSection(selected,ctx)}<div class="team-section"><h3>Recent work</h3><p class="team-note">Agent-specific run history is not connected.</p></div><div class="team-section"><h3>Instructions</h3><details><summary>View role instructions</summary><p>${esc(state.roles[selected.role]||"No role knowledge configured.")}</p></details></div></div><aside class="team-properties"><h3>Properties</h3><div class="team-prop"><span>Status</span>${harnessStatus(selected.harness)}</div><div class="team-prop"><span>Name</span><input aria-label="Name" id="profile-name" maxlength="80" value="${esc(selected.name)}"></div><div class="team-prop"><span>Username</span><input aria-label="Username" id="profile-username" value="${esc(selected.username)}"></div><div class="team-prop"><span>Role</span><select aria-label="Role" id="profile-role">${ctx.options([...new Set([selected.role,...(state.knowledgePack?.entries.filter(e=>e.kind==="roles").map(knowledgeRoleName)??Object.keys(state.roles))])],selected.role)}</select></div><div class="team-prop"><span>Harness</span><select aria-label="Harness" id="profile-harness">${harnessOptions(selected.harness)}</select></div>${modelField("profile-model","profile-harness",selected.harness,selected.model)}<div class="team-prop"><span>Reasoning effort</span><input id="profile-effort" aria-label="Reasoning effort" maxlength="32" list="team-effort-options" value="${esc(selected.effort??"")}" placeholder="Native default"></div><button class="primary team-save-properties" data-profile-save="${selected.id}">Save changes</button><p data-profile-status class="team-note"></p>${assignmentPanel(ctx,selected.id,selected.role)}</aside></div>`:`<div class="team-toolbar"><h2>All agents</h2><button data-agent-new>+ New agent</button></div><div class="overflow"><table><thead><tr>${["Agent","Role","Status","Harness","Model","Last active","Runs",""].map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${agents.map(a=>`<tr><td><button class="team-link" data-harness="${a.id}">${avatar(a)}${esc(a.name)}</button></td><td>${esc(a.role)}</td><td>${harnessStatus(a.harness)}</td><td>${agentProduct(a.harness)}</td><td>${esc(modelLabel(a.harness,a.model))}${a.effort?` <small class="muted">· ${esc(a.effort)}</small>`:""}</td>${activityCells(a.id)}<td>${agentActions(a.id)}</td></tr>`).join("")}</tbody></table></div><p class="team-note">${agents.length} agents</p>${inactiveSection()}`;
  const effortOptions=`<datalist id="team-effort-options">${["low","medium","high","xhigh"].map(v=>`<option value="${v}"></option>`).join("")}</datalist>`;
  return css+`<div class="team-view">${body}${effortOptions}</div>`;
 }

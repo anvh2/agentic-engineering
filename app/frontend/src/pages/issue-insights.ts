@@ -14,8 +14,6 @@ export function renderRunTimeline():string {
    </section>`;
 }
 
-// Per-group sums keep the count of runs each total covers, so a partial total is
-// never presented as complete.
 function summary(title:string,groups:Map<string,ReturnType<typeof rows>>):string {
  const body=[...groups].map(([name,group])=>{
   const sum=totals(group.map(r=>r.run));

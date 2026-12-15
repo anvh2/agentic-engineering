@@ -8,9 +8,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 )
 
-func writeKnowledgeFixture(t *testing.T, entries []KnowledgeEntry, documents map[string]string) string {
+func writeKnowledgeFixture(t *testing.T, entries []knowledgeapi.KnowledgeEntry, documents map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
 	for i := range entries {
@@ -30,7 +32,7 @@ func writeKnowledgeFixture(t *testing.T, entries []KnowledgeEntry, documents map
 			t.Fatal(err)
 		}
 	}
-	manifest := KnowledgePack{
+	manifest := knowledgeapi.KnowledgePack{
 		SchemaVersion: 1,
 		ID:            "fixture-knowledge",
 		Version:       "1",
@@ -47,7 +49,7 @@ func writeKnowledgeFixture(t *testing.T, entries []KnowledgeEntry, documents map
 	return root
 }
 func TestBuildKnowledgeContextSelectsByRoleAndLanguage(t *testing.T) {
-	entries := []KnowledgeEntry{
+	entries := []knowledgeapi.KnowledgeEntry{
 		{
 			ID:     "dna",
 			Path:   "knowledge/ENGINEERING.md",
@@ -108,13 +110,14 @@ func TestBuildKnowledgeContextSelectsByRoleAndLanguage(t *testing.T) {
 	}
 	docs["knowledge/ENGINEERING.md"] = "---\ntitle: Core\n---\n# DNA"
 	root := writeKnowledgeFixture(t, entries, docs)
-	ctx, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{
+	contextRequest := knowledgeapi.KnowledgeContextRequest{
 		AgentID:   "emma",
 		Root:      root,
 		Role:      "Developer",
 		Languages: []string{"go"},
 		Assigned:  []string{"skill"},
-	})
+	}
+	ctx, err := BuildKnowledgeContext(context.Background(), contextRequest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,37 +164,59 @@ func TestBuildKnowledgeContextSelectsByRoleAndLanguage(t *testing.T) {
 	}
 }
 func TestBuildKnowledgeContextRejectsInvalidAssignment(t *testing.T) {
-	e := []KnowledgeEntry{{ID: "dna", Path: "dna.md", Load: "bootstrap"}, {ID: "review", Path: "review.md", Load: "on-demand", Roles: []string{"reviewer"}}}
+	e := []knowledgeapi.KnowledgeEntry{{ID: "dna", Path: "dna.md", Load: "bootstrap"}, {ID: "review", Path: "review.md", Load: "on-demand", Roles: []string{"reviewer"}}}
 	root := writeKnowledgeFixture(t, e, map[string]string{"dna.md": "Hello", "review.md": "Review"})
-	_, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{Root: root, Role: "developer", Assigned: []string{"review"}})
+	_, err := BuildKnowledgeContext(context.Background(), knowledgeapi.KnowledgeContextRequest{Root: root, Role: "developer", Assigned: []string{"review"}})
 	if err == nil {
 		t.Fatal("expected rejection for foreign role")
 	}
-	_, err = BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{Root: root, Role: "developer", Assigned: []string{"missing"}})
+	_, err = BuildKnowledgeContext(context.Background(), knowledgeapi.KnowledgeContextRequest{Root: root, Role: "developer", Assigned: []string{"missing"}})
 	if err == nil {
 		t.Fatal("expected rejection for missing assignment")
 	}
 }
 func TestBuildKnowledgeContextEnforcesBodyBudget(t *testing.T) {
 	content := "---\ntitle: Test\n---\n" + strings.Repeat("x", knowledgeBootstrapLimit+1)
-	root := writeKnowledgeFixture(t, []KnowledgeEntry{{ID: "dna", Path: "dna.md", Kind: "engineering", Load: "bootstrap"}}, map[string]string{"dna.md": content})
-	_, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{Root: root})
+	root := writeKnowledgeFixture(t, []knowledgeapi.KnowledgeEntry{{ID: "dna", Path: "dna.md", Kind: "engineering", Load: "bootstrap"}}, map[string]string{"dna.md": content})
+	_, err := BuildKnowledgeContext(context.Background(), knowledgeapi.KnowledgeContextRequest{Root: root})
 	if err == nil || !strings.Contains(err.Error(), "24 KB") {
 		t.Fatalf("expected bootstrap limit error, got %v", err)
 	}
 }
 
-// A full bootstrap budget defers the lowest-priority documents to the
-// on-demand index instead of failing or raising the limit.
 func TestBuildKnowledgeContextDefersDocumentsThatDoNotFit(t *testing.T) {
 	half := strings.Repeat("x", knowledgeBootstrapLimit/2+100)
-	root := writeKnowledgeFixture(t, []KnowledgeEntry{
-		{ID: "dna", Path: "dna.md", Kind: "engineering", Load: "bootstrap", Status: "draft"},
-		{ID: "std.a", Path: "a.md", Kind: "standards", Load: "bootstrap", Status: "approved"},
-		{ID: "std.b", Path: "b.md", Kind: "standards", Load: "bootstrap", Status: "draft"},
-		{ID: "std.c", Path: "c.md", Kind: "standards", Load: "bootstrap", Status: "draft"},
+	root := writeKnowledgeFixture(t, []knowledgeapi.KnowledgeEntry{
+		{
+			ID:     "dna",
+			Path:   "dna.md",
+			Kind:   "engineering",
+			Load:   "bootstrap",
+			Status: "draft",
+		},
+		{
+			ID:     "std.a",
+			Path:   "a.md",
+			Kind:   "standards",
+			Load:   "bootstrap",
+			Status: "approved",
+		},
+		{
+			ID:     "std.b",
+			Path:   "b.md",
+			Kind:   "standards",
+			Load:   "bootstrap",
+			Status: "draft",
+		},
+		{
+			ID:     "std.c",
+			Path:   "c.md",
+			Kind:   "standards",
+			Load:   "bootstrap",
+			Status: "draft",
+		},
 	}, map[string]string{"dna.md": "Verify everything.", "a.md": half, "b.md": half, "c.md": "small"})
-	got, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{Root: root})
+	got, err := BuildKnowledgeContext(context.Background(), knowledgeapi.KnowledgeContextRequest{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +227,7 @@ func TestBuildKnowledgeContextDefersDocumentsThatDoNotFit(t *testing.T) {
 			}
 		}
 	}()
-	if len(got.Bootstrap) > knowledgeBootstrapLimit+512 { // headers are outside the body budget
+	if len(got.Bootstrap) > knowledgeBootstrapLimit+512 {
 		t.Fatalf("bootstrap is %d bytes", len(got.Bootstrap))
 	}
 	if !slices.Equal(got.Deferred, []string{"std.b"}) || !slices.Contains(got.Available, "std.b") || !strings.Contains(got.Index, "std.b") {
@@ -226,42 +251,77 @@ func TestBuildKnowledgeContextDefersDocumentsThatDoNotFit(t *testing.T) {
 }
 
 func TestBuildKnowledgeContextVerifiesHash(t *testing.T) {
-	root := writeKnowledgeFixture(t, []KnowledgeEntry{{ID: "dna", Path: "dna.md", Load: "bootstrap", SHA256: "0000"}}, map[string]string{"dna.md": "real"})
-	_, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{Root: root})
+	root := writeKnowledgeFixture(t, []knowledgeapi.KnowledgeEntry{{ID: "dna", Path: "dna.md", Load: "bootstrap", SHA256: "0000"}}, map[string]string{"dna.md": "real"})
+	_, err := BuildKnowledgeContext(context.Background(), knowledgeapi.KnowledgeContextRequest{Root: root})
 	if err == nil || !strings.Contains(err.Error(), "checksum") {
 		t.Fatalf("expected checksum error, got %v", err)
 	}
 }
 
 func TestBuildKnowledgeContextCancelled(t *testing.T) {
-	root := writeKnowledgeFixture(t, []KnowledgeEntry{
+	root := writeKnowledgeFixture(t, []knowledgeapi.KnowledgeEntry{
 		{ID: "DNA", Path: "dna.md", Load: "bootstrap"},
 	}, map[string]string{"dna.md": "content"})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := BuildKnowledgeContext(ctx, KnowledgeContextRequest{Root: root})
+	_, err := BuildKnowledgeContext(ctx, knowledgeapi.KnowledgeContextRequest{Root: root})
 	if err != context.Canceled {
 		t.Fatalf("expected context canceled, got %v", err)
 	}
 }
 
-// Manifest-first loading injects only what binds every turn and lists the rest
-// from the manifest. The captured payload, not a counter, is what is asserted:
-// the bodies of the listed documents must be absent from it and reachable on disk.
 func TestBuildKnowledgeContextManifestFirstInjectsOnlyBindingContent(t *testing.T) {
-	root := writeKnowledgeFixture(t, []KnowledgeEntry{
-		{ID: "dna", Path: "dna.md", Kind: "engineering", Load: "bootstrap", Status: "draft", Title: "DNA"},
-		{ID: "role.developer", Path: "role.md", Kind: "roles", Load: "bootstrap", Status: "draft", Roles: []string{"developer"}},
-		{ID: "std.autonomy", Path: "autonomy.md", Kind: "standards", Load: "bootstrap", Status: "approved"},
-		{ID: "std.go", Path: "go.md", Kind: "standards", Load: "bootstrap", Status: "draft", Description: "Go rules", Languages: []string{"go"}},
-		{ID: "std.database", Path: "db.md", Kind: "standards", Load: "bootstrap", Status: "draft", Description: "Database rules"},
+	root := writeKnowledgeFixture(t, []knowledgeapi.KnowledgeEntry{
+		{
+			ID:     "dna",
+			Path:   "dna.md",
+			Kind:   "engineering",
+			Load:   "bootstrap",
+			Status: "draft",
+			Title:  "DNA",
+		},
+		{
+			ID:     "role.developer",
+			Path:   "role.md",
+			Kind:   "roles",
+			Load:   "bootstrap",
+			Status: "draft",
+			Roles:  []string{"developer"},
+		},
+		{
+			ID:     "std.autonomy",
+			Path:   "autonomy.md",
+			Kind:   "standards",
+			Load:   "bootstrap",
+			Status: "approved",
+		},
+		{
+			ID:          "std.go",
+			Path:        "go.md",
+			Kind:        "standards",
+			Load:        "bootstrap",
+			Status:      "draft",
+			Description: "Go rules",
+			Languages:   []string{"go"},
+		},
+		{
+			ID:          "std.database",
+			Path:        "db.md",
+			Kind:        "standards",
+			Load:        "bootstrap",
+			Status:      "draft",
+			Description: "Database rules",
+		},
 	}, map[string]string{
 		"dna.md": "DNA-BODY", "role.md": "ROLE-BODY", "autonomy.md": "AUTONOMY-BODY",
 		"go.md": "GO-STANDARD-BODY", "db.md": "DATABASE-STANDARD-BODY",
 	})
-	build := func(manifestFirst bool) KnowledgeContext {
-		got, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{
-			Root: root, Role: "developer", Languages: []string{"go"}, ManifestFirst: manifestFirst,
+	build := func(manifestFirst bool) knowledgeapi.KnowledgeContext {
+		got, err := BuildKnowledgeContext(context.Background(), knowledgeapi.KnowledgeContextRequest{
+			Root:          root,
+			Role:          "developer",
+			Languages:     []string{"go"},
+			ManifestFirst: manifestFirst,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -319,11 +379,25 @@ func TestBuildKnowledgeContextManifestFirstInjectsOnlyBindingContent(t *testing.
 }
 
 func TestBuildKnowledgeContextIndexNamesResolvedPaths(t *testing.T) {
-	root := writeKnowledgeFixture(t, []KnowledgeEntry{
-		{ID: "dna", Path: "dna.md", Kind: "engineering", Load: "bootstrap", Status: "draft"},
-		{ID: "go", Title: "Go rules", Path: "standards/go/STANDARD.md", Kind: "standards", Load: "on-demand", Status: "approved", Languages: []string{"go"}},
+	root := writeKnowledgeFixture(t, []knowledgeapi.KnowledgeEntry{
+		{
+			ID:     "dna",
+			Path:   "dna.md",
+			Kind:   "engineering",
+			Load:   "bootstrap",
+			Status: "draft",
+		},
+		{
+			ID:        "go",
+			Title:     "Go rules",
+			Path:      "standards/go/STANDARD.md",
+			Kind:      "standards",
+			Load:      "on-demand",
+			Status:    "approved",
+			Languages: []string{"go"},
+		},
 	}, map[string]string{"dna.md": "Verify everything.", "standards/go/STANDARD.md": "Go rules body"})
-	got, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{Root: root, Languages: []string{"go"}})
+	got, err := BuildKnowledgeContext(context.Background(), knowledgeapi.KnowledgeContextRequest{Root: root, Languages: []string{"go"}})
 	if err != nil {
 		t.Fatal(err)
 	}

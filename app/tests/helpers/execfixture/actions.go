@@ -15,26 +15,23 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
-// Collaborator is the collaboration surface one mock turn uses, with the same
-// operations a native agent reaches through MCP.
 type Collaborator interface {
-	Objective(context.Context) (core.ObjectiveView, error)
+	Objective(context.Context) (executionapi.ObjectiveView, error)
 	Send(ctx context.Context, to, body, key string) error
-	Review(ctx context.Context, verdict core.Verdict, summary, verification string) error
-	// Messages reads the bodies of every message addressed to the agent.
+	Review(ctx context.Context, verdict models.ReviewVerdict, summary, verification string) error
 	Messages(ctx context.Context) ([]string, error)
-	// Unread reads only the messages not fetched before, as an agent that
-	// omits the after argument does.
 	Unread(ctx context.Context) ([]string, error)
 	Close() error
 }
 
-// Collaborate authenticates the turn on the configured transport.
 func (f *Fixture) Collaborate(ctx context.Context, spec agent.TurnSpec) (Collaborator, error) {
 	if !f.options.MCP {
 		principal, err := f.Core.Authenticate(ctx, spec.Token)
@@ -64,21 +61,21 @@ func (b bearer) RoundTrip(request *http.Request) (*http.Response, error) {
 }
 
 type direct struct {
-	service   *core.Service
-	principal core.Principal
+	service   coretest.Services
+	principal executionapi.Principal
 }
 
-func (d *direct) Objective(ctx context.Context) (core.ObjectiveView, error) {
-	return d.service.GetObjective(ctx, d.principal)
+func (d *direct) Objective(ctx context.Context) (executionapi.ObjectiveView, error) {
+	return d.service.Objective(ctx, d.principal)
 }
 
 func (d *direct) Send(ctx context.Context, to, body, key string) error {
-	_, err := d.service.SendMessage(ctx, d.principal, core.SendMessageInput{To: to, Body: body, IdempotencyKey: key})
+	_, err := d.service.SendMessage(ctx, d.principal, collaborationapi.SendMessageInput{To: to, Body: body, IdempotencyKey: key})
 	return err
 }
 
-func (d *direct) Review(ctx context.Context, verdict core.Verdict, summary, verification string) error {
-	_, err := d.service.SubmitReview(ctx, d.principal, core.SubmitReviewInput{Verdict: verdict, Summary: summary, Verification: verification})
+func (d *direct) Review(ctx context.Context, verdict models.ReviewVerdict, summary, verification string) error {
+	_, err := d.service.SubmitReview(ctx, d.principal, collaborationapi.SubmitReviewInput{Verdict: verdict, Summary: summary, Verification: verification})
 	return err
 }
 
@@ -89,19 +86,19 @@ func (d *direct) Messages(ctx context.Context) ([]string, error) {
 	}
 	bodies := make([]string, 0, len(page.Messages))
 	for _, m := range page.Messages {
-		bodies = append(bodies, m.Body)
+		bodies = append(bodies, m.Content)
 	}
 	return bodies, nil
 }
 
 func (d *direct) Unread(ctx context.Context) ([]string, error) {
-	page, err := d.service.ReadMessages(ctx, d.principal, core.AfterUnread, 0)
+	page, err := d.service.ReadMessages(ctx, d.principal, collaborationapi.AfterUnread, 0)
 	if err != nil {
 		return nil, err
 	}
 	bodies := make([]string, 0, len(page.Messages))
 	for _, m := range page.Messages {
-		bodies = append(bodies, m.Body)
+		bodies = append(bodies, m.Content)
 	}
 	return bodies, nil
 }
@@ -128,8 +125,8 @@ func (r *remote) call(ctx context.Context, name string, arguments map[string]any
 	return json.Unmarshal(raw, out)
 }
 
-func (r *remote) Objective(ctx context.Context) (core.ObjectiveView, error) {
-	var view core.ObjectiveView
+func (r *remote) Objective(ctx context.Context) (executionapi.ObjectiveView, error) {
+	var view executionapi.ObjectiveView
 	err := r.call(ctx, "get_objective", map[string]any{}, &view)
 	return view, err
 }
@@ -138,25 +135,27 @@ func (r *remote) Send(ctx context.Context, to, body, key string) error {
 	return r.call(ctx, "send_message", map[string]any{"to": to, "body": body, "idempotency_key": key}, nil)
 }
 
-func (r *remote) Review(ctx context.Context, verdict core.Verdict, summary, verification string) error {
+func (r *remote) Review(ctx context.Context, verdict models.ReviewVerdict, summary, verification string) error {
 	return r.call(ctx, "submit_review", map[string]any{"verdict": verdict, "summary": summary, "verification": verification}, nil)
 }
 
+type inbox struct {
+	Messages []struct {
+		Body string `json:"body"`
+	} `json:"messages"`
+}
+
 func (r *remote) Messages(ctx context.Context) ([]string, error) {
-	var page core.MessagePage
-	if err := r.call(ctx, "read_messages", map[string]any{"after": 0}, &page); err != nil {
-		return nil, err
-	}
-	bodies := make([]string, 0, len(page.Messages))
-	for _, m := range page.Messages {
-		bodies = append(bodies, m.Body)
-	}
-	return bodies, nil
+	return r.read(ctx, map[string]any{"after": 0})
 }
 
 func (r *remote) Unread(ctx context.Context) ([]string, error) {
-	var page core.MessagePage
-	if err := r.call(ctx, "read_messages", map[string]any{}, &page); err != nil {
+	return r.read(ctx, map[string]any{})
+}
+
+func (r *remote) read(ctx context.Context, arguments map[string]any) ([]string, error) {
+	var page inbox
+	if err := r.call(ctx, "read_messages", arguments, &page); err != nil {
 		return nil, err
 	}
 	bodies := make([]string, 0, len(page.Messages))
@@ -168,8 +167,6 @@ func (r *remote) Unread(ctx context.Context) ([]string, error) {
 
 func (r *remote) Close() error { return r.session.Close() }
 
-// WithCollaborator runs work as the turn's agent, over the same transport the
-// native CLI would use.
 func (f *Fixture) WithCollaborator(ctx context.Context, spec agent.TurnSpec, work func(Collaborator) error) error {
 	return f.with(ctx, spec, work)
 }
@@ -188,8 +185,6 @@ func key(spec agent.TurnSpec, purpose string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// WriteFiles writes "<repository index>/<name>" entries into the turn's
-// worktrees: the working directory first, then the additional directories.
 func WriteFiles(spec agent.TurnSpec, files map[string]string) error {
 	directories := append([]string{spec.Workdir}, spec.AddDirs...)
 	for path, content := range files {
@@ -208,8 +203,6 @@ func WriteFiles(spec agent.TurnSpec, files map[string]string) error {
 	return nil
 }
 
-// Implement is an assignee turn that edits files. Its final response is the
-// handoff.
 func (f *Fixture) Implement(files map[string]string, usage ...agent.Usage) agentmock.Response {
 	return agentmock.Response{
 		Result: agent.TurnResult{FinalText: "Updated the files and checked them.", Usage: usage},
@@ -219,9 +212,7 @@ func (f *Fixture) Implement(files map[string]string, usage ...agent.Usage) agent
 	}
 }
 
-// Review is a reviewer turn that records a verdict. Events are the commands the
-// harness reported before the verdict.
-func (f *Fixture) Review(verdict core.Verdict, verification string, events []agent.Event, usage ...agent.Usage) agentmock.Response {
+func (f *Fixture) Review(verdict models.ReviewVerdict, verification string, events []agent.Event, usage ...agent.Usage) agentmock.Response {
 	return agentmock.Response{
 		Events: events,
 		Result: agent.TurnResult{FinalText: "Reviewed.", Usage: usage},
@@ -233,24 +224,20 @@ func (f *Fixture) Review(verdict core.Verdict, verification string, events []age
 	}
 }
 
-// Reply is a turn that only answers the Director.
 func (f *Fixture) Reply(body string) agentmock.Response {
 	return agentmock.Response{
 		Do: func(ctx context.Context, spec agent.TurnSpec) error {
 			return f.with(ctx, spec, func(c Collaborator) error {
-				return c.Send(ctx, core.UsernameHuman, body, key(spec, "reply"))
+				return c.Send(ctx, models.UsernameHuman, body, key(spec, "reply"))
 			})
 		},
 	}
 }
 
-// Idle is a turn that ends successfully without doing anything.
 func (f *Fixture) Idle() agentmock.Response {
 	return agentmock.Response{Do: func(context.Context, agent.TurnSpec) error { return nil }}
 }
 
-// Hang writes files and then runs until the turn is cancelled. Started closes
-// once the partial work is on disk.
 func (f *Fixture) Hang(files map[string]string, started chan<- agent.TurnSpec) agentmock.Response {
 	return agentmock.Response{
 		Do: func(ctx context.Context, spec agent.TurnSpec) error {
@@ -264,8 +251,6 @@ func (f *Fixture) Hang(files map[string]string, started chan<- agent.TurnSpec) a
 	}
 }
 
-// Passed builds a verification report that passes the numbered criteria. A
-// command cites the check the reviewer ran for that criterion.
 func Passed(commands ...string) string {
 	type result struct {
 		ID       string `json:"id"`

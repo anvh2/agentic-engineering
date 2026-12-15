@@ -9,13 +9,12 @@ import (
 	"sort"
 	"strings"
 
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
 )
 
-// BuildKnowledgeContext selects applicable knowledge without invoking an agent.
-// The caller owns cleanup of the optional per-run document directory.
-func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest) (KnowledgeContext, error) {
-	var result KnowledgeContext
+func BuildKnowledgeContext(ctx context.Context, request knowledgeapi.KnowledgeContextRequest) (knowledgeapi.KnowledgeContext, error) {
+	var result knowledgeapi.KnowledgeContext
 	if strings.TrimSpace(request.Root) == "" {
 		return result, errors.New("knowledge root required")
 	}
@@ -34,6 +33,9 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 	if request.RepositoryDir != "" {
 		request.Languages = repositoryLanguages(request.RepositoryDir, request.Languages)
 	}
+	for _, dir := range request.LanguageDirs {
+		request.Languages = repositoryLanguages(dir, request.Languages)
+	}
 	entries, err := selectKnowledge(pack, request)
 	if err != nil {
 		return result, err
@@ -50,11 +52,11 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 	onDemand := make([]selectedKnowledge, 0, len(docs))
 	inBootstrap, err := fitBootstrap(docs, request.ManifestFirst)
 	if err != nil {
-		return KnowledgeContext{}, err
+		return knowledgeapi.KnowledgeContext{}, err
 	}
 	for _, doc := range docs {
 		entry := doc.entry
-		event := KnowledgeTraceEvent{
+		event := knowledgeapi.KnowledgeTraceEvent{
 			DocumentID:      entry.ID,
 			Status:          entry.Status,
 			SHA256:          doc.hash,
@@ -70,7 +72,6 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 			result.Available = append(result.Available, entry.ID)
 			event.Kind = "knowledge.available"
 			if entry.Load == "bootstrap" {
-				// A bootstrap document that was not injected stays reachable and is reported.
 				event.Reason = reasonBootstrapBudget
 				if request.ManifestFirst {
 					event.Reason = reasonManifestFirst
@@ -89,18 +90,16 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 			err = materializeKnowledgeAt(ctx, result.Directory, onDemand)
 		}
 		if err != nil {
-			return KnowledgeContext{}, err
+			return knowledgeapi.KnowledgeContext{}, err
 		}
-		// The index names the resolved file of each document so an agent opens it
-		// directly instead of listing and searching the directory.
 		for _, doc := range onDemand {
 			entry := doc.entry
 			rel, err := safeKnowledgeRelativePath(entry.Path)
+			if err != nil && request.MaterializeDir == "" {
+				return knowledgeapi.KnowledgeContext{}, errors.Join(fmt.Errorf("document %s: %w", entry.ID, err), os.RemoveAll(result.Directory))
+			}
 			if err != nil {
-				if request.MaterializeDir == "" {
-					return KnowledgeContext{}, errors.Join(fmt.Errorf("document %s: %w", entry.ID, err), os.RemoveAll(result.Directory))
-				}
-				return KnowledgeContext{}, fmt.Errorf("document %s: %w", entry.ID, err)
+				return knowledgeapi.KnowledgeContext{}, fmt.Errorf("document %s: %w", entry.ID, err)
 			}
 			fmt.Fprintf(&index, "- %s | %s | %s | %s | %s | %s\n", entry.ID, entry.Title, entry.Kind, entry.Description, entry.Status, filepath.Join(result.Directory, rel))
 		}
@@ -115,9 +114,7 @@ const (
 	reasonManifestFirst   = "manifest-first: listed from the manifest, read this document on demand"
 )
 
-// bootstrapPriority orders bootstrap documents for the size budget: Engineering
-// DNA first, then the role, then approved rules, then the remaining standards.
-func bootstrapPriority(entry KnowledgeEntry) int {
+func bootstrapPriority(entry knowledgeapi.KnowledgeEntry) int {
 	switch {
 	case entry.Kind == "engineering":
 		return 0
@@ -130,16 +127,6 @@ func bootstrapPriority(entry KnowledgeEntry) int {
 	}
 }
 
-// fitBootstrap chooses which bootstrap documents are injected within the
-// 24 KB body budget. The limit is not raised: a document that does not fit is
-// deferred to the on-demand index, in reverse priority order, and the caller
-// reports it. Only Engineering DNA and the role must fit, or the context fails.
-//
-// Under manifestFirst only Engineering DNA, the role and approved documents are
-// candidates at all: they are the content that binds every turn. Every other
-// bootstrap document is listed from the manifest and read when relevant, so the
-// manifest's own `load` field still decides what is eligible and nothing is
-// hidden from discovery.
 func fitBootstrap(docs []selectedKnowledge, manifestFirst bool) (map[string]bool, error) {
 	candidates := make([]selectedKnowledge, 0, len(docs))
 	for _, doc := range docs {
@@ -170,8 +157,6 @@ func fitBootstrap(docs []selectedKnowledge, manifestFirst bool) (map[string]bool
 	return fit, nil
 }
 
-// repositoryLanguages supplements explicit agent languages with project markers.
-
 func repositoryLanguages(root string, configured []string) []string {
 	languages := append([]string(nil), configured...)
 	for _, marker := range []struct{ path, language string }{
@@ -191,9 +176,4 @@ func repositoryLanguages(root string, configured []string) []string {
 		}
 	}
 	return languages
-}
-
-// RepositoryLanguages supplements configured languages with repository markers.
-func RepositoryLanguages(root string, configured []string) []string {
-	return repositoryLanguages(root, configured)
 }

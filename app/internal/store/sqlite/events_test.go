@@ -2,61 +2,64 @@ package sqlite
 
 import (
 	"context"
-	"fmt"
-	"path/filepath"
+	"errors"
 	"testing"
+	"time"
 
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func BenchmarkExecutionEventPersistence(b *testing.B) {
-	for _, size := range []int{1, 100} {
-		b.Run(fmt.Sprintf("batch_%d", size), func(b *testing.B) {
-			ctx := context.Background()
-			db, err := OpenCoordination(ctx, filepath.Join(b.TempDir(), "bench.sqlite"), DefaultConfig())
-			if err != nil {
-				b.Fatal(err)
-			}
-			defer func() {
-				if err := db.Close(); err != nil {
-					b.Error(err)
-				}
-			}()
-			seeds := []string{
-				"INSERT INTO projects(id,name,created_at) VALUES ('p','Fixture','2026-11-29T00:00:00Z')",
-				"INSERT INTO issues(uid,created_at,updated_at,record) VALUES ('issue','2026-11-29T00:00:00Z','2026-11-29T00:00:00Z','{}')",
-				"INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('o','p','Fixture','ACTIVE',0,'2026-11-29T00:00:00Z','2026-11-29T00:00:00Z')",
-				"INSERT INTO participants(id,objective_id,username,agent,role,workdir,created_at) VALUES ('a','o','fixture','CODEX','Developer','/fixture','2026-11-29T00:00:00Z')",
-				"INSERT INTO sessions(id,participant_id,workdir,state,created_at) VALUES ('s','a','/fixture','ACTIVE','2026-11-29T00:00:00Z')",
-				"INSERT INTO turns(id,session_id,seq,trigger,prompt,state,started_at) VALUES ('turn','s',1,'HUMAN','fixture','RUNNING','2026-11-29T00:00:00Z')",
-				"INSERT INTO executions(uid,issue_id,phase,version,checkpoint,created_at,updated_at) VALUES ('execution',1,'IMPLEMENTING',1,'{}','2026-11-29T00:00:00Z','2026-11-29T00:00:00Z')",
-				"INSERT INTO execution_attempts(execution_id,number,status,started_at,updated_at) VALUES (1,1,'IN_PROGRESS','2026-11-29T00:00:00Z','2026-11-29T00:00:00Z')",
-				"INSERT INTO execution_runs(attempt_id,turn_id,launch) VALUES (1,'turn','{}')",
-			}
-			for _, sql := range seeds {
-				if _, err := db.db.ExecContext(ctx, sql); err != nil {
-					b.Fatal(err)
-				}
-			}
-			events := make([]store.ExecutionEvent, size)
-			for i := range events {
-				events[i] = store.ExecutionEvent{
-					TurnID:  "turn",
-					Kind:    "item.completed",
-					Payload: "[{\"Kind\":\"command\",\"Command\":\"go test ./...\"}]",
-					At:      "2026-11-29T00:00:00Z",
-				}
-			}
-			b.ResetTimer()
-			for i := range b.N {
-				for j := range events {
-					events[j].Sequence = i*size + j + 1
-				}
-				if err := db.WriteExecutionEvents(ctx, events); err != nil {
-					b.Fatal(err)
-				}
-			}
-			b.ReportMetric(float64(b.N*size)/b.Elapsed().Seconds(), "events/s")
-		})
+func TestExecutionEventsReplayIdempotentlyAndRefuseAChangedReplay(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	live := startTurn(t, db)
+	at := time.Now().UTC()
+	event := models.ExecutionEvent{TurnID: live.Turn, Sequence: 1, Kind: "tool", OccurredAt: at,
+		Payload: []models.ExecutionObservation{{Kind: models.ObservationKindCommand, Command: "go test", Paths: []string{"a.go"}}}}
+	if err := db.WriteExecutionEvents(ctx, []models.ExecutionEvent{event}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.WriteExecutionEvents(ctx, []models.ExecutionEvent{event}); err != nil {
+		t.Fatalf("an identical replay = %v", err)
+	}
+	changed := event
+	changed.Payload = []models.ExecutionObservation{{Kind: models.ObservationKindCommand, Command: "rm -rf"}}
+	if err := db.WriteExecutionEvents(ctx, []models.ExecutionEvent{changed}); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("a changed payload = %v", err)
+	}
+	kind := event
+	kind.Kind = "other"
+	if err := db.WriteExecutionEvents(ctx, []models.ExecutionEvent{kind}); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("a changed kind = %v", err)
+	}
+	ghost := models.ExecutionEvent{TurnID: 999, Sequence: 1, Kind: "tool", OccurredAt: at}
+	if err := db.WriteExecutionEvents(ctx, []models.ExecutionEvent{ghost}); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("an unknown turn = %v", err)
+	}
+	var rows int
+	if err := db.db.QueryRowContext(ctx, `SELECT count(*) FROM execution_events`).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("event rows = %d, %v", rows, err)
+	}
+}
+
+func TestRecentExecutionEventsReturnTheNewestInOrder(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	live := startTurn(t, db)
+	var events []models.ExecutionEvent
+	for sequence := 1; sequence <= 5; sequence++ {
+		events = append(events, models.ExecutionEvent{TurnID: live.Turn, Sequence: sequence, Kind: "text", OccurredAt: time.Now().UTC(),
+			Payload: []models.ExecutionObservation{{Kind: models.ObservationKindText, Output: "line"}}})
+	}
+	if err := db.WriteExecutionEvents(ctx, events); err != nil {
+		t.Fatal(err)
+	}
+	recent, err := db.RecentExecutionEvents(ctx, live.Execution, 3)
+	if err != nil || len(recent) != 3 || recent[0].Sequence != 3 || recent[2].Sequence != 5 {
+		t.Fatalf("recent = %+v, %v", recent, err)
+	}
+	if empty, err := db.RecentExecutionEvents(ctx, 999, 3); err != nil || len(empty) != 0 {
+		t.Fatalf("another execution = %+v, %v", empty, err)
 	}
 }

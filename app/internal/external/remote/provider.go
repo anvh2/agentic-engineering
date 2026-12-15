@@ -1,7 +1,3 @@
-// Package remote is the boundary to the hosting provider of a delivered
-// repository: opening a draft pull request, reading what the provider knows
-// about its exact head, and merging that head. Adapters return errors with
-// context and never log them; the delivery service logs once (GO-11).
 package remote
 
 import (
@@ -12,22 +8,17 @@ import (
 	"strings"
 )
 
-// ErrUnsupported means the remote URL is not a repository this build can deliver to.
 var ErrUnsupported = errors.New("the remote is not a supported GitHub repository")
 
-// Repository identifies a repository on the provider.
 type Repository struct {
 	Owner string
 	Name  string
 }
 
-// String is the provider's owner/name form.
 func (r Repository) String() string { return r.Owner + "/" + r.Name }
 
 var part = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$`)
 
-// ParseRepository reads a GitHub repository from an https, ssh or scp-style
-// remote URL. Any other host is unsupported: delivery never guesses a provider.
 func ParseRepository(raw string) (Repository, error) {
 	raw = strings.TrimSpace(raw)
 	path := ""
@@ -54,19 +45,25 @@ func ParseRepository(raw string) (Repository, error) {
 	return Repository{Owner: owner, Name: name}, nil
 }
 
-// State is the lifecycle of a pull request at the provider.
 type State string
 
 const (
-	// Open can still be merged.
-	Open State = "OPEN"
-	// Merged was merged.
+	Open   State = "OPEN"
 	Merged State = "MERGED"
-	// Closed was closed without merging.
 	Closed State = "CLOSED"
 )
 
-// Evidence values reported for the exact head. NONE means the provider
+type PullRequest struct {
+	Number     int
+	URL        string
+	Head       string
+	HeadBranch string
+	BaseBranch string
+	State      State
+	Draft      bool
+}
+
+// Values reported for a pull request's current head. NONE means GitHub
 // reported no check at all, which is not a pass.
 const (
 	CIPassed  = "PASSED"
@@ -81,29 +78,16 @@ const (
 	protectionUnknown = "UNKNOWN"
 )
 
-// PullRequest is the provider's record of one pull request.
-type PullRequest struct {
-	Number      int
-	URL         string
-	Head        string // the exact head commit
-	HeadBranch  string
-	BaseBranch  string
-	State       State
-	Draft       bool
-	MergeCommit string
-}
-
-// Status is what the provider reports for a pull request's exact head.
+// Status is what GitHub reports for a pull request's current head.
 type Status struct {
 	PullRequest
 	CI         string
 	Approvals  string
 	Protection string
-	// Detail explains a gate that is not satisfied, without secrets.
+	// Detail explains a merge gate that is not satisfied, without secrets.
 	Detail string
 }
 
-// CreateRequest opens a draft pull request from an already pushed branch.
 type CreateRequest struct {
 	Repository Repository
 	Base       string

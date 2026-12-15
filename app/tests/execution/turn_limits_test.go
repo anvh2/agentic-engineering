@@ -10,15 +10,15 @@ import (
 	"testing"
 	"time"
 
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// failures are the native events of a command that fails the same way n times.
 func failures(n int) []agent.Event {
 	var events []agent.Event
 	for i := range n {
@@ -29,41 +29,42 @@ func failures(n int) []agent.Event {
 	return events
 }
 
-// A turn that passes a limit is stopped once, keeps its partial work, loses its
-// credential, and waits for the Director, who can continue it.
 func TestATurnThatPassesALimitWaitsForTheDirector(t *testing.T) {
 	for name, test := range map[string]struct {
-		limits issues.TurnLimits
+		limits workflow.TurnLimits
 		events []agent.Event
 		want   erp.Code
 	}{
-		"turn time":        {limits: issues.TurnLimits{Duration: 2 * time.Second}, want: erp.TurnTimeReached},
-		"silence":          {limits: issues.TurnLimits{Silence: 2 * time.Second}, want: erp.TurnSilent},
+		"turn time":        {limits: workflow.TurnLimits{Duration: 2 * time.Second}, want: erp.TurnTimeReached},
+		"silence":          {limits: workflow.TurnLimits{Silence: 2 * time.Second}, want: erp.TurnSilent},
 		"repeated failure": {events: failures(3), want: erp.TurnFailureRepeated},
-		"tool calls":       {limits: issues.TurnLimits{ToolCalls: 2}, events: failures(2 + 1)[:5], want: erp.TurnToolCallsReached},
+		"tool calls": {
+			limits: workflow.TurnLimits{ToolCalls: 2},
+			events: failures(2 + 1)[:5],
+			want:   erp.TurnToolCallsReached,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{Description: testCriteria, MCP: true, Limits: test.limits})
 			hang := f.Hang(map[string]string{"0/partial.txt": "partial\n"}, make(chan agent.TurnSpec, 1))
-			// The work is on disk before the harness reports what it ran.
 			hang.Observe = func(_ context.Context, spec agent.TurnSpec) ([]agent.Event, error) {
 				return test.events, execfixture.WriteFiles(spec, map[string]string{"0/partial.txt": "partial\n"})
 			}
 			f.AssigneeAdapter().Queue(hang)
 			f.Start(t)
-			view := f.Wait(t, issues.PhaseFailed)
+			view := f.Wait(t, models.ExecutionPhaseFailed)
 
-			if view.Error != test.want.Error() {
-				t.Fatalf("error = %q, want %q", view.Error, test.want.Error())
+			if view.Metadata.Error != test.want.Error() {
+				t.Fatalf("error = %q, want %q", view.Metadata.Error, test.want.Error())
 			}
-			if view.Cause != issues.CauseLimit {
-				t.Fatalf("cause = %q, want %q", view.Cause, issues.CauseLimit)
+			if view.Metadata.Cause != models.ExecutionCauseTurnLimit {
+				t.Fatalf("cause = %q, want %q", view.Metadata.Cause, models.ExecutionCauseTurnLimit)
 			}
 			specs := f.AssigneeAdapter().Specs()
-			if len(specs) != 1 || len(view.Runs) != 1 || view.Runs[0].State != "INTERRUPTED" {
+			if len(specs) != 1 || len(view.Runs) != 1 || view.Runs[0].Status != "INTERRUPTED" {
 				t.Fatalf("turns = %d, runs = %+v; want one interrupted turn and no automatic retry", len(specs), view.Runs)
 			}
-			if !slices.ContainsFunc(view.Repositories, func(r issues.RepositoryState) bool { return len(r.Files) > 0 }) {
+			if !slices.ContainsFunc(view.Repositories, func(r executionapi.RepositoryState) bool { return len(r.Checkout.Files) > 0 }) {
 				t.Fatalf("partial work was not captured: %+v", view.Repositories)
 			}
 			if data, err := os.ReadFile(filepath.Join(specs[0].Workdir, "partial.txt")); err != nil || string(data) != "partial\n" {
@@ -78,24 +79,23 @@ func TestATurnThatPassesALimitWaitsForTheDirector(t *testing.T) {
 			}
 
 			f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/done.txt": "done\n"}))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, execfixture.Passed("", ""), nil))
+			f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, execfixture.Passed("", ""), nil))
 			f.Start(t)
-			f.Wait(t, issues.PhaseInReview)
+			f.Wait(t, models.ExecutionPhaseInReview)
 		})
 	}
 }
 
-// A Stop that arrives first stays the Director's Stop.
 func TestAStoppedTurnIsNotReportedAsALimit(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Limits: issues.TurnLimits{Duration: time.Minute}})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Limits: workflow.TurnLimits{Duration: time.Minute}})
 	started := make(chan agent.TurnSpec, 1)
 	f.AssigneeAdapter().Queue(f.Hang(nil, started))
 	f.Start(t)
 	<-started
-	if _, err := f.Service.Stop(f.IssueID); err != nil && !errors.Is(err, issues.ErrAlreadyRunning) {
+	if _, err := f.Service.Stop(context.Background(), f.IssueID); err != nil && !errors.Is(err, erp.IssueRunning) {
 		t.Fatal(err)
 	}
-	if view := f.Wait(t, issues.PhaseStopped); view.Error != "" {
-		t.Fatalf("error = %q", view.Error)
+	if view := f.Wait(t, models.ExecutionPhaseStopped); view.Metadata.Error != "" {
+		t.Fatalf("error = %q", view.Metadata.Error)
 	}
 }

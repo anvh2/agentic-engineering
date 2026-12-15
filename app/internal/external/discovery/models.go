@@ -10,35 +10,36 @@ import (
 	"strings"
 	"sync"
 
+	configurationapi "github.com/anvh2/agentic-engineering/app/api/configuration"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	model "github.com/anvh2/agentic-engineering/app/internal/models/discovery"
 )
 
-type ModelOption = model.ModelOption
+type ModelOption = configurationapi.ModelOption
 
 const claudeInitializeRequest = "models"
 
-// ListModels returns the models the harness's own CLI offers the signed-in
-// account, the same list its /model command shows. It starts no inference turn.
-// Default comes first and lets the CLI choose.
 func ListModels(ctx context.Context, harness, override string) ([]ModelOption, error) {
 	if options, ok := mockModels(harness); ok {
 		return options, nil
 	}
 	status := Scan(ctx, harness, override)
-	if status.State != "Connected" {
-		return nil, fmt.Errorf("%s is not connected: %s", harness, status.Diagnostic)
+	if status.State != "CONNECTED" {
+		return nil, fmt.Errorf("%s is not connected: %s", agent.Kind(harness).Label(), status.Diagnostic)
 	}
 	path, err := filepath.EvalSymlinks(status.Path)
 	if err != nil {
-		return nil, fmt.Errorf("resolve %s executable: %w", harness, err)
+		return nil, fmt.Errorf("resolve %s executable: %w", agent.Kind(harness).Label(), err)
 	}
-	options := []ModelOption{{Value: model.DefaultModel, Label: "Default", Description: "Let " + harness + " choose its default model"}}
+	options := []ModelOption{{
+		Value:       configurationapi.DefaultModel,
+		Label:       "Default",
+		Description: "Let " + agent.Kind(harness).Label() + " choose its default model",
+	}}
 	var listed []ModelOption
 	switch harness {
-	case "Claude":
+	case "CLAUDE":
 		listed, err = claudeModels(ctx, path)
-	case "Codex":
+	case "CODEX":
 		listed, err = codexModels(ctx, path)
 	default:
 		err = errors.New("unsupported agent")
@@ -49,8 +50,6 @@ func ListModels(ctx context.Context, harness, override string) ([]ModelOption, e
 	return append(options, listed...), nil
 }
 
-// claudeModels asks Claude Code to initialize a stream session and reads the
-// model list from its reply. Sending no prompt means no inference.
 func claudeModels(parent context.Context, binaryPath string) ([]ModelOption, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -65,7 +64,7 @@ func claudeModels(parent context.Context, binaryPath string) ([]ModelOption, err
 		replied  = make(chan struct{})
 		once     sync.Once
 	)
-	result, runErr := agent.RunProcess(ctx, agent.ProcessSpec{
+	process := agent.ProcessSpec{
 		Path:      binaryPath,
 		Args:      []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"},
 		Env:       agent.CleanEnv(nil),
@@ -95,12 +94,9 @@ func claudeModels(parent context.Context, binaryPath string) ([]ModelOption, err
 				replyErr = errors.New("Claude model list request failed")
 			}
 			for _, m := range event.Response.Response.Models {
-				// "default" is the CLI's own choice, already offered as Default.
 				if m.Value == "" || strings.EqualFold(m.Value, "default") {
 					continue
 				}
-				// The CLI lists aliases such as sonnet; the version behind one is
-				// only known once a run starts, so no version is guessed here.
 				label := m.DisplayName
 				if label == "" || label == m.Value {
 					label = capitalize(m.Value)
@@ -109,7 +105,8 @@ func claudeModels(parent context.Context, binaryPath string) ([]ModelOption, err
 			}
 			once.Do(func() { close(replied) })
 		},
-	})
+	}
+	result, runErr := agent.RunProcess(ctx, process)
 	if err := errors.Join(runErr, replyErr); err != nil {
 		return nil, fmt.Errorf("list Claude models: %w", err)
 	}
@@ -122,7 +119,6 @@ func claudeModels(parent context.Context, binaryPath string) ([]ModelOption, err
 	return listed, nil
 }
 
-// codexModels lists the visible models of the account's Codex catalog.
 func codexModels(ctx context.Context, binaryPath string) ([]ModelOption, error) {
 	account, err := readCodexAccount(ctx, binaryPath)
 	if err != nil {
@@ -142,8 +138,6 @@ func codexModels(ctx context.Context, binaryPath string) ([]ModelOption, error) 
 	return listed, nil
 }
 
-// capitalize writes an alias such as "sonnet" the way the CLI's own display
-// names are written, without changing what it says.
 func capitalize(value string) string {
 	if value == "" {
 		return value

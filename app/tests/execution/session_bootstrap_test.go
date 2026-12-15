@@ -3,23 +3,18 @@ package execution_test
 import (
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// A turn that resumes a session gets the bootstrap the session was created
-// with, unchanged, as SessionInstructions; it is never new Instructions, so a
-// harness that keeps it in its own session (Codex) does not see it twice, and
-// Claude can re-apply it to a new process's system prompt (AEP-08 Attempt 2).
 func TestResumedTurnCarriesTheStoredSessionBootstrap(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(execfixture.KindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 
 	for name, specs := range map[string]int{"assignee": 0, "reviewer": 1} {
 		adapter := f.AssigneeAdapter()

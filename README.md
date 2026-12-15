@@ -21,7 +21,7 @@ V1 documentation was removed from the tree on 2026-12-12; it remains in git hist
 
 ## Development
 
-Go 1.26.11+, Node 22+, macOS build tools and Wails v2.10.2.
+Go 1.26.12+, Node 22+, macOS build tools and Wails v2.10.2.
 
 ```sh
 cd app/frontend && npm install && npm run typecheck && npm run build && cd ..

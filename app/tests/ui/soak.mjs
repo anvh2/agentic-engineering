@@ -1,10 +1,3 @@
-// Runs issue after issue through the real desktop application and measures what
-// each round leaves behind. Run with run.sh; SOAK_ROUNDS sets the length:
-//   SOAK_ROUNDS=20 AE_MOCK_PACE_MS=50 tests/ui/run.sh <empty-dir> soak.mjs
-// Page numbers are taken after a forced collection. Growth is judged from the
-// second quarter to the last one, so warm-up is not mistaken for a leak. An issue
-// in review keeps its worktrees locked, which is one open file per worktree: those
-// are expected while it waits and must be gone once it is stopped.
 import { drag } from "./lib.mjs";
 import { writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -14,12 +7,9 @@ const port = process.env.AE_UI_PORT || 34120;
 const seeded = "10000000-0000-4000-8000-000000000001";
 const id = (n) => `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const run = (command, ...args) => { try { return execFileSync(command, args, { encoding: "utf8", maxBuffer: 64 << 20 }).trim(); } catch (e) { return (e.stdout || "").trim(); } };
-const worktreesPerIssue = 4; // two roles in two repositories
+const worktreesPerIssue = 4;
 const lines = (text) => (text ? text.split("\n").length : 0);
 
-// RSS also counts memory the application has freed and macOS has not taken back.
-// The physical footprint does not, so judge memory growth by it. Null when the
-// tool does not report it.
 const footprintMiB = (pid) => {
   const [, size, unit] = run("footprint", "-p", pid).match(/Footprint: ([\d.]+) (KB|MB|GB)/) ?? [];
   return size ? Math.round(Number(size) * { KB: 1 / 1024, MB: 1, GB: 1024 }[unit]) : null;
@@ -54,10 +44,7 @@ export default async ({ evaluate, sleep, send, errors, click, waitFor }) => {
   await waitFor("document.body.innerText.length>50"); await sleep(2000);
   const base = (await bridge("ListWorkingIssues()")).ok.find((issue) => issue.id === seeded);
 
-  // The page only knows the issues it loaded, and a reload in every round would
-  // hide a leak, so all issues exist before the one reload.
   for (let round = 1; round <= rounds; round++) {
-    // A new issue gives the key's prefix and none of the seeded one's progress.
     const issue = { ...base, id: id(round), issueKey: base.issueKey.split("-")[0], title: `Soak round ${round}`, revision: 0, status: "TODO", comments: [], completions: [] };
     const saved = await bridge(`SaveWorkingIssue(${js(issue)})`);
     if (saved.err) { throw new Error(`issue ${round} is not created: ${saved.err}`); }
@@ -90,7 +77,6 @@ export default async ({ evaluate, sleep, send, errors, click, waitFor }) => {
   const quarter = Math.max(1, Math.floor(samples.length / 4));
   const mean = (rows, key) => rows.reduce((sum, row) => sum + row[key], 0) / rows.length;
   const growth = (key) => [mean(samples.slice(quarter, 2 * quarter), key), mean(samples.slice(-quarter), key)];
-  // Each round adds a card and a history, so a little growth is real data.
   if (samples.length >= 8) {
     for (const sample of samples) sample.otherFiles = sample.files - sample.locks;
     for (const [key, allowed] of [["threads", 10], ["otherFiles", 15], ["children", 0], ["listeners", 200]]) {

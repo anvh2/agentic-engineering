@@ -17,9 +17,6 @@ const (
 	configuredModel = "AE_TEST_CONFIGURED_MODEL"
 )
 
-// TestFakeAppServer is not a test. It is the fake Codex app server that the
-// other tests launch. Like the real server, it answers nothing once its input
-// has ended.
 func TestFakeAppServer(t *testing.T) {
 	if os.Getenv(appServerEnv) != "1" {
 		return
@@ -53,7 +50,6 @@ func fakeCodex(t *testing.T, configured string) string {
 	if err != nil {
 		t.Fatalf("locate test binary: %v", err)
 	}
-	// The app launches the CLI with a clean environment, so the script sets it.
 	script := fmt.Sprintf("#!/bin/sh\n%s=1 %s=%q exec %q -test.run='^TestFakeAppServer$'\n",
 		appServerEnv, configuredModel, configured, binary)
 	path := filepath.Join(t.TempDir(), "codex")
@@ -77,7 +73,13 @@ func TestResolveCodexModel(t *testing.T) {
 		{name: "unlisted override", requested: "gpt-unlisted", rejected: "gpt-unlisted"},
 		{name: "default with listed configuration", configured: "listed-model", requested: "Default"},
 		{name: "default without configuration", requested: "Default"},
-		{name: "default with unlisted configuration", configured: "gpt-unlisted", requested: "Default", rejected: "gpt-unlisted", fromConfig: true},
+		{
+			name:       "default with unlisted configuration",
+			configured: "gpt-unlisted",
+			requested:  "Default",
+			rejected:   "gpt-unlisted",
+			fromConfig: true,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

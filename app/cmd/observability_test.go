@@ -53,7 +53,7 @@ func TestObservabilityPipelineStartsReceiverAndReportsHonestly(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := runtime.pipeline()
-	if p.State != pipelineActive || p.Providers["CLAUDE"] != "ENABLED" || p.Providers["CODEX"] != "NOT_CONFIGURED" {
+	if p.State != pipelineActive || p.Harnesses["CLAUDE"] != "ENABLED" || p.Harnesses["CODEX"] != "NOT_CONFIGURED" {
 		t.Fatalf("a started pipeline is active and says which providers feed it: %+v", p)
 	}
 	targets := runtime.targets()

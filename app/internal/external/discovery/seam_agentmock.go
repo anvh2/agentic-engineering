@@ -2,20 +2,21 @@
 
 package discovery
 
-import model "github.com/anvh2/agentic-engineering/app/internal/models/discovery"
+import (
+	configurationapi "github.com/anvh2/agentic-engineering/app/api/configuration"
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+)
 
-// mockStatus reports a signed-in harness without looking for or running a CLI,
-// so acceptance runs need neither an installation nor a login.
 func mockStatus(name string) (Status, bool) {
 	binary := "claude"
-	if name == "Codex" {
+	if name == "CODEX" {
 		binary = "codex"
-	} else if name != "Claude" {
+	} else if name != "CLAUDE" {
 		return Status{}, false
 	}
 	status := Status{
 		Name:           name,
-		State:          "Connected",
+		State:          "CONNECTED",
 		Path:           "/mock/" + binary,
 		Version:        "agentmock",
 		Authentication: "AgentMock",
@@ -29,7 +30,11 @@ func mockModels(harness string) ([]ModelOption, bool) {
 		return nil, false
 	}
 	options := []ModelOption{
-		{Value: model.DefaultModel, Label: "Default", Description: "Let " + harness + " choose its default model"},
+		{
+			Value:       configurationapi.DefaultModel,
+			Label:       "Default",
+			Description: "Let " + agent.Kind(harness).Label() + " choose its default model",
+		},
 		{Value: "agentmock", Label: "AgentMock", Description: "Scripted model; no inference"},
 	}
 	return options, true

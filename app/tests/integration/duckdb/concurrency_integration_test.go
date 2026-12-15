@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/api/observability"
+
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 )
@@ -59,8 +61,8 @@ func TestConcurrentIngestion(t *testing.T) {
 		go func(index int) {
 			batch := fixtures.EvidenceBatch()
 			if index%2 == 0 {
-				batch.Acceptance[0].UID = "rollback-candidate"
-				batch.Delivery[0].ArtifactRef = "conflicting-commit"
+				batch.Budgets[0].UID = "rollback-candidate"
+				batch.Events[0].Name = "conflicting event"
 			}
 			<-start
 			results <- store.Ingest(ctx, batch)
@@ -72,7 +74,7 @@ func TestConcurrentIngestion(t *testing.T) {
 		err := <-results
 		if err == nil {
 			succeeded++
-		} else if errors.Is(err, duckdb.ErrConflictingReplay) {
+		} else if errors.Is(err, observabilityapi.ErrConflictingReplay) {
 			conflicted++
 		} else {
 			t.Errorf("unexpected ingestion error: %v", err)

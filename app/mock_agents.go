@@ -12,9 +12,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/uimock"
 )
 
-// A build with -tags agentmock runs the desktop application with scripted
-// agents in place of the native CLIs, for acceptance runs without inference.
-// AE_MOCK_STEPS and AE_MOCK_PACE_MS shape the live stream each turn emits.
 func init() {
 	steps, pace := 3, 200*time.Millisecond
 	if v, err := strconv.Atoi(os.Getenv("AE_MOCK_STEPS")); err == nil && v >= 0 {

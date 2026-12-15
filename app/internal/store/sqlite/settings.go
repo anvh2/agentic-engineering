@@ -4,34 +4,62 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
+	"gorm.io/gorm"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
-func (s *Coordination) DesktopSettings(ctx context.Context) (team.DesktopSettings, error) {
-	var settings team.DesktopSettings
-	err := s.db.QueryRowContext(ctx, "SELECT budget_cents, currency, budget_enforcement, native_profile, knowledge_loading FROM desktop_settings WHERE id = 1").
-		Scan(&settings.BudgetCents, &settings.Currency, &settings.BudgetEnforcement, &settings.NativeProfile, &settings.KnowledgeLoading)
-	if errors.Is(err, sql.ErrNoRows) {
-		return team.DefaultDesktopSettings(), nil
+const settingsID = 1
+
+func (s *Store) Settings(ctx context.Context) (models.Settings, error) {
+	return readSettings(ctx, s.orm)
+}
+
+func (s *Store) UpdateSettings(ctx context.Context, change func(*models.Settings) error) (models.Settings, error) {
+	var saved models.Settings
+	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		var err error
+		saved, err = updateSettings(ctx, bind(tx), change)
+		return err
+	})
+	return saved, err
+}
+
+func readSettings(ctx context.Context, db *gorm.DB) (models.Settings, error) {
+	var settings models.Settings
+	err := models.NewSettingsQuerySet(ctx, db).IDEq(settingsID).One(&settings)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return models.Settings{ID: settingsID, Metadata: models.SettingsMetadata{Desktop: models.DefaultDesktopSettings()}}, nil
 	}
 	if err != nil {
-		return team.DesktopSettings{}, err
+		return models.Settings{}, err
 	}
+	settings.Metadata.Desktop.Currency = models.CurrencyUSD
 	return settings, nil
 }
 
-func (s *Coordination) SaveDesktopSettings(ctx context.Context, settings team.DesktopSettings, importing bool) error {
-	currency := settings.Currency
-	if currency == "" {
-		currency = team.CurrencyUSD
+func updateSettings(ctx context.Context, db *gorm.DB, change func(*models.Settings) error) (models.Settings, error) {
+	settings, err := readSettings(ctx, db)
+	if err != nil {
+		return models.Settings{}, err
 	}
-	enforcement := settings.Enforcement()
-	conflict := "ON CONFLICT(id) DO UPDATE SET budget_cents = excluded.budget_cents, currency = excluded.currency, budget_enforcement = excluded.budget_enforcement, native_profile = excluded.native_profile, knowledge_loading = excluded.knowledge_loading"
-	if importing {
-		conflict = "ON CONFLICT(id) DO NOTHING"
+	if err := change(&settings); err != nil {
+		return models.Settings{}, err
 	}
-	_, err := s.db.ExecContext(ctx, "INSERT INTO desktop_settings(id, budget_cents, currency, budget_enforcement, native_profile, knowledge_loading) VALUES (1, ?, ?, ?, ?, ?) "+conflict,
-		settings.BudgetCents, currency, enforcement, settings.Profile(), settings.Loading())
-	return err
+	now := time.Now().UTC()
+	settings.ID = settingsID
+	settings.UpdatedAt = now
+	stored := models.NewSettingsQuerySet(ctx, db).IDEq(settingsID)
+	count, err := stored.Count()
+	if err != nil {
+		return models.Settings{}, err
+	}
+	if count == 0 {
+		settings.CreatedAt = now
+		return settings, settings.Create(db.WithContext(ctx))
+	}
+	columns := []string{"project_id", "metadata", "updated_at"}
+	return settings, db.WithContext(ctx).Model(&settings).Select(columns).Updates(&settings).Error
 }

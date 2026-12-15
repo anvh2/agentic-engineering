@@ -2,20 +2,16 @@ package execution_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// AEP-08 Attempt 3 reported the turns and usage of attempts 1 and 2 as its own.
-// After earlier attempts, a fresh start must total only its own turns, keep the
-// earlier runs as history and report the same numbers after a restart.
 func TestFreshStartTotalsOnlyTheCurrentAttempt(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	exhaustRetries(t, f)
@@ -25,14 +21,14 @@ func TestFreshStartTotalsOnlyTheCurrentAttempt(t *testing.T) {
 	}
 
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Codex)))
 	ctx := context.Background()
-	if _, err := f.Service.Start(ctx, issues.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+	if _, err := f.Service.Start(ctx, executionapi.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, models.ExecutionPhaseInReview)
 
-	check := func(name string, v issues.Execution) {
+	check := func(name string, v executionapi.Execution) {
 		t.Helper()
 		if v.Metrics.Current.Turns != 2 || v.Metrics.Current.Finished != 2 {
 			t.Fatalf("%s: current = %+v, want 2 finished turns", name, v.Metrics.Current)
@@ -41,53 +37,28 @@ func TestFreshStartTotalsOnlyTheCurrentAttempt(t *testing.T) {
 			t.Fatalf("%s: historical = %+v, runs %d, earlier %d", name, v.Metrics.Historical, len(v.Runs), len(before.Runs))
 		}
 		for i, run := range v.Runs {
-			if want := i >= len(before.Runs); run.Current != want || (run.Attempt == v.Attempt) != want {
-				t.Fatalf("%s: run %d attempt %d current %v", name, i, run.Attempt, run.Current)
+			if want := i >= len(before.Runs); (run.AttemptNumber == v.Attempt) != want {
+				t.Fatalf("%s: run %d attempt %d, execution attempt %d", name, i, run.AttemptNumber, v.Attempt)
 			}
 		}
 	}
 	check("after fresh start", view)
 
-	summary := view.Activity[len(view.Activity)-1]
-	for _, item := range view.Activity {
-		if item.Kind == "summary" {
-			summary = item
-		}
-	}
+	summary := summaryOf(t, f, f.IssueID)
 	for _, want := range []string{"Completed: 2 turns (implement 1, review 1)", fmt.Sprintf("Earlier attempts: %d turns", len(before.Runs))} {
-		if !strings.Contains(summary.Text, want) {
-			t.Fatalf("summary lacks %q: %s", want, summary.Text)
+		if !strings.Contains(summary, want) {
+			t.Fatalf("summary lacks %q: %s", want, summary)
 		}
 	}
-	if strings.Contains(summary.Text, fmt.Sprintf("%d turns (", len(view.Runs))) {
-		t.Fatalf("summary counts earlier attempts: %s", summary.Text)
+	if strings.Contains(summary, fmt.Sprintf("%d turns (", len(view.Runs))) {
+		t.Fatalf("summary counts earlier attempts: %s", summary)
 	}
 
-	// Simulate a checkpoint written before Run.Attempt existed. The durable
-	// execution_runs relation must restore each individual A1/A2/A3 label.
-	records, err := f.DB.LoadExecutions(ctx)
-	if err != nil || len(records) != 1 {
-		t.Fatalf("load legacy seed: %v, %d records", err, len(records))
-	}
-	var checkpoint issues.ExecutionCheckpoint
-	if err := json.Unmarshal(records[0].Data, &checkpoint); err != nil {
-		t.Fatal(err)
-	}
-	for i := range checkpoint.View.Runs {
-		checkpoint.View.Runs[i].Attempt = 0
-	}
-	records[0].Data, err = json.Marshal(checkpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.DB.SaveExecution(ctx, records[0]); err != nil {
-		t.Fatal(err)
-	}
 	f.Restart(t)
 	check("after restart", f.View(t))
 	for i, run := range f.View(t).Runs {
-		if run.Attempt != view.Runs[i].Attempt {
-			t.Fatalf("turn %s restored attempt %d, want %d", run.TurnID, run.Attempt, view.Runs[i].Attempt)
+		if run.AttemptNumber != view.Runs[i].AttemptNumber {
+			t.Fatalf("turn %d restored attempt %d, want %d", run.ID, run.AttemptNumber, view.Runs[i].AttemptNumber)
 		}
 	}
 	listed, err := f.Service.List(ctx)
@@ -97,10 +68,10 @@ func TestFreshStartTotalsOnlyTheCurrentAttempt(t *testing.T) {
 	check("list", listed[0])
 }
 
-func currentRunsOf(v issues.Execution) []issues.Run {
-	var runs []issues.Run
+func currentRunsOf(v executionapi.Execution) []executionapi.Turn {
+	var runs []executionapi.Turn
 	for _, r := range v.Runs {
-		if r.Current {
+		if r.AttemptNumber == v.Attempt {
 			runs = append(runs, r)
 		}
 	}

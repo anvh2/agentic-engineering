@@ -1,30 +1,29 @@
-// Package observability provides deterministic synthetic test data.
 package observability
 
 import (
 	"time"
 
-	models "github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	api "github.com/anvh2/agentic-engineering/app/api/observability"
 )
 
-func Batch() models.Batch {
-	return models.Batch{
-		Trace: models.Trace{
-			UID:          "e9eb6e93-bdfc-4359-b022-7400939734c5",
-			TraceID:      "0123456789abcdef0123456789abcdef",
-			ProjectUID:   "project-1",
-			IssueUID:     "issue-1",
-			ExecutionUID: "execution-1",
-			Attempt:      1,
-			Name:         "Synthetic test",
-			Status:       "RUNNING",
-			StartedAt:    time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC),
+func Batch() api.Batch {
+	return api.Batch{
+		Trace: api.Trace{
+			UID:           "e9eb6e93-bdfc-4359-b022-7400939734c5",
+			TraceID:       "0123456789abcdef0123456789abcdef",
+			ProjectID:     1,
+			IssueID:       1,
+			AttemptID:     1,
+			AttemptNumber: 1,
+			Name:          "Synthetic test",
+			Status:        "RUNNING",
+			StartedAt:     time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC),
 		},
-		Spans: []models.Span{{
+		Spans: []api.Span{{
 			UID:        "span-1",
 			Name:       "model.invoke",
 			Kind:       "MODEL",
-			Status:     "SUCCEEDED",
+			Status:     "RUNNING",
 			Source:     "NATIVE_HARNESS",
 			StartedAt:  time.Date(2026, 12, 2, 10, 0, 1, 0, time.UTC),
 			Attributes: map[string]string{"model": "test"},
@@ -32,53 +31,62 @@ func Batch() models.Batch {
 	}
 }
 
-func EvidenceBatch() models.Batch {
+func ContextBatch() api.Batch {
 	b := Batch()
-	at := b.Trace.StartedAt
-	b.Agents = []models.TraceAgent{{
-		UID:        "agent-snapshot-1",
-		AgentUID:   "agent-1",
-		Role:       "DEVELOPER",
-		Harness:    "CLAUDE",
-		CapturedAt: at,
-	}}
-	b.Turns = []models.AgentTurn{{
-		UID:           "turn-1",
-		TraceAgentUID: "agent-snapshot-1",
-		SpanUID:       "span-1",
-		Ordinal:       1,
-		Phase:         "IMPLEMENTING",
-		Status:        models.TurnStatusSucceeded,
-		StartedAt:     at,
-	}}
-	b.Context = []models.ContextComponent{{
+	b.Context = []api.ContextComponent{{
 		UID:          "context-1",
 		SpanUID:      "span-1",
 		ComponentKey: "engineering",
 		Kind:         "KNOWLEDGE",
-		Action:       "RETRIEVED",
+		Action:       api.ContextActionRead,
 		LoadPolicy:   "ON_DEMAND",
 		Source:       "AE_RUNTIME",
-		OccurredAt:   at,
+		OccurredAt:   b.Trace.StartedAt,
 	}}
-	b.Knowledge = []models.KnowledgeAccess{{
-		UID:                 "access-1",
-		AgentTurnUID:        "turn-1",
-		ContextComponentUID: "context-1",
-		OccurredAt:          at,
+	return b
+}
+
+// EvidenceBatch fills every evidence table the telemetry store keeps for a trace
+// with exactly one row: a span, an event, model usage, a context component, a
+// configuration snapshot and a budget snapshot.
+func EvidenceBatch() api.Batch {
+	b := ContextBatch()
+	at := b.Trace.StartedAt
+	tokens := int64(10)
+	cost := int64(25)
+	limit := int64(5_000_000)
+	b.Events = []api.Event{{
+		UID:        "event-1",
+		SpanUID:    "span-1",
+		Name:       "tool.call",
+		OccurredAt: at.Add(2 * time.Second),
+		Source:     api.SourceNativeHarness,
+		Attributes: map[string]string{"tool": "read"},
 	}}
-	b.Acceptance = []models.AcceptanceEvidence{{
-		UID:          "acceptance-1",
-		CriterionKey: "AC-01",
-		Verdict:      models.AcceptanceVerdictPassed,
-		ObservedAt:   at,
+	b.Usage = []api.SpanUsage{{
+		UID:                 "usage-1",
+		SpanUID:             "span-1",
+		Harness:             "CLAUDE",
+		ProviderRequestID:   "request-1",
+		Model:               "test",
+		ObservedAt:          at.Add(3 * time.Second),
+		UncachedInputTokens: &tokens,
+		OutputTokens:        &tokens,
+		CostMicroUSD:        &cost,
+		CostKind:            api.CostKindReported,
 	}}
-	b.Delivery = []models.DeliveryArtifact{{
-		UID:         "delivery-1",
-		SpanUID:     "span-1",
-		Kind:        models.ArtifactKindCommit,
-		ArtifactRef: "synthetic-commit",
-		ObservedAt:  at,
+	b.Configurations = []api.ConfigurationSnapshot{{
+		UID:         "configuration-1",
+		Fingerprint: "configuration-fingerprint",
+		Metadata:    map[string]string{"model": "test"},
+		CapturedAt:  at,
+	}}
+	b.Budgets = []api.BudgetSnapshot{{
+		UID:            "budget-1",
+		Currency:       "USD",
+		LimitMicroUSD:  &limit,
+		CoverageStatus: api.CoverageStatusComplete,
+		RecordedAt:     at,
 	}}
 	return b
 }

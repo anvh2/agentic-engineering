@@ -1,4 +1,3 @@
-// Package tools holds the checks that validate the repository itself.
 package tools
 
 import (
@@ -13,8 +12,6 @@ import (
 
 const module = "github.com/anvh2/agentic-engineering/app/"
 
-// dependencyViolations lists the imports under root/dirs that cross a production
-// layer boundary. It reads source files, so build-tagged files are covered too.
 func dependencyViolations(root string, dirs ...string) ([]string, error) {
 	var violations []string
 	check := func(path string, entry fs.DirEntry, err error) error {
@@ -53,14 +50,30 @@ func dependencyViolations(root string, dirs ...string) ([]string, error) {
 }
 
 func layer(pkg string) string {
+	if strings.HasPrefix(pkg, "service/") && strings.HasSuffix(pkg, "/models") {
+		return "contracts"
+	}
 	level, _, _ := strings.Cut(pkg, "/")
 	return level
+}
+
+func domain(pkg string) string {
+	owner, _, _ := strings.Cut(strings.TrimPrefix(pkg, "service/"), "/")
+	return owner
+}
+
+func sharedByDomains(pkg string) bool {
+	return pkg == "service/observability/tracing" || pkg == "service/observability/budget"
 }
 
 func allowed(source, importPath string) bool {
 	switch {
 	case importPath == "database/sql" || strings.HasPrefix(importPath, "modernc.org/sqlite"):
 		return layer(source) == "store"
+	case strings.HasPrefix(importPath, "gorm.io/driver/"):
+		return layer(source) == "store"
+	case importPath == "gorm.io/gorm" || strings.HasPrefix(importPath, "gorm.io/gorm/"):
+		return layer(source) == "store" || layer(source) == "models"
 	case strings.HasPrefix(importPath, "github.com/wailsapp/wails/"):
 		return layer(source) == "handler" || source == "cmd"
 	case strings.HasPrefix(importPath, "github.com/modelcontextprotocol/go-sdk/"):
@@ -69,6 +82,9 @@ func allowed(source, importPath string) bool {
 		return source == "external/acpclient"
 	}
 	target, isLocal := strings.CutPrefix(importPath, module+"internal/")
+	if !isLocal && strings.HasPrefix(importPath, module+"api/") {
+		target, isLocal = strings.TrimPrefix(importPath, module), true
+	}
 	if !isLocal {
 		if importPath == module+"db" {
 			return source == "store/sqlite" || source == "store/duckdb"
@@ -78,7 +94,6 @@ func allowed(source, importPath string) bool {
 		}
 		return !strings.HasPrefix(importPath, module)
 	}
-	// Utilities carry no domain logic: every layer may use them, and they use only each other.
 	if layer(target) == "pkg" {
 		return true
 	}
@@ -86,22 +101,26 @@ func allowed(source, importPath string) bool {
 	case "pkg":
 		return false
 	case "cmd":
-		return layer(target) == "handler" || layer(target) == "service" || layer(target) == "external" || layer(target) == "store" || layer(target) == "models"
+		return layer(target) != "cmd"
 	case "handler":
-		return layer(target) == "service" || layer(target) == "models"
+		return layer(target) == "service" || layer(target) == "contracts" || layer(target) == "models" || layer(target) == "api"
 	case "service":
 		if layer(target) == "service" {
-			return serviceOrder(source) > serviceOrder(target)
+			return sharedByDomains(target) || domain(source) == domain(target) && serviceOrder(source) > serviceOrder(target)
 		}
-		return target == "store" || layer(target) == "models" || layer(target) == "external"
+		return target == "store" || layer(target) == "contracts" || layer(target) == "models" || layer(target) == "api" ||
+			layer(target) == "external"
 	case "store":
-		return target == "store" || layer(target) == "models"
+		return target == "store" || layer(target) == "models" || layer(target) == "api"
 	case "external":
-		// The ACP client launches the application-managed adapters.
-		return layer(target) == "models" || target == "external/agent" ||
+		return layer(target) == "models" || layer(target) == "api" || target == "external/agent" ||
 			(source == "external/acpclient" && target == "external/acpadapter")
 	case "models":
 		return layer(target) == "models"
+	case "contracts":
+		return layer(target) == "contracts" || layer(target) == "models" || layer(target) == "api" || layer(target) == "external"
+	case "api":
+		return layer(target) == "api" || layer(target) == "models" || layer(target) == "external"
 	default:
 		return false
 	}
@@ -109,13 +128,9 @@ func allowed(source, importPath string) bool {
 
 func serviceOrder(pkg string) int {
 	switch pkg {
-	case "service/tracer":
-		return 4
-	case "service/issues":
-		return 3
-	case "service/chat", "service/collaboration":
+	case "service/execution/workflow":
 		return 2
-	case "service/core", "service/team", "service/knowledge":
+	case "service/collaboration/chat", "service/execution/runtime", "service/observability/tracer":
 		return 1
 	default:
 		return 0

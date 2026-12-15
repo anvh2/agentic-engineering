@@ -12,9 +12,6 @@ import (
 	_ "github.com/duckdb/duckdb-go/v2"
 )
 
-// Open creates or opens a dedicated analytical database using a registered
-// DuckDB driver. Migration remains an explicit caller-owned operation.
-// The caller must close the returned connection.
 func Open(ctx context.Context, path string) (*sql.DB, error) {
 	return OpenWithConfig(ctx, path, DefaultConfig())
 }
@@ -25,7 +22,6 @@ type Config struct {
 	ConnMaxLifetime time.Duration
 }
 
-// DefaultConfig serializes writes until multi-connection ingestion is verified.
 func DefaultConfig() Config {
 	return Config{MaxOpenConns: 1, MaxIdleConns: 1}
 }
@@ -51,7 +47,6 @@ func OpenWithConfig(ctx context.Context, path string, config Config) (*sql.DB, e
 	if err != nil {
 		return nil, fmt.Errorf("open analytical database: %w", err)
 	}
-	// Serialize transactions until the ingestion concurrency contract is tested.
 	database.SetMaxOpenConns(config.MaxOpenConns)
 	database.SetMaxIdleConns(config.MaxIdleConns)
 	database.SetConnMaxLifetime(config.ConnMaxLifetime)

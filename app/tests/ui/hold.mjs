@@ -1,5 +1,3 @@
-// Leaves the isolated application running with one failed issue, so a person can
-// drag it to Done. Usage: tests/ui/run.sh <new-empty-dir> hold.mjs; Ctrl+C ends.
 import { drag } from "./lib.mjs";
 
 const ID = "10000000-0000-4000-8000-000000000003";

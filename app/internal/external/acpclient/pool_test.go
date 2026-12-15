@@ -2,30 +2,32 @@ package acpclient
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/go-logr/logr"
 )
 
 func TestACPPoolKeyIsolation(t *testing.T) {
-	a := acpPoolKey("Claude", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "")
-	b := acpPoolKey("Claude", "/usr/local/bin/claude", "/repo", "project-b/agent-a", "")
-	c := acpPoolKey("Codex", "/usr/local/bin/codex", "/repo", "project-a/agent-a", "")
+	a := acpPoolKey("CLAUDE", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "")
+	b := acpPoolKey("CLAUDE", "/usr/local/bin/claude", "/repo", "project-b/agent-a", "")
+	c := acpPoolKey("CODEX", "/usr/local/bin/codex", "/repo", "project-a/agent-a", "")
 	if a == b || a == c || strings.Contains(a, "/repo-other") {
 		t.Fatalf("ACP conversation key not scoped correctly")
 	}
-	if acpPoolKey("Claude", "/bin/claude", "/repo", "", "") != "" {
+	if acpPoolKey("CLAUDE", "/bin/claude", "/repo", "", "") != "" {
 		t.Fatal("one-shot execution must not be pooled")
 	}
-	// Verify that different models produce different keys
-	modelA := acpPoolKey("Claude", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "sonnet")
-	modelB := acpPoolKey("Claude", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "opus")
+	modelA := acpPoolKey("CLAUDE", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "sonnet")
+	modelB := acpPoolKey("CLAUDE", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "opus")
 	if modelA == modelB || modelA == a {
 		t.Fatal("ACP conversation key must be scoped by model")
 	}
@@ -124,13 +126,9 @@ func TestACPPoolShutdownClosesOneShotSession(t *testing.T) {
 
 const (
 	fakeAdapterEnv = "AE_TEST_ACP_ADAPTER"
-	// resumeSupport selects the fake adapter's behaviour: supported, absent or
-	// failing.
-	resumeSupport = "AE_TEST_ACP_RESUME"
+	resumeSupport  = "AE_TEST_ACP_RESUME"
 )
 
-// TestFakeACPAdapter is not a test. It is the ACP adapter the resume test
-// launches in place of claude-agent-acp.
 func TestFakeACPAdapter(t *testing.T) {
 	if os.Getenv(fakeAdapterEnv) != "1" {
 		return
@@ -142,11 +140,11 @@ func TestFakeACPAdapter(t *testing.T) {
 }
 
 type fakeAdapter struct {
-	acp.Agent // unused operations
-	conn      *acp.AgentSideConnection
-	mode      string
-	model     string // the model selected on the session, empty when untouched
-	meta      string // the _meta the session was created or resumed with
+	acp.Agent
+	conn  *acp.AgentSideConnection
+	mode  string
+	model string
+	meta  string
 }
 
 func (a *fakeAdapter) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
@@ -157,7 +155,6 @@ func (a *fakeAdapter) Initialize(context.Context, acp.InitializeRequest) (acp.In
 	return response, nil
 }
 
-// Prompt echoes which session received which text.
 func (a *fakeAdapter) Prompt(ctx context.Context, request acp.PromptRequest) (acp.PromptResponse, error) {
 	echo := string(request.SessionId) + "|" + request.Prompt[0].Text.Text
 	if a.model != "" {
@@ -188,16 +185,30 @@ func TestACPSessionResume(t *testing.T) {
 		want    string
 		resumed bool
 	}{
-		{name: "continues the stored session", support: "supported", resume: "old", want: "old|follow up", resumed: true},
+		{
+			name:    "continues the stored session",
+			support: "supported",
+			resume:  "old",
+			want:    "old|follow up",
+			resumed: true,
+		},
 		{name: "starts fresh without a stored session", support: "supported", want: "fresh|full context"},
-		{name: "starts fresh when the adapter cannot resume", support: "absent", resume: "old", want: "fresh|full context"},
-		{name: "starts fresh when the session is gone", support: "failing", resume: "old", want: "fresh|full context"},
+		{
+			name:    "starts fresh when the adapter cannot resume",
+			support: "absent",
+			resume:  "old",
+			want:    "fresh|full context",
+		},
+		{
+			name:    "starts fresh when the session is gone",
+			support: "failing",
+			resume:  "old",
+			want:    "fresh|full context",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			// The adapter is looked up beside the native executable, and runs
-			// with a clean environment, so the script sets what it needs.
 			script := fmt.Sprintf("#!/bin/sh\n%s=1 %s=%s exec %q -test.run='^TestFakeACPAdapter$'\n",
 				fakeAdapterEnv, resumeSupport, tc.support, binary)
 			if err := os.WriteFile(filepath.Join(dir, "claude-agent-acp"), []byte(script), 0o700); err != nil {
@@ -214,7 +225,7 @@ func TestACPSessionResume(t *testing.T) {
 			var text string
 			var started Start
 			prompt := Prompt{
-				Harness:         "Claude",
+				Harness:         "CLAUDE",
 				NativePath:      filepath.Join(dir, "claude"),
 				Directory:       dir,
 				Text:            "full context",
@@ -229,12 +240,128 @@ func TestACPSessionResume(t *testing.T) {
 			if text != tc.want || result.SessionResumed != tc.resumed || started.Resumed != tc.resumed || started.Reused {
 				t.Fatalf("sent %q, resumed=%t, start=%+v", text, result.SessionResumed, started)
 			}
-			// A live pooled session needs no resume and receives the follow-up.
 			text = ""
 			again, err := pool.Run(ctx, prompt, func(update Update) { text += update.Text }, nil)
 			if err != nil || !again.SessionReused || again.SessionResumed || !strings.HasSuffix(text, "|follow up") {
 				t.Fatalf("reuse: %q %+v %v", text, again, err)
 			}
 		})
+	}
+}
+
+func TestCancelledPromptReturnsWhenTheAdapterIgnoresItsInput(t *testing.T) {
+	unread, stdin := io.Pipe()
+	stdout, adapter := io.Pipe()
+	defer adapter.Close()
+	session := &acpChatSession{id: "session", client: &desktopACPClient{}}
+	session.conn = acp.NewClientSideConnection(session.client, stdin, stdout)
+	closed := make(chan struct{})
+	session.shutdown = func() error {
+		close(closed)
+		return unread.Close()
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := session.prompt(ctx, strings.Repeat("x", 1<<10))
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	select {
+	case err := <-done:
+		t.Fatalf("the prompt returned before it was cancelled: %v", err)
+	default:
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a prompt that was never read succeeded")
+		}
+	case <-time.After(cancelGrace + 5*time.Second):
+		t.Fatal("the cancelled prompt did not return")
+	}
+	select {
+	case <-closed:
+	default:
+		t.Fatal("the session was not closed")
+	}
+}
+
+const excludedMeta = `|meta={"claudeCode":{"options":{"settings":{"skillOverrides":{"comfy":"off"}}}}}`
+
+func runLaunch(t *testing.T, pool *Pool, dir, harness, resume string, launch agent.LaunchConfig) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var text string
+	turnPrompt := Prompt{
+		Harness:         harness,
+		NativePath:      filepath.Join(dir, strings.ToLower(harness)),
+		Directory:       dir,
+		Text:            "go",
+		FollowUp:        "again",
+		Conversation:    "chat",
+		ResumeSessionID: resume,
+		Launch:          launch,
+	}
+	_, err := pool.Run(ctx, turnPrompt, func(update Update) { text += update.Text }, nil)
+	return text, err
+}
+
+func excluding(t *testing.T, skills ...string) agent.LaunchConfig {
+	t.Helper()
+	launch, err := agent.ResolveLaunch(agent.Claude, false, agent.LaunchPreferences{ExcludedSkills: skills})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return launch
+}
+
+func TestACPLaunchCarriesSkillOverrides(t *testing.T) {
+	dir := fakeAdapterDir(t, "CLAUDE", "")
+	text, err := runLaunch(t, newTestPool(t), dir, "CLAUDE", "", excluding(t, "comfy"))
+	if err != nil || text != "fresh|go"+excludedMeta {
+		t.Fatalf("new session: %q, %v", text, err)
+	}
+	text, err = runLaunch(t, newTestPool(t), dir, "CLAUDE", "old", excluding(t, "comfy"))
+	if err != nil || text != "old|again"+excludedMeta {
+		t.Fatalf("resumed session: %q, %v", text, err)
+	}
+	text, err = runLaunch(t, newTestPool(t), dir, "CLAUDE", "", agent.LaunchConfig{})
+	if err != nil || text != "fresh|go" {
+		t.Fatalf("native defaults must send no overrides: %q, %v", text, err)
+	}
+}
+
+func TestACPLaunchChangeStartsANewSession(t *testing.T) {
+	dir := fakeAdapterDir(t, "CLAUDE", "")
+	pool := newTestPool(t)
+	if text, err := runLaunch(t, pool, dir, "CLAUDE", "", agent.LaunchConfig{}); err != nil || text != "fresh|go" {
+		t.Fatalf("first: %q, %v", text, err)
+	}
+	if text, err := runLaunch(t, pool, dir, "CLAUDE", "", agent.LaunchConfig{}); err != nil || text != "fresh|again" {
+		t.Fatalf("an unchanged launch must reuse the live session: %q, %v", text, err)
+	}
+	if text, err := runLaunch(t, pool, dir, "CLAUDE", "", excluding(t, "comfy")); err != nil || text != "fresh|go"+excludedMeta {
+		t.Fatalf("a changed launch reused a live session: %q, %v", text, err)
+	}
+}
+
+func TestACPLaunchRefusesUnenforceableOverrides(t *testing.T) {
+	dir := fakeAdapterDir(t, "CODEX", "codex")
+	pool := newTestPool(t)
+	launch := agent.LaunchConfig{
+		Kind:           agent.Codex,
+		Profile:        agent.LaunchNative,
+		ExcludedSkills: []string{"comfy"},
+	}
+	if _, err := runLaunch(t, pool, dir, "CODEX", "", launch); !errors.Is(err, agent.ErrLaunchOverrideUnsupported) {
+		t.Fatalf("a Codex exclusion must be refused: %v", err)
+	}
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	if len(pool.owned) != 0 {
+		t.Fatal("an adapter started for a refused launch")
 	}
 }

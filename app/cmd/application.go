@@ -2,18 +2,13 @@ package cmd
 
 import (
 	"context"
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
 
-	"github.com/go-logr/logr"
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/mac"
-
+	configurationapi "github.com/anvh2/agentic-engineering/app/api/configuration"
+	doctorapi "github.com/anvh2/agentic-engineering/app/api/team"
 	"github.com/anvh2/agentic-engineering/app/config"
 	"github.com/anvh2/agentic-engineering/app/frontend"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
@@ -23,14 +18,22 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
-	discoveryModel "github.com/anvh2/agentic-engineering/app/internal/models/discovery"
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
-	"github.com/anvh2/agentic-engineering/app/internal/service/doctor"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
+	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracer"
+	"github.com/anvh2/agentic-engineering/app/internal/service/work"
+	"github.com/go-logr/logr"
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
 )
 
 type desktopHandlers struct {
@@ -46,7 +49,7 @@ type application struct {
 	cfg     config.Config
 	log     logr.Logger
 	session *desktop.Session
-	chat    *chat.Service
+	chat    chat.Service
 	team    *nativeTeam
 
 	adapters    *acpadapter.Manager
@@ -73,13 +76,13 @@ func Run() error {
 	managed := acpclient.NewManaged(adapters)
 	pool := acpclient.New(cfg.ACPIdle, log)
 	pool.SetResolver(managed)
-	chatConfig := chat.Config{Timeout: cfg.ChatTimeout, CacheDir: cfg.CacheDir, Legacy: cfg.LegacyChat}
+	chatConfig := chat.Config{Timeout: cfg.ChatTimeout, CacheDir: cfg.CacheDir}
 	chatConfig, transport := chatRuntime(chatConfig, pool)
 	app := &application{
 		cfg:      cfg,
 		log:      log,
 		session:  &desktop.Session{},
-		chat:     chat.New(chatConfig, log, transport),
+		chat:     chat.New(chatConfig, log, transport, knowledge.BuildKnowledgeContext),
 		adapters: adapters,
 		team:     &nativeTeam{},
 	}
@@ -88,15 +91,28 @@ func Run() error {
 	workspace.SetCommandTimeout(cfg.WorkspaceCommandTimeout)
 	git := github.New(cache, cfg.GitTimeout, cfg.GitRefsTimeout).WithMaxBytes(cfg.KnowledgeMaxBytes)
 	source := knowledge.NewSource(cache, git)
+	issueSources := desktop.IssueSources{
+		Issues:         app.readyIssues,
+		Records:        app.readyRecords,
+		Conversations:  app.readyConversations,
+		Previews:       app.readyPreviews,
+		Launcher:       app.readyLauncher,
+		Projects:       app.readyProjects,
+		Work:           app.readyWork,
+		Team:           app.readyTeam,
+		Settings:       app.readySettings,
+		Library:        app.readyLibrary,
+		ConfigurePaths: app.team.configure,
+	}
 	handlers := desktopHandlers{
-		Connection: desktop.WithEnvironmentHealth(desktop.NewAgentConnection(app.session, func(ctx context.Context, name, path string) discoveryModel.Status {
+		Connection: desktop.WithEnvironmentHealth(desktop.NewAgentConnection(app.session, func(ctx context.Context, name, path string) configurationapi.Status {
 			status := discovery.Scan(ctx, name, path)
 			managed.Decorate(ctx, &status)
 			return status
 		}, discovery.ListModels, managed.Install), app.environmentHealth, cfg.DataDir, cfg.CacheDir),
 		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
 		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
-		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.team.configure, cfg.BrowserImport),
+		Issues:     desktop.NewIssueRuntime(app.session, issueSources, log),
 		Deliveries: desktop.NewDeliveryRuntime(app.session, app.readyDeliveries),
 		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),
 	}
@@ -120,16 +136,15 @@ func Run() error {
 func (a *application) start(ctx context.Context) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	runtime, err := startIssues(ctx, a.cfg, a.log, a.team)
+	started, err := startIssues(ctx, a.cfg, a.log, a.team)
 	if err != nil {
 		a.log.Error(err, "start issue runtime")
 		a.startFailed = true
 		return
 	}
-	a.issues = runtime
-	// Chat history shares the store, so it opens before requests are accepted.
-	a.chat.UseHistory(runtime.collaboration.store)
-	a.chat.UsePreferences(runtime.agents.RoleSkillPreferences)
+	a.issues = started
+	a.chat.UseHistory(started.collaboration.store)
+	a.chat.UsePreferences(chat.RolePreferences(started.preferences))
 	a.session.Set(ctx)
 }
 
@@ -138,6 +153,78 @@ func (a *application) readyIssues() (desktop.IssueService, error) {
 	defer a.mu.RUnlock()
 	if a.issues != nil {
 		return a.issues.service, nil
+	}
+	if a.startFailed {
+		return nil, erp.IssueExecutionFailed
+	}
+	return nil, erp.NotReady
+}
+
+func (a *application) readyRecords() (desktop.Records, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues != nil {
+		return a.issues.collaboration.store, nil
+	}
+	if a.startFailed {
+		return nil, erp.IssueExecutionFailed
+	}
+	return nil, erp.NotReady
+}
+
+func (a *application) readyConversations() (collaboration.Service, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues != nil {
+		return a.issues.collaboration.mailbox, nil
+	}
+	if a.startFailed {
+		return nil, erp.IssueExecutionFailed
+	}
+	return nil, erp.NotReady
+}
+
+func (a *application) readyPreviews() (*runtime.Previews, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues != nil {
+		return a.issues.previews, nil
+	}
+	if a.startFailed {
+		return nil, erp.IssueExecutionFailed
+	}
+	return nil, erp.NotReady
+}
+
+func (a *application) readyLauncher() (*runtime.Launcher, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues != nil {
+		return a.issues.launcher, nil
+	}
+	if a.startFailed {
+		return nil, erp.IssueExecutionFailed
+	}
+	return nil, erp.NotReady
+}
+
+func (a *application) readyProjects() (project.Service, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues != nil {
+		return a.issues.projects, nil
+	}
+	if a.startFailed {
+		return nil, erp.IssueExecutionFailed
+	}
+	return nil, erp.NotReady
+}
+
+func (a *application) readyWork() (work.Service, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues != nil {
+		return a.issues.board, nil
 	}
 	if a.startFailed {
 		return nil, erp.IssueExecutionFailed
@@ -157,8 +244,6 @@ func (a *application) readyDeliveries() (desktop.DeliveryService, error) {
 	return nil, erp.NotReady
 }
 
-// readyTracer serves persisted telemetry. Without observability storage the
-// service still answers, with an unavailable view.
 func (a *application) readyTracer() (desktop.TraceService, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -168,7 +253,7 @@ func (a *application) readyTracer() (desktop.TraceService, error) {
 		}
 		return nil, erp.NotReady
 	}
-	var reader observability.Reader
+	var reader tracer.Reader
 	telemetry := a.issues.collaboration.observability
 	if store := telemetry.reader(); store != nil {
 		reader = store
@@ -176,13 +261,31 @@ func (a *application) readyTracer() (desktop.TraceService, error) {
 	return tracer.New(reader, a.issues.service).WithHealth(telemetry.health, telemetry.pipeline), nil
 }
 
-func (a *application) readyTeam() (*team.Registry, error) {
+func (a *application) readyTeam() (team.Service, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.issues == nil {
 		return nil, erp.NotReady
 	}
 	return a.issues.agents, nil
+}
+
+func (a *application) readySettings() (configuration.Service, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues == nil {
+		return nil, erp.NotReady
+	}
+	return a.issues.settings, nil
+}
+
+func (a *application) readyLibrary() (knowledge.Library, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues == nil {
+		return nil, erp.NotReady
+	}
+	return a.issues.library, nil
 }
 
 func (a *application) stop(ctx context.Context) {
@@ -192,29 +295,46 @@ func (a *application) stop(ctx context.Context) {
 		a.log.Error(err, "close native chat")
 	}
 	a.mu.Lock()
-	runtime := a.issues
+	issueRuntime := a.issues
 	a.issues = nil
 	a.mu.Unlock()
-	if runtime != nil {
-		runtime.close(ctx, a.cfg.ShutdownTimeout, a.log)
+	if issueRuntime != nil {
+		issueRuntime.close(ctx, a.cfg.ShutdownTimeout, a.log)
 	}
 }
 
-// environmentHealth reports observed startup state without opening another store.
-func (a *application) environmentHealth() []doctor.Check {
+func (a *application) environmentHealth() []doctorapi.Check {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.issues == nil {
 		if a.startFailed {
-			return []doctor.Check{{Name: "SQLite migrations", State: "Not verified", Detail: "Application runtime startup failed; migration failure is not established", Action: "Inspect application startup diagnostics"}}
+			return []doctorapi.Check{{
+				Name:   "SQLite migrations",
+				State:  "NOT_VERIFIED",
+				Detail: "Application runtime startup failed; migration failure is not established",
+				Action: "Inspect application startup diagnostics",
+			}}
 		}
 		return nil
 	}
-	checks := []doctor.Check{{Name: "SQLite migrations", State: "Runtime ready", Detail: "Application runtime opened its store; integrity check not performed"}}
+	checks := []doctorapi.Check{{
+		Name:   "SQLite migrations",
+		State:  "Runtime ready",
+		Detail: "Application runtime opened its store; integrity check not performed",
+	}}
 	if a.issues.collaboration.observability.reader() != nil {
-		checks = append(checks, doctor.Check{Name: "DuckDB", State: "Reader available", Detail: "Telemetry reader initialized; integrity and write health not tested"})
+		checks = append(checks, doctorapi.Check{
+			Name:   "DuckDB",
+			State:  "Reader available",
+			Detail: "Telemetry reader initialized; integrity and write health not tested",
+		})
 	} else {
-		checks = append(checks, doctor.Check{Name: "DuckDB", State: "Unavailable", Detail: "Telemetry reader is not available", Action: "Inspect observability startup diagnostics"})
+		checks = append(checks, doctorapi.Check{
+			Name:   "DuckDB",
+			State:  "UNAVAILABLE",
+			Detail: "Telemetry reader is not available",
+			Action: "Inspect observability startup diagnostics",
+		})
 	}
 	return checks
 }

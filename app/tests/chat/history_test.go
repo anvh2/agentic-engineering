@@ -6,43 +6,55 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	chatapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
+	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
-	model "github.com/anvh2/agentic-engineering/app/internal/models/chat"
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
-	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
-const agentID = "00000000-0000-4000-8000-000000000001"
-
-// fakeClaude answers like Claude Code. A prompt containing HANG waits to be
-// stopped after its first text.
-func fakeClaude(t *testing.T, started string) string {
+func fakeClaude(t *testing.T) string {
 	t.Helper()
 	script := `#!/bin/sh
 case "$1" in
   --version) echo "fake 1.0"; exit 0 ;;
   auth) echo '{"loggedIn":true}'; exit 0 ;;
 esac
-prompt=$(cat)
-echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Looking."}]}}'
-case "$prompt" in
-  *HANG*) : > "` + started + `"; exec sleep 30 ;;
-esac
-echo '{"type":"result","subtype":"success","result":"Looking."}'
+exit 1
 `
 	path := filepath.Join(t.TempDir(), "claude")
 	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func saveChatAgent(t *testing.T, ctx context.Context, db *sqlite.Store) int64 {
+	t.Helper()
+	roleID, err := db.SaveRole(ctx, models.Role{Name: "Developer", Status: models.RoleStatusActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentID, err := db.SaveAgent(ctx, models.Agent{
+		Username: "emma",
+		Name:     "Emma",
+		RoleID:   roleID,
+		Status:   models.AgentStatusActive,
+		Harness:  models.HarnessClaude,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return agentID
 }
 
 func knowledgePack(t *testing.T) string {
@@ -78,18 +90,17 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 	defer cancel()
 	dir := t.TempDir()
 	database := filepath.Join(dir, "app.sqlite")
-	open := func() (*sqlite.Coordination, *chat.Service) {
+	open := func() (*sqlite.Store, chat.Service) {
 		t.Helper()
-		db, err := sqlite.OpenCoordination(ctx, database, sqlite.DefaultConfig())
+		db, err := sqlite.OpenStore(ctx, database, sqlite.DefaultConfig())
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The JSONL path needs no ACP adapter.
-		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir, Legacy: true}, logr.Discard(), noACP{})
+		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir}, logr.Discard(), scriptedACP{started: filepath.Join(dir, "hanging")}, knowledge.BuildKnowledgeContext)
 		service.UseHistory(db)
 		return db, service
 	}
-	closeAll := func(db *sqlite.Coordination, service *chat.Service) {
+	closeAll := func(db *sqlite.Store, service chat.Service) {
 		t.Helper()
 		if err := service.Close(); err != nil {
 			t.Fatal(err)
@@ -99,34 +110,27 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 		}
 	}
 	db, service := open()
-	profile := team.Profile{
-		ID:       agentID,
-		Name:     "Emma",
-		Username: "emma",
-		Role:     "Developer",
-		Harness:  "Claude",
-	}
-	if err := db.SaveTeamAgents(ctx, []team.Profile{profile}, false); err != nil {
-		t.Fatal(err)
-	}
+	agentID := saveChatAgent(t, ctx, db)
 	started := filepath.Join(dir, "hanging")
-	binary := fakeClaude(t, started)
+	binary := fakeClaude(t)
 	root := knowledgePack(t)
-	ask := func(service *chat.Service, text string) chat.Result {
-		request := knowledge.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: "Developer"}
-		return service.RunAgentPrompt(ctx, chat.AgentPrompt{
-			Harness:    "Claude",
+	ask := func(service chat.Service, text string) chatapi.ChatResult {
+		request := knowledgeapi.KnowledgeContextRequest{AgentID: strconv.FormatInt(agentID, 10), Root: root, Role: "Developer"}
+		agentPrompt := chatapi.ChatAgentPrompt{
+			Harness:    models.HarnessClaude,
 			BinaryPath: binary,
+			AgentID:    agentID,
 			Author:     "Emma",
 			Knowledge:  request,
 			Text:       text,
-		}, chat.Events{})
+		}
+		return service.RunAgentPrompt(ctx, agentPrompt, chatapi.ChatEvents{})
 	}
 	if result := ask(service, "first question"); result.Error != "" || result.Output != "Looking." {
 		t.Fatalf("result = %+v", result)
 	}
 
-	stopped := make(chan chat.Result, 1)
+	stopped := make(chan chatapi.ChatResult, 1)
 	go func() { stopped <- ask(service, "HANG please") }()
 	for {
 		if _, err := os.Stat(started); err == nil {
@@ -134,16 +138,16 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 		}
 		select {
 		case <-ctx.Done():
-			t.Fatal("the fake CLI never started")
+			t.Fatal("the scripted prompt never started")
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	service.StopPrompt("Claude")
+	service.StopPrompt(models.HarnessClaude)
 	if result := <-stopped; result.Error == "" {
 		t.Fatal("a stopped prompt must report why")
 	}
 
-	console := service.RunPrompt(ctx, chat.Prompt{Harness: "Claude", BinaryPath: binary, Text: "console question"}, chat.Events{})
+	console := service.RunPrompt(ctx, chatapi.ChatPrompt{Harness: models.HarnessClaude, BinaryPath: binary, Text: "console question"}, chatapi.ChatEvents{})
 	if console.Error != "" {
 		t.Fatalf("console = %+v", console)
 	}
@@ -151,44 +155,50 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 
 	db, service = open()
 	defer closeAll(db, service)
-	conversation, err := service.Conversation(ctx, model.Key{AgentID: agentID})
+	conversation, err := service.Conversation(ctx, chatapi.ChatKey{AgentID: agentID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var transcript []string
 	for _, message := range conversation.Messages {
-		transcript = append(transcript, string(message.Role)+" "+message.Author+": "+message.Body)
+		transcript = append(transcript, string(message.SenderType)+" "+message.Sender+": "+message.Content)
 	}
-	want := []string{"DIRECTOR You: first question", "AGENT Emma: Looking.", "DIRECTOR You: HANG please", "AGENT Emma: Looking."}
+	want := []string{"HUMAN human: first question", "AGENT Emma: Looking.", "HUMAN human: HANG please", "AGENT Emma: Looking."}
 	if strings.Join(transcript, "|") != strings.Join(want, "|") {
 		t.Fatalf("transcript = %q", transcript)
 	}
-	if conversation.Messages[1].Error != "" || conversation.Messages[3].Error == "" || len(conversation.Messages[1].Blocks) != 1 {
+	if conversation.Messages[1].Metadata.Error != "" || conversation.Messages[3].Metadata.Error == "" || len(conversation.Messages[1].Metadata.Blocks) != 1 {
 		t.Fatalf("replies = %+v", conversation.Messages)
 	}
-	history, err := service.Conversation(ctx, model.Key{Harness: "Claude"})
-	if err != nil || len(history.Messages) != 2 || history.Messages[0].Body != "console question" {
+	history, err := service.Conversation(ctx, chatapi.ChatKey{Harness: models.HarnessClaude})
+	if err != nil || len(history.Messages) != 2 || history.Messages[0].Content != "console question" {
 		t.Fatalf("console history = %+v, %v", history.Messages, err)
 	}
 }
 
-// noACP satisfies the ACP dependency, which the JSONL path never calls.
-type noACP struct{}
+type scriptedACP struct{ started string }
 
-func (noACP) Run(context.Context, acpclient.Prompt, func(acpclient.Update), func(acpclient.Start)) (acpclient.Result, error) {
-	return acpclient.Result{}, errors.New("ACP is not used by this test")
+func (a scriptedACP) Run(ctx context.Context, prompt acpclient.Prompt, emit func(acpclient.Update), onStart func(acpclient.Start)) (acpclient.Result, error) {
+	if onStart != nil {
+		onStart(acpclient.Start{})
+	}
+	emit(acpclient.Update{Text: "Looking."})
+	if strings.Contains(prompt.Text, "HANG") {
+		if err := os.WriteFile(a.started, nil, 0o600); err != nil {
+			return acpclient.Result{}, err
+		}
+		<-ctx.Done()
+		return acpclient.Result{}, ctx.Err()
+	}
+	return acpclient.Result{StopReason: "end_turn"}, nil
 }
 
-func (noACP) Close() error { return nil }
+func (scriptedACP) Close() error { return nil }
 
-// recordingACP stands in for the ACP pool: it keeps a session per conversation
-// until told to forget it, and records what each prompt would send.
 type recordingACP struct {
-	live map[string]bool
-	sent []string
-	// resumes lists the session each new adapter was asked to continue.
-	resumes []string
-	// failResumed makes a resumed session fail its prompt.
+	live        map[string]bool
+	sent        []string
+	resumes     []string
 	failResumed bool
 }
 
@@ -225,7 +235,7 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	dir := t.TempDir()
-	db, err := sqlite.OpenCoordination(ctx, filepath.Join(dir, "app.sqlite"), sqlite.DefaultConfig())
+	db, err := sqlite.OpenStore(ctx, filepath.Join(dir, "app.sqlite"), sqlite.DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,38 +244,31 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	profile := team.Profile{
-		ID:       agentID,
-		Name:     "Emma",
-		Username: "emma",
-		Role:     "Developer",
-		Harness:  "Claude",
-	}
-	if err := db.SaveTeamAgents(ctx, []team.Profile{profile}, false); err != nil {
-		t.Fatal(err)
-	}
-	binary, root := fakeClaude(t, filepath.Join(dir, "unused")), knowledgePack(t)
+	agentID := saveChatAgent(t, ctx, db)
+	binary, root := fakeClaude(t), knowledgePack(t)
 	role := "Developer"
 	var activity []string
-	// Every call uses a new service over the same database, and the given pool.
-	ask := func(pool *recordingACP, text string) chat.Result {
+	ask := func(pool *recordingACP, text string) chatapi.ChatResult {
 		t.Helper()
-		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir}, logr.Discard(), pool)
+		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
 		service.UseHistory(db)
-		request := knowledge.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: role}
-		return service.RunAgentPrompt(ctx, chat.AgentPrompt{
-			Harness:    "Claude",
+		request := knowledgeapi.KnowledgeContextRequest{AgentID: strconv.FormatInt(agentID, 10), Root: root, Role: role}
+		agentPrompt := chatapi.ChatAgentPrompt{
+			Harness:    models.HarnessClaude,
 			BinaryPath: binary,
+			AgentID:    agentID,
 			Author:     "Emma",
 			Knowledge:  request,
 			Text:       text,
-		}, chat.Events{Chat: func(_, kind, body string) {
-			if kind == "activity" {
-				activity = append(activity, body)
-			}
-		}})
+		}
+		return service.RunAgentPrompt(ctx, agentPrompt, chatapi.ChatEvents{
+			Chat: func(_, kind, body string) {
+				if kind == "activity" {
+					activity = append(activity, body)
+				}
+			},
+		})
 	}
-	// A new pool has no live session, as after a restart or an idle timeout.
 	restart := func() *recordingACP { return &recordingACP{live: map[string]bool{}} }
 	remembers := func(sent string) bool { return strings.Contains(sent, "Earlier conversation") }
 
@@ -282,7 +285,6 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 		t.Fatalf("the harness session must be resumed with only the follow-up: %q %q", restarted.resumes[0], restarted.sent[0])
 	}
 
-	// A resumed session that fails is forgotten; the next one gets the recap.
 	broken := restart()
 	broken.failResumed = true
 	if result := ask(broken, "Still there?"); result.Error == "" {
@@ -305,7 +307,6 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 		t.Fatalf("activity = %q", activity)
 	}
 
-	// A session created for another role is never resumed.
 	role = "Reviewer"
 	changed := restart()
 	ask(changed, "As reviewer now.")

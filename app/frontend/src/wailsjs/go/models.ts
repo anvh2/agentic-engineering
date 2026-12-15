@@ -142,50 +142,6 @@ export namespace acp {
 
 export namespace agent {
 	
-	export class ContextMetrics {
-	    roleBytes: number;
-	    knowledgeBytes: number;
-	    indexBytes: number;
-	    configurationBytes: number;
-	    selectedDocuments: number;
-	    availableDocuments: number;
-	    injectedDocuments: number;
-	    bootstrapBytes: number;
-	    injectedBootstrapBytes: number;
-	    phasePromptBytes: number;
-	    resumed: boolean;
-	    nativeRequests?: number;
-	    nativeToolCalls: number;
-	    mcpRequestBytes: number;
-	    mcpResponseBytes: number;
-	    knowledgeReads: number;
-	    repeatedKnowledgeReads: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new ContextMetrics(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.roleBytes = source["roleBytes"];
-	        this.knowledgeBytes = source["knowledgeBytes"];
-	        this.indexBytes = source["indexBytes"];
-	        this.configurationBytes = source["configurationBytes"];
-	        this.selectedDocuments = source["selectedDocuments"];
-	        this.availableDocuments = source["availableDocuments"];
-	        this.injectedDocuments = source["injectedDocuments"];
-	        this.bootstrapBytes = source["bootstrapBytes"];
-	        this.injectedBootstrapBytes = source["injectedBootstrapBytes"];
-	        this.phasePromptBytes = source["phasePromptBytes"];
-	        this.resumed = source["resumed"];
-	        this.nativeRequests = source["nativeRequests"];
-	        this.nativeToolCalls = source["nativeToolCalls"];
-	        this.mcpRequestBytes = source["mcpRequestBytes"];
-	        this.mcpResponseBytes = source["mcpResponseBytes"];
-	        this.knowledgeReads = source["knowledgeReads"];
-	        this.repeatedKnowledgeReads = source["repeatedKnowledgeReads"];
-	    }
-	}
 	export class NativeLaunch {
 	    skillOverrides?: Record<string, string>;
 	    alwaysLoadCollaborationTools?: boolean;
@@ -205,37 +161,211 @@ export namespace agent {
 
 }
 
-export namespace chat {
+export namespace collaboration {
 	
-	export class Block {
-	    kind: string;
-	    text?: string;
-	    id?: string;
-	    label?: string;
-	    status?: string;
-	    output?: string;
+	export class Attempt {
+	    number: number;
+	    messages: number;
+	    last_message_id: number;
 	
 	    static createFrom(source: any = {}) {
-	        return new Block(source);
+	        return new Attempt(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.kind = source["kind"];
-	        this.text = source["text"];
-	        this.id = source["id"];
-	        this.label = source["label"];
-	        this.status = source["status"];
-	        this.output = source["output"];
+	        this.number = source["number"];
+	        this.messages = source["messages"];
+	        this.last_message_id = source["last_message_id"];
 	    }
 	}
-	export class Message {
-	    role: string;
-	    author: string;
-	    body: string;
-	    blocks: Block[];
+	export class ChatConversation {
+	    agent_id: number;
+	    harness: string;
+	    project_id: number;
+	    repository_dir: string;
+	    latest_session?: models.LatestSession;
+	    messages: models.Message[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ChatConversation(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.agent_id = source["agent_id"];
+	        this.harness = source["harness"];
+	        this.project_id = source["project_id"];
+	        this.repository_dir = source["repository_dir"];
+	        this.latest_session = this.convertValues(source["latest_session"], models.LatestSession);
+	        this.messages = this.convertValues(source["messages"], models.Message);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ChatKey {
+	    agent_id: number;
+	    harness: string;
+	    project_id: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ChatKey(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.agent_id = source["agent_id"];
+	        this.harness = source["harness"];
+	        this.project_id = source["project_id"];
+	    }
+	}
+	export class ChatResult {
+	    output: string;
 	    error: string;
-	    at: string;
+	    run_id?: string;
+	    estimated_context_tokens?: number;
+	    knowledge_events?: knowledge.KnowledgeTraceEvent[];
+	    session_id?: string;
+	    session_reused?: boolean;
+	    session_resumed?: boolean;
+	    commands: acp.AvailableCommand[];
+	    acp_usage?: acp.Usage;
+	    acp_context?: acp.SessionUsageUpdate;
+	
+	    static createFrom(source: any = {}) {
+	        return new ChatResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.output = source["output"];
+	        this.error = source["error"];
+	        this.run_id = source["run_id"];
+	        this.estimated_context_tokens = source["estimated_context_tokens"];
+	        this.knowledge_events = this.convertValues(source["knowledge_events"], knowledge.KnowledgeTraceEvent);
+	        this.session_id = source["session_id"];
+	        this.session_reused = source["session_reused"];
+	        this.session_resumed = source["session_resumed"];
+	        this.commands = this.convertValues(source["commands"], acp.AvailableCommand);
+	        this.acp_usage = this.convertValues(source["acp_usage"], acp.Usage);
+	        this.acp_context = this.convertValues(source["acp_context"], acp.SessionUsageUpdate);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ChatUsageRow {
+	    harness: string;
+	    replies: number;
+	    input: number;
+	    cache_read: number;
+	    cache_write: number;
+	    output: number;
+	    cost_replies: number;
+	    cost_micro_usd: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ChatUsageRow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.harness = source["harness"];
+	        this.replies = source["replies"];
+	        this.input = source["input"];
+	        this.cache_read = source["cache_read"];
+	        this.cache_write = source["cache_write"];
+	        this.output = source["output"];
+	        this.cost_replies = source["cost_replies"];
+	        this.cost_micro_usd = source["cost_micro_usd"];
+	    }
+	}
+	export class ChatUsageSummary {
+	    providers: ChatUsageRow[];
+	    unrecorded: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ChatUsageSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.providers = this.convertValues(source["providers"], ChatUsageRow);
+	        this.unrecorded = source["unrecorded"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Message {
+	    id: number;
+	    conversation_id: number;
+	    execution_id?: number;
+	    attempt_id?: number;
+	    turn_id?: number;
+	    key?: string;
+	    checksum?: string;
+	    type: string;
+	    verdict?: string;
+	    sender_type: string;
+	    sender: string;
+	    recipient?: string;
+	    content: string;
+	    metadata: models.MessageMetadata;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	    attempt_number: number;
+	    sender_name?: string;
+	    sender_harness?: string;
+	    sender_duty?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Message(source);
@@ -243,299 +373,26 @@ export namespace chat {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.role = source["role"];
-	        this.author = source["author"];
-	        this.body = source["body"];
-	        this.blocks = this.convertValues(source["blocks"], Block);
-	        this.error = source["error"];
-	        this.at = source["at"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class Conversation {
-	    agentId: string;
-	    harness: string;
-	    projectId: string;
-	    repositoryDir: string;
-	    lastSession: number[];
-	    messages: Message[];
-	
-	    static createFrom(source: any = {}) {
-	        return new Conversation(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.agentId = source["agentId"];
-	        this.harness = source["harness"];
-	        this.projectId = source["projectId"];
-	        this.repositoryDir = source["repositoryDir"];
-	        this.lastSession = source["lastSession"];
-	        this.messages = this.convertValues(source["messages"], Message);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class Key {
-	    agentId: string;
-	    harness: string;
-	    projectId: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Key(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.agentId = source["agentId"];
-	        this.harness = source["harness"];
-	        this.projectId = source["projectId"];
-	    }
-	}
-	
-	export class TokenUsage {
-	    inputTokens: number;
-	    outputTokens: number;
-	    cacheReadTokens?: number;
-	    cacheWriteTokens?: number;
-	    provider: string;
-	    scope?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new TokenUsage(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.inputTokens = source["inputTokens"];
-	        this.outputTokens = source["outputTokens"];
-	        this.cacheReadTokens = source["cacheReadTokens"];
-	        this.cacheWriteTokens = source["cacheWriteTokens"];
-	        this.provider = source["provider"];
-	        this.scope = source["scope"];
-	    }
-	}
-	export class Result {
-	    output: string;
-	    error: string;
-	    usage?: TokenUsage;
-	    runId?: string;
-	    estimatedContextTokens?: number;
-	    knowledgeEvents?: knowledge.KnowledgeTraceEvent[];
-	    sessionId?: string;
-	    sessionReused?: boolean;
-	    sessionResumed?: boolean;
-	    commands: acp.AvailableCommand[];
-	    acpUsage?: acp.Usage;
-	    acpContext?: acp.SessionUsageUpdate;
-	
-	    static createFrom(source: any = {}) {
-	        return new Result(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.output = source["output"];
-	        this.error = source["error"];
-	        this.usage = this.convertValues(source["usage"], TokenUsage);
-	        this.runId = source["runId"];
-	        this.estimatedContextTokens = source["estimatedContextTokens"];
-	        this.knowledgeEvents = this.convertValues(source["knowledgeEvents"], knowledge.KnowledgeTraceEvent);
-	        this.sessionId = source["sessionId"];
-	        this.sessionReused = source["sessionReused"];
-	        this.sessionResumed = source["sessionResumed"];
-	        this.commands = this.convertValues(source["commands"], acp.AvailableCommand);
-	        this.acpUsage = this.convertValues(source["acpUsage"], acp.Usage);
-	        this.acpContext = this.convertValues(source["acpContext"], acp.SessionUsageUpdate);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-
-}
-
-export namespace coordination {
-	
-	export class Review {
-	    id: string;
-	    objective_id: string;
-	    reviewer: string;
-	    turn_id: string;
-	    verdict: string;
-	    summary: string;
-	    verification: string;
-	    created_at: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Review(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
-	        this.objective_id = source["objective_id"];
-	        this.reviewer = source["reviewer"];
+	        this.conversation_id = source["conversation_id"];
+	        this.execution_id = source["execution_id"];
+	        this.attempt_id = source["attempt_id"];
 	        this.turn_id = source["turn_id"];
+	        this.key = source["key"];
+	        this.checksum = source["checksum"];
+	        this.type = source["type"];
 	        this.verdict = source["verdict"];
-	        this.summary = source["summary"];
-	        this.verification = source["verification"];
-	        this.created_at = source["created_at"];
-	    }
-	}
-
-}
-
-export namespace deliveries {
-	
-	export class EventView {
-	    id: string;
-	    text: string;
-	    at: string;
-	    repository?: string;
-	    kind: string;
-	    status?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new EventView(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.text = source["text"];
-	        this.at = source["at"];
-	        this.repository = source["repository"];
-	        this.kind = source["kind"];
-	        this.status = source["status"];
-	    }
-	}
-	export class GateView {
-	    label: string;
-	    status: string;
-	    upstreamPath: string;
-	    kind: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new GateView(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.label = source["label"];
-	        this.status = source["status"];
-	        this.upstreamPath = source["upstreamPath"];
-	        this.kind = source["kind"];
-	    }
-	}
-	export class RecoveryView {
-	    retryAllowed: boolean;
-	    reason: string;
-	    nextAction: string;
-	    revision: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new RecoveryView(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.retryAllowed = source["retryAllowed"];
-	        this.reason = source["reason"];
-	        this.nextAction = source["nextAction"];
-	        this.revision = source["revision"];
-	    }
-	}
-	export class RepositoryView {
-	    path: string;
-	    name: string;
-	    status: string;
-	    stage: number;
-	    recovery?: RecoveryView;
-	    targetBranch: string;
-	    blocker?: string;
-	    branch: string;
-	    commit?: string;
-	    patchPath?: string;
-	    prUrl?: string;
-	    prHead?: string;
-	    ci?: string;
-	    approvals?: string;
-	    protection?: string;
-	    mergeAuthorizedHead?: string;
-	    dependencies: GateView[];
-	
-	    static createFrom(source: any = {}) {
-	        return new RepositoryView(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.path = source["path"];
-	        this.name = source["name"];
-	        this.status = source["status"];
-	        this.stage = source["stage"];
-	        this.recovery = this.convertValues(source["recovery"], RecoveryView);
-	        this.targetBranch = source["targetBranch"];
-	        this.blocker = source["blocker"];
-	        this.branch = source["branch"];
-	        this.commit = source["commit"];
-	        this.patchPath = source["patchPath"];
-	        this.prUrl = source["prUrl"];
-	        this.prHead = source["prHead"];
-	        this.ci = source["ci"];
-	        this.approvals = source["approvals"];
-	        this.protection = source["protection"];
-	        this.mergeAuthorizedHead = source["mergeAuthorizedHead"];
-	        this.dependencies = this.convertValues(source["dependencies"], GateView);
+	        this.sender_type = source["sender_type"];
+	        this.sender = source["sender"];
+	        this.recipient = source["recipient"];
+	        this.content = source["content"];
+	        this.metadata = this.convertValues(source["metadata"], models.MessageMetadata);
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	        this.attempt_number = source["attempt_number"];
+	        this.sender_name = source["sender_name"];
+	        this.sender_harness = source["sender_harness"];
+	        this.sender_duty = source["sender_duty"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -556,36 +413,24 @@ export namespace deliveries {
 		    return a;
 		}
 	}
-	export class GroupView {
-	    id: string;
-	    issueId: string;
-	    attempt: number;
-	    status: string;
-	    policy: string;
-	    acceptedAt?: string;
-	    completedAt?: string;
-	    remoteAuthorized: boolean;
-	    stages: string[][];
-	    repositories: RepositoryView[];
-	    events: EventView[];
+	export class ConversationPage {
+	    issue_id: number;
+	    attempt_number: number;
+	    attempts: Attempt[];
+	    messages: Message[];
+	    has_more: boolean;
 	
 	    static createFrom(source: any = {}) {
-	        return new GroupView(source);
+	        return new ConversationPage(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.issueId = source["issueId"];
-	        this.attempt = source["attempt"];
-	        this.status = source["status"];
-	        this.policy = source["policy"];
-	        this.acceptedAt = source["acceptedAt"];
-	        this.completedAt = source["completedAt"];
-	        this.remoteAuthorized = source["remoteAuthorized"];
-	        this.stages = source["stages"];
-	        this.repositories = this.convertValues(source["repositories"], RepositoryView);
-	        this.events = this.convertValues(source["events"], EventView);
+	        this.issue_id = source["issue_id"];
+	        this.attempt_number = source["attempt_number"];
+	        this.attempts = this.convertValues(source["attempts"], Attempt);
+	        this.messages = this.convertValues(source["messages"], Message);
+	        this.has_more = source["has_more"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -606,143 +451,10 @@ export namespace deliveries {
 		    return a;
 		}
 	}
-	export class PlanRepositoryView {
-	    path: string;
-	    targetBranch: string;
-	    deliveryBranch: string;
-	    dependencies: GateView[];
-	
-	    static createFrom(source: any = {}) {
-	        return new PlanRepositoryView(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.path = source["path"];
-	        this.targetBranch = source["targetBranch"];
-	        this.deliveryBranch = source["deliveryBranch"];
-	        this.dependencies = this.convertValues(source["dependencies"], GateView);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class PlanView {
-	    revision: string;
-	    policy: string;
-	    stages: string[][];
-	    repositories: PlanRepositoryView[];
-	    blockers: string[];
-	
-	    static createFrom(source: any = {}) {
-	        return new PlanView(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.revision = source["revision"];
-	        this.policy = source["policy"];
-	        this.stages = source["stages"];
-	        this.repositories = this.convertValues(source["repositories"], PlanRepositoryView);
-	        this.blockers = source["blockers"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	
 
 }
 
-export namespace delivery {
-	
-	export class Dependency {
-	    upstream: string;
-	    downstream: string;
-	    kinds: string[];
-	    module: string;
-	    version: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Dependency(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.upstream = source["upstream"];
-	        this.downstream = source["downstream"];
-	        this.kinds = source["kinds"];
-	        this.module = source["module"];
-	        this.version = source["version"];
-	    }
-	}
-
-}
-
-export namespace desktop {
-	
-	export class GitRef {
-	    name: string;
-	    kind: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new GitRef(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.kind = source["kind"];
-	    }
-	}
-	export class MachineTool {
-	    name: string;
-	    path: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new MachineTool(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.path = source["path"];
-	    }
-	}
-
-}
-
-export namespace discovery {
+export namespace configuration {
 	
 	export class Layer {
 	    state: string;
@@ -869,56 +581,85 @@ export namespace discovery {
 
 }
 
-export namespace doctor {
+export namespace delivery {
 	
-	export class Check {
-	    name: string;
-	    state: string;
-	    detail: string;
-	    action: string;
+	export class Event {
+	    id: number;
+	    delivery_id: number;
+	    delivery_repository_id?: number;
+	    kind: string;
+	    actor: string;
+	    summary: string;
+	    // Go type: time
+	    created_at: any;
+	    repository_path?: string;
 	
 	    static createFrom(source: any = {}) {
-	        return new Check(source);
+	        return new Event(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.state = source["state"];
-	        this.detail = source["detail"];
-	        this.action = source["action"];
+	        this.id = source["id"];
+	        this.delivery_id = source["delivery_id"];
+	        this.delivery_repository_id = source["delivery_repository_id"];
+	        this.kind = source["kind"];
+	        this.actor = source["actor"];
+	        this.summary = source["summary"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.repository_path = source["repository_path"];
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
-	export class Skill {
-	    name: string;
-	    source: string;
-	    scope: string;
+	export class PlanRepository {
 	    path: string;
+	    target_branch: string;
+	    delivery_branch: string;
 	
 	    static createFrom(source: any = {}) {
-	        return new Skill(source);
+	        return new PlanRepository(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.source = source["source"];
-	        this.scope = source["scope"];
 	        this.path = source["path"];
+	        this.target_branch = source["target_branch"];
+	        this.delivery_branch = source["delivery_branch"];
 	    }
 	}
-	export class Inventory {
-	    skills: Skill[];
-	    warnings: string[];
+	export class PlanView {
+	    revision: string;
+	    policy: string;
+	    repositories: PlanRepository[];
+	    blockers: string[];
 	
 	    static createFrom(source: any = {}) {
-	        return new Inventory(source);
+	        return new PlanView(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.skills = this.convertValues(source["skills"], Skill);
-	        this.warnings = source["warnings"];
+	        this.revision = source["revision"];
+	        this.policy = source["policy"];
+	        this.repositories = this.convertValues(source["repositories"], PlanRepository);
+	        this.blockers = source["blockers"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -939,34 +680,95 @@ export namespace doctor {
 		    return a;
 		}
 	}
-	export class MCPServer {
-	    name: string;
-	    source: string;
-	    scope: string;
+	export class PullRequestStatus {
+	    repository_id: number;
+	    number: number;
+	    url: string;
+	    state: string;
+	    draft: boolean;
+	    head: string;
+	    head_moved: boolean;
+	    ci: string;
+	    approvals: string;
+	    protection: string;
+	    detail?: string;
+	    // Go type: time
+	    checked_at: any;
 	
 	    static createFrom(source: any = {}) {
-	        return new MCPServer(source);
+	        return new PullRequestStatus(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.source = source["source"];
-	        this.scope = source["scope"];
+	        this.repository_id = source["repository_id"];
+	        this.number = source["number"];
+	        this.url = source["url"];
+	        this.state = source["state"];
+	        this.draft = source["draft"];
+	        this.head = source["head"];
+	        this.head_moved = source["head_moved"];
+	        this.ci = source["ci"];
+	        this.approvals = source["approvals"];
+	        this.protection = source["protection"];
+	        this.detail = source["detail"];
+	        this.checked_at = source["checked_at"];
 	    }
 	}
-	export class MCPInventory {
-	    servers: MCPServer[];
-	    warnings: string[];
+	export class RepositoryState {
+	    id: number;
+	    delivery_id: number;
+	    repository_id: number;
+	    status: string;
+	    path: string;
+	    base_commit: string;
+	    snapshot_commit: string;
+	    patch_checksum: string;
+	    target_branch: string;
+	    delivery_branch: string;
+	    version: number;
+	    // Go type: models
+	    metadata: any;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	    // Go type: time
+	    completed_at?: any;
+	    name: string;
+	    commit?: string;
+	    patch_path?: string;
+	    pull_request_url?: string;
+	    pull_request_head?: string;
+	    retry_allowed: boolean;
 	
 	    static createFrom(source: any = {}) {
-	        return new MCPInventory(source);
+	        return new RepositoryState(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.servers = this.convertValues(source["servers"], MCPServer);
-	        this.warnings = source["warnings"];
+	        this.id = source["id"];
+	        this.delivery_id = source["delivery_id"];
+	        this.repository_id = source["repository_id"];
+	        this.status = source["status"];
+	        this.path = source["path"];
+	        this.base_commit = source["base_commit"];
+	        this.snapshot_commit = source["snapshot_commit"];
+	        this.patch_checksum = source["patch_checksum"];
+	        this.target_branch = source["target_branch"];
+	        this.delivery_branch = source["delivery_branch"];
+	        this.version = source["version"];
+	        this.metadata = this.convertValues(source["metadata"], null);
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	        this.completed_at = this.convertValues(source["completed_at"], null);
+	        this.name = source["name"];
+	        this.commit = source["commit"];
+	        this.patch_path = source["patch_path"];
+	        this.pull_request_url = source["pull_request_url"];
+	        this.pull_request_head = source["pull_request_head"];
+	        this.retry_allowed = source["retry_allowed"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -987,33 +789,49 @@ export namespace doctor {
 		    return a;
 		}
 	}
-	
-	export class Plugin {
-	    name: string;
-	    scope: string;
+	export class View {
+	    id: number;
+	    attempt_id: number;
+	    policy: string;
+	    status: string;
+	    remote_authorized: boolean;
+	    plan_revision: string;
+	    version: number;
+	    subject: string;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    completed_at?: any;
+	    // Go type: time
+	    updated_at: any;
+	    issue_id: number;
+	    project_id: number;
+	    attempt_number: number;
+	    repositories: RepositoryState[];
+	    events: Event[];
 	
 	    static createFrom(source: any = {}) {
-	        return new Plugin(source);
+	        return new View(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.scope = source["scope"];
-	    }
-	}
-	export class PluginInventory {
-	    plugins: Plugin[];
-	    warnings: string[];
-	
-	    static createFrom(source: any = {}) {
-	        return new PluginInventory(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.plugins = this.convertValues(source["plugins"], Plugin);
-	        this.warnings = source["warnings"];
+	        this.id = source["id"];
+	        this.attempt_id = source["attempt_id"];
+	        this.policy = source["policy"];
+	        this.status = source["status"];
+	        this.remote_authorized = source["remote_authorized"];
+	        this.plan_revision = source["plan_revision"];
+	        this.version = source["version"];
+	        this.subject = source["subject"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.completed_at = this.convertValues(source["completed_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	        this.issue_id = source["issue_id"];
+	        this.project_id = source["project_id"];
+	        this.attempt_number = source["attempt_number"];
+	        this.repositories = this.convertValues(source["repositories"], RepositoryState);
+	        this.events = this.convertValues(source["events"], Event);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1037,30 +855,75 @@ export namespace doctor {
 
 }
 
-export namespace issues {
+export namespace desktop {
 	
-	export class Activity {
-	    seq: number;
-	    at: string;
+	export class GitRef {
+	    name: string;
 	    kind: string;
-	    actor: string;
-	    text: string;
 	
 	    static createFrom(source: any = {}) {
-	        return new Activity(source);
+	        return new GitRef(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.seq = source["seq"];
-	        this.at = source["at"];
+	        this.name = source["name"];
 	        this.kind = source["kind"];
-	        this.actor = source["actor"];
-	        this.text = source["text"];
 	    }
 	}
+	export class MachineTool {
+	    name: string;
+	    path: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MachineTool(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	    }
+	}
+	export class SourceSync {
+	    source: models.KnowledgeSource;
+	    roles: team.RoleSyncResult;
+	
+	    static createFrom(source: any = {}) {
+	        return new SourceSync(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.source = this.convertValues(source["source"], models.KnowledgeSource);
+	        this.roles = this.convertValues(source["roles"], team.RoleSyncResult);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace execution {
+	
 	export class AgentRef {
-	    id: string;
+	    id: number;
 	    name: string;
 	    username: string;
 	    role: string;
@@ -1102,11 +965,10 @@ export namespace issues {
 	    purposes: PurposeCount[];
 	    finished: number;
 	    reported: number;
-	    partial: number;
-	    inputTokens: number;
-	    cacheRead: number;
-	    cacheWrite: number;
-	    outputTokens: number;
+	    input: number;
+	    cache_read: number;
+	    cache_write: number;
+	    output: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Aggregate(source);
@@ -1118,11 +980,10 @@ export namespace issues {
 	        this.purposes = this.convertValues(source["purposes"], PurposeCount);
 	        this.finished = source["finished"];
 	        this.reported = source["reported"];
-	        this.partial = source["partial"];
-	        this.inputTokens = source["inputTokens"];
-	        this.cacheRead = source["cacheRead"];
-	        this.cacheWrite = source["cacheWrite"];
-	        this.outputTokens = source["outputTokens"];
+	        this.input = source["input"];
+	        this.cache_read = source["cache_read"];
+	        this.cache_write = source["cache_write"];
+	        this.output = source["output"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1144,20 +1005,19 @@ export namespace issues {
 		}
 	}
 	export class Command {
-	    turnId: string;
+	    turn_id: number;
 	    duty: string;
-	    agentName: string;
+	    agent_name: string;
 	    command: string;
-	    exitCode?: number;
+	    exit_code?: number;
 	    failed: boolean;
 	    succeeded: boolean;
 	    background: boolean;
 	    test: boolean;
 	    output: string;
-	    at: string;
 	    source?: string;
-	    batchIndex?: number;
-	    batchSize?: number;
+	    batch_index?: number;
+	    batch_size?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Command(source);
@@ -1165,24 +1025,23 @@ export namespace issues {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.turnId = source["turnId"];
+	        this.turn_id = source["turn_id"];
 	        this.duty = source["duty"];
-	        this.agentName = source["agentName"];
+	        this.agent_name = source["agent_name"];
 	        this.command = source["command"];
-	        this.exitCode = source["exitCode"];
+	        this.exit_code = source["exit_code"];
 	        this.failed = source["failed"];
 	        this.succeeded = source["succeeded"];
 	        this.background = source["background"];
 	        this.test = source["test"];
 	        this.output = source["output"];
-	        this.at = source["at"];
 	        this.source = source["source"];
-	        this.batchIndex = source["batchIndex"];
-	        this.batchSize = source["batchSize"];
+	        this.batch_index = source["batch_index"];
+	        this.batch_size = source["batch_size"];
 	    }
 	}
 	export class CommentResult {
-	    delivery: string;
+	    disposition: string;
 	    recipients: string[];
 	
 	    static createFrom(source: any = {}) {
@@ -1191,135 +1050,14 @@ export namespace issues {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.delivery = source["delivery"];
+	        this.disposition = source["disposition"];
 	        this.recipients = source["recipients"];
 	    }
 	}
-	export class ConversationAttempt {
-	    attempt: number;
-	    messages: number;
-	    lastSeq: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new ConversationAttempt(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.attempt = source["attempt"];
-	        this.messages = source["messages"];
-	        this.lastSeq = source["lastSeq"];
-	    }
-	}
-	export class MessageDelivery {
-	    recipient: string;
-	    status: string;
-	    error?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new MessageDelivery(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.recipient = source["recipient"];
-	        this.status = source["status"];
-	        this.error = source["error"];
-	    }
-	}
-	export class Message {
-	    attempt: number;
-	    seq: number;
-	    from: string;
-	    to: string;
-	    body: string;
-	    at: string;
-	    requestId?: string;
-	    fromName?: string;
-	    fromHarness?: string;
-	    fromDuty?: string;
-	    deliveries?: MessageDelivery[];
-	
-	    static createFrom(source: any = {}) {
-	        return new Message(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.attempt = source["attempt"];
-	        this.seq = source["seq"];
-	        this.from = source["from"];
-	        this.to = source["to"];
-	        this.body = source["body"];
-	        this.at = source["at"];
-	        this.requestId = source["requestId"];
-	        this.fromName = source["fromName"];
-	        this.fromHarness = source["fromHarness"];
-	        this.fromDuty = source["fromDuty"];
-	        this.deliveries = this.convertValues(source["deliveries"], MessageDelivery);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class ConversationPage {
-	    issueId: string;
-	    attempt: number;
-	    attempts: ConversationAttempt[];
-	    messages: Message[];
-	    hasMore: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new ConversationPage(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.issueId = source["issueId"];
-	        this.attempt = source["attempt"];
-	        this.attempts = this.convertValues(source["attempts"], ConversationAttempt);
-	        this.messages = this.convertValues(source["messages"], Message);
-	        this.hasMore = source["hasMore"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
 	export class DeliveryChoice {
 	    policy: string;
-	    planRevision: string;
-	    remoteAuthorized: boolean;
-	    dependencyConfirmed: boolean;
+	    plan_revision: string;
+	    remote_authorized: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new DeliveryChoice(source);
@@ -1328,198 +1066,9 @@ export namespace issues {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.policy = source["policy"];
-	        this.planRevision = source["planRevision"];
-	        this.remoteAuthorized = source["remoteAuthorized"];
-	        this.dependencyConfirmed = source["dependencyConfirmed"];
+	        this.plan_revision = source["plan_revision"];
+	        this.remote_authorized = source["remote_authorized"];
 	    }
-	}
-	export class Usage {
-	    model: string;
-	    uncachedInput?: number;
-	    reasoning?: number;
-	    costKind: string;
-	    inputTokens?: number;
-	    cacheRead?: number;
-	    cacheWrite?: number;
-	    outputTokens?: number;
-	    costUsd?: number;
-	    peakContext?: number;
-	    partial?: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new Usage(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.model = source["model"];
-	        this.uncachedInput = source["uncachedInput"];
-	        this.reasoning = source["reasoning"];
-	        this.costKind = source["costKind"];
-	        this.inputTokens = source["inputTokens"];
-	        this.cacheRead = source["cacheRead"];
-	        this.cacheWrite = source["cacheWrite"];
-	        this.outputTokens = source["outputTokens"];
-	        this.costUsd = source["costUsd"];
-	        this.peakContext = source["peakContext"];
-	        this.partial = source["partial"];
-	    }
-	}
-	export class Run {
-	    turnId: string;
-	    attempt: number;
-	    current: boolean;
-	    context: agent.ContextMetrics;
-	    duty: string;
-	    agentId: string;
-	    agentName: string;
-	    harness: string;
-	    requestedModel?: string;
-	    effectiveModel?: string;
-	    modelCheck?: string;
-	    configuredEffort?: string;
-	    requestedEffort?: string;
-	    effectiveEffort?: string;
-	    effortCheck?: string;
-	    binaryVersion?: string;
-	    nativeProfile?: string;
-	    transport?: string;
-	    transportReason?: string;
-	    usageUnverified?: boolean;
-	    processRoute?: string;
-	    commandTelemetry?: string;
-	    commandTelemetryReason?: string;
-	    commandsReconciled?: number;
-	    purpose: string;
-	    state: string;
-	    startedAt: string;
-	    endedAt: string;
-	    error: string;
-	    finalText: string;
-	    events: number;
-	    toolFailures: number;
-	    usage: Usage[];
-	    knowledgeVersion: string;
-	    knowledgeRevision: string;
-	    evidencePath: string;
-	    evidenceSha256: string;
-	    nativeSessionId: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Run(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.turnId = source["turnId"];
-	        this.attempt = source["attempt"];
-	        this.current = source["current"];
-	        this.context = this.convertValues(source["context"], agent.ContextMetrics);
-	        this.duty = source["duty"];
-	        this.agentId = source["agentId"];
-	        this.agentName = source["agentName"];
-	        this.harness = source["harness"];
-	        this.requestedModel = source["requestedModel"];
-	        this.effectiveModel = source["effectiveModel"];
-	        this.modelCheck = source["modelCheck"];
-	        this.configuredEffort = source["configuredEffort"];
-	        this.requestedEffort = source["requestedEffort"];
-	        this.effectiveEffort = source["effectiveEffort"];
-	        this.effortCheck = source["effortCheck"];
-	        this.binaryVersion = source["binaryVersion"];
-	        this.nativeProfile = source["nativeProfile"];
-	        this.transport = source["transport"];
-	        this.transportReason = source["transportReason"];
-	        this.usageUnverified = source["usageUnverified"];
-	        this.processRoute = source["processRoute"];
-	        this.commandTelemetry = source["commandTelemetry"];
-	        this.commandTelemetryReason = source["commandTelemetryReason"];
-	        this.commandsReconciled = source["commandsReconciled"];
-	        this.purpose = source["purpose"];
-	        this.state = source["state"];
-	        this.startedAt = source["startedAt"];
-	        this.endedAt = source["endedAt"];
-	        this.error = source["error"];
-	        this.finalText = source["finalText"];
-	        this.events = source["events"];
-	        this.toolFailures = source["toolFailures"];
-	        this.usage = this.convertValues(source["usage"], Usage);
-	        this.knowledgeVersion = source["knowledgeVersion"];
-	        this.knowledgeRevision = source["knowledgeRevision"];
-	        this.evidencePath = source["evidencePath"];
-	        this.evidenceSha256 = source["evidenceSha256"];
-	        this.nativeSessionId = source["nativeSessionId"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class RepositoryState {
-	    id: string;
-	    name: string;
-	    path: string;
-	    baseCommit: string;
-	    assigneeDir: string;
-	    snapshotCommit: string;
-	    files: workspace.File[];
-	    patch: string;
-	    patchTruncated: boolean;
-	    patchSha256: string;
-	    patchPath: string;
-	    delivery: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new RepositoryState(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.name = source["name"];
-	        this.path = source["path"];
-	        this.baseCommit = source["baseCommit"];
-	        this.assigneeDir = source["assigneeDir"];
-	        this.snapshotCommit = source["snapshotCommit"];
-	        this.files = this.convertValues(source["files"], workspace.File);
-	        this.patch = source["patch"];
-	        this.patchTruncated = source["patchTruncated"];
-	        this.patchSha256 = source["patchSha256"];
-	        this.patchPath = source["patchPath"];
-	        this.delivery = source["delivery"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
 	}
 	export class Metrics {
 	    current: Aggregate;
@@ -1553,38 +1102,134 @@ export namespace issues {
 		    return a;
 		}
 	}
+	export class Turn {
+	    id: number;
+	    session_id: number;
+	    attempt_id: number;
+	    trigger: string;
+	    status: string;
+	    prompt: string;
+	    final_text: string;
+	    // Go type: models
+	    metadata: any;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	    // Go type: time
+	    ended_at?: any;
+	    participant: models.ExecutionParticipant;
+	    native_session_id: string;
+	    attempt_number: number;
+	    usage: models.Usage[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Turn(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.session_id = source["session_id"];
+	        this.attempt_id = source["attempt_id"];
+	        this.trigger = source["trigger"];
+	        this.status = source["status"];
+	        this.prompt = source["prompt"];
+	        this.final_text = source["final_text"];
+	        this.metadata = this.convertValues(source["metadata"], null);
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	        this.ended_at = this.convertValues(source["ended_at"], null);
+	        this.participant = this.convertValues(source["participant"], models.ExecutionParticipant);
+	        this.native_session_id = source["native_session_id"];
+	        this.attempt_number = source["attempt_number"];
+	        this.usage = this.convertValues(source["usage"], models.Usage);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RepositoryState {
+	    checkout: models.ExecutionRepository;
+	    name: string;
+	    path: string;
+	    patch?: string;
+	    assignee_dir: string;
+	    delivery?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RepositoryState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.checkout = this.convertValues(source["checkout"], models.ExecutionRepository);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.patch = source["patch"];
+	        this.assignee_dir = source["assignee_dir"];
+	        this.delivery = source["delivery"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class Execution {
-	    issueId: string;
-	    issueKey: string;
-	    projectId: string;
-	    title: string;
+	    id: number;
+	    issue_id: number;
 	    phase: string;
-	    active: boolean;
-	    detail: string;
-	    error: string;
-	    cause?: string;
+	    version: number;
+	    // Go type: models
+	    metadata: any;
+	    // Go type: time
+	    accepted_at?: any;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	    issue_key: string;
+	    project_id: number;
+	    title: string;
 	    attempt: number;
-	    settlementPending: boolean;
-	    firstAttempt: number;
-	    escalatedAttempts?: number[];
-	    metrics: Metrics;
-	    reviewRounds: number;
-	    maxReviewRounds: number;
-	    pendingComments: number;
-	    objectiveId: string;
+	    active: boolean;
+	    max_review_rounds: number;
+	    pending_comments: number;
 	    assignee: AgentRef;
 	    reviewer: AgentRef;
 	    repositories: RepositoryState[];
-	    runs: Run[];
+	    runs: Turn[];
 	    commands: Command[];
-	    activity: Activity[];
-	    messages: Message[];
-	    reviews: coordination.Review[];
-	    submission?: string;
-	    approvedReview: string;
-	    acceptedAt: string;
-	    acceptNote: string;
-	    updatedAt: string;
+	    metrics: Metrics;
 	
 	    static createFrom(source: any = {}) {
 	        return new Execution(source);
@@ -1592,37 +1237,27 @@ export namespace issues {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.issueId = source["issueId"];
-	        this.issueKey = source["issueKey"];
-	        this.projectId = source["projectId"];
-	        this.title = source["title"];
+	        this.id = source["id"];
+	        this.issue_id = source["issue_id"];
 	        this.phase = source["phase"];
-	        this.active = source["active"];
-	        this.detail = source["detail"];
-	        this.error = source["error"];
-	        this.cause = source["cause"];
+	        this.version = source["version"];
+	        this.metadata = this.convertValues(source["metadata"], null);
+	        this.accepted_at = this.convertValues(source["accepted_at"], null);
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	        this.issue_key = source["issue_key"];
+	        this.project_id = source["project_id"];
+	        this.title = source["title"];
 	        this.attempt = source["attempt"];
-	        this.settlementPending = source["settlementPending"];
-	        this.firstAttempt = source["firstAttempt"];
-	        this.escalatedAttempts = source["escalatedAttempts"];
-	        this.metrics = this.convertValues(source["metrics"], Metrics);
-	        this.reviewRounds = source["reviewRounds"];
-	        this.maxReviewRounds = source["maxReviewRounds"];
-	        this.pendingComments = source["pendingComments"];
-	        this.objectiveId = source["objectiveId"];
+	        this.active = source["active"];
+	        this.max_review_rounds = source["max_review_rounds"];
+	        this.pending_comments = source["pending_comments"];
 	        this.assignee = this.convertValues(source["assignee"], AgentRef);
 	        this.reviewer = this.convertValues(source["reviewer"], AgentRef);
 	        this.repositories = this.convertValues(source["repositories"], RepositoryState);
-	        this.runs = this.convertValues(source["runs"], Run);
+	        this.runs = this.convertValues(source["runs"], Turn);
 	        this.commands = this.convertValues(source["commands"], Command);
-	        this.activity = this.convertValues(source["activity"], Activity);
-	        this.messages = this.convertValues(source["messages"], Message);
-	        this.reviews = this.convertValues(source["reviews"], coordination.Review);
-	        this.submission = source["submission"];
-	        this.approvedReview = source["approvedReview"];
-	        this.acceptedAt = source["acceptedAt"];
-	        this.acceptNote = source["acceptNote"];
-	        this.updatedAt = source["updatedAt"];
+	        this.metrics = this.convertValues(source["metrics"], Metrics);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1643,148 +1278,12 @@ export namespace issues {
 		    return a;
 		}
 	}
-	export class ExecutionContextPreview {
-	    agentId: string;
-	    agentName: string;
-	    harness: string;
-	    role: string;
-	    roleInstructions: string;
-	    globalDocuments: Record<string, string>;
-	    assigned: string[];
-	    assignedGroups: string[];
-	    knowledgeRoot: string;
-	    knowledgeVersion: string;
-	    knowledgeStatus: string;
-	    knowledgeRevision: string;
-	    bootstrapContent: string;
-	    knowledgeIndex: string;
-	    loadedDocuments: string[];
-	    availableDocuments: string[];
-	    projectId?: string;
-	    projectName?: string;
-	    projectProfile?: working.ProjectProfile;
-	    projectTools?: Record<string, working.ProjectTool>;
-	    projectEnvironments?: working.ProjectEnvironment[];
-	    projectSources?: Record<string, Array<string>>;
-	    projectRepositories?: working.Repository[];
-	    projectKnowledge?: Record<string, string>;
-	    effectiveInstructions: string;
-	    contextDigest: string;
-	    estimatedTokens: number;
-	    builtAt: string;
-	    issueSpecificNote: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ExecutionContextPreview(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.agentId = source["agentId"];
-	        this.agentName = source["agentName"];
-	        this.harness = source["harness"];
-	        this.role = source["role"];
-	        this.roleInstructions = source["roleInstructions"];
-	        this.globalDocuments = source["globalDocuments"];
-	        this.assigned = source["assigned"];
-	        this.assignedGroups = source["assignedGroups"];
-	        this.knowledgeRoot = source["knowledgeRoot"];
-	        this.knowledgeVersion = source["knowledgeVersion"];
-	        this.knowledgeStatus = source["knowledgeStatus"];
-	        this.knowledgeRevision = source["knowledgeRevision"];
-	        this.bootstrapContent = source["bootstrapContent"];
-	        this.knowledgeIndex = source["knowledgeIndex"];
-	        this.loadedDocuments = source["loadedDocuments"];
-	        this.availableDocuments = source["availableDocuments"];
-	        this.projectId = source["projectId"];
-	        this.projectName = source["projectName"];
-	        this.projectProfile = this.convertValues(source["projectProfile"], working.ProjectProfile);
-	        this.projectTools = this.convertValues(source["projectTools"], working.ProjectTool, true);
-	        this.projectEnvironments = this.convertValues(source["projectEnvironments"], working.ProjectEnvironment);
-	        this.projectSources = source["projectSources"];
-	        this.projectRepositories = this.convertValues(source["projectRepositories"], working.Repository);
-	        this.projectKnowledge = source["projectKnowledge"];
-	        this.effectiveInstructions = source["effectiveInstructions"];
-	        this.contextDigest = source["contextDigest"];
-	        this.estimatedTokens = source["estimatedTokens"];
-	        this.builtAt = source["builtAt"];
-	        this.issueSpecificNote = source["issueSpecificNote"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class LaunchPreview {
-	    profile: string;
-	    fingerprint?: string;
-	    native: agent.NativeLaunch;
-	    refusal?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new LaunchPreview(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.profile = source["profile"];
-	        this.fingerprint = source["fingerprint"];
-	        this.native = this.convertValues(source["native"], agent.NativeLaunch);
-	        this.refusal = source["refusal"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	
-	
-	
 	
 	
 	
 	export class StartRequest {
-	    issueId: string;
-	    issueKey: string;
-	    projectId: string;
-	    projectName: string;
-	    title: string;
-	    description: string;
-	    assigneeId: string;
-	    reviewerId: string;
-	    workspacePolicy: string;
-	    commitPolicy: string;
-	    repositories: workspace.Repository[];
-	    comments: string[];
-	    requestId: string;
+	    issue_id: number;
+	    key: string;
 	    fresh: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -1793,39 +1292,10 @@ export namespace issues {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.issueId = source["issueId"];
-	        this.issueKey = source["issueKey"];
-	        this.projectId = source["projectId"];
-	        this.projectName = source["projectName"];
-	        this.title = source["title"];
-	        this.description = source["description"];
-	        this.assigneeId = source["assigneeId"];
-	        this.reviewerId = source["reviewerId"];
-	        this.workspacePolicy = source["workspacePolicy"];
-	        this.commitPolicy = source["commitPolicy"];
-	        this.repositories = this.convertValues(source["repositories"], workspace.Repository);
-	        this.comments = source["comments"];
-	        this.requestId = source["requestId"];
+	        this.issue_id = source["issue_id"];
+	        this.key = source["key"];
 	        this.fresh = source["fresh"];
 	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
 	}
 
 }
@@ -2005,146 +1475,40 @@ export namespace knowledge {
 
 }
 
-export namespace team {
+export namespace models {
 	
-	export class AgentActivity {
-	    agentId: string;
-	    runs: number;
-	    lastActive: string;
+	export class AgentMetadata {
+	    knowledge_root?: string;
+	    languages?: string[];
+	    assigned?: string[];
+	    assigned_groups?: string[];
 	
 	    static createFrom(source: any = {}) {
-	        return new AgentActivity(source);
+	        return new AgentMetadata(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.agentId = source["agentId"];
-	        this.runs = source["runs"];
-	        this.lastActive = source["lastActive"];
-	    }
-	}
-	export class DesktopSettings {
-	    budgetCents: number;
-	    currency: string;
-	    budgetEnforcement: string;
-	    nativeProfile: string;
-	    knowledgeLoading: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new DesktopSettings(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.budgetCents = source["budgetCents"];
-	        this.currency = source["currency"];
-	        this.budgetEnforcement = source["budgetEnforcement"];
-	        this.nativeProfile = source["nativeProfile"];
-	        this.knowledgeLoading = source["knowledgeLoading"];
-	    }
-	}
-	export class Profile {
-	    id: string;
-	    name: string;
-	    username: string;
-	    role: string;
-	    harness: string;
-	    model: string;
-	    effort?: string;
-	    knowledgeRoot: string;
-	    languages: string[];
-	    assigned: string[];
-	    assignedGroups: string[];
-	
-	    static createFrom(source: any = {}) {
-	        return new Profile(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.name = source["name"];
-	        this.username = source["username"];
-	        this.role = source["role"];
-	        this.harness = source["harness"];
-	        this.model = source["model"];
-	        this.effort = source["effort"];
-	        this.knowledgeRoot = source["knowledgeRoot"];
+	        this.knowledge_root = source["knowledge_root"];
 	        this.languages = source["languages"];
 	        this.assigned = source["assigned"];
-	        this.assignedGroups = source["assignedGroups"];
-	    }
-	}
-	export class RoleRecord {
-	    name: string;
-	    instructions: string;
-	    origin: string;
-	    sourceId: string;
-	    stableId: string;
-	    version: string;
-	    revision: string;
-	    checksum: string;
-	    retired: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new RoleRecord(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.instructions = source["instructions"];
-	        this.origin = source["origin"];
-	        this.sourceId = source["sourceId"];
-	        this.stableId = source["stableId"];
-	        this.version = source["version"];
-	        this.revision = source["revision"];
-	        this.checksum = source["checksum"];
-	        this.retired = source["retired"];
-	    }
-	}
-
-}
-
-export namespace tracer {
-	
-	export class Acceptance {
-	    id: string;
-	    spanId: string;
-	    criterion: string;
-	    verdict: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Acceptance(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.spanId = source["spanId"];
-	        this.criterion = source["criterion"];
-	        this.verdict = source["verdict"];
-	    }
-	}
-	export class Access {
-	    turnId: string;
-	    contextId: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Access(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.turnId = source["turnId"];
-	        this.contextId = source["contextId"];
+	        this.assigned_groups = source["assigned_groups"];
 	    }
 	}
 	export class Agent {
-	    id: string;
-	    agentId: string;
-	    role: string;
+	    id: number;
+	    username: string;
+	    name: string;
+	    role_id: number;
+	    status: string;
 	    harness: string;
+	    model: string;
+	    effort: string;
+	    metadata: AgentMetadata;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
 	
 	    static createFrom(source: any = {}) {
 	        return new Agent(source);
@@ -2153,11 +1517,1502 @@ export namespace tracer {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
-	        this.agentId = source["agentId"];
-	        this.role = source["role"];
+	        this.username = source["username"];
+	        this.name = source["name"];
+	        this.role_id = source["role_id"];
+	        this.status = source["status"];
 	        this.harness = source["harness"];
+	        this.model = source["model"];
+	        this.effort = source["effort"];
+	        this.metadata = this.convertValues(source["metadata"], AgentMetadata);
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class Repository {
+	    id: number;
+	    name: string;
+	    local_path: string;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Repository(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.local_path = source["local_path"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ProjectEnvironment {
+	    name: string;
+	    access: string;
+	    target?: string;
+	    tools?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectEnvironment(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.access = source["access"];
+	        this.target = source["target"];
+	        this.tools = source["tools"];
 	    }
 	}
+	export class ProjectTool {
+	    enabled: boolean;
+	    notes?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectTool(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.notes = source["notes"];
+	    }
+	}
+	export class ProjectProfile {
+	    application?: string;
+	    architecture?: string;
+	    languages?: string;
+	    frameworks?: string;
+	    storage?: string;
+	    capabilities?: string;
+	    exclude?: string;
+	    instructions?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectProfile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.application = source["application"];
+	        this.architecture = source["architecture"];
+	        this.languages = source["languages"];
+	        this.frameworks = source["frameworks"];
+	        this.storage = source["storage"];
+	        this.capabilities = source["capabilities"];
+	        this.exclude = source["exclude"];
+	        this.instructions = source["instructions"];
+	    }
+	}
+	export class ContextPreview {
+	    agent_id: number;
+	    agent_name: string;
+	    harness: string;
+	    role: string;
+	    role_instructions: string;
+	    global_documents: Record<string, string>;
+	    assigned: string[];
+	    assigned_groups: string[];
+	    knowledge_root: string;
+	    knowledge_version: string;
+	    knowledge_status: string;
+	    knowledge_revision: string;
+	    bootstrap_content: string;
+	    knowledge_index: string;
+	    loaded_documents: string[];
+	    available_documents: string[];
+	    project_id?: number;
+	    project_name?: string;
+	    project_profile?: ProjectProfile;
+	    project_tools?: Record<string, ProjectTool>;
+	    project_environments?: ProjectEnvironment[];
+	    project_sources?: Record<string, Array<string>>;
+	    project_repositories?: Repository[];
+	    project_knowledge?: Record<string, string>;
+	    effective_instructions: string;
+	    context_digest: string;
+	    estimated_tokens: number;
+	    built_at: string;
+	    issue_specific_note: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ContextPreview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.agent_id = source["agent_id"];
+	        this.agent_name = source["agent_name"];
+	        this.harness = source["harness"];
+	        this.role = source["role"];
+	        this.role_instructions = source["role_instructions"];
+	        this.global_documents = source["global_documents"];
+	        this.assigned = source["assigned"];
+	        this.assigned_groups = source["assigned_groups"];
+	        this.knowledge_root = source["knowledge_root"];
+	        this.knowledge_version = source["knowledge_version"];
+	        this.knowledge_status = source["knowledge_status"];
+	        this.knowledge_revision = source["knowledge_revision"];
+	        this.bootstrap_content = source["bootstrap_content"];
+	        this.knowledge_index = source["knowledge_index"];
+	        this.loaded_documents = source["loaded_documents"];
+	        this.available_documents = source["available_documents"];
+	        this.project_id = source["project_id"];
+	        this.project_name = source["project_name"];
+	        this.project_profile = this.convertValues(source["project_profile"], ProjectProfile);
+	        this.project_tools = this.convertValues(source["project_tools"], ProjectTool, true);
+	        this.project_environments = this.convertValues(source["project_environments"], ProjectEnvironment);
+	        this.project_sources = source["project_sources"];
+	        this.project_repositories = this.convertValues(source["project_repositories"], Repository);
+	        this.project_knowledge = source["project_knowledge"];
+	        this.effective_instructions = source["effective_instructions"];
+	        this.context_digest = source["context_digest"];
+	        this.estimated_tokens = source["estimated_tokens"];
+	        this.built_at = source["built_at"];
+	        this.issue_specific_note = source["issue_specific_note"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DesktopSettings {
+	    budget_cents: number;
+	    currency: string;
+	    budget_enforcement: string;
+	    native_profile: string;
+	    knowledge_loading: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DesktopSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.budget_cents = source["budget_cents"];
+	        this.currency = source["currency"];
+	        this.budget_enforcement = source["budget_enforcement"];
+	        this.native_profile = source["native_profile"];
+	        this.knowledge_loading = source["knowledge_loading"];
+	    }
+	}
+	export class ExecutionFile {
+	    path: string;
+	    status: string;
+	    added: number;
+	    deleted: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ExecutionFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.status = source["status"];
+	        this.added = source["added"];
+	        this.deleted = source["deleted"];
+	    }
+	}
+	export class ParticipantContext {
+	    knowledge_version?: string;
+	    knowledge_index?: string;
+	    loaded_documents?: string[];
+	    available_documents?: string[];
+	    role_bytes: number;
+	    knowledge_bytes: number;
+	    // Go type: time
+	    built_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new ParticipantContext(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.knowledge_version = source["knowledge_version"];
+	        this.knowledge_index = source["knowledge_index"];
+	        this.loaded_documents = source["loaded_documents"];
+	        this.available_documents = source["available_documents"];
+	        this.role_bytes = source["role_bytes"];
+	        this.knowledge_bytes = source["knowledge_bytes"];
+	        this.built_at = this.convertValues(source["built_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ParticipantMetadata {
+	    agent_name?: string;
+	    role?: string;
+	    model?: string;
+	    context_text?: string;
+	    context: ParticipantContext;
+	
+	    static createFrom(source: any = {}) {
+	        return new ParticipantMetadata(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.agent_name = source["agent_name"];
+	        this.role = source["role"];
+	        this.model = source["model"];
+	        this.context_text = source["context_text"];
+	        this.context = this.convertValues(source["context"], ParticipantContext);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ExecutionParticipant {
+	    id: number;
+	    execution_id: number;
+	    agent_id: number;
+	    username: string;
+	    harness: string;
+	    duty: string;
+	    workdir: string;
+	    read_message_id: number;
+	    metadata: ParticipantMetadata;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new ExecutionParticipant(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.execution_id = source["execution_id"];
+	        this.agent_id = source["agent_id"];
+	        this.username = source["username"];
+	        this.harness = source["harness"];
+	        this.duty = source["duty"];
+	        this.workdir = source["workdir"];
+	        this.read_message_id = source["read_message_id"];
+	        this.metadata = this.convertValues(source["metadata"], ParticipantMetadata);
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ExecutionRepository {
+	    repository_id: number;
+	    base: string;
+	    dir: string;
+	    git_dir: string;
+	    branch: string;
+	    snapshot_commit?: string;
+	    patch_path?: string;
+	    patch_checksum?: string;
+	    patch_truncated?: boolean;
+	    files?: ExecutionFile[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ExecutionRepository(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repository_id = source["repository_id"];
+	        this.base = source["base"];
+	        this.dir = source["dir"];
+	        this.git_dir = source["git_dir"];
+	        this.branch = source["branch"];
+	        this.snapshot_commit = source["snapshot_commit"];
+	        this.patch_path = source["patch_path"];
+	        this.patch_checksum = source["patch_checksum"];
+	        this.patch_truncated = source["patch_truncated"];
+	        this.files = this.convertValues(source["files"], ExecutionFile);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Issue {
+	    id: number;
+	    key: string;
+	    project_id: number;
+	    assignee_id?: number;
+	    reviewer_id?: number;
+	    title: string;
+	    description: string;
+	    priority: string;
+	    status: string;
+	    workspace_policy: string;
+	    commit_policy: string;
+	    version: number;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Issue(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.key = source["key"];
+	        this.project_id = source["project_id"];
+	        this.assignee_id = source["assignee_id"];
+	        this.reviewer_id = source["reviewer_id"];
+	        this.title = source["title"];
+	        this.description = source["description"];
+	        this.priority = source["priority"];
+	        this.status = source["status"];
+	        this.workspace_policy = source["workspace_policy"];
+	        this.commit_policy = source["commit_policy"];
+	        this.version = source["version"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class IssueActivityMetadata {
+	    from?: string;
+	    to?: string;
+	    override?: boolean;
+	    reason?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new IssueActivityMetadata(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.from = source["from"];
+	        this.to = source["to"];
+	        this.override = source["override"];
+	        this.reason = source["reason"];
+	    }
+	}
+	export class IssueActivity {
+	    id: number;
+	    issue_id: number;
+	    kind: string;
+	    actor: string;
+	    metadata: IssueActivityMetadata;
+	    // Go type: time
+	    created_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new IssueActivity(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.issue_id = source["issue_id"];
+	        this.kind = source["kind"];
+	        this.actor = source["actor"];
+	        this.metadata = this.convertValues(source["metadata"], IssueActivityMetadata);
+	        this.created_at = this.convertValues(source["created_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class IssueComment {
+	    id: number;
+	    issue_id: number;
+	    key?: string;
+	    actor: string;
+	    content: string;
+	    // Go type: time
+	    created_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new IssueComment(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.issue_id = source["issue_id"];
+	        this.key = source["key"];
+	        this.actor = source["actor"];
+	        this.content = source["content"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Knowledge {
+	    id: number;
+	    name: string;
+	    status: string;
+	    content: string;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Knowledge(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.status = source["status"];
+	        this.content = source["content"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class KnowledgeSource {
+	    root: string;
+	    repository?: string;
+	    ref?: string;
+	    manifest?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new KnowledgeSource(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.root = source["root"];
+	        this.repository = source["repository"];
+	        this.ref = source["ref"];
+	        this.manifest = source["manifest"];
+	    }
+	}
+	export class LatestSession {
+	    session_id: string;
+	    scope?: string;
+	    context_size?: number;
+	    context_used?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new LatestSession(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.session_id = source["session_id"];
+	        this.scope = source["scope"];
+	        this.context_size = source["context_size"];
+	        this.context_used = source["context_used"];
+	    }
+	}
+	export class LaunchPreview {
+	    profile: string;
+	    fingerprint?: string;
+	    native: agent.NativeLaunch;
+	    refusal?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LaunchPreview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.profile = source["profile"];
+	        this.fingerprint = source["fingerprint"];
+	        this.native = this.convertValues(source["native"], agent.NativeLaunch);
+	        this.refusal = source["refusal"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class MessageBlock {
+	    kind: string;
+	    text?: string;
+	    id: string;
+	    label?: string;
+	    status?: string;
+	    output?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MessageBlock(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.text = source["text"];
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.status = source["status"];
+	        this.output = source["output"];
+	    }
+	}
+	export class MessageDelivery {
+	    recipient: string;
+	    status: string;
+	    turn_id?: number;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MessageDelivery(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.recipient = source["recipient"];
+	        this.status = source["status"];
+	        this.turn_id = source["turn_id"];
+	        this.error = source["error"];
+	    }
+	}
+	export class MessageReview {
+	    summary: string;
+	    verification: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MessageReview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.summary = source["summary"];
+	        this.verification = source["verification"];
+	    }
+	}
+	export class MessageMetadata {
+	    review?: MessageReview;
+	    deliveries?: MessageDelivery[];
+	    blocks?: MessageBlock[];
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MessageMetadata(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.review = this.convertValues(source["review"], MessageReview);
+	        this.deliveries = this.convertValues(source["deliveries"], MessageDelivery);
+	        this.blocks = this.convertValues(source["blocks"], MessageBlock);
+	        this.error = source["error"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Message {
+	    id: number;
+	    conversation_id: number;
+	    execution_id?: number;
+	    attempt_id?: number;
+	    turn_id?: number;
+	    key?: string;
+	    checksum?: string;
+	    type: string;
+	    verdict?: string;
+	    sender_type: string;
+	    sender: string;
+	    recipient?: string;
+	    content: string;
+	    metadata: MessageMetadata;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Message(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.conversation_id = source["conversation_id"];
+	        this.execution_id = source["execution_id"];
+	        this.attempt_id = source["attempt_id"];
+	        this.turn_id = source["turn_id"];
+	        this.key = source["key"];
+	        this.checksum = source["checksum"];
+	        this.type = source["type"];
+	        this.verdict = source["verdict"];
+	        this.sender_type = source["sender_type"];
+	        this.sender = source["sender"];
+	        this.recipient = source["recipient"];
+	        this.content = source["content"];
+	        this.metadata = this.convertValues(source["metadata"], MessageMetadata);
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	export class RoleImport {
+	    source_id: string;
+	    stable_id: string;
+	    version?: string;
+	    revision?: string;
+	    checksum: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RoleImport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.source_id = source["source_id"];
+	        this.stable_id = source["stable_id"];
+	        this.version = source["version"];
+	        this.revision = source["revision"];
+	        this.checksum = source["checksum"];
+	    }
+	}
+	export class RoleMetadata {
+	    import?: RoleImport;
+	    skill_exclusions?: Record<string, Array<string>>;
+	
+	    static createFrom(source: any = {}) {
+	        return new RoleMetadata(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.import = this.convertValues(source["import"], RoleImport);
+	        this.skill_exclusions = source["skill_exclusions"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Role {
+	    id: number;
+	    name: string;
+	    instructions: string;
+	    status: string;
+	    metadata: RoleMetadata;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Role(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.instructions = source["instructions"];
+	        this.status = source["status"];
+	        this.metadata = this.convertValues(source["metadata"], RoleMetadata);
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	export class SettingsMetadata {
+	    desktop: DesktopSettings;
+	    harness_paths?: Record<string, string>;
+	    knowledge_source?: KnowledgeSource;
+	
+	    static createFrom(source: any = {}) {
+	        return new SettingsMetadata(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.desktop = this.convertValues(source["desktop"], DesktopSettings);
+	        this.harness_paths = source["harness_paths"];
+	        this.knowledge_source = this.convertValues(source["knowledge_source"], KnowledgeSource);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Settings {
+	    id: number;
+	    project_id?: number;
+	    metadata: SettingsMetadata;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Settings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.project_id = source["project_id"];
+	        this.metadata = this.convertValues(source["metadata"], SettingsMetadata);
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class UsageCounters {
+	    uncached_input?: number;
+	    cache_read?: number;
+	    cache_write?: number;
+	    output?: number;
+	    reasoning?: number;
+	    cost_micro_usd?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new UsageCounters(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.uncached_input = source["uncached_input"];
+	        this.cache_read = source["cache_read"];
+	        this.cache_write = source["cache_write"];
+	        this.output = source["output"];
+	        this.reasoning = source["reasoning"];
+	        this.cost_micro_usd = source["cost_micro_usd"];
+	    }
+	}
+	export class UsageMetadata {
+	    cumulative?: UsageCounters;
+	
+	    static createFrom(source: any = {}) {
+	        return new UsageMetadata(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cumulative = this.convertValues(source["cumulative"], UsageCounters);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Usage {
+	    id: number;
+	    turn_id?: number;
+	    message_id?: number;
+	    harness: string;
+	    model: string;
+	    uncached_input?: number;
+	    cache_read?: number;
+	    cache_write?: number;
+	    output?: number;
+	    reasoning?: number;
+	    peak_context?: number;
+	    cost_micro_usd?: number;
+	    cost_kind: string;
+	    coverage: string;
+	    normalization_version: number;
+	    metadata: UsageMetadata;
+	    // Go type: time
+	    created_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Usage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.turn_id = source["turn_id"];
+	        this.message_id = source["message_id"];
+	        this.harness = source["harness"];
+	        this.model = source["model"];
+	        this.uncached_input = source["uncached_input"];
+	        this.cache_read = source["cache_read"];
+	        this.cache_write = source["cache_write"];
+	        this.output = source["output"];
+	        this.reasoning = source["reasoning"];
+	        this.peak_context = source["peak_context"];
+	        this.cost_micro_usd = source["cost_micro_usd"];
+	        this.cost_kind = source["cost_kind"];
+	        this.coverage = source["coverage"];
+	        this.normalization_version = source["normalization_version"];
+	        this.metadata = this.convertValues(source["metadata"], UsageMetadata);
+	        this.created_at = this.convertValues(source["created_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+
+}
+
+export namespace project {
+	
+	export class Project {
+	    id: number;
+	    name: string;
+	    description: string;
+	    key: string;
+	    delivery_policy: string;
+	    // Go type: models
+	    metadata: any;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	    repositories: models.Repository[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Project(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.key = source["key"];
+	        this.delivery_policy = source["delivery_policy"];
+	        this.metadata = this.convertValues(source["metadata"], null);
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	        this.repositories = this.convertValues(source["repositories"], models.Repository);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace team {
+	
+	export class Activity {
+	    agent_id: number;
+	    runs: number;
+	    // Go type: time
+	    last_active: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Activity(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.agent_id = source["agent_id"];
+	        this.runs = source["runs"];
+	        this.last_active = this.convertValues(source["last_active"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Agent {
+	    id: number;
+	    username: string;
+	    name: string;
+	    role_id: number;
+	    status: string;
+	    harness: string;
+	    model: string;
+	    effort: string;
+	    metadata: models.AgentMetadata;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	    role: models.Role;
+	
+	    static createFrom(source: any = {}) {
+	        return new Agent(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.username = source["username"];
+	        this.name = source["name"];
+	        this.role_id = source["role_id"];
+	        this.status = source["status"];
+	        this.harness = source["harness"];
+	        this.model = source["model"];
+	        this.effort = source["effort"];
+	        this.metadata = this.convertValues(source["metadata"], models.AgentMetadata);
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	        this.role = this.convertValues(source["role"], models.Role);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Check {
+	    name: string;
+	    state: string;
+	    detail: string;
+	    action: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Check(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.state = source["state"];
+	        this.detail = source["detail"];
+	        this.action = source["action"];
+	    }
+	}
+	export class Skill {
+	    name: string;
+	    source: string;
+	    scope: string;
+	    path: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Skill(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.source = source["source"];
+	        this.scope = source["scope"];
+	        this.path = source["path"];
+	    }
+	}
+	export class Inventory {
+	    skills: Skill[];
+	    warnings: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Inventory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.skills = this.convertValues(source["skills"], Skill);
+	        this.warnings = source["warnings"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class MCPServer {
+	    name: string;
+	    source: string;
+	    scope: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPServer(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.source = source["source"];
+	        this.scope = source["scope"];
+	    }
+	}
+	export class MCPInventory {
+	    servers: MCPServer[];
+	    warnings: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPInventory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.servers = this.convertValues(source["servers"], MCPServer);
+	        this.warnings = source["warnings"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class Plugin {
+	    name: string;
+	    scope: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Plugin(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.scope = source["scope"];
+	    }
+	}
+	export class PluginInventory {
+	    plugins: Plugin[];
+	    warnings: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new PluginInventory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.plugins = this.convertValues(source["plugins"], Plugin);
+	        this.warnings = source["warnings"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RoleSyncResult {
+	    added: number;
+	    updated: number;
+	    unchanged: number;
+	    removed: number;
+	    deactivated: number;
+	    conflicts: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new RoleSyncResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.added = source["added"];
+	        this.updated = source["updated"];
+	        this.unchanged = source["unchanged"];
+	        this.removed = source["removed"];
+	        this.deactivated = source["deactivated"];
+	        this.conflicts = source["conflicts"];
+	    }
+	}
+
+}
+
+export namespace tracer {
+	
 	export class Completeness {
 	    status: string;
 	    reasons: string[];
@@ -2206,50 +3061,6 @@ export namespace tracer {
 	        this.metadata = source["metadata"];
 	    }
 	}
-	export class Delivery {
-	    id: string;
-	    spanId: string;
-	    kind: string;
-	    ref: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Delivery(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.spanId = source["spanId"];
-	        this.kind = source["kind"];
-	        this.ref = source["ref"];
-	    }
-	}
-	export class Turn {
-	    id: string;
-	    agentId: string;
-	    spanId: string;
-	    ordinal: number;
-	    phase: string;
-	    status: string;
-	    startMs: number;
-	    durationMs?: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new Turn(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.agentId = source["agentId"];
-	        this.spanId = source["spanId"];
-	        this.ordinal = source["ordinal"];
-	        this.phase = source["phase"];
-	        this.status = source["status"];
-	        this.startMs = source["startMs"];
-	        this.durationMs = source["durationMs"];
-	    }
-	}
 	export class ContextItem {
 	    id: string;
 	    spanId: string;
@@ -2282,7 +3093,7 @@ export namespace tracer {
 	}
 	export class Usage {
 	    spanId: string;
-	    provider: string;
+	    harness: string;
 	    model: string;
 	    uncachedInputTokens?: number;
 	    cacheReadTokens?: number;
@@ -2300,7 +3111,7 @@ export namespace tracer {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.spanId = source["spanId"];
-	        this.provider = source["provider"];
+	        this.harness = source["harness"];
 	        this.model = source["model"];
 	        this.uncachedInputTokens = source["uncachedInputTokens"];
 	        this.cacheReadTokens = source["cacheReadTokens"];
@@ -2423,11 +3234,6 @@ export namespace tracer {
 	    events: Event[];
 	    usage: Usage[];
 	    context: ContextItem[];
-	    agents: Agent[];
-	    turns: Turn[];
-	    knowledge: Access[];
-	    acceptance: Acceptance[];
-	    delivery: Delivery[];
 	    configurations: Configuration[];
 	    budget?: Budget;
 	    truncated: string[];
@@ -2453,11 +3259,6 @@ export namespace tracer {
 	        this.events = this.convertValues(source["events"], Event);
 	        this.usage = this.convertValues(source["usage"], Usage);
 	        this.context = this.convertValues(source["context"], ContextItem);
-	        this.agents = this.convertValues(source["agents"], Agent);
-	        this.turns = this.convertValues(source["turns"], Turn);
-	        this.knowledge = this.convertValues(source["knowledge"], Access);
-	        this.acceptance = this.convertValues(source["acceptance"], Acceptance);
-	        this.delivery = this.convertValues(source["delivery"], Delivery);
 	        this.configurations = this.convertValues(source["configurations"], Configuration);
 	        this.budget = this.convertValues(source["budget"], Budget);
 	        this.truncated = source["truncated"];
@@ -2531,9 +3332,8 @@ export namespace tracer {
 	
 	
 	
-	
 	export class IssueInfo {
-	    id: string;
+	    id: number;
 	    key: string;
 	    title: string;
 	    phase: string;
@@ -2563,7 +3363,7 @@ export namespace tracer {
 	export class Observability {
 	    state: string;
 	    reasons: string[];
-	    providers: Record<string, string>;
+	    harnesses: Record<string, string>;
 	    admitted: number;
 	    rejected: number;
 	    duplicates: number;
@@ -2582,7 +3382,7 @@ export namespace tracer {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.state = source["state"];
 	        this.reasons = source["reasons"];
-	        this.providers = source["providers"];
+	        this.harnesses = source["harnesses"];
 	        this.admitted = source["admitted"];
 	        this.rejected = source["rejected"];
 	        this.duplicates = source["duplicates"];
@@ -2594,7 +3394,6 @@ export namespace tracer {
 	        this.abandoned = source["abandoned"];
 	    }
 	}
-	
 	
 	
 	
@@ -2644,78 +3443,27 @@ export namespace tracer {
 
 }
 
-export namespace working {
+export namespace work {
 	
-	export class Comment {
-	    id: string;
-	    body: string;
-	    at: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Comment(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.body = source["body"];
-	        this.at = source["at"];
-	    }
-	}
-	export class StatusChange {
-	    from: string;
-	    to: string;
-	    actor: string;
-	    at: string;
-	    override?: boolean;
-	    reason?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new StatusChange(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.from = source["from"];
-	        this.to = source["to"];
-	        this.actor = source["actor"];
-	        this.at = source["at"];
-	        this.override = source["override"];
-	        this.reason = source["reason"];
-	    }
-	}
-	export class ManualCompletion {
-	    reason: string;
-	    at: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ManualCompletion(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.reason = source["reason"];
-	        this.at = source["at"];
-	    }
-	}
 	export class Issue {
-	    id: string;
-	    issueKey: string;
-	    project: string;
+	    id: number;
+	    key: string;
+	    project_id: number;
+	    assignee_id?: number;
+	    reviewer_id?: number;
 	    title: string;
 	    description: string;
-	    assignee: string;
-	    reviewer: string;
-	    repository: string;
 	    priority: string;
 	    status: string;
-	    createdAt: string;
-	    revision: number;
-	    workspacePolicy: string;
-	    commitPolicy: string;
-	    comments: Comment[];
-	    completions?: ManualCompletion[];
-	    history?: StatusChange[];
+	    workspace_policy: string;
+	    commit_policy: string;
+	    version: number;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	    comments: models.IssueComment[];
+	    activities: models.IssueActivity[];
 	
 	    static createFrom(source: any = {}) {
 	        return new Issue(source);
@@ -2724,22 +3472,21 @@ export namespace working {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
-	        this.issueKey = source["issueKey"];
-	        this.project = source["project"];
+	        this.key = source["key"];
+	        this.project_id = source["project_id"];
+	        this.assignee_id = source["assignee_id"];
+	        this.reviewer_id = source["reviewer_id"];
 	        this.title = source["title"];
 	        this.description = source["description"];
-	        this.assignee = source["assignee"];
-	        this.reviewer = source["reviewer"];
-	        this.repository = source["repository"];
 	        this.priority = source["priority"];
 	        this.status = source["status"];
-	        this.createdAt = source["createdAt"];
-	        this.revision = source["revision"];
-	        this.workspacePolicy = source["workspacePolicy"];
-	        this.commitPolicy = source["commitPolicy"];
-	        this.comments = this.convertValues(source["comments"], Comment);
-	        this.completions = this.convertValues(source["completions"], ManualCompletion);
-	        this.history = this.convertValues(source["history"], StatusChange);
+	        this.workspace_policy = source["workspace_policy"];
+	        this.commit_policy = source["commit_policy"];
+	        this.version = source["version"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	        this.comments = this.convertValues(source["comments"], models.IssueComment);
+	        this.activities = this.convertValues(source["activities"], models.IssueActivity);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2759,178 +3506,6 @@ export namespace working {
 		    }
 		    return a;
 		}
-	}
-	
-	export class Repository {
-	    id: string;
-	    name: string;
-	    path: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Repository(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.name = source["name"];
-	        this.path = source["path"];
-	    }
-	}
-	export class ProjectEnvironment {
-	    name: string;
-	    access: string;
-	    target: string;
-	    tools: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ProjectEnvironment(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.access = source["access"];
-	        this.target = source["target"];
-	        this.tools = source["tools"];
-	    }
-	}
-	export class ProjectTool {
-	    enabled: boolean;
-	    notes: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ProjectTool(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.enabled = source["enabled"];
-	        this.notes = source["notes"];
-	    }
-	}
-	export class ProjectProfile {
-	    application: string;
-	    architecture: string;
-	    languages: string;
-	    frameworks: string;
-	    storage: string;
-	    capabilities: string;
-	    exclude: string;
-	    instructions: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ProjectProfile(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.application = source["application"];
-	        this.architecture = source["architecture"];
-	        this.languages = source["languages"];
-	        this.frameworks = source["frameworks"];
-	        this.storage = source["storage"];
-	        this.capabilities = source["capabilities"];
-	        this.exclude = source["exclude"];
-	        this.instructions = source["instructions"];
-	    }
-	}
-	export class Project {
-	    id: string;
-	    name: string;
-	    description: string;
-	    issuePrefix: string;
-	    profile: ProjectProfile;
-	    sources: Record<string, Array<string>>;
-	    tools: Record<string, ProjectTool>;
-	    environments: ProjectEnvironment[];
-	    repositories: Repository[];
-	    defaultRepository: string;
-	    knowledge: Record<string, string>;
-	    deliveryPolicy: string;
-	    deliveryDependencies: delivery.Dependency[];
-	
-	    static createFrom(source: any = {}) {
-	        return new Project(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.name = source["name"];
-	        this.description = source["description"];
-	        this.issuePrefix = source["issuePrefix"];
-	        this.profile = this.convertValues(source["profile"], ProjectProfile);
-	        this.sources = source["sources"];
-	        this.tools = this.convertValues(source["tools"], ProjectTool, true);
-	        this.environments = this.convertValues(source["environments"], ProjectEnvironment);
-	        this.repositories = this.convertValues(source["repositories"], Repository);
-	        this.defaultRepository = source["defaultRepository"];
-	        this.knowledge = source["knowledge"];
-	        this.deliveryPolicy = source["deliveryPolicy"];
-	        this.deliveryDependencies = this.convertValues(source["deliveryDependencies"], delivery.Dependency);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	
-	
-	
-	
-
-}
-
-export namespace workspace {
-	
-	export class File {
-	    path: string;
-	    status: string;
-	    added: number;
-	    deleted: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new File(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.path = source["path"];
-	        this.status = source["status"];
-	        this.added = source["added"];
-	        this.deleted = source["deleted"];
-	    }
-	}
-	export class Repository {
-	    id: string;
-	    name: string;
-	    path: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Repository(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.name = source["name"];
-	        this.path = source["path"];
-	    }
 	}
 
 }

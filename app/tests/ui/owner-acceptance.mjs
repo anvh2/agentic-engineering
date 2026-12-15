@@ -1,9 +1,3 @@
-// Drives the owner's own running application, built with -tags agentmock and
-// pointed at the owner's data directory, through the Wails bridge and the UI.
-// It only adds a project, repositories-by-path and issues, and starts them
-// through the board. It never edits a database, deletes anything or starts a
-// native CLI. Run: REPOS=<dir with backend and frontend> DIR=<shots> \
-//   node cdp.mjs http://localhost:34115 owner-acceptance.mjs
 import { drag } from "./lib.mjs";
 import { writeFileSync } from "node:fs";
 
@@ -56,13 +50,11 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   await click("Work"); await sleep(1000); await shot("owner-01-board-todo");
 
   const phase = (id) => bridge(`window.go.cmd.IssueRuntime.GetIssueExecution(${js(id)})`);
-  // Start issues 1-4 through the board (drag Todo -> In Progress).
   for (const issue of issues.slice(0, 4)) {
     const ok = await drag(evaluate, issue.id, "In Progress");
     check("OWN-04", `drag ${issue.key} to In Progress starts it`, ok); await sleep(1500);
   }
   await shot("owner-02-running");
-  // Attempt comparison: start, stop mid-run, then fresh start for a second attempt.
   const fifth = issues[4];
   await drag(evaluate, fifth.id, "In Progress");
   let running = false;
@@ -70,14 +62,12 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   const stopped = await bridge(`window.go.cmd.IssueRuntime.StopIssue(${js(fifth.id)})`);
   check("OWN-05", "the fifth execution is stopped mid-run", stopped && !stopped.error, js({ phase: stopped?.phase, err: stopped?.error }));
 
-  // Wait until issues 1-4 reach review.
   const settle = async (id, ms = 240000) => { const end = Date.now() + ms; let e; while (Date.now() < end) { e = await phase(id); if (e && /IN_REVIEW|AWAITING_REVIEW|ACCEPTED|FAILED|STOPPED|INTERRUPTED/.test(e.phase || "")) break; await sleep(1000); } return e; };
   const finals = [];
   for (const issue of issues.slice(0, 4)) finals.push(await settle(issue.id));
   for (const [i, e] of finals.entries()) check("OWN-06", `${issues[i].key} reaches review`, /IN_REVIEW|AWAITING_REVIEW/.test(e?.phase || ""), e?.phase);
   await shot("owner-03-in-review");
 
-  // Fresh start for the fifth: a new attempt, the earlier one is kept.
   const stoppedPhase = await settle(fifth.id, 60000);
   const req = { issueId: fifth.id, issueKey: fifth.key, projectId: PROJECT, projectName: project.name, title: fifth.title, description: "Backend and frontend health monitoring.", acceptanceCriteria: criteria, assigneeId: developer.id, reviewerId: reviewer.id, repositories: project.repositories.map((r) => ({ id: r.id, name: r.name, path: r.path })), comments: [], requestId: await evaluate("crypto.randomUUID()"), fresh: true };
   const fresh = await bridge(`window.go.cmd.IssueRuntime.StartIssue(${js(req)})`);
@@ -85,7 +75,6 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   const fifthFinal = await settle(fifth.id);
   check("OWN-07", "the second attempt reaches review", /IN_REVIEW|AWAITING_REVIEW/.test(fifthFinal?.phase || ""), fifthFinal?.phase);
 
-  // Director accepts the lifecycle issue through the UI.
   await click("Work"); await sleep(800);
   await evaluate(`document.querySelector('[data-board-id="${issues[0].id}"]')?.click()`); await sleep(1500); await shot("owner-04-before-accept");
   const clicked = await click("Accept"); await sleep(1500);
@@ -94,7 +83,6 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   for (let i = 0; i < 20 && accepted?.phase !== "ACCEPTED"; i++) { await sleep(1000); accepted = await phase(issues[0].id); }
   check("OWN-08", "the Director accepts the lifecycle issue in the UI", accepted?.phase === "ACCEPTED", `${accepted?.phase} click=${js(clicked)}`);
 
-  // Traces: through the API, then on screen.
   const rows = [];
   for (const issue of issues) {
     const e = await phase(issue.id);
@@ -112,7 +100,6 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
     await shot(`owner-trace-${i + 1}`);
     if (i === 4) { await click("Compare"); await sleep(600); await shot("owner-trace-5-compare"); }
   }
-  // Restore the owner's project selection.
   await bridge(`window.go.cmd.IssueRuntime.SelectedProject(${js(process.env.OWNER_PROJECT || "p1")},true)`);
   check("OWN-11", "no page errors", errors.length === 0, js(errors.slice(0, 3)));
   writeFileSync(`${dir}/owner-acceptance-results.json`, JSON.stringify({ previousSelectedProject: previous, rows, results }, null, 2));

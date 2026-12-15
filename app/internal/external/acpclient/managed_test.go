@@ -13,11 +13,10 @@ import (
 	"testing"
 	"time"
 
+	configurationapi "github.com/anvh2/agentic-engineering/app/api/configuration"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
-	model "github.com/anvh2/agentic-engineering/app/internal/models/discovery"
 )
 
-// managedFixture serves a Claude-like adapter archive and counts handshakes.
 type managedFixture struct {
 	managed   *Managed
 	manager   *acpadapter.Manager
@@ -45,11 +44,25 @@ func newManagedFixture(t *testing.T, license acpadapter.LicenseStatus) *managedF
 	sum := sha256.Sum256(buf.Bytes())
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(buf.Bytes()) }))
 	t.Cleanup(server.Close)
-	manifest := acpadapter.Manifest{Adapters: map[string]acpadapter.Adapter{"Claude": {
-		Harness: "Claude", CLIEnv: "CLAUDE_CODE_EXECUTABLE", MinCLI: "2.1.328",
-		Adapter: acpadapter.Component{Name: "claude-agent-acp", Version: "1.0.0", Entry: "claude-agent-acp", Only: []string{"claude-agent-acp"}, License: license,
-			Artifacts: map[string]acpadapter.Artifact{"*": {URL: server.URL, Digest: acpadapter.Digest("sha256:" + hex.EncodeToString(sum[:])), Format: acpadapter.FormatZip}}},
-	}}}
+	manifest := acpadapter.Manifest{
+		Adapters: map[string]acpadapter.Adapter{"CLAUDE": {
+			Harness: "CLAUDE",
+			CLIEnv:  "CLAUDE_CODE_EXECUTABLE",
+			MinCLI:  "2.1.328",
+			Adapter: acpadapter.Component{
+				Name:    "claude-agent-acp",
+				Version: "1.0.0",
+				Entry:   "claude-agent-acp",
+				Only:    []string{"claude-agent-acp"},
+				License: license,
+				Artifacts: map[string]acpadapter.Artifact{"*": {
+					URL:    server.URL,
+					Digest: acpadapter.Digest("sha256:" + hex.EncodeToString(sum[:])),
+					Format: acpadapter.FormatZip,
+				}},
+			},
+		}},
+	}
 	manager, err := acpadapter.New(acpadapter.Options{Root: t.TempDir(), Manifest: manifest})
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +78,7 @@ func newManagedFixture(t *testing.T, license acpadapter.LicenseStatus) *managedF
 
 func (f *managedFixture) install(t *testing.T) {
 	t.Helper()
-	if _, err := f.manager.Ensure(context.Background(), "Claude", false); err != nil {
+	if _, err := f.manager.Ensure(context.Background(), "CLAUDE", false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -73,7 +86,7 @@ func (f *managedFixture) install(t *testing.T) {
 func TestManagedResolveInstallsLazilyAndCachesTheHandshake(t *testing.T) {
 	f := newManagedFixture(t, acpadapter.LicenseApproved)
 	for range 3 {
-		launch, err := f.managed.Resolve(context.Background(), "Claude", "/usr/bin/claude")
+		launch, err := f.managed.Resolve(context.Background(), "CLAUDE", "/usr/bin/claude")
 		if err != nil || launch.Executable == "" || launch.Executable[0] != '/' {
 			t.Fatalf("launch = %+v, %v", launch, err)
 		}
@@ -86,12 +99,12 @@ func TestManagedResolveInstallsLazilyAndCachesTheHandshake(t *testing.T) {
 func TestManagedResolveRefusesAnIncompatibleOrUnreadableCLI(t *testing.T) {
 	f := newManagedFixture(t, acpadapter.LicenseApproved)
 	f.cliOutput = "2.0.1 (Claude Code)"
-	_, err := f.managed.Resolve(context.Background(), "Claude", "/usr/bin/claude")
+	_, err := f.managed.Resolve(context.Background(), "CLAUDE", "/usr/bin/claude")
 	if ae, ok := acpadapter.As(err); !ok || ae.Kind != acpadapter.KindIncompatible {
 		t.Fatalf("old CLI: %v", err)
 	}
 	f.cliErr = errors.New("exec failed")
-	_, err = f.managed.Resolve(context.Background(), "Claude", "/usr/bin/claude")
+	_, err = f.managed.Resolve(context.Background(), "CLAUDE", "/usr/bin/claude")
 	if ae, ok := acpadapter.As(err); !ok || ae.Kind != acpadapter.KindIncompatible {
 		t.Fatalf("unreadable CLI: %v", err)
 	}
@@ -102,9 +115,9 @@ func TestManagedResolveRefusesAnIncompatibleOrUnreadableCLI(t *testing.T) {
 
 func TestManagedFailedHandshakeIsRememberedBrieflyThenRetried(t *testing.T) {
 	f := newManagedFixture(t, acpadapter.LicenseApproved)
-	f.probeErr = acpadapter.NewError("Claude", acpadapter.KindProtocol, errors.New("bad handshake"))
+	f.probeErr = acpadapter.NewError("CLAUDE", acpadapter.KindProtocol, errors.New("bad handshake"))
 	for range 2 {
-		if _, err := f.managed.Resolve(context.Background(), "Claude", "/c"); err == nil {
+		if _, err := f.managed.Resolve(context.Background(), "CLAUDE", "/c"); err == nil {
 			t.Fatal("a failed handshake must fail resolution")
 		}
 	}
@@ -113,7 +126,7 @@ func TestManagedFailedHandshakeIsRememberedBrieflyThenRetried(t *testing.T) {
 	}
 	f.clock = f.clock.Add(failedProbeTTL + time.Second)
 	f.probeErr = nil
-	if _, err := f.managed.Resolve(context.Background(), "Claude", "/c"); err != nil || f.probes != 2 {
+	if _, err := f.managed.Resolve(context.Background(), "CLAUDE", "/c"); err != nil || f.probes != 2 {
 		t.Fatalf("after the window: err=%v probes=%d", err, f.probes)
 	}
 }
@@ -122,41 +135,46 @@ func TestManagedCancelledHandshakeIsNotRemembered(t *testing.T) {
 	f := newManagedFixture(t, acpadapter.LicenseApproved)
 	ctx, cancel := context.WithCancel(context.Background())
 	f.managed.probe = func(context.Context, string, string, acpadapter.Launch) error { cancel(); return context.Canceled }
-	if _, err := f.managed.Resolve(ctx, "Claude", "/c"); !errors.Is(err, context.Canceled) {
+	if _, err := f.managed.Resolve(ctx, "CLAUDE", "/c"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
 	f.managed.probe = func(context.Context, string, string, acpadapter.Launch) error { f.probes++; return nil }
-	if _, err := f.managed.Resolve(context.Background(), "Claude", "/c"); err != nil || f.probes != 1 {
+	if _, err := f.managed.Resolve(context.Background(), "CLAUDE", "/c"); err != nil || f.probes != 1 {
 		t.Fatalf("err=%v probes=%d", err, f.probes)
 	}
 }
 
 func TestDecorateReportsEachReadinessLayer(t *testing.T) {
 	f := newManagedFixture(t, acpadapter.LicenseApproved)
-	status := func() model.Status {
-		s := model.Status{Name: "Claude", Path: "/c", State: "Connected", Authentication: "Authenticated"}
+	status := func() configurationapi.Status {
+		s := configurationapi.Status{
+			Name:           "CLAUDE",
+			Path:           "/c",
+			State:          "CONNECTED",
+			Authentication: "AUTHENTICATED",
+		}
 		f.managed.Decorate(context.Background(), &s)
 		return s
 	}
 	s := status()
-	if s.Runtime.Ready || s.Runtime.Adapter.State != "Not installed" || s.Runtime.Adapter.Action != "install" || s.State != "Connected" {
+	if s.Runtime.Ready || s.Runtime.Adapter.State != "NOT_INSTALLED" || s.Runtime.Adapter.Action != "INSTALL" || s.State != "CONNECTED" {
 		t.Fatalf("not installed: %+v", s.Runtime)
 	}
-	if s.Runtime.Execution.State != "Not verified" {
+	if s.Runtime.Execution.State != "NOT_VERIFIED" {
 		t.Fatalf("execution must stay unverified: %+v", s.Runtime.Execution)
 	}
 	f.install(t)
-	if s = status(); !s.Runtime.Ready || s.Runtime.Protocol.State != "Ready" || s.Runtime.Adapter.State != "Installed" {
+	if s = status(); !s.Runtime.Ready || s.Runtime.Protocol.State != "READY" || s.Runtime.Adapter.State != "INSTALLED" {
 		t.Fatalf("installed: %+v", s.Runtime)
 	}
 	f.cliOutput = "2.0.0"
-	if s = status(); s.Runtime.Ready || s.Runtime.Protocol.State != "Incompatible" || s.Runtime.Protocol.Diagnostic == "" {
+	if s = status(); s.Runtime.Ready || s.Runtime.Protocol.State != "INCOMPATIBLE" || s.Runtime.Protocol.Diagnostic == "" {
 		t.Fatalf("incompatible: %+v", s.Runtime)
 	}
 	f.cliOutput = "2.1.400"
-	f.probeErr = acpadapter.NewError("Claude", acpadapter.KindProtocol, errors.New("secret provider text"))
+	f.probeErr = acpadapter.NewError("CLAUDE", acpadapter.KindProtocol, errors.New("secret provider text"))
 	s = status()
-	if s.Runtime.Ready || s.Runtime.Protocol.State != "Failed" || s.Runtime.Protocol.Kind != string(acpadapter.KindProtocol) {
+	if s.Runtime.Ready || s.Runtime.Protocol.State != "FAILED" || s.Runtime.Protocol.Kind != string(acpadapter.KindProtocol) {
 		t.Fatalf("handshake failed: %+v", s.Runtime)
 	}
 	if bytes.Contains([]byte(s.Runtime.Protocol.Diagnostic), []byte("secret provider text")) {
@@ -167,7 +185,7 @@ func TestDecorateReportsEachReadinessLayer(t *testing.T) {
 func TestDecorateWaitsForTheNativeLogin(t *testing.T) {
 	f := newManagedFixture(t, acpadapter.LicenseApproved)
 	f.install(t)
-	s := model.Status{Name: "Claude", Path: "/c", State: "Not authenticated"}
+	s := configurationapi.Status{Name: "CLAUDE", Path: "/c", State: "Not authenticated"}
 	f.managed.Decorate(context.Background(), &s)
 	if s.Runtime.Ready || f.probes != 0 {
 		t.Fatalf("a signed-out CLI must not be probed: %+v probes=%d", s.Runtime, f.probes)
@@ -176,19 +194,19 @@ func TestDecorateWaitsForTheNativeLogin(t *testing.T) {
 
 func TestInstallNeedsConsentForAPendingLicenceAndRetriesFailures(t *testing.T) {
 	f := newManagedFixture(t, acpadapter.LicensePending)
-	layer := f.managed.Install("Claude", false)
-	if layer.Action != "confirm" || layer.State != "Confirmation needed" {
+	layer := f.managed.Install("CLAUDE", false)
+	if layer.Action != "CONFIRM" || layer.State != "CONFIRMATION_NEEDED" {
 		t.Fatalf("without consent: %+v", layer)
 	}
-	s := model.Status{Name: "Claude", State: "Connected"}
+	s := configurationapi.Status{Name: "CLAUDE", State: "CONNECTED"}
 	f.managed.Decorate(context.Background(), &s)
-	if s.Runtime.Adapter.Action != "confirm" {
+	if s.Runtime.Adapter.Action != "CONFIRM" {
 		t.Fatalf("pending licence must ask for confirmation: %+v", s.Runtime.Adapter)
 	}
-	f.managed.Install("Claude", true)
+	f.managed.Install("CLAUDE", true)
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, ok := f.manager.Installed("Claude"); ok {
+		if _, ok := f.manager.Installed("CLAUDE"); ok {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -198,12 +216,12 @@ func TestInstallNeedsConsentForAPendingLicenceAndRetriesFailures(t *testing.T) {
 
 func TestManagedHandshakeIsRepeatedWhenTheExecutableChanges(t *testing.T) {
 	f := newManagedFixture(t, acpadapter.LicenseApproved)
-	inst, err := f.manager.Ensure(context.Background(), "Claude", false)
+	inst, err := f.manager.Ensure(context.Background(), "CLAUDE", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, err := f.managed.Resolve(context.Background(), "Claude", "/c"); err != nil {
+		if _, err := f.managed.Resolve(context.Background(), "CLAUDE", "/c"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -214,14 +232,14 @@ func TestManagedHandshakeIsRepeatedWhenTheExecutableChanges(t *testing.T) {
 	if err := os.Chtimes(inst.Executable, later, later); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.managed.Resolve(context.Background(), "Claude", "/c"); err != nil || f.probes != 2 {
+	if _, err := f.managed.Resolve(context.Background(), "CLAUDE", "/c"); err != nil || f.probes != 2 {
 		t.Fatalf("a modified adapter must be probed again: err=%v probes=%d", err, f.probes)
 	}
 	f.cliOutput = "2.1.500 (Claude Code)"
-	if _, err := f.managed.Resolve(context.Background(), "Claude", "/c"); err != nil || f.probes != 3 {
+	if _, err := f.managed.Resolve(context.Background(), "CLAUDE", "/c"); err != nil || f.probes != 3 {
 		t.Fatalf("a new CLI version must be probed again: err=%v probes=%d", err, f.probes)
 	}
-	if _, err := f.managed.Resolve(context.Background(), "Claude", "/other/c"); err != nil || f.probes != 4 {
+	if _, err := f.managed.Resolve(context.Background(), "CLAUDE", "/other/c"); err != nil || f.probes != 4 {
 		t.Fatalf("a different CLI path must be probed again: err=%v probes=%d", err, f.probes)
 	}
 }

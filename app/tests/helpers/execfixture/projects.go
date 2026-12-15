@@ -5,58 +5,49 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/google/uuid"
-
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
-// Extra is a project seeded beside the fixture's own, sharing its Team.
 type Extra struct {
-	Project string
+	Project int64
 	Repos   []string
-	IssueID string
+	IssueID int64
 }
 
-// AddProject seeds a project with one repository per file set and a Todo issue
-// that uses the fixture's assignee and reviewer. tools replaces the project's
-// tool configuration.
-func (f *Fixture) AddProject(t *testing.T, key string, tools map[string]working.ProjectTool, repositories ...map[string]string) Extra {
+func (f *Fixture) AddProject(t *testing.T, key string, tools map[string]models.ProjectTool, repositories ...map[string]string) Extra {
 	t.Helper()
-	extra := Extra{Project: "project-" + uuid.NewString()}
-	project := working.Project{ID: extra.Project, Name: key, Tools: tools}
+	extra := Extra{}
+	input := projectapi.Project{Project: models.Project{Name: key, Key: key, DeliveryPolicy: models.DeliveryPolicyKeepIsolated,
+		Metadata: models.ProjectMetadata{Tools: tools}}}
 	for i, files := range repositories {
 		dir := filepath.Join(f.Dir, key+"-repo-"+string(rune('a'+i)))
 		InitRepository(t, dir, withIgnore(files))
 		extra.Repos = append(extra.Repos, dir)
-		id := "repo-" + key + "-" + string(rune('a'+i)) + "-" + extra.Project
-		project.Repositories = append(project.Repositories, working.Repository{ID: id, Name: key + "-" + string(rune('a'+i)), Path: dir})
-		if i == 0 {
-			project.DefaultRepository = id
-		}
+		input.Repositories = append(input.Repositories, models.Repository{Name: key + "-" + string(rune('a'+i)), LocalPath: dir})
 	}
-	must(t, "save project", f.DB.SaveWorkingProjects(context.Background(), []working.Project{project}, false))
+	var err error
+	extra.Project, err = f.DB.SaveProject(context.Background(), input)
+	must(t, "save project", err)
 	extra.IssueID = f.AddIssue(t, extra.Project, key)
 	return extra
 }
 
-// AddIssue adds a Todo issue to a project of the fixture.
-func (f *Fixture) AddIssue(t *testing.T, project, key string) string {
+func (f *Fixture) AddIssue(t *testing.T, projectID int64, key string) int64 {
 	t.Helper()
-	issue := working.Issue{
-		ID:              uuid.NewString(),
-		IssueKey:        key,
-		Project:         project,
+	id, err := f.DB.CreateIssue(context.Background(), models.Issue{
+		ProjectID:       projectID,
 		Title:           "Work in " + key,
 		Description:     "Change the repositories of " + key + ".",
-		Assignee:        f.Assignee.ID,
-		Reviewer:        f.Reviewer.ID,
-		Priority:        working.High,
-		Status:          working.Todo,
-		WorkspacePolicy: working.Isolated,
-		CommitPolicy:    working.NoCommits,
-	}
-	must(t, "save issue", f.DB.SaveWorkingIssue(context.Background(), issue))
-	return issue.ID
+		AssigneeID:      &f.Assignee.ID,
+		ReviewerID:      &f.Reviewer.ID,
+		Priority:        models.IssuePriorityHigh,
+		Status:          models.IssueStatusTodo,
+		WorkspacePolicy: models.WorkspacePolicyIsolated,
+		CommitPolicy:    models.CommitPolicyNoCommits,
+	})
+	must(t, "save issue", err)
+	return id
 }
 
 func withIgnore(files map[string]string) map[string]string {

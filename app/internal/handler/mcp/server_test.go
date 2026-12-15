@@ -12,38 +12,45 @@ import (
 	"testing"
 
 	"github.com/go-logr/logr"
-
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 )
 
 type fakeCore struct {
 	mu      sync.Mutex
 	revoked bool
 	err     error
-	last    core.Principal
+	last    executionapi.Principal
 	calls   int
 }
 
-func (f *fakeCore) Authenticate(_ context.Context, token string) (core.Principal, error) {
+func (f *fakeCore) Authenticate(_ context.Context, token string) (executionapi.Principal, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.revoked || (token != "alpha" && token != "beta") {
-		return core.Principal{}, errors.New("secret token database path")
+		return executionapi.Principal{}, errors.New("secret token database path")
 	}
-	return core.Principal{
-		SessionID:     token,
-		TurnID:        token + "-turn",
-		ParticipantID: token,
-		ProjectID:     token + "-project",
-		ObjectiveID:   token + "-objective",
+	id := principalID(token)
+	return executionapi.Principal{
+		SessionID:     id,
+		TurnID:        id,
+		ParticipantID: id,
+		ExecutionID:   id,
 		Username:      token,
 	}, nil
 }
-func (f *fakeCore) record(p core.Principal) error {
+func principalID(token string) int64 {
+	if token == "alpha" {
+		return 11
+	}
+	return 22
+}
+func (f *fakeCore) record(p executionapi.Principal) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.last = p
@@ -53,23 +60,37 @@ func (f *fakeCore) record(p core.Principal) error {
 	}
 	return f.err
 }
-func (f *fakeCore) SendMessage(_ context.Context, p core.Principal, in core.SendMessageInput) (core.Message, error) {
-	return core.Message{Seq: 7, ID: p.ObjectiveID + "-message", From: p.Username, To: in.To, Body: in.Body, ObjectiveID: p.ObjectiveID}, f.record(p)
+func (f *fakeCore) SendMessage(_ context.Context, p executionapi.Principal, in collaborationapi.SendMessageInput) (models.Message, error) {
+	return models.Message{
+		ID:          p.ExecutionID*100 + 7,
+		Sender:      p.Username,
+		Recipient:   in.To,
+		Content:     in.Body,
+		ExecutionID: &p.ExecutionID,
+	}, f.record(p)
 }
-func (f *fakeCore) ReadMessages(_ context.Context, p core.Principal, after int64, limit int) (core.MessagePage, error) {
-	messages := []core.Message{{Seq: after + 1, ID: "m1", ObjectiveID: p.ObjectiveID, From: "bob", Body: "hello"}}
-	return core.MessagePage{Messages: messages, NextAfter: after + 1}, f.record(p)
+func (f *fakeCore) ReadMessages(_ context.Context, p executionapi.Principal, after int64, limit int) (collaborationapi.MessagePage, error) {
+	messages := []models.Message{{
+		ID:          after + 1,
+		ExecutionID: &p.ExecutionID,
+		Sender:      "bob",
+		Content:     "hello",
+	}}
+	return collaborationapi.MessagePage{Messages: messages, NextAfterID: after + 1}, f.record(p)
 }
-func (f *fakeCore) GetObjective(_ context.Context, p core.Principal) (core.ObjectiveView, error) {
-	return core.ObjectiveView{ID: p.ObjectiveID}, f.record(p)
+func (f *fakeCore) Objective(_ context.Context, p executionapi.Principal) (executionapi.ObjectiveView, error) {
+	return executionapi.ObjectiveView{Key: p.Username + "-objective"}, f.record(p)
 }
-func (f *fakeCore) SubmitReview(_ context.Context, p core.Principal, in core.SubmitReviewInput) (core.Review, error) {
-	return core.Review{ID: p.ObjectiveID + "-review", ObjectiveID: p.ObjectiveID, Verdict: in.Verdict, Summary: in.Summary,
-		Verification: in.Verification}, f.record(p)
+func (f *fakeCore) SubmitReview(_ context.Context, p executionapi.Principal, in collaborationapi.SubmitReviewInput) (models.Message, error) {
+	return models.Message{
+		ID:      p.ExecutionID*100 + 9,
+		Verdict: in.Verdict,
+		Content: in.Summary,
+	}, f.record(p)
 }
 func handler(t *testing.T, f *fakeCore) http.Handler {
 	t.Helper()
-	h, err := NewHandler(f, "127.0.0.1:43999", logr.Discard())
+	h, err := NewHandler(f, f, "127.0.0.1:43999", logr.Discard())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,10 +136,10 @@ func TestProtocolAndPrincipal(t *testing.T) {
 	}
 	for _, token := range []string{"alpha", "beta"} {
 		w := call(t, h, token, "send_message", map[string]any{"body": "hello", "idempotency_key": "k"})
-		if w.Code != 200 || !strings.Contains(w.Body.String(), token+"-objective-message") {
+		if w.Code != 200 || !strings.Contains(w.Body.String(), fmt.Sprintf(`"id":%d`, principalID(token)*100+7)) {
 			t.Fatalf("call %d %s", w.Code, w.Body)
 		}
-		if f.last.SessionID != token {
+		if f.last.SessionID != principalID(token) {
 			t.Fatal("principal crossed requests")
 		}
 	}
@@ -135,12 +156,10 @@ func TestRejectsForgedIdentityAndInvalidArguments(t *testing.T) {
 		},
 		{
 			"send_message",
-			map[string]any{"body": strings.Repeat("x", core.MaxMessageBytes+1), "idempotency_key": "k"},
+			map[string]any{"body": strings.Repeat("x", collaborationapi.MaxMessageBytes+1), "idempotency_key": "k"},
 		},
 		{"read_messages", map[string]any{"after": -1}},
 		{"read_messages", map[string]any{"after": 0, "limit": 201}},
-		// Removed: a session started before that gets an error, never a claim
-		// or a task change.
 		{"claim_task", map[string]any{"task_id": "x", "expected_revision": 1}},
 		{"update_task", map[string]any{"task_id": "x", "expected_revision": 1, "status": "BLOCKED", "summary": "s"}},
 		{
@@ -315,20 +334,17 @@ func TestConcurrentPrincipals(t *testing.T) {
 	wg.Wait()
 }
 
-// AEP-08 Attempt 2: a reviewer's verification over the limit was refused with a
-// bare "invalid argument", and it had to guess why. The refusal now names the
-// field and both sizes, and never echoes the submitted content.
 func TestOversizedReviewNamesTheLimitWithoutEchoingContent(t *testing.T) {
 	for _, field := range []string{"summary", "verification"} {
 		t.Run(field, func(t *testing.T) {
 			args := map[string]any{"verdict": "APPROVED", "summary": "ok", "verification": "[]"}
-			args[field] = strings.Repeat("Z", core.MaxSummaryBytes+1)
+			args[field] = strings.Repeat("Z", collaborationapi.MaxSummaryBytes+1)
 			f := &fakeCore{}
 			body := call(t, handler(t, f), "alpha", "submit_review", args).Body.String()
 			if f.calls != 0 || !strings.Contains(body, "isError") {
 				t.Fatalf("an oversized review must be refused before core: %s", body)
 			}
-			want := fmt.Sprintf("%s is %d bytes; the limit is %d bytes", field, core.MaxSummaryBytes+1, core.MaxSummaryBytes)
+			want := fmt.Sprintf("%s is %d bytes; the limit is %d bytes", field, collaborationapi.MaxSummaryBytes+1, collaborationapi.MaxSummaryBytes)
 			if !strings.Contains(body, want) || strings.Contains(body, "ZZZZ") {
 				t.Fatalf("the refusal must name the limit and never echo content: %s", body)
 			}
@@ -339,19 +355,16 @@ func TestOversizedReviewNamesTheLimitWithoutEchoingContent(t *testing.T) {
 func TestReadMessagesKeepsCursorAndIdentifiersWithoutRepeatingTheObjective(t *testing.T) {
 	w := call(t, handler(t, &fakeCore{}), "alpha", "read_messages", map[string]any{"after": 4})
 	body := w.Body.String()
-	if strings.Contains(body, "objective_id") || strings.Contains(body, "alpha-objective") {
+	if strings.Contains(body, "execution_id") || strings.Contains(body, "alpha-objective") {
 		t.Fatalf("objective repeated per message: %s", body)
 	}
-	for _, want := range []string{`"seq":5`, `"id":"m1"`, `"from":"bob"`, `"body":"hello"`, `"next_after":5`, `"has_more":false`} {
+	for _, want := range []string{`"id":5`, `"from":"bob"`, `"body":"hello"`, `"next_after":5`, `"has_more":false`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %s in %s", want, body)
 		}
 	}
 }
 
-// TestMutationsReturnReceiptsWithoutEchoingContent pins the M1 bound on
-// mutation results: identifiers, state and revision come back; the content the
-// agent just sent does not.
 func TestMutationsReturnReceiptsWithoutEchoingContent(t *testing.T) {
 	h := handler(t, &fakeCore{})
 	const secret = "CONTENT-THE-AGENT-ALREADY-HOLDS"
@@ -361,9 +374,9 @@ func TestMutationsReturnReceiptsWithoutEchoingContent(t *testing.T) {
 		want map[string]any
 	}{
 		{"send_message", map[string]any{"to": "bob", "body": secret, "idempotency_key": "k"},
-			map[string]any{"seq": 7.0, "id": "alpha-objective-message", "to": "bob"}},
+			map[string]any{"id": 1107.0, "to": "bob"}},
 		{"submit_review", map[string]any{"verdict": "APPROVED", "summary": secret, "verification": secret},
-			map[string]any{"id": "alpha-objective-review", "verdict": "APPROVED"}},
+			map[string]any{"id": 1109.0, "verdict": "APPROVED"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := call(t, h, "alpha", tc.name, tc.args)
@@ -376,7 +389,7 @@ func TestMutationsReturnReceiptsWithoutEchoingContent(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Result.IsError {
 				t.Fatalf("call %d %s %v", w.Code, w.Body, err)
 			}
-			for _, leaked := range []string{secret, "objective_id"} {
+			for _, leaked := range []string{secret, "execution_id"} {
 				if strings.Contains(w.Body.String(), leaked) {
 					t.Fatalf("result echoes %q: %s", leaked, w.Body)
 				}

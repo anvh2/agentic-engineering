@@ -17,8 +17,6 @@ const (
 	watchPatienceEnv = "AE_TEST_WATCH_PATIENCE_MS"
 )
 
-// TestWatcherHelper is not a test. It is the process watcher of the
-// applications the tests below start.
 func TestWatcherHelper(t *testing.T) {
 	dir := os.Getenv(watchEnv)
 	if dir == "" {
@@ -31,7 +29,6 @@ func TestWatcherHelper(t *testing.T) {
 	_ = WatchOrphans(os.Stdin, filepath.Join(dir, "processes"), filepath.Join(dir, "watch.log"), patience)
 }
 
-// watcherCommand runs TestWatcherHelper for dir; patience 0 keeps the default.
 func watcherCommand(dir string, patience time.Duration) *exec.Cmd {
 	command := exec.Command(os.Args[0], "-test.run=^TestWatcherHelper$")
 	command.Env = append(os.Environ(), orphanEnv+"=", watchEnv+"="+dir)
@@ -41,7 +38,6 @@ func watcherCommand(dir string, patience time.Duration) *exec.Cmd {
 	return command
 }
 
-// watchReports waits for the watcher of dir to report.
 func watchReports(t *testing.T, dir string) []watchReport {
 	t.Helper()
 	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
@@ -67,10 +63,6 @@ func watchReports(t *testing.T, dir string) []watchReport {
 	return nil
 }
 
-// A killed application that nobody starts again still has its harness and the
-// command the harness detached ended, by its watcher. That the harness and its
-// command did not inherit the watcher's pipe is proven too: the watch would
-// otherwise never end.
 func TestWatcherEndsTheTreesOfAKilledApplication(t *testing.T) {
 	needPython(t)
 	bystander := shellCommand("sleep 60 & wait")
@@ -103,8 +95,6 @@ func TestWatcherEndsTheTreesOfAKilledApplication(t *testing.T) {
 	}
 }
 
-// When the pipe closes while the application still runs, as at a normal
-// shutdown or when only the watch is ended, the watcher ends nothing.
 func TestWatcherLeavesARunningApplicationAlone(t *testing.T) {
 	child := shellCommand("exec sleep 60")
 	if err := child.Start(); err != nil {

@@ -1,0 +1,284 @@
+package chat
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
+	acp "github.com/coder/acp-go-sdk"
+	"github.com/go-logr/logr"
+)
+
+type memoryHistory struct {
+	messages  []models.Message
+	usage     []*models.Usage
+	reads     int
+	metadata  models.ConversationMetadata
+	failAfter int
+}
+
+func (m *memoryHistory) Conversation(context.Context, models.ConversationType, string, *int64) (models.Conversation, error) {
+	return models.Conversation{ID: 1, Metadata: m.metadata}, nil
+}
+
+func (m *memoryHistory) EnsureConversation(context.Context, models.Conversation) (models.Conversation, error) {
+	return models.Conversation{ID: 1, Metadata: m.metadata}, nil
+}
+
+func (m *memoryHistory) SaveConversationMetadata(_ context.Context, _ int64, metadata models.ConversationMetadata) error {
+	m.metadata = metadata
+	return nil
+}
+
+func (m *memoryHistory) ChatMessages(context.Context, int64, int) ([]models.Message, error) {
+	m.reads++
+	return m.messages, nil
+}
+
+func (m *memoryHistory) AppendChatMessages(ctx context.Context, _ int64, entries []api.ChatEntry) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if m.failAfter > 0 && len(m.messages) >= m.failAfter-1 {
+		return errors.New("disk full")
+	}
+	for _, entry := range entries {
+		m.messages = append(m.messages, entry.Message)
+		m.usage = append(m.usage, entry.Usage)
+	}
+	return nil
+}
+
+func (m *memoryHistory) ChatUsage(context.Context) ([]api.ChatUsageRow, int64, error) {
+	return nil, 0, nil
+}
+
+func (m *memoryHistory) LastSessionCost(context.Context, int64) (int64, error) {
+	return 0, store.ErrMissing
+}
+
+func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
+	key := api.ChatKey{Harness: "CLAUDE"}
+	service := func(history Store) *service {
+		s := New(Config{}, logr.Discard(), nil, knowledge.BuildKnowledgeContext).(*service)
+		if history != nil {
+			s.UseHistory(history)
+		}
+		return s
+	}
+
+	t.Run("prompt is stored before the run and the reply after a stop", func(t *testing.T) {
+		history := &memoryHistory{}
+		ctx, cancel := context.WithCancel(context.Background())
+		var forwarded int
+		events := api.ChatEvents{Chat: func(string, string, string) { forwarded++ }}
+		result := service(history).recorded(ctx, key, "CLAUDE", "hello", events, func(events api.ChatEvents, earlier api.ChatConversation) runResult {
+			if len(earlier.Messages) != 0 {
+				t.Fatalf("nothing came before this prompt: %+v", earlier)
+			}
+			if len(history.messages) != 1 || history.messages[0].SenderType != models.SenderTypeHuman || history.messages[0].Content != "hello" {
+				t.Fatalf("not stored before the run: %+v", history.messages)
+			}
+			events.Chat("CLAUDE", "tool", `{"id":"t1","label":"git diff","status":"running","output":""}`)
+			events.Chat("CLAUDE", "text", "par")
+			events.Chat("CLAUDE", "text", "tial")
+			events.Chat("CLAUDE", "tool", `{"id":"t1","label":"","status":"completed","output":"ok"}`)
+			events.Chat("CLAUDE", "activity", "Thinking…")
+			cancel()
+			return runResult{
+				ChatResult: api.ChatResult{Output: "partial", Error: "prompt cancelled or timed out", SessionID: "s-1"},
+			}
+		})
+		if len(history.messages) != 2 || forwarded != 5 || result.Error != "prompt cancelled or timed out" {
+			t.Fatalf("messages=%+v forwarded=%d result=%+v", history.messages, forwarded, result)
+		}
+		reply := history.messages[1]
+		want := []models.MessageBlock{
+			{
+				Kind:   models.MessageBlockKindTool,
+				ID:     "t1",
+				Label:  "git diff",
+				Status: models.MessageBlockStatusCompleted,
+				Output: "ok",
+			},
+			{Kind: models.MessageBlockKindText, Text: "partial"},
+		}
+		blocks := reply.Metadata.Blocks
+		if reply.SenderType != models.SenderTypeAgent || reply.Content != "partial" || reply.Metadata.Error == "" || len(blocks) != 2 ||
+			blocks[0] != want[0] || blocks[1] != want[1] {
+			t.Fatalf("reply = %+v", reply)
+		}
+		if latest := history.metadata.LatestSession; latest == nil || latest.SessionID != "s-1" {
+			t.Fatalf("session = %+v", latest)
+		}
+	})
+
+	t.Run("nothing is sent when the prompt cannot be stored", func(t *testing.T) {
+		for _, history := range []Store{nil, &memoryHistory{failAfter: 1}} {
+			result := service(history).recorded(context.Background(), key, "CLAUDE", "hello", api.ChatEvents{}, func(api.ChatEvents, api.ChatConversation) runResult {
+				t.Fatal("must not run an unrecorded prompt")
+				return runResult{ChatResult: api.ChatResult{}}
+			})
+			if result.Error == "" {
+				t.Fatal("expected an error")
+			}
+		}
+	})
+
+	t.Run("a lost reply is reported", func(t *testing.T) {
+		history := &memoryHistory{failAfter: 2}
+		result := service(history).recorded(context.Background(), key, "CLAUDE", "hello", api.ChatEvents{}, func(api.ChatEvents, api.ChatConversation) runResult {
+			return runResult{ChatResult: api.ChatResult{Output: "answer"}}
+		})
+		if result.Output != "answer" || result.Error != "the reply could not be saved" {
+			t.Fatalf("result = %+v", result)
+		}
+	})
+
+	t.Run("notes validate their conversation", func(t *testing.T) {
+		history := &memoryHistory{}
+		s := service(history)
+		if err := s.Note(context.Background(), api.ChatKey{AgentID: 1, Harness: "CLAUDE"}, "/help", "x"); !errors.Is(err, erp.InvalidArgument) {
+			t.Fatalf("two participants: %v", err)
+		}
+		if err := s.Note(context.Background(), key, "/help", "commands"); err != nil {
+			t.Fatal(err)
+		}
+		if len(history.messages) != 2 || history.messages[1].SenderType != models.SenderTypeSystem {
+			t.Fatalf("messages = %+v", history.messages)
+		}
+	})
+}
+
+func TestStreamedTranscriptDoesNotCopyEveryPrefix(t *testing.T) {
+	const chunks = 2048
+	part := strings.Repeat("a", 64)
+	allocs := testing.AllocsPerRun(1, func() {
+		var stream transcript
+		for range chunks {
+			stream.add("text", part)
+		}
+		if len(stream.blocks) != 1 || len(stream.blocks[0].Text) != chunks*len(part) {
+			t.Fatal("streamed text was lost")
+		}
+	})
+	if allocs >= chunks/4 {
+		t.Fatalf("assembling %d deltas took %.0f allocations", chunks, allocs)
+	}
+}
+
+func BenchmarkTranscriptTextDeltas(b *testing.B) {
+	part := strings.Repeat("a", 64)
+	const chunks = 2048
+	b.ReportAllocs()
+	b.SetBytes(int64(chunks * len(part)))
+	for b.Loop() {
+		var stream transcript
+		for range chunks {
+			stream.add("text", part)
+		}
+		if len(stream.blocks[0].Text) != chunks*len(part) {
+			b.Fatal("streamed text was lost")
+		}
+	}
+}
+
+func TestConversationHistoryReadOnlyForAgentRecap(t *testing.T) {
+	for _, tc := range []struct {
+		key   api.ChatKey
+		reads int
+	}{
+		{api.ChatKey{Harness: "CODEX"}, 0},
+		{api.ChatKey{AgentID: 7}, 1},
+	} {
+		history := &memoryHistory{messages: []models.Message{{SenderType: models.SenderTypeHuman, Content: "earlier"}}}
+		service := New(Config{}, logr.Discard(), nil, knowledge.BuildKnowledgeContext).(*service)
+		service.UseHistory(history)
+		result := service.recorded(context.Background(), tc.key, "CODEX", "continue", api.ChatEvents{}, func(_ api.ChatEvents, earlier api.ChatConversation) runResult {
+			if len(earlier.Messages) != tc.reads {
+				t.Errorf("key %+v got %d prior messages", tc.key, len(earlier.Messages))
+			}
+			return runResult{ChatResult: api.ChatResult{Output: "done"}}
+		})
+		if result.Error != "" || history.reads != tc.reads || len(history.messages) != 3 {
+			t.Fatalf("key %+v: %d history reads, %d saved messages, error %q", tc.key, history.reads, len(history.messages), result.Error)
+		}
+	}
+}
+
+func counted(value int64, got *int64) bool { return got != nil && *got == value }
+
+func TestReplyUsageKeepsWhatTheHarnessReportedAndNothingElse(t *testing.T) {
+	cacheRead := 900
+	t.Run("ACP prompt usage and the session cost", func(t *testing.T) {
+		usage, cumulative := reportedUsage(runResult{
+			harness: "CLAUDE",
+			ChatResult: api.ChatResult{
+				SessionReused: true,
+				ACPUsage: &acpclient.Usage{
+					InputTokens:      1200,
+					OutputTokens:     80,
+					TotalTokens:      1280,
+					CachedReadTokens: &cacheRead,
+				},
+				ACPContext: &acpclient.ContextUsage{Cost: &acp.Cost{Amount: 0.0123, Currency: "USD"}},
+			},
+		})
+		if usage == nil || usage.Harness != models.HarnessClaude ||
+			!counted(1200, usage.UncachedInput) || !counted(80, usage.Output) || !counted(900, usage.CacheRead) ||
+			usage.CacheWrite != nil || usage.CostMicroUSD != nil || !counted(12300, cumulative) {
+			t.Fatalf("usage = %+v", usage)
+		}
+	})
+	t.Run("a count the harness did not send is not zero", func(t *testing.T) {
+		usage, cumulative := reportedUsage(runResult{
+			harness:    "CODEX",
+			ChatResult: api.ChatResult{ACPUsage: &acpclient.Usage{InputTokens: 50, OutputTokens: 5, TotalTokens: 55}},
+		})
+		if usage == nil || usage.CacheRead != nil || usage.CacheWrite != nil || cumulative != nil {
+			t.Fatalf("usage = %+v", usage)
+		}
+	})
+	t.Run("an empty report, a foreign currency and no report record nothing", func(t *testing.T) {
+		for name, result := range map[string]runResult{
+			"all zero": {harness: "CLAUDE", ChatResult: api.ChatResult{ACPUsage: &acpclient.Usage{}}},
+			"euro only": {
+				harness:    "CLAUDE",
+				ChatResult: api.ChatResult{ACPContext: &acpclient.ContextUsage{Cost: &acp.Cost{Amount: 1, Currency: "EUR"}}},
+			},
+			"no report":  {harness: "CLAUDE"},
+			"no harness": {ChatResult: api.ChatResult{ACPUsage: &acpclient.Usage{InputTokens: 1, TotalTokens: 1}}},
+		} {
+			if usage, _ := reportedUsage(result); usage != nil {
+				t.Fatalf("%s: stored %+v, want no record", name, usage)
+			}
+		}
+	})
+}
+
+func TestRecordedReplyCarriesItsUsage(t *testing.T) {
+	history := &memoryHistory{}
+	s := New(Config{Timeout: 1}, logr.Discard(), nil, knowledge.BuildKnowledgeContext).(*service)
+	s.UseHistory(history)
+	s.recorded(context.Background(), api.ChatKey{Harness: "CODEX"}, "CODEX", "hello", api.ChatEvents{}, func(api.ChatEvents, api.ChatConversation) runResult {
+		return runResult{
+			harness: "CODEX",
+			ChatResult: api.ChatResult{
+				Output:   "hi",
+				Error:    "prompt cancelled or timed out",
+				ACPUsage: &acpclient.Usage{InputTokens: 10, OutputTokens: 2, TotalTokens: 12},
+			},
+		}
+	})
+	if len(history.messages) != 2 || history.usage[0] != nil || history.usage[1] == nil ||
+		!counted(10, history.usage[1].UncachedInput) {
+		t.Fatalf("messages = %+v", history.messages)
+	}
+}

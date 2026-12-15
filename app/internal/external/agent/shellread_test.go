@@ -16,17 +16,17 @@ func TestShellReadPathsAcceptsOnlyPlainReads(t *testing.T) {
 		`tail -20 /k/a.md`:                                   {"/k/a.md"},
 		`/bin/bash -c "nl -ba /k/a.md"`:                      {"/k/a.md"},
 		`/bin/zsh -lc "sed -n '1,5p' 'dir with space/a.md'"`: {"dir with space/a.md"},
-		`sed 's/a/b/' /k/a.md`:                               nil, // not print-only
-		`sed -i -n '1p' /k/a.md`:                             nil, // in-place edit
+		`sed 's/a/b/' /k/a.md`:                               nil,
+		`sed -i -n '1p' /k/a.md`:                             nil,
 		`cat /k/a.md | head`:                                 nil,
 		`cat /k/a.md > /tmp/x`:                               nil,
 		`cat $(ls /k)`:                                       nil,
-		`rg -n pattern /k/a.md`:                              nil, // a search is not a read of the document
+		`rg -n pattern /k/a.md`:                              nil,
 		`find /k -type f`:                                    nil,
 		`ls -la /k`:                                          nil,
 		`git diff a b`:                                       nil,
 		`cat 'unterminated`:                                  nil,
-		`/bin/zsh -lc "sed -n '1,5p'"`:                       nil, // no file operand
+		`/bin/zsh -lc "sed -n '1,5p'"`:                       nil,
 	} {
 		if got := shellReadPaths(command); !reflect.DeepEqual(got, want) {
 			t.Errorf("shellReadPaths(%q) = %v, want %v", command, got, want)
@@ -34,10 +34,6 @@ func TestShellReadPathsAcceptsOnlyPlainReads(t *testing.T) {
 	}
 }
 
-// The recorded AEP-08 Attempt 3 Codex review read four knowledge documents with
-// sed -n; its first attempt used a path that does not exist and failed. Only
-// the four successful reads are accesses; listing a directory or reading the
-// repository's AGENTS.md is not.
 func TestContextMeterCountsRecordedCodexKnowledgeReads(t *testing.T) {
 	data, err := os.ReadFile("testdata/aep08-attempt3-codex-commands.json")
 	if err != nil {

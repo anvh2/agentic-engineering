@@ -10,16 +10,12 @@ export function IssueDeliveryHistory(arg1, arg2, arg3, arg4) {
   return window['go']['cmd']['DeliveryRuntime']['IssueDeliveryHistory'](arg1, arg2, arg3, arg4);
 }
 
-export function MergeDelivery(arg1, arg2, arg3) {
-  return window['go']['cmd']['DeliveryRuntime']['MergeDelivery'](arg1, arg2, arg3);
-}
-
 export function ProjectDeliveries(arg1) {
   return window['go']['cmd']['DeliveryRuntime']['ProjectDeliveries'](arg1);
 }
 
-export function RefreshDelivery(arg1) {
-  return window['go']['cmd']['DeliveryRuntime']['RefreshDelivery'](arg1);
+export function PullRequestStatus(arg1, arg2, arg3) {
+  return window['go']['cmd']['DeliveryRuntime']['PullRequestStatus'](arg1, arg2, arg3);
 }
 
 export function RetryDelivery(arg1, arg2, arg3) {

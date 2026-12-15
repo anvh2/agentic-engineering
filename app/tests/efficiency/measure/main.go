@@ -1,4 +1,3 @@
-// Command measure builds context without inference or application database access.
 package main
 
 import (
@@ -9,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 )
 
@@ -18,7 +18,14 @@ func run() error {
 	task := flag.String("task", "GET health backend frontend", "issue requirements")
 	phase := flag.String("phase", "implement", "execution phase")
 	flag.Parse()
-	request := knowledge.KnowledgeContextRequest{Root: *root, Role: *role, Task: *task, Phase: *phase, Languages: []string{"go", "typescript"}, AssignedGroups: []string{"quality", "architecture"}}
+	request := knowledgeapi.KnowledgeContextRequest{
+		Root:           *root,
+		Role:           *role,
+		Task:           *task,
+		Phase:          *phase,
+		Languages:      []string{"go", "typescript"},
+		AssignedGroups: []string{"quality", "architecture"},
+	}
 	result, err := knowledge.BuildKnowledgeContext(context.Background(), request)
 	if err != nil {
 		return err

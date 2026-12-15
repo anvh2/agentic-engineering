@@ -1,3 +1,1 @@
-// Package collaboration_test holds the real-socket turn tests. Run them with
-// go test -race -tags integration ./tests/...
 package collaboration_test

@@ -9,7 +9,6 @@ import (
 )
 
 func TestImportJSONAndRead(t *testing.T) {
-	// Unique fixture avoids collisions with other local knowledge sources.
 	source := NewSource(t.TempDir(), nil)
 	input := `{"schemaVersion":1,"id":"unit-test-inline-pack","version":"1","status":"draft","entries":[{"id":"unit-test-skill","title":"Unit skill","path":"skills/unit/SKILL.md","kind":"skills","load":"on-demand","status":"draft","content":"# Unit skill"}]}`
 	pack, err := source.ImportJSON(context.Background(), input)

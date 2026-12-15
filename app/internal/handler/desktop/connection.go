@@ -5,45 +5,38 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/doctor"
-
-	"github.com/anvh2/agentic-engineering/app/internal/models/discovery"
+	configurationapi "github.com/anvh2/agentic-engineering/app/api/configuration"
+	doctorapi "github.com/anvh2/agentic-engineering/app/api/team"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/service/team/doctor"
 )
 
-// AgentConnection exposes read-only native CLI diagnostics to the desktop.
 type AgentConnection struct {
 	session           *Session
-	environmentHealth func() []doctor.Check
+	environmentHealth func() []doctorapi.Check
 	dataDir, cacheDir string
-	scan              func(context.Context, string, string) discovery.Status
-	models            func(context.Context, string, string) ([]discovery.ModelOption, error)
-	install           func(name string, consent bool) discovery.Layer
+	scan              func(context.Context, string, string) configurationapi.Status
+	models            func(context.Context, string, string) ([]configurationapi.ModelOption, error)
+	install           func(name string, consent bool) configurationapi.Layer
 }
 
-func NewAgentConnection(session *Session, scan func(context.Context, string, string) discovery.Status,
-	models func(context.Context, string, string) ([]discovery.ModelOption, error),
-	install func(name string, consent bool) discovery.Layer) *AgentConnection {
+func NewAgentConnection(session *Session, scan func(context.Context, string, string) configurationapi.Status,
+	models func(context.Context, string, string) ([]configurationapi.ModelOption, error),
+	install func(name string, consent bool) configurationapi.Layer) *AgentConnection {
 	return &AgentConnection{session: session, scan: scan, models: models, install: install}
 }
 
-// InstallAdapter starts the application-managed ACP adapter installation for a
-// harness and returns at once with its progress; ScanAgent reports the rest.
-// consent confirms a component whose licence review is still open. Calling it
-// again retries a failed installation.
-func (a *AgentConnection) InstallAdapter(name string, consent bool) (discovery.Layer, error) {
+func (a *AgentConnection) InstallAdapter(name string, consent bool) (configurationapi.Layer, error) {
 	if _, err := a.session.get(); err != nil {
-		return discovery.Layer{}, err
+		return configurationapi.Layer{}, err
 	}
 	if a.install == nil {
-		return discovery.Layer{}, erp.IssueHarnessUnavailable
+		return configurationapi.Layer{}, erp.IssueHarnessUnavailable
 	}
 	return a.install(name, consent), nil
 }
 
-// ListAgentModels returns the models the harness's own CLI offers the signed-in
-// account, the same list its /model command shows. Default comes first.
-func (a *AgentConnection) ListAgentModels(name, path string) ([]discovery.ModelOption, error) {
+func (a *AgentConnection) ListAgentModels(name, path string) ([]configurationapi.ModelOption, error) {
 	ctx, err := a.session.get()
 	if err != nil {
 		return nil, err
@@ -55,32 +48,31 @@ func (a *AgentConnection) ListAgentModels(name, path string) ([]discovery.ModelO
 	return listed, nil
 }
 
-func (a *AgentConnection) ScanAgent(name, path string) discovery.Status {
+func (a *AgentConnection) ScanAgent(name, path string) configurationapi.Status {
 	ctx, err := a.session.get()
 	if err != nil {
-		return discovery.Status{
+		return configurationapi.Status{
 			Name:           name,
 			State:          "Error",
-			Authentication: "Unknown",
+			Authentication: "UNKNOWN",
 			Diagnostic:     "desktop is not ready",
 		}
 	}
 	return a.scan(ctx, name, path)
 }
 
-// DiscoverUserSkills returns filesystem candidates without invoking a harness.
-// Project discovery is deferred until a trusted workspace can be resolved.
-func (a *AgentConnection) DiscoverUserSkills(name string) doctor.Inventory {
+func (a *AgentConnection) DiscoverUserSkills(name string) doctorapi.Inventory {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return doctor.Inventory{Skills: []doctor.Skill{}, Warnings: []string{"Unable to resolve user home directory"}}
+		return doctorapi.Inventory{
+			Skills:   []doctorapi.Skill{},
+			Warnings: []string{"Unable to resolve user home directory"},
+		}
 	}
 	return doctor.DiscoverSkills(home, "", name)
 }
 
-// CheckEnvironment reports process-level diagnostics even before storage startup,
-// when no desktop lifecycle context exists yet.
-func (a *AgentConnection) CheckEnvironment() []doctor.Check {
+func (a *AgentConnection) CheckEnvironment() []doctorapi.Check {
 	ctx, err := a.session.get()
 	if err != nil {
 		ctx = context.Background()
@@ -99,31 +91,32 @@ func (a *AgentConnection) CheckEnvironment() []doctor.Check {
 	return checks
 }
 
-// WithEnvironmentHealth wires the application-owned runtime health provider and
-// the configured storage and cache locations at startup.
-func WithEnvironmentHealth(a *AgentConnection, health func() []doctor.Check, dataDir, cacheDir string) *AgentConnection {
+func WithEnvironmentHealth(a *AgentConnection, health func() []doctorapi.Check, dataDir, cacheDir string) *AgentConnection {
 	a.environmentHealth = health
 	a.dataDir, a.cacheDir = dataDir, cacheDir
 	return a
 }
 
-// DiscoverUserMCP returns declared user servers without configuration secrets.
-func (a *AgentConnection) DiscoverUserMCP(name string) doctor.MCPInventory {
-	if name != "Claude" && name != "Codex" {
-		return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"Native MCP discovery is not implemented for this harness"}}
+func (a *AgentConnection) DiscoverUserMCP(name string) doctorapi.MCPInventory {
+	if name != "CLAUDE" && name != "CODEX" {
+		return doctorapi.MCPInventory{
+			Servers:  []doctorapi.MCPServer{},
+			Warnings: []string{"Native MCP discovery is not implemented for this harness"},
+		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"Unable to resolve user home directory"}}
+		return doctorapi.MCPInventory{
+			Servers:  []doctorapi.MCPServer{},
+			Warnings: []string{"Unable to resolve user home directory"},
+		}
 	}
-	if name == "Codex" {
+	if name == "CODEX" {
 		return doctor.DiscoverCodexMCP(codexHome(home), "")
 	}
 	return doctor.DiscoverClaudeMCP(home, "")
 }
 
-// codexHome is where Codex keeps its configuration: CODEX_HOME when it is an
-// absolute path, otherwise ~/.codex.
 func codexHome(home string) string {
 	if dir := os.Getenv("CODEX_HOME"); filepath.IsAbs(dir) {
 		return dir
@@ -131,14 +124,19 @@ func codexHome(home string) string {
 	return filepath.Join(home, ".codex")
 }
 
-// DiscoverUserPlugins returns installed declarations, not effective plugin state.
-func (a *AgentConnection) DiscoverUserPlugins(name string) doctor.PluginInventory {
-	if name != "Claude" {
-		return doctor.PluginInventory{Plugins: []doctor.Plugin{}, Warnings: []string{"Plugin discovery is not implemented for this harness"}}
+func (a *AgentConnection) DiscoverUserPlugins(name string) doctorapi.PluginInventory {
+	if name != "CLAUDE" {
+		return doctorapi.PluginInventory{
+			Plugins:  []doctorapi.Plugin{},
+			Warnings: []string{"Plugin discovery is not implemented for this harness"},
+		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return doctor.PluginInventory{Plugins: []doctor.Plugin{}, Warnings: []string{"Unable to resolve user home directory"}}
+		return doctorapi.PluginInventory{
+			Plugins:  []doctorapi.Plugin{},
+			Warnings: []string{"Unable to resolve user home directory"},
+		}
 	}
 	return doctor.DiscoverClaudePlugins(home)
 }

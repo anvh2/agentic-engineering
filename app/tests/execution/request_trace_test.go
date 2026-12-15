@@ -7,12 +7,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -56,8 +54,6 @@ func (b *batchSink) spanAttributes() []map[string]string {
 	return out
 }
 
-// claudeTurn scripts the stream of one Claude turn: model requests with their
-// own usage, and one tool call whose result arrives after the first request.
 func claudeTurn(tool string, resultBytes int, requests ...[4]int64) func(context.Context, agent.TurnSpec) ([]agent.Event, error) {
 	return func(_ context.Context, _ agent.TurnSpec) ([]agent.Event, error) {
 		var events []agent.Event
@@ -80,9 +76,6 @@ func claudeTurn(tool string, resultBytes int, requests ...[4]int64) func(context
 	}
 }
 
-// Scenario: every native model request and tool call becomes a trace event with
-// its own tokens, cache state and result size, and a resumed turn that starts
-// from a cold cache is recorded as such without a cause being asserted.
 func TestRequestsAndToolCallsAreTracedAndAResumeColdStartIsFlagged(t *testing.T) {
 	sink := &batchSink{}
 	recorder, err := tracing.New(sink, tracing.Config{})
@@ -90,19 +83,21 @@ func TestRequestsAndToolCallsAreTracedAndAResumeColdStartIsFlagged(t *testing.T)
 		t.Fatal(err)
 	}
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria, Tracer: recorder,
+		AssigneeHarness: models.HarnessClaude,
+		ReviewerHarness: models.HarnessCodex,
+		Description:     testCriteria,
+		Tracer:          recorder,
 	})
 	first := f.Implement(map[string]string{"0/hello.txt": "draft\n"})
 	first.Observe = claudeTurn("Read", 40_000, [4]int64{5, 0, 30_000, 20}, [4]int64{5, 30_000, 500, 30})
 	f.AssigneeAdapter().Queue(first)
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 	second := f.Implement(change)
-	// The resumed turn reads nothing from cache and rewrites its whole prompt.
 	second.Observe = claudeTurn("", 0, [4]int64{5, 0, 31_000, 20}, [4]int64{5, 31_000, 200, 30})
 	f.AssigneeAdapter().Queue(second)
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -140,12 +135,11 @@ func TestRequestsAndToolCallsAreTracedAndAResumeColdStartIsFlagged(t *testing.T)
 	if codexUnavailable != 2 {
 		t.Fatalf("Codex streams carry no per-request data and must say so: %d", codexUnavailable)
 	}
-	// Request events never feed the usage ledger.
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
 	for _, batch := range sink.batches {
 		for _, u := range batch.Usage {
-			if u.Provider != observability.ProviderAgentMock && u.SpanUID != "" && u.OutputTokens != nil && *u.OutputTokens == 20 {
+			if u.Harness != observability.ProviderAgentMock && u.SpanUID != "" && u.OutputTokens != nil && *u.OutputTokens == 20 {
 				t.Fatalf("a per-request figure leaked into the usage ledger: %+v", u)
 			}
 		}

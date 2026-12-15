@@ -78,7 +78,7 @@ The runtime gives each turn what it already holds, so the agent does not spend m
 - its `Native()` value is both what execution applies and what a preview shows;
 - its `Fingerprint()` is the session compatibility key, so a session is resumed only when its binary, fingerprint and bootstrap all match.
 
-The fingerprint lives in the existing `execution_runs.launch` JSON, so no migration is needed. The Environment Doctor (PR #152) owns discovery, role preferences and their storage, and plugs in through `issues.Config.RolePreferences`, which has the signature of its `Registry.RoleSkillPreferences`.
+The fingerprint lives in the existing `execution_runs.launch` JSON, so no migration is needed. The Environment Doctor (PR #152) owns discovery, role preferences and their storage, and plugs in through `issues.Config.RolePreferences`, which has the signature of its `Registry.RoleSkillPreferences`. Since ADR-018 the launch configuration belongs to `execution/runtime`, role preferences are passed to `runtime.NewLauncher`, and the fingerprint lives in `execution_turns.launch`.
 
 Alternatives considered and rejected:
 
@@ -129,7 +129,9 @@ Whatever the criterion says, a cited test, build, vet, lint or typecheck command
 
 Date: 2026-12-09. Status: accepted (implementation evidence only).
 
-Sources of instruction, highest first: runtime safety (sandbox, permissions, credentials, workspace isolation), runtime Git and delivery ownership, project policy, role guidance, the task, a Director message. The first two are binding: enforced by the native harness or the runtime, never lifted by a task or message. Project and role guidance may be narrowed by the task and refined by a later Director message (`issues.Overrides`).
+Sources of instruction, highest first: runtime safety (sandbox, permissions, credentials, workspace isolation), runtime Git and delivery ownership, project policy, role guidance, the task, a Director message. The first two are binding: enforced by the native harness or the runtime, never lifted by a task or message. Project and role guidance may be narrowed by the task and refined by a later Director message.
+
+Amendment, 2026-12-13: the ranking was also written as a function, `issues.Overrides`, that only tests called. It is removed. The order above is unchanged; it is stated to agents in the bootstrap and enforced by the native harness and the runtime.
 
 Git ownership: the runtime owns staging, snapshots, refs and delivery. An agent never needs to commit for its work to be captured and delivered, and `NO_COMMITS` is verified by the runtime after the turn.
 
@@ -238,6 +240,64 @@ The issue status is the Director's board status. Execution, review and delivery 
 
 Tests:
 
-- `internal/store/sqlite/working_override_test.go`: the AEP-28 case of an incomplete delivery, a result in review, refusals, and older history rows;
+- `internal/store/sqlite/issues_test.go`: the AEP-28 case of an incomplete delivery, a result in review, refusals, and older history rows;
 - `tests/execution/manual_completion_test.go`: stop first, accept or withdraw after the override, a reopened accepted issue, and an optional reason;
 - `app/frontend/tests/done-override.test.mjs`: the warnings, the stop decision and the history lines.
+
+## ADR-018 — One Go application, organised by owning module
+
+Date: 2026-12-13. Status: implemented on PR #207. The Owner approved decisions D1 to D7 of the [consolidation audit](evidence/architecture-consolidation-audit-2026-12-12.md) on 2026-12-13. The same day the Owner's *Product & Architecture Simplification* brief replaced the typed-tables-only rule: single `settings`, `knowledge`, `conversations` and `messages`, `usage`, roles with a JSON skill exclusion, and two to four delivery tables. See the [simplification audit](evidence/simplification-audit.md) for what was kept and what awaits a decision.
+
+**Modules.** Code under `app/internal/service` is grouped by the module that owns it: `project`, `team`, `knowledge`, `work`, `collaboration`, `execution`, `delivery`, `observability` and `configuration`. A domain may hold more than one module (`execution/workflow`, `execution/runtime`, `collaboration/chat`, `observability/tracer`, `team/doctor`).
+
+- `execution/workflow` owns the lifecycle of an issue: attempts, state transitions, retry and fresh start, coordination of review and acceptance, delivery activation and recovery.
+- `execution/runtime` owns one native turn: environment, context and launch preparation, participants, sessions, turns and turn credentials.
+- `work` owns the board. The workflow only guards an edit against a running turn.
+- `observability` reads a narrow state of an issue and never the workflow.
+- `app/tools/dependencies.go` enforces the direction of imports in the normal test suite.
+
+**Where a type lives.** Owner convention, 2026-12-13.
+
+- `<module>/api` holds what modules and interfaces exchange: requests, responses, views and function contracts. It may use `model`, `api` and native harness types. The Go package name is the module name, because Wails derives the TypeScript namespace from it.
+- `<module>/model` holds only what the database stores. It imports no `api` package and no service.
+- Everything else is declared, preferably unexported, in the package that uses it; structs shared by several files sit in `types.go`.
+- A service imports another domain only through its `api` and `model` packages. Behaviour that crosses a domain is passed in by `cmd`: the knowledge loader into `runtime` and `chat`, and the usage ledger into `runtime`, which still runs inside the turn's transaction. The two exceptions are `observability/tracing` (instrumentation) and `observability/budget` (pure policy).
+- Inside the Execution domain, `workflow` may call `runtime` and `runtime/environment` directly.
+
+The execution checkpoint document stays private to `workflow`, although it is persisted: it embeds `api` types, so `model` cannot hold it without depending on `api`. The store sees it as bytes.
+
+**Query sets.** Owner decision, 2026-12-13, replacing the earlier "persistence technology unchanged" for this PR. Table rows are structs in `<module>/model/record.go` with query sets generated by `valencesec/go-queryset` (`go generate`, the generator pinned as a `go.mod` tool). Reads, inserts, updates and deletes the query set expresses clearly use it, and upserts use GORM's conflict clause. Joins, CTEs, aggregates, guarded inserts and updates that compute a value from other rows stay SQL; a JSON column or a polymorphic reference is not a reason for SQL. The conventions are in [the system baseline](../architecture/system-baseline.md#persistence-conventions); all nine persisting modules follow them. GORM runs on the store's own `modernc` connection and transaction (`store/sqlite/orm.go`) through `gorm.io/driver/sqlite`; that package also links `mattn/go-sqlite3`, which is never opened. A struct passed to `One` must be zero, because GORM adds its primary key to the condition. Migrations stay the source of truth: there is no `AutoMigrate`, and a test regenerates nothing by hand.
+
+**Models.** Owner decision, 2026-12-13, recorded in [the PR #207 baseline](owner-baseline-pr207.md). `<module>/model` holds the persisted tables and persisted state types, each named by its entity with no `Row`, `Record` or `Entity` suffix, and the query sets are generated from them directly. Types that differ from a table in semantics or representation live in `<module>/api` (projections, requests, responses) or, when only the service and the store share them, next to the store interface (`store.MessageInsert`, `store.TurnStart`, `store.Change`). Mirror structs and the mappers that copied between them were removed: `ExecutionEvent` is the table model, `UsageRecord` is `Usage`, and the DuckDB-only `Usage` is `SpanUsage`. The duckdb compatibility aliases are gone. The mappers that remain decode JSON columns, parse stored RFC3339 text into `time.Time`, or resolve foreign keys to public IDs (`mailOf`, `reviewOf`, `participantDetail`, the board issue and the delivery group). Handwritten code carries no explanatory comments; generator annotations, build and `go:generate` directives, `nolint` and the SQL migration column comments (DB-23) stay.
+
+**Target models (Owner decision, 2026-12-13).** Recorded in [the PR #207 Owner Decision Baseline](owner-baseline-pr207.md); it supersedes the per-module `<module>/model` layout and `record.go` above, the integer-key-plus-`uid` rule (DB-15), D3's message types, D4's generation and D7. The persisted models are one central package, `app/internal/models`, with one file per module, `enums.go` for shared enums and generated query sets beside them. Every table has a single `int64` sequence and no public `uid`; an issue has many executions and `ExecutionID` replaces the generation; SQLite `usage` is the source of truth for budget enforcement and DuckDB is a simplified analytical projection. The models are approved and frozen; nothing uses them yet, and migrations, services, frontend and DuckDB are implemented from the baseline.
+
+**One SQLite package (D6).** Saving an execution writes the execution, its attempt, the delivery activation, the issue conversation, the issue status and its history in one transaction. Separate packages would need a shared transaction abstraction, and events cannot replace the transaction. Ownership is by file.
+
+**Schema (migrations 043 to 056).** `master` has 37 business tables; this has 22. The count is a result, not a goal. A type discriminator, a polymorphic reference (`conversations.ref_source`/`ref_id`, guarded by triggers), a bounded JSON column or a key-value row is used where it removes a table without hiding a query the application needs; SQL migrations stay authoritative and there is no `AutoMigrate`. See [sqlite-architecture](sqlite-architecture.md) for the inventory.
+
+| ID | Decision | State |
+|---|---|---|
+| D1 | Delivery | **Superseded** by the brief of 2026-12-13: `deliveries`, `delivery_repositories` (the operation ledger is a JSON column of the row, written in the transaction that changes it) and `delivery_events`. The single table with a `GROUP`/`REPOSITORY` discriminator stays rejected. **Simplified** by the Owner on 2026-12-13 (migration 056): delivery ends at the draft pull request. The application no longer gates on a package, a version or a registry, polls CI or approvals, or merges; GitHub owns review, checks and merge. Kept: local commits, authorized push, draft pull request, status and history, retry without rerunning agents, authorization, idempotency and crash recovery. Repositories are independent, with no dependency order. |
+| D2 | Turn credentials are held in memory | Implemented |
+| D3 | Chat, handoffs, reviews and usage | **Superseded** by the brief of 2026-12-13: one `conversations` table (`ref_source` `ISSUE`, `AGENT` or `HARNESS`) and one `messages` table (`type` `MAIL`, `HANDOFF`, `REVIEW`, `DIRECTOR`, `AGENT`, `SYSTEM`; a review's verdict is on its message, per-recipient delivery state is a JSON list), and one `usage` table for turns and chat replies. DuckDB keeps request-level telemetry; budget enforcement reads SQLite. |
+| D4 | The `objectives` table is gone. An objective is a generation of an execution: `executions.generation` is the current one and `accepted_at` closes it. | **Superseded** by the target models (an issue has many executions, no generation). Was implemented. Acceptance is still two writes: the generation is settled, then the `ACCEPTED` checkpoint is saved, and recovery completes an interrupted acceptance. Earlier generations live in the checkpoint history, a document snapshot. |
+| D5 | The one-time browser import is retired | Implemented. Browser state that was never imported is no longer read. |
+| D6 | One store package | Implemented |
+| D7 | DuckDB duplicates are unchanged | **Superseded**: DuckDB is simplified in the Owner Decision Baseline |
+
+"Objective" stays the agent-facing name of a generation: the MCP tools, their fields and existing identifiers are unchanged.
+
+**Owner decisions on the audit's decision list, 2026-12-13.** (1) *Keep go-queryset and GORM.* The goal is maintainability and type safety, not fewer lines: generated lines are not hand-written complexity. Query sets serve CRUD that suits them, raw SQL serves joins, CTEs and computed updates, and neither is forced. (2) *Simplify delivery* (D1, migration 056). (3) *Keep `issue_comments` independent*: no extra coupling between Work and Collaboration. After this PR the M1 architecture and feature scope are frozen; only defects that affect acceptance or have clear value are fixed.
+
+**Keys (DB-15), 2026-12-13.** Each entity was judged on its own. Agents, issues, executions, deliveries, projects and repositories have an integer key and a public `uid`; migration 050 gave the last two theirs and kept the old text key as the uid, so no public identifier and no JSON document that names one changed. Business keys (`roles.name`, `settings.key`, `knowledge(type, name)`), the external identifier `repositories.canonical_id`, and the identifiers the runtime hands to native processes and MCP calls (participants, sessions, turns, reviews, messages) stay text.
+
+**Enums (DB-20), 2026-12-13.** The harness is `CLAUDE` or `CODEX` in the database, the API, the logic and the frontend; only the UI writes Claude or Codex (`agent.Kind.Label()`, `agentLabel`). Connection states, adapter phases, failure kinds and actions cross the Wails boundary as UPPER_SNAKE_CASE, and the frontend turns them into labels at its edge. Kept as the harness's or the protocol's own vocabulary: model and effort identifiers, execution event and ACP tool kinds, the checkpoint's display journal. `issue_activities.actor` is a display label recorded with the event.
+
+**Roles.** Names that differ only in case are one role. Migration 048 merges them without losing an agent, a configuration, a skill exclusion or an instruction, and a unique index ignoring case keeps it so. **Worktrees.** `.worktrees/` is hidden through the checkout's local `info/exclude`; no tracked file of the user's repository is edited.
+
+**Upgrade safety.** The pending migrations run in one transaction, after an integrity and foreign key check and a verified backup. A failed or interrupted upgrade leaves the database at its old version. Migrations are forward-only and checksummed: once 043 to 056 are merged they are not edited, and a defect is fixed by a later migration.
+
+**History from before executions** (Owner decision, 2026-12-13). Turns, messages, reviews and usage recorded before the database had executions have no owner in the schema. They are removed by migration 047 and kept in the pre-upgrade backup, and an upgrade report counts them with their token and cost totals. Only what can be identified exactly is removed: no execution names the generation, it predates migration 008, and no message of it belongs to an issue or an attempt. No legacy table and no optional execution link was added. Every other orphan stops the upgrade. See [sqlite-architecture](sqlite-architecture.md).
+
+**Rollback.** A build from `master` refuses the upgraded database as newer than itself. Going back means restoring the backup taken before the upgrade, and losing what was recorded after it.

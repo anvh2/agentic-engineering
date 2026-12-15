@@ -8,16 +8,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracer"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	tracerapi "github.com/anvh2/agentic-engineering/app/api/tracer"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText runs the review
-// and revision scenario with the real telemetry store and reads it back through
-// the Tracer service, as the UI does.
 func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) {
 	db, err := duckdb.Open(t.Context(), filepath.Join(t.TempDir(), "observability.duckdb"))
 	if err != nil {
@@ -37,26 +35,29 @@ func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) 
 	}
 	defer func() { _ = recorder.Close(t.Context()) }()
 
-	f, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria, Tracer: recorder}, issues.PhaseInReview)
+	f, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria, Tracer: recorder}, models.ExecutionPhaseInReview)
 	requireNoViolations(t, run)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatalf("every fragment of a healthy run must be persisted: %v", err)
 	}
 
-	view, err := tracer.New(store, f.Service).WithHealth(func(uid string) (tracer.Persistence, bool) {
+	view, err := tracer.New(store, f.Service).WithHealth(func(uid string) (tracerapi.Persistence, bool) {
 		h, known := recorder.Health(uid)
-		return tracer.Persistence{Dropped: h.Dropped, Failed: h.Failed, Abandoned: h.Abandoned, Pending: h.Pending}, known
+		return tracerapi.Persistence{
+			Dropped:   h.Dropped,
+			Failed:    h.Failed,
+			Abandoned: h.Abandoned,
+			Pending:   h.Pending,
+		}, known
 	}, nil).GetExecutionTrace(t.Context(), f.IssueID, 0)
 	if err != nil || !view.Available || view.Attempt == nil {
 		t.Fatalf("persisted telemetry must be readable: %v %+v", err, view)
 	}
 	attempt := view.Attempt
-	if attempt.Completeness.Status != tracer.CompletenessComplete {
+	if attempt.Completeness.Status != tracerapi.CompletenessComplete {
 		t.Fatalf("a fully persisted trace is complete: %+v", attempt.Completeness)
 	}
 
-	// Usage is the sum of what each turn reported, however its harness reports
-	// (per invocation or session-cumulative), and it is labelled simulated.
 	tot := attempt.Totals
 	if tot.UncachedInputTokens == nil || *tot.UncachedInputTokens != 1910 || tot.CacheReadTokens == nil || *tot.CacheReadTokens != 2300 ||
 		tot.OutputTokens == nil || *tot.OutputTokens != 540 || !tot.Simulated {
@@ -69,7 +70,7 @@ func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) 
 		switch {
 		case item.Kind == "BOOTSTRAP" && item.Action == "INJECTED":
 			injected++
-		case item.Kind == "BOOTSTRAP" && item.Action == "REUSED": // reused, never counted as injected
+		case item.Kind == "BOOTSTRAP" && item.Action == "REUSED":
 			reused++
 		case item.Kind == "PROMPT":
 			if item.Bytes == nil || *item.Bytes <= 0 {
@@ -103,7 +104,6 @@ func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) 
 		t.Fatalf("turns with different context must carry different fingerprints: %v", fingerprints)
 	}
 
-	// Privacy: measured metadata is stored, never the prompt or instruction text.
 	stored := strings.Builder{}
 	for _, span := range attempt.Spans {
 		for k, v := range span.Attributes {

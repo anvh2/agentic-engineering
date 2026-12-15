@@ -1,5 +1,3 @@
-// File-first source adapter. GitHub is cloned through the user's native Git credentials.
-// No MCP, network requests from the frontend, or model calls are required.
 export interface KnowledgeEntry {
  group?:string; capabilities?:string[];
  id:string; title?:string; description?:string; path:string; kind:string; load?:string; status?:string; roles?:string[]; languages?:string[]; sha256?:string; bytes:number; tokens:number;
@@ -60,36 +58,36 @@ export function knowledgeApplicable(e:KnowledgeEntry,role:string,languages:strin
  const langs=e.languages?.map(v=>v.toLowerCase())??[];
  return (!roles.length||roles.includes(role.toLowerCase())) && (!langs.length||languages.some(l=>langs.includes(l.toLowerCase())));
 }
-// Manifest metadata is authoritative. Bootstrap applies by role and language;
-// on-demand material is included only when explicitly assigned to the agent.
-export function knowledgeForAgent(pack:KnowledgePack|undefined,role:string,assigned:string[],languages:string[]=[],assignedGroups:string[]=[]):KnowledgeEntry[]{
+export function knowledgeForAgent(pack:KnowledgePack|undefined,role:string,assigned:string[],languages:string[]=[],assignedGroups:string[]=[],ownInstructions=false):KnowledgeEntry[]{
  if(!pack)return [];
  const selected=new Set(assigned);
  const groups=new Set(assignedGroups);
- return pack.entries.filter(e=>knowledgeApplicable(e,role,languages)&&(e.load==="bootstrap"||selected.has(e.id)||(e.load==="on-demand"&&!!e.group&&groups.has(e.group))));
+ return pack.entries.filter(e=>!(ownInstructions&&e.kind==="roles")&&knowledgeApplicable(e,role,languages)&&(e.load==="bootstrap"||selected.has(e.id)||(e.load==="on-demand"&&!!e.group&&groups.has(e.group))));
 }
 
 type Selection = Record<string, string>;
 type SelectionBridge = {go?: {cmd?: {IssueRuntime?: {
- WorkingKnowledgeSource(source: Selection, importing: boolean): Promise<Selection>;
+ Settings(): Promise<{metadata: {knowledge_source?: Selection}}>;
+ SyncKnowledgeSource(source: Selection): Promise<{source: Selection}>;
 }}}};
 
-export async function persistKnowledgeSource(pack?: KnowledgePack, importing = false): Promise<Selection> {
+export async function persistKnowledgeSource(pack?: KnowledgePack): Promise<Selection> {
  const runtime = (window as unknown as SelectionBridge).go?.cmd?.IssueRuntime;
  if (!runtime) return {};
- if (!runtime.WorkingKnowledgeSource) throw needsRestart();
- const source = pack ? {root:pack.root, repository:pack.repository ?? "", ref:pack.ref ?? "", manifest:pack.manifest ?? ""} : {};
- return runtime.WorkingKnowledgeSource(source, importing);
+ if (!runtime.SyncKnowledgeSource) throw needsRestart();
+ if (!pack) return (await runtime.Settings()).metadata.knowledge_source ?? {};
+ const source = {root:pack.root, repository:pack.repository ?? "", ref:pack.ref ?? "", manifest:pack.manifest ?? ""};
+ return (await runtime.SyncKnowledgeSource(source as Selection)).source;
 }
 
-export async function restoreKnowledgeSource(legacy?: KnowledgePack, legacyRoot?: string): Promise<KnowledgePack | undefined> {
+export async function restoreKnowledgeSource(fallbackRoot?: string): Promise<KnowledgePack | undefined> {
  const runtime = (window as unknown as SelectionBridge).go?.cmd?.IssueRuntime;
- if (!runtime) return legacy;
+ if (!runtime) return undefined;
  let selected = await persistKnowledgeSource();
  if (!selected.root) {
-  const candidate = legacy?.root ? await loadLocalKnowledge(legacy.root) : legacyRoot ? await loadLocalKnowledge(legacyRoot) : undefined;
+  const candidate = fallbackRoot ? await loadLocalKnowledge(fallbackRoot) : undefined;
   if (!candidate) return undefined;
-  selected = await persistKnowledgeSource({...candidate, repository:legacy?.repository ?? candidate.repository, ref:legacy?.ref ?? candidate.ref, manifest:legacy?.manifest ?? candidate.manifest}, true);
+  selected = await persistKnowledgeSource(candidate);
  }
  const pack = await loadLocalKnowledge(selected.root);
  return {...pack, repository:selected.repository || pack.repository, ref:selected.ref || pack.ref, manifest:selected.manifest || pack.manifest};

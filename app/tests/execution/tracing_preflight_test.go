@@ -7,15 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	"github.com/anvh2/agentic-engineering/app/api/observability"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// A failed preflight reaches the Tracer through the real DuckDB path with the
-// failed phase, the specific code, the requirement, the repository and the
-// remedy, and the earlier steps stay green.
 func TestFailedPreflightIsTracedWithItsCauseInDuckDB(t *testing.T) {
 	fakeToolchain(t)
 	store, closeStore := openTraceStore(t, filepath.Join(t.TempDir(), "observability.duckdb"))
@@ -27,7 +24,7 @@ func TestFailedPreflightIsTracedWithItsCauseInDuckDB(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Tracer: recorder})
 	p := f.AddProject(t, "GOO", nil, map[string]string{"app/go.mod": "module example.com/x\n\ngo 1.26.11\n"})
 	f.StartIssue(t, p.IssueID, false)
-	f.WaitIssue(t, p.IssueID, issues.PhaseFailed)
+	f.WaitIssue(t, p.IssueID, models.ExecutionPhaseFailed)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +36,7 @@ func TestFailedPreflightIsTracedWithItsCauseInDuckDB(t *testing.T) {
 	if err != nil || len(traces) != 1 {
 		t.Fatalf("traces: %v %+v", err, traces)
 	}
-	detail, err := store.GetTrace(t.Context(), traces[0].Trace.ExecutionUID, 1)
+	detail, err := store.GetTrace(t.Context(), traces[0].Trace.AttemptID)
 	if err != nil {
 		t.Fatal(err)
 	}

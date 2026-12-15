@@ -1,0 +1,357 @@
+package chat
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+
+	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
+)
+
+const (
+	historyTimeout  = 10 * time.Second
+	maxStoredBytes  = 1 << 20
+	maxStoredBlocks = 500
+	maxHistory      = 500
+	microUSD        = 1_000_000
+)
+
+func (h *service) UseHistory(history Store) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.history = history
+}
+
+func (h *service) UsePreferences(read RolePreferences) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.preferences = read
+}
+
+func (h *service) store(key api.ChatKey) (Store, error) {
+	if !key.Valid() {
+		return nil, erp.InvalidArgument
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.history == nil {
+		return nil, erp.NotReady
+	}
+	return h.history, nil
+}
+
+func conversationOf(key api.ChatKey) models.Conversation {
+	conversation := models.Conversation{Type: models.ConversationTypeHarness, RefID: string(key.Harness)}
+	if key.AgentID != 0 {
+		conversation.Type, conversation.RefID = models.ConversationTypeAgent, strconv.FormatInt(key.AgentID, 10)
+	}
+	if key.ProjectID != 0 {
+		projectID := key.ProjectID
+		conversation.ProjectID = &projectID
+	}
+	return conversation
+}
+
+func (h *service) Conversation(ctx context.Context, key api.ChatKey) (api.ChatConversation, error) {
+	logger := h.log.WithName("Chat.Conversation")
+	none := api.ChatConversation{ChatKey: key, Messages: []models.Message{}}
+	history, err := h.store(key)
+	if err != nil {
+		return none, err
+	}
+	wanted := conversationOf(key)
+	found, err := history.Conversation(ctx, wanted.Type, wanted.RefID, wanted.ProjectID)
+	if errors.Is(err, store.ErrMissing) {
+		return none, nil
+	}
+	if err != nil {
+		logger.Error(err, "Store.Conversation")
+		return none, erp.Internal
+	}
+	messages, err := history.ChatMessages(ctx, found.ID, maxHistory)
+	if err != nil {
+		logger.Error(err, "Store.ChatMessages", "conversation_id", found.ID)
+		return none, erp.Internal
+	}
+	none.RepositoryDir, none.LatestSession = found.Metadata.RepositoryDir, found.Metadata.LatestSession
+	none.Messages = append(none.Messages, messages...)
+	return none, nil
+}
+
+func (h *service) Note(ctx context.Context, key api.ChatKey, prompt, reply string) error {
+	logger := h.log.WithName("Chat.Note")
+	history, err := h.store(key)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(prompt) == "" || len(prompt) > nativePromptLimit || len(reply) > maxStoredBytes {
+		return erp.InvalidArgument
+	}
+	conversation, err := history.EnsureConversation(ctx, conversationOf(key))
+	if err != nil {
+		logger.Error(err, "Store.EnsureConversation")
+		return erp.Internal
+	}
+	answer := api.ChatEntry{Message: models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeSystem, Sender: models.UsernameSystem, Content: reply}}
+	if err := history.AppendChatMessages(ctx, conversation.ID, []api.ChatEntry{question(prompt), answer}); err != nil {
+		logger.Error(err, "Store.AppendChatMessages", "conversation_id", conversation.ID)
+		return erp.Internal
+	}
+	return nil
+}
+
+func question(prompt string) api.ChatEntry {
+	return api.ChatEntry{Message: models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeHuman, Sender: models.UsernameHuman, Content: prompt}}
+}
+
+func (h *service) updateMetadata(ctx context.Context, history Store, key api.ChatKey, change func(*models.ConversationMetadata)) error {
+	h.metadataMu.Lock()
+	defer h.metadataMu.Unlock()
+	conversation, err := history.EnsureConversation(ctx, conversationOf(key))
+	if err != nil {
+		return err
+	}
+	change(&conversation.Metadata)
+	return history.SaveConversationMetadata(ctx, conversation.ID, conversation.Metadata)
+}
+
+func (h *service) ChooseRepository(ctx context.Context, key api.ChatKey, directory string) error {
+	logger := h.log.WithName("Chat.ChooseRepository")
+	history, err := h.store(key)
+	if err != nil {
+		return err
+	}
+	if len(directory) > 4096 {
+		return erp.InvalidArgument
+	}
+	err = h.updateMetadata(ctx, history, key, func(metadata *models.ConversationMetadata) { metadata.RepositoryDir = directory })
+	if err != nil {
+		logger.Error(err, "Store.SaveConversationMetadata")
+		return erp.Internal
+	}
+	return nil
+}
+
+func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt string, events api.ChatEvents,
+	run func(api.ChatEvents, api.ChatConversation) runResult) api.ChatResult {
+	logger := h.log.WithName("Chat.recorded")
+	history, err := h.store(key)
+	if err != nil {
+		return api.ChatResult{Error: "Chat history is unavailable"}
+	}
+	writeCtx := func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(context.WithoutCancel(ctx), historyTimeout)
+	}
+	var earlier api.ChatConversation
+	if key.AgentID != 0 {
+		earlier, err = h.Conversation(ctx, key)
+		if err != nil {
+			logger.Info("the earlier conversation is not recapped", "error", err.Error())
+		}
+	}
+	saveCtx, cancelSave := writeCtx()
+	defer cancelSave()
+	conversation, err := history.EnsureConversation(saveCtx, conversationOf(key))
+	if err == nil {
+		err = history.AppendChatMessages(saveCtx, conversation.ID, []api.ChatEntry{question(prompt)})
+	}
+	if err != nil {
+		logger.Error(err, "Store.AppendChatMessages")
+		return api.ChatResult{Error: "The message could not be saved, so it was not sent"}
+	}
+
+	transcript := &transcript{}
+	forward := events.Chat
+	events.Chat = func(name, kind, body string) {
+		transcript.add(kind, body)
+		if forward != nil {
+			forward(name, kind, body)
+		}
+	}
+	result := run(events, earlier)
+	stopped := ctx.Err() != nil
+
+	replyCtx, cancelReply := writeCtx()
+	defer cancelReply()
+	reply := api.ChatEntry{
+		Message: models.Message{
+			Type:       models.MessageTypeText,
+			SenderType: models.SenderTypeAgent,
+			Sender:     author,
+			Content:    bounded(result.Output),
+			Metadata:   models.MessageMetadata{Blocks: transcript.blocks, Error: result.Error},
+		},
+		Usage: h.replyUsage(replyCtx, history, conversation.ID, result),
+	}
+	err = history.AppendChatMessages(replyCtx, conversation.ID, []api.ChatEntry{reply})
+	if err == nil && result.SessionID != "" {
+		var latest *models.LatestSession
+		if !result.SessionResumed || result.Error == "" || stopped {
+			latest = latestSession(result)
+		}
+		err = h.updateMetadata(replyCtx, history, key, func(metadata *models.ConversationMetadata) { metadata.LatestSession = latest })
+	}
+	if err != nil {
+		logger.Error(err, "save the chat reply", "conversation_id", conversation.ID)
+		result.Error = errors.Join(errors.New("the reply could not be saved"), errorOf(result.Error)).Error()
+	}
+	return result.ChatResult
+}
+
+func latestSession(result runResult) *models.LatestSession {
+	latest := &models.LatestSession{SessionID: result.SessionID, Scope: result.scope}
+	if result.ACPContext != nil {
+		latest.ContextSize, latest.ContextUsed = int64(result.ACPContext.Size), int64(result.ACPContext.Used)
+	}
+	return latest
+}
+
+func errorOf(message string) error {
+	if message == "" {
+		return nil
+	}
+	return errors.New(message)
+}
+
+func bounded(text string) string {
+	if len(text) <= maxStoredBytes {
+		return text
+	}
+	return strings.ToValidUTF8(text[:maxStoredBytes], "") + "…"
+}
+
+type transcript struct {
+	blocks []models.MessageBlock
+	size   int
+	text   strings.Builder
+}
+
+func (t *transcript) add(kind, body string) {
+	if kind == "text" {
+		if t.size+len(body) > maxStoredBytes {
+			return
+		}
+		n := len(t.blocks)
+		if n == 0 || t.blocks[n-1].Kind != models.MessageBlockKindText {
+			if n == maxStoredBlocks {
+				return
+			}
+			t.text.Reset()
+			t.blocks = append(t.blocks, models.MessageBlock{Kind: models.MessageBlockKindText})
+		}
+		t.size += len(body)
+		t.text.WriteString(body)
+		t.blocks[len(t.blocks)-1].Text = t.text.String()
+		return
+	}
+	if kind != "tool" {
+		return
+	}
+	var tool models.MessageBlock
+	if err := json.Unmarshal([]byte(body), &tool); err != nil || tool.ID == "" {
+		return
+	}
+	tool.Kind = models.MessageBlockKindTool
+	tool.Status = models.MessageBlockStatus(strings.ToUpper(string(tool.Status)))
+	for i := range t.blocks {
+		if t.blocks[i].Kind == models.MessageBlockKindTool && t.blocks[i].ID == tool.ID {
+			if tool.Label == "" {
+				tool.Label = t.blocks[i].Label
+			}
+			t.blocks[i] = tool
+			return
+		}
+	}
+	t.append(tool)
+}
+
+func (t *transcript) append(block models.MessageBlock) {
+	if len(t.blocks) < maxStoredBlocks {
+		t.blocks = append(t.blocks, block)
+	}
+}
+
+func (h *service) Usage(ctx context.Context) (api.ChatUsageSummary, error) {
+	logger := h.log.WithName("Chat.Usage")
+	none := api.ChatUsageSummary{Providers: []api.ChatUsageRow{}}
+	h.mu.Lock()
+	history := h.history
+	h.mu.Unlock()
+	if history == nil {
+		return none, erp.NotReady
+	}
+	rows, unrecorded, err := history.ChatUsage(ctx)
+	if err != nil {
+		logger.Error(err, "Store.ChatUsage")
+		return none, erp.Internal
+	}
+	none.Providers, none.Unrecorded = append(none.Providers, rows...), unrecorded
+	return none, nil
+}
+
+func (h *service) replyUsage(ctx context.Context, history Store, conversationID int64, result runResult) *models.Usage {
+	logger := h.log.WithName("Chat.replyUsage")
+	usage, cumulative := reportedUsage(result)
+	if usage == nil || cumulative == nil {
+		return usage
+	}
+	share := *cumulative
+	if result.SessionReused {
+		previous, err := history.LastSessionCost(ctx, conversationID)
+		if errors.Is(err, store.ErrMissing) {
+			return usage
+		}
+		if err != nil {
+			logger.Error(err, "Store.LastSessionCost", "conversation_id", conversationID)
+			return usage
+		}
+		if previous > *cumulative {
+			return usage
+		}
+		share = *cumulative - previous
+	}
+	usage.CostMicroUSD, usage.CostKind = &share, models.UsageCostKindReported
+	return usage
+}
+
+func reportedUsage(result runResult) (*models.Usage, *int64) {
+	if result.harness != models.HarnessClaude && result.harness != models.HarnessCodex {
+		return nil, nil
+	}
+	usage := &models.Usage{Harness: result.harness, CostKind: models.UsageCostKindUnknown, Coverage: models.UsageCoverageComplete, NormalizationVersion: agent.NormalizationVersion}
+	reported := false
+	count := func(value int) *int64 {
+		converted := int64(value)
+		return &converted
+	}
+	optional := func(value *int) *int64 {
+		if value == nil {
+			return nil
+		}
+		return count(*value)
+	}
+	if u := result.ACPUsage; u != nil && (u.InputTokens != 0 || u.OutputTokens != 0 || u.TotalTokens != 0) {
+		usage.UncachedInput, usage.Output = count(u.InputTokens), count(u.OutputTokens)
+		usage.CacheRead, usage.CacheWrite = optional(u.CachedReadTokens), optional(u.CachedWriteTokens)
+		reported = true
+	}
+	var cumulative *int64
+	if c := result.ACPContext; c != nil && c.Cost != nil && c.Cost.Currency == "USD" && c.Cost.Amount >= 0 {
+		cost := int64(math.Round(c.Cost.Amount * microUSD))
+		cumulative = &cost
+		usage.Metadata.Cumulative = &models.UsageCounters{CostMicroUSD: cumulative}
+		reported = true
+	}
+	if !reported {
+		return nil, nil
+	}
+	return usage, cumulative
+}

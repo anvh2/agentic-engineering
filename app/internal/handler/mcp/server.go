@@ -1,5 +1,3 @@
-// Package mcp exposes the application's scoped collaboration service to native
-// harnesses. It does not own persistence, launch agents, or decide acceptance.
 package mcp
 
 import (
@@ -17,44 +15,44 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 )
 
-// Core is deliberately defined by the consumer; every mutation must revalidate
-// the principal's live turn inside its transaction, not just at HTTP admission.
-type Core interface {
-	Authenticate(context.Context, string) (core.Principal, error)
-	SendMessage(context.Context, core.Principal, core.SendMessageInput) (core.Message, error)
-	ReadMessages(context.Context, core.Principal, int64, int) (core.MessagePage, error)
-	GetObjective(context.Context, core.Principal) (core.ObjectiveView, error)
-	SubmitReview(context.Context, core.Principal, core.SubmitReviewInput) (core.Review, error)
+type Turns interface {
+	Authenticate(context.Context, string) (executionapi.Principal, error)
+	Objective(context.Context, executionapi.Principal) (executionapi.ObjectiveView, error)
+}
+
+type Mailbox interface {
+	SendMessage(context.Context, executionapi.Principal, collaborationapi.SendMessageInput) (models.Message, error)
+	ReadMessages(context.Context, executionapi.Principal, int64, int) (collaborationapi.MessagePage, error)
+	SubmitReview(context.Context, executionapi.Principal, collaborationapi.SubmitReviewInput) (models.Message, error)
 }
 
 const MaxRequestBytes = 64 << 10
 const maxConcurrentRequests = 32
 
-// NewHandler serves only /mcp at the exact bound loopback host:port. Native CLI
-// requests have no Origin; browser-origin requests are intentionally refused.
-// No CORS, credential provisioning, or human approval interface is exposed.
-func NewHandler(service Core, host string, log logr.Logger) (http.Handler, error) {
+func NewHandler(turns Turns, mailbox Mailbox, host string, log logr.Logger) (http.Handler, error) {
 	ip, port, err := net.SplitHostPort(host)
 	n, portErr := strconv.Atoi(port)
-	if err != nil || portErr != nil || ip != "127.0.0.1" || n < 1 || n > 65535 || service == nil {
-		return nil, errors.New("MCP requires a core service and bound IPv4 loopback address")
+	if err != nil || portErr != nil || ip != "127.0.0.1" || n < 1 || n > 65535 || turns == nil || mailbox == nil {
+		return nil, errors.New("MCP requires a service and bound IPv4 loopback address")
 	}
 	server := sdk.NewServer(&sdk.Implementation{Name: "agentic-engineering", Version: "0.1.0"}, nil)
-	registerTools(server, service, log)
+	registerTools(server, turns, mailbox, log)
 	protocol := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	authenticated := auth.RequireBearerToken(func(ctx context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
 		if len(token) > 256 {
 			return nil, auth.ErrInvalidToken
 		}
-		p, err := service.Authenticate(ctx, token)
-		if err != nil || p.SessionID == "" || p.TurnID == "" || p.ParticipantID == "" || p.ObjectiveID == "" || p.ProjectID == "" {
+		p, err := turns.Authenticate(ctx, token)
+		if err != nil || p.SessionID == 0 || p.TurnID == 0 || p.ParticipantID == 0 || p.ExecutionID == 0 {
 			return nil, auth.ErrInvalidToken
 		}
-		return &auth.TokenInfo{UserID: p.TurnID, Extra: map[string]any{"principal": p}}, nil
+		return &auth.TokenInfo{UserID: strconv.FormatInt(p.TurnID, 10), Extra: map[string]any{"principal": p}}, nil
 	}, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})(protocol)
 	slots := make(chan struct{}, maxConcurrentRequests)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -97,22 +95,17 @@ func NewHandler(service Core, host string, log logr.Logger) (http.Handler, error
 	}), nil
 }
 
-func principal(req *sdk.CallToolRequest) (core.Principal, error) {
+func principal(req *sdk.CallToolRequest) (executionapi.Principal, error) {
 	if req.Extra == nil || req.Extra.TokenInfo == nil {
-		return core.Principal{}, erp.Unauthenticated
+		return executionapi.Principal{}, erp.Unauthenticated
 	}
-	p, ok := req.Extra.TokenInfo.Extra["principal"].(core.Principal)
+	p, ok := req.Extra.TokenInfo.Extra["principal"].(executionapi.Principal)
 	if !ok {
-		return core.Principal{}, erp.Unauthenticated
+		return executionapi.Principal{}, erp.Unauthenticated
 	}
 	return p, nil
 }
 
-// Never reflect wrapped database, path, token or provider errors to a model.
-// limitError is an agent-safe rejection of an oversized field. It carries only
-// the field name and sizes, never the content, so the agent can shorten its
-// input instead of retrying blindly (AEP-08 Attempt 2 lost a submission to a
-// bare "invalid argument").
 type limitError struct {
 	field       string
 	size, limit int
@@ -138,7 +131,7 @@ func publicError(err error) error {
 	return erp.Internal
 }
 
-func tool[In, Out any](s *sdk.Server, log logr.Logger, name, description string, call func(context.Context, core.Principal, In) (Out, error)) {
+func tool[In, Out any](s *sdk.Server, log logr.Logger, name, description string, call func(context.Context, executionapi.Principal, In) (Out, error)) {
 	sdk.AddTool(s, &sdk.Tool{Name: name, Description: description}, func(ctx context.Context, req *sdk.CallToolRequest, in In) (_ *sdk.CallToolResult, result Out, err error) {
 		var zero Out
 		defer func() {
@@ -165,34 +158,25 @@ type sendInput struct {
 	IdempotencyKey string `json:"idempotency_key" jsonschema:"Required stable key, at most 128 bytes; reuse only for identical content"`
 }
 type readInput struct {
-	After *int64 `json:"after,omitempty" jsonschema:"Exclusive sequence cursor; omit to read only unread messages; zero replays from the beginning"`
+	After *int64 `json:"after,omitempty" jsonschema:"Exclusive message id cursor; omit to read only unread messages; zero replays from the beginning"`
 	Limit int    `json:"limit,omitempty" jsonschema:"Page size, default 50, maximum 200"`
 }
 type reviewInput struct {
-	Verdict      core.Verdict `json:"verdict" jsonschema:"APPROVED or CHANGES_REQUESTED (lower case is accepted); a verdict is never Director acceptance"`
-	Summary      string       `json:"summary" jsonschema:"Findings, at most 4 KiB"`
-	Verification string       `json:"verification" jsonschema:"Commands you ran and their observed results, at most 4 KiB"`
+	Verdict      models.ReviewVerdict `json:"verdict" jsonschema:"APPROVED or CHANGES_REQUESTED (lower case is accepted); a verdict is never Director acceptance"`
+	Summary      string               `json:"summary" jsonschema:"Findings, at most 4 KiB"`
+	Verification string               `json:"verification" jsonschema:"Commands you ran and their observed results, at most 4 KiB"`
 }
 
-// objectiveInput takes no arguments: an agent reads only its own objective.
 type objectiveInput struct{}
 
-// Receipts are what a mutation tool returns: the identifiers, state and
-// revision the caller needs for its next decision, without echoing the content
-// it just sent, which would only grow the native context (M1). The full records
-// stay readable through read_messages and get_objective.
 type (
 	messageReceipt struct {
-		Seq       int64     `json:"seq"`
-		ID        string    `json:"id"`
+		ID        int64     `json:"id"`
 		To        string    `json:"to,omitempty"`
 		CreatedAt time.Time `json:"created_at"`
 	}
-	// inboxMessage is a message as read_messages returns it: the objective is
-	// always the caller's own, so it is not repeated on every message.
 	inboxMessage struct {
-		Seq       int64     `json:"seq"`
-		ID        string    `json:"id"`
+		ID        int64     `json:"id"`
 		From      string    `json:"from"`
 		To        string    `json:"to,omitempty"`
 		Body      string    `json:"body"`
@@ -204,9 +188,9 @@ type (
 		HasMore   bool           `json:"has_more"`
 	}
 	reviewReceipt struct {
-		ID        string       `json:"id"`
-		Verdict   core.Verdict `json:"verdict"`
-		CreatedAt string       `json:"created_at"`
+		ID        int64                `json:"id"`
+		Verdict   models.ReviewVerdict `json:"verdict"`
+		CreatedAt time.Time            `json:"created_at"`
 	}
 )
 
@@ -221,59 +205,76 @@ func receiptOf[T, R any](project func(T) R) func(T, error) (R, error) {
 }
 
 var (
-	messageReceiptOf = receiptOf(func(m core.Message) messageReceipt {
-		return messageReceipt{Seq: m.Seq, ID: m.ID, To: m.To, CreatedAt: m.CreatedAt}
+	messageReceiptOf = receiptOf(func(m models.Message) messageReceipt {
+		return messageReceipt{ID: m.ID, To: m.Recipient, CreatedAt: m.CreatedAt}
 	})
-	inboxPageOf = receiptOf(func(page core.MessagePage) inboxPage {
-		out := inboxPage{Messages: make([]inboxMessage, len(page.Messages)), NextAfter: page.NextAfter, HasMore: page.HasMore}
+	inboxPageOf = receiptOf(func(page collaborationapi.MessagePage) inboxPage {
+		out := inboxPage{
+			Messages:  make([]inboxMessage, len(page.Messages)),
+			NextAfter: page.NextAfterID,
+			HasMore:   page.HasMore,
+		}
 		for i, m := range page.Messages {
-			out.Messages[i] = inboxMessage{Seq: m.Seq, ID: m.ID, From: m.From, To: m.To, Body: m.Body, CreatedAt: m.CreatedAt}
+			out.Messages[i] = inboxMessage{
+				ID:        m.ID,
+				From:      m.Sender,
+				To:        m.Recipient,
+				Body:      m.Content,
+				CreatedAt: m.CreatedAt,
+			}
 		}
 		return out
 	})
-	reviewReceiptOf = receiptOf(func(r core.Review) reviewReceipt {
-		return reviewReceipt{ID: r.ID, Verdict: r.Verdict, CreatedAt: r.CreatedAt}
+	reviewReceiptOf = receiptOf(func(m models.Message) reviewReceipt {
+		return reviewReceipt{ID: m.ID, Verdict: m.Verdict, CreatedAt: m.CreatedAt}
 	})
 )
 
-func registerTools(s *sdk.Server, c Core, log logr.Logger) {
-	tool(s, log, "send_message", "Persist a scoped message. Delivery does not imply model attention or approval. Returns a receipt without the body.", func(ctx context.Context, p core.Principal, in sendInput) (messageReceipt, error) {
-		if len(in.Body) == 0 || len(in.Body) > core.MaxMessageBytes || len(in.IdempotencyKey) == 0 || len(in.IdempotencyKey) > core.MaxIdempotencyKeyBytes || len(in.To) > 128 {
+func registerTools(s *sdk.Server, turns Turns, mailbox Mailbox, log logr.Logger) {
+	tool(s, log, "send_message", "Persist a scoped message. Delivery does not imply model attention or approval. Returns a receipt without the body.", func(ctx context.Context, p executionapi.Principal, in sendInput) (messageReceipt, error) {
+		if len(in.Body) == 0 || len(in.Body) > collaborationapi.MaxMessageBytes || len(in.IdempotencyKey) == 0 || len(in.IdempotencyKey) > collaborationapi.MaxIdempotencyKeyBytes || len(in.To) > 128 {
 			return messageReceipt{}, erp.InvalidArgument
 		}
-		return messageReceiptOf(c.SendMessage(ctx, p, core.SendMessageInput{To: in.To, Body: in.Body, IdempotencyKey: in.IdempotencyKey}))
+		return messageReceiptOf(mailbox.SendMessage(ctx, p, collaborationapi.SendMessageInput{To: in.To, Body: in.Body, IdempotencyKey: in.IdempotencyKey}))
 	})
-	tool(s, log, "read_messages", "Read a bounded message page. Fetched is not acknowledged or acted upon; messages remain replayable.", func(ctx context.Context, p core.Principal, in readInput) (inboxPage, error) {
-		after := core.AfterUnread
+	tool(s, log, "read_messages", "Read a bounded message page. Fetched is not acknowledged or acted upon; messages remain replayable.", func(ctx context.Context, p executionapi.Principal, in readInput) (inboxPage, error) {
+		after := collaborationapi.AfterUnread
 		if in.After != nil {
 			after = *in.After
 		}
-		if (in.After != nil && after < 0) || in.Limit < 0 || in.Limit > core.MaxReadLimit {
+		if (in.After != nil && after < 0) || in.Limit < 0 || in.Limit > collaborationapi.MaxReadLimit {
 			return inboxPage{}, erp.InvalidArgument
 		}
-		return inboxPageOf(c.ReadMessages(ctx, p, after, in.Limit))
+		return inboxPageOf(mailbox.ReadMessages(ctx, p, after, in.Limit))
 	})
-	tool(s, log, "get_objective", "Read your objective and its participants.", func(ctx context.Context, p core.Principal, _ objectiveInput) (core.ObjectiveView, error) {
-		return c.GetObjective(ctx, p)
+	tool(s, log, "get_objective", "Read your objective and its participants.", func(ctx context.Context, p executionapi.Principal, _ objectiveInput) (executionapi.ObjectiveView, error) {
+		return turns.Objective(ctx, p)
 	})
-	tool(s, log, "submit_review", "Reviewer only: record your independent verdict on the submitted work and send it to the assignee. Returns a receipt without the findings.", func(ctx context.Context, p core.Principal, in reviewInput) (reviewReceipt, error) {
+	tool(s, log, "submit_review", "Reviewer only: record your independent verdict on the submitted work and send it to the assignee. Returns a receipt without the findings.", func(ctx context.Context, p executionapi.Principal, in reviewInput) (reviewReceipt, error) {
 		if in.Summary == "" || in.Verification == "" {
 			return reviewReceipt{}, erp.InvalidArgument
 		}
-		if len(in.Summary) > core.MaxSummaryBytes {
-			return reviewReceipt{}, limitError{field: "summary", size: len(in.Summary), limit: core.MaxSummaryBytes}
+		if len(in.Summary) > collaborationapi.MaxSummaryBytes {
+			return reviewReceipt{}, limitError{field: "summary", size: len(in.Summary), limit: collaborationapi.MaxSummaryBytes}
 		}
-		if len(in.Verification) > core.MaxSummaryBytes {
-			return reviewReceipt{}, limitError{field: "verification", size: len(in.Verification), limit: core.MaxSummaryBytes}
+		if len(in.Verification) > collaborationapi.MaxSummaryBytes {
+			return reviewReceipt{}, limitError{
+				field: "verification",
+				size:  len(in.Verification),
+				limit: collaborationapi.MaxSummaryBytes,
+			}
 		}
-		if in.Verdict != core.VerdictApproved && in.Verdict != core.VerdictChangesRequested {
+		if in.Verdict != models.ReviewVerdictApproved && in.Verdict != models.ReviewVerdictChangesRequested {
 			return reviewReceipt{}, erp.InvalidArgument
 		}
-		return reviewReceiptOf(c.SubmitReview(ctx, p, core.SubmitReviewInput{Verdict: in.Verdict, Summary: in.Summary, Verification: in.Verification}))
+		return reviewReceiptOf(mailbox.SubmitReview(ctx, p, collaborationapi.SubmitReviewInput{
+			Verdict:      in.Verdict,
+			Summary:      in.Summary,
+			Verification: in.Verification,
+		}))
 	})
 }
 
-// Endpoint owns only the listener it creates, never an existing Studio or CLI.
 type Endpoint struct {
 	URL       string
 	server    *http.Server
@@ -282,18 +283,16 @@ type Endpoint struct {
 	serveErr  error
 }
 
-func Start(ctx context.Context, service Core, log logr.Logger) (*Endpoint, error) {
+func Start(ctx context.Context, turns Turns, mailbox Mailbox, log logr.Logger) (*Endpoint, error) {
 	var config net.ListenConfig
 	listener, err := config.Listen(ctx, "tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	handler, err := NewHandler(service, listener.Addr().String(), log)
+	handler, err := NewHandler(turns, mailbox, listener.Addr().String(), log)
 	if err != nil {
-		if closeErr := listener.Close(); closeErr != nil {
-			return nil, errors.Join(err, fmt.Errorf("close MCP listener after setup failure: %w", closeErr))
-		}
-		return nil, err
+		closeErr := listener.Close()
+		return nil, errors.Join(err, closeErr)
 	}
 	e := &Endpoint{
 		URL:       "http://" + listener.Addr().String() + "/mcp",
@@ -322,10 +321,12 @@ func Start(ctx context.Context, service Core, log logr.Logger) (*Endpoint, error
 }
 func (e *Endpoint) Close(ctx context.Context) error {
 	err := e.server.Shutdown(ctx)
+	var closeErr error
 	if err != nil {
-		if closeErr := e.server.Close(); closeErr != nil && !errors.Is(closeErr, http.ErrServerClosed) {
-			err = errors.Join(err, fmt.Errorf("force close MCP server: %w", closeErr))
-		}
+		closeErr = e.server.Close()
+	}
+	if closeErr != nil && !errors.Is(closeErr, http.ErrServerClosed) {
+		err = errors.Join(err, fmt.Errorf("force close MCP server: %w", closeErr))
 	}
 	<-e.serveDone
 	e.mu.Lock()

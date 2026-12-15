@@ -5,12 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 )
 
-// Store operates on an already opened DuckDB connection. The caller owns the
-// driver registration, connection lifecycle, and explicit schema migration.
 type Store struct {
 	database *sql.DB
 }
@@ -22,24 +19,7 @@ func New(database *sql.DB) (*Store, error) {
 	return &Store{database: database}, nil
 }
 
-// Compatibility aliases keep existing storage callers source-compatible.
-type (
-	Trace                 = observability.Trace
-	Span                  = observability.Span
-	Event                 = observability.Event
-	Usage                 = observability.Usage
-	ContextComponent      = observability.ContextComponent
-	ConfigurationSnapshot = observability.ConfigurationSnapshot
-	BudgetSnapshot        = observability.BudgetSnapshot
-	Batch                 = observability.Batch
-)
-
-var ErrConflictingReplay = observability.ErrConflictingReplay
-
-// Ingest writes a bounded batch in one transaction. No external calls or
-// publishing occur while the transaction is open. Replayed identical records
-// are accepted, but a changed payload under an existing UID is rejected.
-func (s *Store) Ingest(ctx context.Context, batch Batch) (err error) {
+func (s *Store) Ingest(ctx context.Context, batch observability.Batch) (err error) {
 	if err := validateBatch(batch); err != nil {
 		return err
 	}
@@ -61,16 +41,6 @@ func (s *Store) Ingest(ctx context.Context, batch Batch) (err error) {
 			return fmt.Errorf("write span %s: %w", span.UID, err)
 		}
 	}
-	for _, agent := range batch.Agents {
-		if err = insertAgent(ctx, transaction, traceID, agent); err != nil {
-			return fmt.Errorf("write agent %s: %w", agent.UID, err)
-		}
-	}
-	for _, turn := range batch.Turns {
-		if err = insertTurn(ctx, transaction, traceID, turn); err != nil {
-			return fmt.Errorf("write turn %s: %w", turn.UID, err)
-		}
-	}
 	for _, event := range batch.Events {
 		if err = insertEvent(ctx, transaction, traceID, event); err != nil {
 			return fmt.Errorf("write event %s: %w", event.UID, err)
@@ -86,11 +56,6 @@ func (s *Store) Ingest(ctx context.Context, batch Batch) (err error) {
 			return fmt.Errorf("write context %s: %w", component.UID, err)
 		}
 	}
-	for _, access := range batch.Knowledge {
-		if err = insertKnowledgeAccess(ctx, transaction, traceID, access); err != nil {
-			return fmt.Errorf("write knowledge access %s: %w", access.UID, err)
-		}
-	}
 	for _, config := range batch.Configurations {
 		if err = insertConfiguration(ctx, transaction, traceID, config); err != nil {
 			return fmt.Errorf("write configuration %s: %w", config.UID, err)
@@ -101,24 +66,14 @@ func (s *Store) Ingest(ctx context.Context, batch Batch) (err error) {
 			return fmt.Errorf("write budget %s: %w", budget.UID, err)
 		}
 	}
-	for _, evidence := range batch.Acceptance {
-		if err = insertAcceptance(ctx, transaction, traceID, evidence); err != nil {
-			return fmt.Errorf("write acceptance evidence %s: %w", evidence.UID, err)
-		}
-	}
-	for _, artifact := range batch.Delivery {
-		if err = insertDelivery(ctx, transaction, traceID, artifact); err != nil {
-			return fmt.Errorf("write delivery artifact %s: %w", artifact.UID, err)
-		}
-	}
 	for _, outcome := range batch.SpanOutcomes {
-		if err = insertSpanOutcome(ctx, transaction, traceID, outcome); err != nil {
-			return fmt.Errorf("write span outcome %s: %w", outcome.UID, err)
+		if err = applySpanOutcome(ctx, transaction, traceID, outcome); err != nil {
+			return fmt.Errorf("write span outcome %s: %w", outcome.SpanUID, err)
 		}
 	}
 	if batch.TraceOutcome != nil {
-		if err = insertTraceOutcome(ctx, transaction, traceID, *batch.TraceOutcome); err != nil {
-			return fmt.Errorf("write trace outcome %s: %w", batch.TraceOutcome.UID, err)
+		if err = applyTraceOutcome(ctx, transaction, traceID, *batch.TraceOutcome); err != nil {
+			return fmt.Errorf("write trace outcome: %w", err)
 		}
 	}
 	if err = transaction.Commit(); err != nil {

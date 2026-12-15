@@ -3,10 +3,10 @@ package desktop
 import (
 	"errors"
 
-	"github.com/go-logr/logr"
-
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/go-logr/logr"
 )
 
 type GitRef struct {
@@ -14,7 +14,6 @@ type GitRef struct {
 	Kind string `json:"kind"`
 }
 
-// KnowledgeSource is the Wails boundary for the knowledge service.
 type KnowledgeSource struct {
 	session *Session
 	source  *knowledge.Source
@@ -25,11 +24,11 @@ func NewKnowledgeSource(session *Session, source *knowledge.Source, log logr.Log
 	return &KnowledgeSource{session: session, source: source, log: log}
 }
 
-func (s *KnowledgeSource) SyncRepository(rawURL, selectedRef, manifest string) (knowledge.KnowledgePack, error) {
+func (s *KnowledgeSource) SyncRepository(rawURL, selectedRef, manifest string) (knowledgeapi.KnowledgePack, error) {
 	logger := s.log.WithName("KnowledgeSource.SyncRepository")
 	ctx, err := s.session.get()
 	if err != nil {
-		return knowledge.KnowledgePack{}, err
+		return knowledgeapi.KnowledgePack{}, err
 	}
 	pack, err := s.source.SyncRepository(ctx, rawURL, selectedRef, manifest)
 	if err != nil {
@@ -57,11 +56,11 @@ func (s *KnowledgeSource) ListGitRefs(rawURL string) ([]GitRef, error) {
 	return result, nil
 }
 
-func (s *KnowledgeSource) ImportJSON(raw string) (knowledge.KnowledgePack, error) {
+func (s *KnowledgeSource) ImportJSON(raw string) (knowledgeapi.KnowledgePack, error) {
 	logger := s.log.WithName("KnowledgeSource.ImportJSON")
 	ctx, err := s.session.get()
 	if err != nil {
-		return knowledge.KnowledgePack{}, err
+		return knowledgeapi.KnowledgePack{}, err
 	}
 	pack, err := s.source.ImportJSON(ctx, raw)
 	if err != nil {
@@ -71,11 +70,11 @@ func (s *KnowledgeSource) ImportJSON(raw string) (knowledge.KnowledgePack, error
 	return pack, nil
 }
 
-func (s *KnowledgeSource) LoadLocal(root string) (knowledge.KnowledgePack, error) {
+func (s *KnowledgeSource) LoadLocal(root string) (knowledgeapi.KnowledgePack, error) {
 	logger := s.log.WithName("KnowledgeSource.LoadLocal")
 	ctx, err := s.session.get()
 	if err != nil {
-		return knowledge.KnowledgePack{}, err
+		return knowledgeapi.KnowledgePack{}, err
 	}
 	pack, err := knowledge.LoadLocal(ctx, root)
 	if err != nil {
@@ -99,22 +98,20 @@ func (s *KnowledgeSource) ReadEntry(root, id string) (string, error) {
 	return text, nil
 }
 
-// knowledgeError translates a knowledge failure into the catalog error that
-// tells the Director what to correct. Other causes stay private.
 func knowledgeError(err error) error {
-	if errors.Is(err, knowledge.ErrInvalidURL) {
+	if errors.Is(err, knowledgeapi.ErrInvalidURL) {
 		return erp.KnowledgeInvalidURL
 	}
-	if errors.Is(err, knowledge.ErrInvalidRef) {
+	if errors.Is(err, knowledgeapi.ErrInvalidRef) {
 		return erp.KnowledgeInvalidRef
 	}
-	if errors.Is(err, knowledge.ErrTooLarge) {
+	if errors.Is(err, knowledgeapi.ErrTooLarge) {
 		return erp.KnowledgeTooLarge
 	}
-	if errors.Is(err, knowledge.ErrInvalidJSON) {
+	if errors.Is(err, knowledgeapi.ErrInvalidJSON) {
 		return erp.KnowledgeInvalidJSON
 	}
-	if errors.Is(err, knowledge.ErrInvalidManifest) {
+	if errors.Is(err, knowledgeapi.ErrInvalidManifest) {
 		return erp.KnowledgeInvalidManifest
 	}
 	return erp.KnowledgeFailed

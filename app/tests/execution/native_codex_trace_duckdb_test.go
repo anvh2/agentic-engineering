@@ -8,12 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -23,9 +21,6 @@ func codexNative(kind string, body map[string]any) agent.Event {
 	return agent.Event{Type: kind, Raw: raw}
 }
 
-// A Codex review turn's requests and tools persist in the real trace store with
-// the store's attribute allowlist, the trace stays open while the Director
-// reviews, and an acceptance after a restart still finalizes it.
 func TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB(t *testing.T) {
 	store, closeStore := openTraceStore(t, filepath.Join(t.TempDir(), "observability.duckdb"))
 	defer closeStore()
@@ -35,9 +30,12 @@ func TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB(t *testing.T
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria, Tracer: recorder,
+		AssigneeHarness: models.HarnessClaude,
+		ReviewerHarness: models.HarnessCodex,
+		Description:     testCriteria,
+		Tracer:          recorder,
 	})
-	review := f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex))
+	review := f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Codex))
 	review.Observe = func(context.Context, agent.TurnSpec) ([]agent.Event, error) {
 		item := map[string]any{"id": "cmd-1", "type": "command_execution", "command": "git diff --check", "aggregated_output": "", "exit_code": 0}
 		return []agent.Event{
@@ -51,16 +49,7 @@ func TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB(t *testing.T
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(review)
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
-	var observed *int
-	for _, run := range view.Runs {
-		if run.Harness == team.HarnessCodex {
-			observed = run.Context.NativeRequests
-		}
-	}
-	if observed == nil || *observed != 2 {
-		t.Fatalf("agent log observed requests = %v, want 2", observed)
-	}
+	f.Wait(t, models.ExecutionPhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatalf("telemetry persistence: %v (%s)", err, recorder.Stats().LastError)
 	}
@@ -71,7 +60,7 @@ func TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB(t *testing.T
 	if traces[0].Finalized {
 		t.Fatal("the trace of an execution waiting for the Director must stay open")
 	}
-	detail, err := store.GetTrace(t.Context(), traces[0].Trace.ExecutionUID, view.Attempt)
+	detail, err := store.GetTrace(t.Context(), traces[0].Trace.AttemptID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +76,15 @@ func TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB(t *testing.T
 		t.Fatalf("persisted Codex evidence: %v, reconciled %d", counts, reconciled)
 	}
 	var granular bool
+	observed := ""
 	for _, span := range detail.Spans {
 		granular = granular || span.Attributes["request_granularity"] == "REQUEST" && span.Attributes["requests_observed"] == "2"
+		if span.Name == "agent.turn" && span.Attributes["harness"] == string(models.HarnessCodex) {
+			observed = span.Attributes["native_requests"]
+		}
+	}
+	if observed != "2" {
+		t.Fatalf("the Codex turn observed %q native requests, want 2", observed)
 	}
 	if !granular {
 		t.Fatal("the Codex turn does not report request granularity")

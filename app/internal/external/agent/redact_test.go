@@ -7,15 +7,16 @@ import (
 )
 
 func TestRedactLine(t *testing.T) {
-	// Fixtures are assembled at run time so that no credential-shaped literal is
-	// committed.
 	body := strings.Repeat("a1B2", 12)
 	cases := []struct {
 		name   string
 		secret string
 	}{
 		{name: "turn token", secret: "turn-token-value"},
-		{name: "private key", secret: "-----BEGIN RSA " + `PRIVATE KEY-----\nMIIE\n-----END RSA ` + "PRIVATE KEY-----"},
+		{
+			name:   "private key",
+			secret: "-----BEGIN RSA " + `PRIVATE KEY-----\nMIIE\n-----END RSA ` + "PRIVATE KEY-----",
+		},
 		{name: "aws access key", secret: "AKIA" + strings.Repeat("Q", 16)},
 		{name: "github token", secret: "ghp_" + body},
 		{name: "github fine-grained token", secret: "github_pat_" + body},

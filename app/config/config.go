@@ -1,4 +1,3 @@
-// Package config reads configuration for the V2 desktop process.
 package config
 
 import (
@@ -11,36 +10,31 @@ import (
 
 const DefaultACPIdle = 10 * time.Minute
 
+const maxSQLiteConns = 64
+
 type Config struct {
-	DataDir  string
-	CacheDir string
-	// BrowserImport allows the one-time import of earlier builds' browser
-	// records. It is true only for the default data directory.
-	BrowserImport      bool
-	ACPIdle            time.Duration
-	ChatTimeout        time.Duration
-	GitTimeout         time.Duration
-	GitRefsTimeout     time.Duration
-	ShutdownTimeout    time.Duration
-	LegacyChat         bool
-	NativeTurnLimit    int
-	EventBatchSize     int
-	EventCapacity      int
-	EventFlushInterval time.Duration
-	// ProbeTimeout bounds a harness version or login probe.
-	ProbeTimeout time.Duration
-	// ModelCatalogTimeout bounds the Codex model catalog request.
-	ModelCatalogTimeout time.Duration
-	// WorkspaceCommandTimeout bounds one Git command run for a workspace.
+	DataDir                 string
+	CacheDir                string
+	ACPIdle                 time.Duration
+	ChatTimeout             time.Duration
+	GitTimeout              time.Duration
+	GitRefsTimeout          time.Duration
+	ShutdownTimeout         time.Duration
+	NativeTurnLimit         int
+	EventBatchSize          int
+	EventCapacity           int
+	EventFlushInterval      time.Duration
+	ProbeTimeout            time.Duration
+	ModelCatalogTimeout     time.Duration
 	WorkspaceCommandTimeout time.Duration
-	// TurnTimeout, TurnSilence, TurnRepeatedFailures and TurnToolCalls bound
-	// one native turn of an issue execution.
-	TurnTimeout          time.Duration
-	TurnSilence          time.Duration
-	TurnRepeatedFailures int
-	TurnToolCalls        int
-	// KnowledgeMaxBytes bounds a synced knowledge checkout, .git included.
-	KnowledgeMaxBytes int64
+	TurnTimeout             time.Duration
+	TurnSilence             time.Duration
+	TurnRepeatedFailures    int
+	TurnToolCalls           int
+	KnowledgeMaxBytes       int64
+	SQLiteMaxOpenConns      int
+	SQLiteMaxIdleConns      int
+	SQLiteConnLifetime      time.Duration
 }
 
 func Load() (Config, error) {
@@ -61,7 +55,8 @@ func Load() (Config, error) {
 		TurnRepeatedFailures:    3,
 		TurnToolCalls:           200,
 		KnowledgeMaxBytes:       64 << 20,
-		LegacyChat:              os.Getenv("AE_CHAT_RUNTIME") == "legacy",
+		SQLiteMaxOpenConns:      8,
+		SQLiteMaxIdleConns:      2,
 	}
 	if value := os.Getenv("AE_ACP_IDLE_TIMEOUT"); value != "" {
 		timeout, err := time.ParseDuration(value)
@@ -79,6 +74,8 @@ func Load() (Config, error) {
 		{"AE_EVENT_CAPACITY", &cfg.EventCapacity, 1, 65536},
 		{"AE_TURN_REPEATED_FAILURES", &cfg.TurnRepeatedFailures, 2, 100},
 		{"AE_TURN_TOOL_CALLS", &cfg.TurnToolCalls, 1, 10000},
+		{"AE_SQLITE_MAX_OPEN_CONNS", &cfg.SQLiteMaxOpenConns, 1, maxSQLiteConns},
+		{"AE_SQLITE_MAX_IDLE_CONNS", &cfg.SQLiteMaxIdleConns, 0, maxSQLiteConns},
 	} {
 		if value := os.Getenv(setting.env); value != "" {
 			n, err := strconv.Atoi(value)
@@ -90,6 +87,16 @@ func Load() (Config, error) {
 	}
 	if cfg.EventCapacity < cfg.EventBatchSize {
 		return Config{}, fmt.Errorf("AE_EVENT_CAPACITY must be at least AE_EVENT_BATCH_SIZE")
+	}
+	if cfg.SQLiteMaxIdleConns > cfg.SQLiteMaxOpenConns {
+		return Config{}, fmt.Errorf("AE_SQLITE_MAX_IDLE_CONNS must not exceed AE_SQLITE_MAX_OPEN_CONNS")
+	}
+	if value := os.Getenv("AE_SQLITE_CONN_LIFETIME"); value != "" {
+		lifetime, err := time.ParseDuration(value)
+		if err != nil || lifetime < 0 || lifetime > 24*time.Hour {
+			return Config{}, fmt.Errorf("AE_SQLITE_CONN_LIFETIME must be a duration between 0 and 24h")
+		}
+		cfg.SQLiteConnLifetime = lifetime
 	}
 	if value := os.Getenv("AE_EVENT_FLUSH_INTERVAL"); value != "" {
 		interval, err := time.ParseDuration(value)
@@ -125,10 +132,6 @@ func Load() (Config, error) {
 		cfg.KnowledgeMaxBytes = n
 	}
 	cfg.DataDir = os.Getenv("AE_DATA_DIR")
-	// Earlier builds kept records in the desktop's browser storage, which
-	// belongs to the default data directory. An explicit directory starts
-	// empty and never imports them.
-	cfg.BrowserImport = cfg.DataDir == ""
 	if cfg.DataDir == "" {
 		directory, err := os.UserConfigDir()
 		if err != nil {

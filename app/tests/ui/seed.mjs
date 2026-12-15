@@ -1,4 +1,3 @@
-// Seeds a team, a two-repository project and a Health Service issue through the Wails bridge.
 export default async ({ evaluate, sleep }) => {
   for (let i = 0; i < 60; i++) { if (await evaluate("!!window.go?.cmd?.IssueRuntime")) break; await sleep(500); }
   const R = process.env.REPOS, K = process.env.KNOWLEDGE;

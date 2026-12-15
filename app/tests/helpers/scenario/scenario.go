@@ -12,7 +12,7 @@ import (
 	"sync"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -20,16 +20,13 @@ import (
 //go:embed fixtures/*.json
 var fixtures embed.FS
 
-// SchemaVersion is the fixture format.
 const SchemaVersion = "scenario/v1"
 
-// Command is a shell command the simulated agent reports having run.
 type Command struct {
 	Command string `json:"command"`
 	OK      bool   `json:"ok"`
 }
 
-// Criterion is one entry of a verification report.
 type Criterion struct {
 	ID       string `json:"id"`
 	Status   string `json:"status"`
@@ -37,29 +34,22 @@ type Criterion struct {
 	Command  string `json:"command,omitempty"`
 }
 
-// Outcome is a reviewer's verdict with its report.
 type Outcome struct {
 	Verdict      string      `json:"verdict"`
 	Summary      string      `json:"summary"`
 	Verification []Criterion `json:"verification"`
 }
 
-// Inspection is what a simulated reviewer looks at in its own worktree. A file
-// that does not contain the text is a defect the reviewer finds for itself:
-// the verdict comes from the inspected workspace, not from the script.
 type Inspection struct {
 	File     string `json:"file"`
 	Contains string `json:"contains"`
 }
 
-// Fix applies Files only when the pulled review messages contain WhenFinding,
-// so a revision without actionable findings cannot complete.
 type Fix struct {
 	WhenFinding string            `json:"whenFinding"`
 	Files       map[string]string `json:"files"`
 }
 
-// Usage is simulated provider usage for one turn. Unset fields stay unknown.
 type Usage struct {
 	Input      *int64 `json:"input,omitempty"`
 	CacheRead  *int64 `json:"cacheRead,omitempty"`
@@ -68,14 +58,12 @@ type Usage struct {
 	Reasoning  *int64 `json:"reasoning,omitempty"`
 }
 
-// Turn is one simulated agent turn.
 type Turn struct {
-	ID       string `json:"id"`
-	Duty     string `json:"duty"`  // ASSIGNEE or REVIEWER
-	Phase    string `json:"phase"` // implement, review, revise
-	Decision string `json:"decision"`
-	Expect   Expect `json:"expect"`
-	// Reads are knowledge documents the agent retrieves from the index it was shown.
+	ID       string            `json:"id"`
+	Duty     string            `json:"duty"`
+	Phase    string            `json:"phase"`
+	Decision string            `json:"decision"`
+	Expect   Expect            `json:"expect"`
 	Reads    []string          `json:"reads,omitempty"`
 	Files    map[string]string `json:"files,omitempty"`
 	Fix      *Fix              `json:"fix,omitempty"`
@@ -87,7 +75,6 @@ type Turn struct {
 	Usage    *Usage            `json:"usage,omitempty"`
 }
 
-// Scenario is a complete reusable fixture.
 type Scenario struct {
 	Schema    string `json:"schema"`
 	Name      string `json:"name"`
@@ -96,7 +83,6 @@ type Scenario struct {
 	Turns     []Turn `json:"turns"`
 }
 
-// Load reads an embedded scenario fixture and refuses one that is not marked simulated.
 func Load(name string) (Scenario, error) {
 	raw, err := fixtures.ReadFile("fixtures/" + name + ".json")
 	if err != nil {
@@ -112,9 +98,6 @@ func Load(name string) (Scenario, error) {
 	return sc, nil
 }
 
-// PromptRecord is the context one simulated turn actually received, captured
-// at the harness boundary. It holds synthetic fixture data only, so the full
-// payload is kept for inspection. Native turns never get this.
 type PromptRecord struct {
 	Turn         string
 	Duty, Phase  string
@@ -129,14 +112,12 @@ type PromptRecord struct {
 	Verdict      string
 }
 
-// Run is one queued scenario. It is safe for concurrent use.
 type Run struct {
 	mu      sync.Mutex
 	records []*PromptRecord
-	usage   map[string][4]int64 // native session -> running totals, for cumulative harnesses
+	usage   map[string][4]int64
 }
 
-// Records returns what each turn received, in turn order.
 func (r *Run) Records() []PromptRecord {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -147,7 +128,6 @@ func (r *Run) Records() []PromptRecord {
 	return out
 }
 
-// Violations returns every violation across turns.
 func (r *Run) Violations() []Violation {
 	var out []Violation
 	for _, rec := range r.Records() {
@@ -156,7 +136,6 @@ func (r *Run) Violations() []Violation {
 	return out
 }
 
-// Queue installs the scenario's turns on the fixture's adapters.
 func Queue(f *execfixture.Fixture, sc Scenario) *Run {
 	run := &Run{usage: map[string][4]int64{}}
 	for _, turn := range sc.Turns {
@@ -201,8 +180,12 @@ func (r *Run) response(f *execfixture.Fixture, kind agent.Kind, turn Turn) agent
 				return nil, err
 			}
 			observed = Observed{
-				NewSession: spec.NativeSessionID == "", Instructions: spec.Instructions, Prompt: spec.Prompt,
-				Description: view.Description, Messages: messages, Present: present(spec, turn.Expect.Evidence),
+				NewSession:   spec.NativeSessionID == "",
+				Instructions: spec.Instructions,
+				Prompt:       spec.Prompt,
+				Description:  view.Description,
+				Messages:     messages,
+				Present:      present(spec, turn.Expect.Evidence),
 			}
 			violations := Check(turn.Expect, observed)
 			if view.You.Duty != "" && !strings.EqualFold(string(view.You.Duty), turn.Duty) {
@@ -210,8 +193,16 @@ func (r *Run) response(f *execfixture.Fixture, kind agent.Kind, turn Turn) agent
 			}
 			failed = Fatal(violations)
 			record = &PromptRecord{
-				Turn: turn.ID, Duty: turn.Duty, Phase: turn.Phase, Session: agentmock.SessionID(kind, spec), NewSession: observed.NewSession,
-				Fingerprint: Fingerprint(observed), Instructions: spec.Instructions, Prompt: spec.Prompt, Observed: observed, Violations: violations,
+				Turn:         turn.ID,
+				Duty:         turn.Duty,
+				Phase:        turn.Phase,
+				Session:      agentmock.SessionID(kind, spec),
+				NewSession:   observed.NewSession,
+				Fingerprint:  Fingerprint(observed),
+				Instructions: spec.Instructions,
+				Prompt:       spec.Prompt,
+				Observed:     observed,
+				Violations:   violations,
 			}
 			events = []agent.Event{textEvent(kind, "[simulated decision summary] "+turn.Decision)}
 			if len(failed) == 0 {
@@ -237,7 +228,7 @@ func (r *Run) response(f *execfixture.Fixture, kind agent.Kind, turn Turn) agent
 					return err
 				}
 				return f.WithCollaborator(ctx, spec, func(c execfixture.Collaborator) error {
-					return c.Review(ctx, core.Verdict(verdict.Verdict), verdict.Summary, string(raw))
+					return c.Review(ctx, models.ReviewVerdict(verdict.Verdict), verdict.Summary, string(raw))
 				})
 			}
 			files := turn.Files
@@ -258,7 +249,6 @@ func (r *Run) append(rec *PromptRecord) {
 	r.records = append(r.records, rec)
 }
 
-// reviewOutcome derives the verdict from the files the reviewer inspects.
 func reviewOutcome(spec agent.TurnSpec, turn Turn) (Outcome, bool) {
 	for _, in := range turn.Inspect {
 		path, ok := resolve(spec, in.File)
@@ -323,12 +313,16 @@ func (r *Run) usageFor(kind agent.Kind, session string, u *Usage) []agent.Usage 
 		return nil
 	}
 	out := agent.Usage{
-		Provider: kind, Model: "agentmock-simulated", UncachedInput: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
-		Output: u.Output, Reasoning: u.Reasoning, NormalizationVersion: agent.NormalizationVersion,
+		Provider:             kind,
+		Model:                "agentmock-simulated",
+		UncachedInput:        u.Input,
+		CacheRead:            u.CacheRead,
+		CacheWrite:           u.CacheWrite,
+		Output:               u.Output,
+		Reasoning:            u.Reasoning,
+		NormalizationVersion: agent.NormalizationVersion,
 	}
 	if kind == agent.Codex {
-		// Codex reports session totals, so a later turn of the same session
-		// reports everything so far; the application differences it back.
 		r.mu.Lock()
 		total := r.usage[session]
 		for i, v := range []*int64{u.Input, u.CacheRead, u.CacheWrite, u.Output} {
@@ -355,9 +349,6 @@ func textEvent(kind agent.Kind, text string) agent.Event {
 	return agent.Event{Type: "assistant", Raw: raw}
 }
 
-// readEvents emit a read of each requested document, but only for documents
-// the index the agent was shown actually lists: knowledge that was not
-// discoverable cannot be read, and a read is only recorded from a real call.
 func (r *Run) readEvents(kind agent.Kind, spec agent.TurnSpec, turn Turn, rec *PromptRecord) []agent.Event {
 	index := rec.Instructions + "\n" + rec.Prompt
 	directory := ""
@@ -378,7 +369,6 @@ func (r *Run) readEvents(kind agent.Kind, spec agent.TurnSpec, turn Turn, rec *P
 			rec.Violations = append(rec.Violations, Violation{MissingContext, "cannot read knowledge " + id + ": not in the index"})
 			continue
 		}
-		// The index names the resolved path; a relative one is still joined for older prompts.
 		path := relative
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(strings.TrimSpace(directory), relative)

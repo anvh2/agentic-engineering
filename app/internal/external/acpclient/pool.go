@@ -20,8 +20,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 )
 
-// ACP sessions are process-local. Each conversation keeps its adapter process,
-// connection, and ACP session alive between prompts, bounded by an idle TTL.
 type Pool struct {
 	mu          sync.Mutex
 	sessions    map[string]*acpChatSession
@@ -31,24 +29,19 @@ type Pool struct {
 	closed      bool
 	closeOnce   sync.Once
 	closeErr    error
-	pending     sync.WaitGroup // every in-flight startup is joined on shutdown
-	runs        sync.WaitGroup // every acquired session call is joined on shutdown
-	timers      sync.WaitGroup // every started or stopped idle callback is joined
+	pending     sync.WaitGroup
+	runs        sync.WaitGroup
+	timers      sync.WaitGroup
 	log         logr.Logger
 	resolver    Resolver
 }
 
-// Resolver finds the adapter command for a harness and its native CLI. The
-// application installs a managed one; without it the pool looks for the
-// adapter on PATH, which is for development only.
 type Resolver interface {
 	Resolve(ctx context.Context, harness, cliPath string) (acpadapter.Launch, error)
 }
 
-// SetResolver replaces how adapters are located. Call it before the first Run.
 func (p *Pool) SetResolver(r Resolver) { p.resolver = r }
 
-// adapterLaunch is a resolved adapter command.
 type adapterLaunch struct {
 	Executable string
 	Args       []string
@@ -65,12 +58,15 @@ func (p *Pool) resolveAdapter(ctx context.Context, name, nativePath string) (ada
 	if err != nil {
 		return adapterLaunch{}, err
 	}
-	return adapterLaunch{Executable: launch.Executable, Args: launch.Args, Env: launch.Env,
-		SearchPath: filepath.Dir(nativePath) + string(os.PathListSeparator) + agent.ResolvedPATH()}, nil
+	return adapterLaunch{
+		Executable: launch.Executable,
+		Args:       launch.Args,
+		Env:        launch.Env,
+		SearchPath: filepath.Dir(nativePath) + string(os.PathListSeparator) + agent.ResolvedPATH(),
+	}, nil
 }
 
 type acpChatSession struct {
-	// resumed and resumeErr describe how this adapter's session started.
 	resumed   bool
 	resumeErr error
 	conn      *acp.ClientSideConnection
@@ -92,7 +88,6 @@ func (s *acpChatSession) close() error {
 	return s.closeErr
 }
 
-// New creates a process-local pool with a configured session idle limit.
 func New(idleTimeout time.Duration, logger logr.Logger) *Pool {
 	return &Pool{idleTimeout: idleTimeout, log: logger}
 }
@@ -109,7 +104,7 @@ func acpPoolKey(name, adapterPath, directory, conversationKey, model string) str
 
 func findACPAdapter(name, nativePath string) (string, string, error) {
 	binary := "claude-agent-acp"
-	if name == "Codex" {
+	if name == "CODEX" {
 		binary = "codex-acp"
 	}
 	searchPath := filepath.Dir(nativePath) + string(os.PathListSeparator) + agent.ResolvedPATH()
@@ -132,7 +127,6 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 	if err != nil {
 		return nil, err
 	}
-	// The adapter reuses the user's own CLI.
 	for key, value := range launch.Env {
 		env[key] = value
 	}
@@ -153,22 +147,19 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 	session := &acpChatSession{client: &desktopACPClient{}}
 	session.shutdown = func() error {
 		var closeErr error
-		killed := false
 		tree.Remember()
-		if err := agent.KillTree(cmd.Process.Pid); err != nil {
-			if !errors.Is(err, syscall.EPERM) { // it had already exited
-				closeErr = errors.Join(closeErr, fmt.Errorf("kill ACP adapter: %w", err))
-			}
-		} else {
-			killed = true
+		killErr := agent.KillTree(cmd.Process.Pid)
+		killed := killErr == nil
+		if killErr != nil && !errors.Is(killErr, syscall.EPERM) {
+			closeErr = errors.Join(closeErr, fmt.Errorf("kill ACP adapter: %w", killErr))
 		}
 		closeErr = errors.Join(closeErr, closeACPStream(stdin, "stdin"))
 		closeErr = errors.Join(closeErr, closeACPStream(stdout, "stdout"))
-		if err := cmd.Wait(); err != nil {
-			var exitErr *exec.ExitError
-			if !killed || !errors.As(err, &exitErr) {
-				closeErr = errors.Join(closeErr, fmt.Errorf("wait for ACP adapter: %w", err))
-			}
+		waitErr := cmd.Wait()
+		var exitErr *exec.ExitError
+		exitedByKill := killed && errors.As(waitErr, &exitErr)
+		if waitErr != nil && !exitedByKill {
+			closeErr = errors.Join(closeErr, fmt.Errorf("wait for ACP adapter: %w", waitErr))
 		}
 		tree.End()
 		if session.conn != nil {
@@ -205,11 +196,8 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 			if !errors.Is(selectErr, ErrModelSelectionUnavailable) {
 				return nil, selectErr
 			}
-			// The resume reply carries no options, so the model cannot be
-			// confirmed on this session. Start a new one, where it is verified.
 			session.resumeErr = fmt.Errorf("ACP resume session: %w", selectErr)
 		} else {
-			// An expired or unknown session is not fatal: start a fresh one.
 			session.resumeErr = fmt.Errorf("ACP resume session: %w", err)
 		}
 	}
@@ -360,16 +348,12 @@ func (p *Pool) close() error {
 			closeErr = errors.Join(closeErr, err)
 		}
 	}
-	// Startup goroutines have observed the closed flag and terminated their
-	// newly spawned adapters before the pool can finish shutting down.
 	p.pending.Wait()
 	p.timers.Wait()
 	p.runs.Wait()
 	return closeErr
 }
 
-// stopIdleTimerLocked prevents new callback work, and accounts for callbacks
-// that were prevented from starting. p.mu must be held.
 func (p *Pool) stopIdleTimerLocked(session *acpChatSession) {
 	if session.timer == nil {
 		return
@@ -400,45 +384,33 @@ func closeACPStream(stream interface{ Close() error }, name string) error {
 }
 
 type Prompt struct {
-	Harness      string
-	NativePath   string
-	Directory    string
-	Text         string
-	Conversation string
-	FollowUp     string
-	// ResumeSessionID asks a new adapter to continue this native session, which
-	// then receives FollowUp instead of Text. Empty always starts fresh.
+	Harness         string
+	NativePath      string
+	Directory       string
+	Text            string
+	Conversation    string
+	FollowUp        string
 	ResumeSessionID string
 	Model           string
-	// Launch is the effective launch configuration of the agent's role,
-	// resolved by agent.ResolveLaunch as for a Working turn. The zero value
-	// inherits every native default.
-	Launch    agent.LaunchConfig
-	Telemetry *agent.ClaudeTelemetry `json:"-"`
+	Launch          agent.LaunchConfig
+	Telemetry       *agent.ClaudeTelemetry `json:"-"`
 }
 
-// sessionMeta carries a launch's explicit overrides to the adapter.
-// claude-agent-acp hands _meta.claudeCode.options.settings to Claude Code as
-// its SDK settings (in the initialize request), so a Chat session gets the
-// skillOverrides a Working turn passes with --settings; verified offline with
-// adapter 0.115.0 and Claude Code 2.1.332. No verified Codex ACP equivalent
-// exists: an override for another harness is refused, never dropped.
 func sessionMeta(harness string, launch agent.LaunchConfig) (map[string]any, error) {
 	overrides := launch.Native().SkillOverrides
 	if len(launch.ExcludedSkills) == 0 {
 		return nil, nil
 	}
-	if harness != "Claude" || len(overrides) == 0 {
-		return nil, fmt.Errorf("%w: %s skill exclusions over ACP", agent.ErrLaunchOverrideUnsupported, harness)
+	if harness != "CLAUDE" || len(overrides) == 0 {
+		return nil, fmt.Errorf("%w: %s skill exclusions over ACP", agent.ErrLaunchOverrideUnsupported, agent.Kind(harness).Label())
 	}
 	settings := map[string]any{"skillOverrides": overrides}
 	return map[string]any{"claudeCode": map[string]any{"options": map[string]any{"settings": settings}}}, nil
 }
 
-// Start says what the prompted session already knows.
 type Start struct {
-	Reused  bool // a live pooled session
-	Resumed bool // an earlier native session continued by a new adapter
+	Reused  bool
+	Resumed bool
 }
 
 type Result struct {
@@ -453,8 +425,6 @@ type Result struct {
 
 var ErrCommandUnavailable = errors.New("command unavailable in current ACP session")
 
-// acquireCommandSession never starts or resumes an adapter to execute a command.
-// Only an idle, live session advertising the command may be acquired.
 func (p *Pool) acquireCommandSession(key, command string) (*acpChatSession, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -479,14 +449,8 @@ func (p *Pool) acquireCommandSession(key, command string) (*acpChatSession, erro
 	return session, nil
 }
 
-// cancelGrace is how long a cancelled prompt may take to return before its
-// adapter is ended.
 const cancelGrace = 2 * time.Second
 
-// prompt sends one prompt and waits for its response. The protocol library
-// writes without observing ctx, so an adapter that does not read its input
-// would hold a cancelled prompt. A cancelled session is never reused, so it is
-// closed here instead, which releases the write.
 func (s *acpChatSession) prompt(ctx context.Context, text string) (acp.PromptResponse, error) {
 	returned := make(chan struct{})
 	defer close(returned)
@@ -494,7 +458,7 @@ func (s *acpChatSession) prompt(ctx context.Context, text string) (acp.PromptRes
 		select {
 		case <-returned:
 		case <-time.After(cancelGrace):
-			_ = s.close() // release reports the same error
+			_ = s.close()
 		}
 	})
 	defer stop()
@@ -511,7 +475,6 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 	}
 	key := acpPoolKey(req.Harness, req.NativePath, req.Directory, req.Conversation, req.Model)
 	if key != "" {
-		// A live session keeps the skills it was created with.
 		key += "\x00launch:" + req.Launch.Fingerprint()
 	}
 	if req.Telemetry != nil {
@@ -519,7 +482,6 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 			return Result{}, err
 		}
 		if key != "" {
-			// Never reuse a process configured for another export destination.
 			digest := sha256.Sum256([]byte(req.Telemetry.Endpoint + "\x00" + req.Telemetry.Token))
 			key = fmt.Sprintf("%s\x00otel:%x", key, digest)
 		}
@@ -547,7 +509,6 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 	if (reused || resumed) && req.FollowUp != "" {
 		prompt = req.FollowUp
 	}
-	// Provider commands must be advertised and sent verbatim.
 	if strings.HasPrefix(req.FollowUp, "/") {
 		command := strings.TrimPrefix(strings.Fields(req.FollowUp)[0], "/")
 		if !reused || !session.client.supports(command) {

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 )
@@ -34,14 +34,15 @@ func openStore(t *testing.T) *duckdb.Store {
 func TestReaderMergesOutcomesAndKeepsMissingTelemetryHonest(t *testing.T) {
 	ctx := t.Context()
 	store := openStore(t)
-	if _, err := store.GetTrace(ctx, "execution-1", 1); !errors.Is(err, observability.ErrTraceNotFound) {
+	if _, err := store.GetTrace(ctx, 1); !errors.Is(err, observability.ErrTraceNotFound) {
 		t.Fatalf("empty store must report not found, got %v", err)
 	}
 	batch := fixtures.EvidenceBatch()
+	batch.Usage = nil
 	if err := store.Ingest(ctx, batch); err != nil {
 		t.Fatal(err)
 	}
-	running, err := store.GetTrace(ctx, "execution-1", 1)
+	running, err := store.GetTrace(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,16 +56,22 @@ func TestReaderMergesOutcomesAndKeepsMissingTelemetryHonest(t *testing.T) {
 	duration := int64(4000)
 	final := batch
 	final.SpanOutcomes = []observability.SpanOutcome{{
-		UID: "outcome-span-1", SpanUID: "span-1", Status: observability.SpanStatusFailed,
-		EndedAt: ended, DurationMS: &duration, Attributes: map[string]string{"error_code": "ERR_X"},
+		SpanUID:    "span-1",
+		Status:     observability.SpanStatusFailed,
+		EndedAt:    ended,
+		DurationMS: &duration,
+		Attributes: map[string]string{"error_code": "ERR_X"},
 	}}
-	final.TraceOutcome = &observability.TraceOutcome{UID: "outcome-trace", Status: observability.TraceStatusFailed, EndedAt: ended}
-	for i := 0; i < 2; i++ { // exact replay is a no-op
+	final.TraceOutcome = &observability.TraceOutcome{
+		Status:  observability.TraceStatusFailed,
+		EndedAt: ended,
+	}
+	for i := 0; i < 2; i++ {
 		if err := store.Ingest(ctx, final); err != nil {
 			t.Fatalf("ingest %d: %v", i, err)
 		}
 	}
-	got, err := store.GetTrace(ctx, "execution-1", 1)
+	got, err := store.GetTrace(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,15 +81,15 @@ func TestReaderMergesOutcomesAndKeepsMissingTelemetryHonest(t *testing.T) {
 		span.Attributes["error_code"] != "ERR_X" || span.Attributes["model"] != "test" {
 		t.Fatalf("outcome not merged: %+v %+v", got.Summary, span)
 	}
-	if len(got.Turns) != 1 || len(got.Knowledge) != 1 || len(got.Acceptance) != 1 || len(got.Delivery) != 1 || len(got.Context) != 1 {
+	if len(got.Events) != 1 || len(got.Context) != 1 || len(got.Configurations) != 1 || len(got.Budgets) != 1 || len(got.Usage) != 0 {
 		t.Fatalf("evidence lists incomplete: %+v", got)
 	}
 	conflict := final
-	conflict.SpanOutcomes = []observability.SpanOutcome{{UID: "outcome-other", SpanUID: "span-1", Status: observability.SpanStatusSucceeded, EndedAt: ended}}
+	conflict.SpanOutcomes = []observability.SpanOutcome{{SpanUID: "span-1", Status: observability.SpanStatusSucceeded, EndedAt: ended}}
 	if err := store.Ingest(ctx, conflict); err == nil {
 		t.Fatal("a second outcome for one span must be rejected")
 	}
-	list, err := store.ListTraces(ctx, "issue-1", 10)
+	list, err := store.ListTraces(ctx, 1, 10)
 	if err != nil || len(list) != 1 || list[0].SpanCount != 1 {
 		t.Fatalf("list: %v %+v", err, list)
 	}
@@ -94,14 +101,19 @@ func TestReaderUsageTotalsAndSimulation(t *testing.T) {
 	batch := fixtures.Batch()
 	batch.Spans[0].Attributes = map[string]string{"simulated": "true", "granularity": "turn_total"}
 	out := int64(7)
-	batch.Usage = []observability.Usage{{
-		UID: "u1", SpanUID: "span-1", Provider: observability.ProviderAgentMock, Model: "mock",
-		ObservedAt: batch.Trace.StartedAt, OutputTokens: &out, CostKind: observability.CostKindUnavailable,
+	batch.Usage = []observability.SpanUsage{{
+		UID:          "u1",
+		SpanUID:      "span-1",
+		Harness:      observability.ProviderAgentMock,
+		Model:        "mock",
+		ObservedAt:   batch.Trace.StartedAt,
+		OutputTokens: &out,
+		CostKind:     observability.CostKindUnknown,
 	}}
 	if err := store.Ingest(ctx, batch); err != nil {
 		t.Fatal(err)
 	}
-	got, err := store.GetTrace(ctx, "execution-1", 1)
+	got, err := store.GetTrace(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,18 +132,23 @@ func TestContextStatesPersistAndReplay(t *testing.T) {
 		observability.ContextActionRead, observability.ContextActionSkipped,
 	}
 	for i, state := range states {
-		batch.Context = append(batch.Context, observability.ContextComponent{
-			UID: "state-" + string(state), SpanUID: "span-1", ComponentKey: "doc-" + string(state),
-			Kind: "KNOWLEDGE", Action: state, Source: observability.SourceAeRuntime,
-			OccurredAt: batch.Trace.StartedAt.Add(time.Duration(i) * time.Second),
-		})
+		component := observability.ContextComponent{
+			UID:          "state-" + string(state),
+			SpanUID:      "span-1",
+			ComponentKey: "doc-" + string(state),
+			Kind:         "KNOWLEDGE",
+			Action:       state,
+			Source:       observability.SourceAeRuntime,
+			OccurredAt:   batch.Trace.StartedAt.Add(time.Duration(i) * time.Second),
+		}
+		batch.Context = append(batch.Context, component)
 	}
 	for i := 0; i < 2; i++ {
 		if err := store.Ingest(t.Context(), batch); err != nil {
 			t.Fatalf("ingest %d: %v", i, err)
 		}
 	}
-	got, err := store.GetTrace(t.Context(), "execution-1", 1)
+	got, err := store.GetTrace(t.Context(), 1)
 	if err != nil || len(got.Context) != len(states) {
 		t.Fatalf("context replay: %v %+v", err, got.Context)
 	}

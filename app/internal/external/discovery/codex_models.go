@@ -28,19 +28,13 @@ type codexModel struct {
 }
 
 type codexAccount struct {
-	catalog []codexModel
-	// model and provider are the effective values of the user's configuration.
-	// Both are empty when the user relies on the harness default.
+	catalog  []codexModel
 	model    string
 	provider string
 }
 
-// ModelUnavailableError means the signed-in account's catalog does not list the
-// model a turn would use. Model names are safe to show to the Director.
 type ModelUnavailableError struct {
-	Requested string
-	// FromConfig marks a model taken from the user's Codex configuration
-	// because the agent uses "Default".
+	Requested  string
 	FromConfig bool
 	Available  []string
 }
@@ -54,26 +48,20 @@ func (e *ModelUnavailableError) Error() string {
 		source, e.Requested, strings.Join(e.Available, ", "))
 }
 
-// ResolveCodexModel validates the model a turn would use against the
-// authenticated native catalog without starting an inference turn. An explicit
-// override must be listed. "Default" delegates the selection to Codex, after
-// checking that a model named in the user's configuration is listed.
 func ResolveCodexModel(parent context.Context, binaryPath, requested string) (string, error) {
 	if !filepath.IsAbs(binaryPath) {
 		return "", errors.New("Codex executable path must be absolute")
 	}
 	account, err := readCodexAccount(parent, binaryPath)
 	useDefault := requested == "" || requested == "Default"
+	if err != nil && useDefault && parent.Err() == nil {
+		return "", nil
+	}
 	if err != nil {
-		// A default turn does not depend on this catalog check.
-		if useDefault && parent.Err() == nil {
-			return "", nil
-		}
 		return "", err
 	}
 	wanted := requested
 	if useDefault {
-		// A custom provider serves models the account catalog does not list.
 		if account.model == "" || account.provider != "" && account.provider != "openai" {
 			return "", nil
 		}
@@ -99,9 +87,6 @@ func ResolveCodexModel(parent context.Context, binaryPath, requested string) (st
 	}
 }
 
-// readCodexAccount asks the Codex app server for the model catalog and the
-// effective configuration. The server stops answering once its input ends, so
-// input stays open until both replies arrive.
 func readCodexAccount(parent context.Context, binaryPath string) (codexAccount, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -122,7 +107,7 @@ func readCodexAccount(parent context.Context, binaryPath string) (codexAccount, 
 		replied     = make(chan struct{})
 		once        sync.Once
 	)
-	result, runErr := agent.RunProcess(ctx, agent.ProcessSpec{
+	process := agent.ProcessSpec{
 		Path:      binaryPath,
 		Args:      []string{"app-server", "--listen", "stdio://"},
 		Env:       agent.CleanEnv(nil),
@@ -151,7 +136,6 @@ func readCodexAccount(parent context.Context, binaryPath string) (codexAccount, 
 				}
 				account.catalog = append([]codexModel(nil), response.Result.Data...)
 			} else if !failed {
-				// Older servers may not support config/read. The catalog still applies.
 				if response.Result.Config.Model != nil {
 					account.model = *response.Result.Config.Model
 				}
@@ -164,7 +148,8 @@ func readCodexAccount(parent context.Context, binaryPath string) (codexAccount, 
 				once.Do(func() { close(replied) })
 			}
 		},
-	})
+	}
+	result, runErr := agent.RunProcess(ctx, process)
 	if err := errors.Join(runErr, protocolErr); err != nil {
 		return codexAccount{}, fmt.Errorf("inspect Codex model catalog: %w", err)
 	}

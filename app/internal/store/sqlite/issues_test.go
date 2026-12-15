@@ -1,0 +1,250 @@
+package sqlite
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	api "github.com/anvh2/agentic-engineering/app/api/project"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
+)
+
+func seedProject(t *testing.T, db *Store, key string) int64 {
+	t.Helper()
+	id, err := db.SaveProject(context.Background(), api.Project{Project: models.Project{Name: key, Key: key, DeliveryPolicy: models.DeliveryPolicyKeepIsolated}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func newIssue(project int64, title string) models.Issue {
+	return models.Issue{
+		ProjectID:       project,
+		Title:           title,
+		Priority:        models.IssuePriorityMedium,
+		Status:          models.IssueStatusTodo,
+		WorkspacePolicy: models.WorkspacePolicyIsolated,
+		CommitPolicy:    models.CommitPolicyNoCommits,
+	}
+}
+
+func insertExecution(t *testing.T, db *Store, issue int64, phase string) {
+	t.Helper()
+	_, err := db.db.ExecContext(context.Background(), `INSERT INTO executions(issue_id, phase, version, metadata, created_at, updated_at)
+		VALUES (?, ?, 1, '{"request":{}}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, issue, phase)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIssuesGetPerProjectKeysAndACreatedActivity(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	one, two := seedProject(t, db, "ONE"), seedProject(t, db, "TWO")
+	var keys []string
+	for _, project := range []int64{one, one, two} {
+		id, err := db.CreateIssue(ctx, newIssue(project, "work"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		issue, err := db.Issue(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys = append(keys, issue.Key)
+		if issue.Version != 1 || len(issue.Activities) != 1 || issue.Activities[0].Kind != models.IssueActivityKindCreated {
+			t.Fatalf("created issue = %+v", issue)
+		}
+	}
+	if keys[0] != "ONE-1" || keys[1] != "ONE-2" || keys[2] != "TWO-1" {
+		t.Fatalf("keys = %v", keys)
+	}
+	board, err := db.Issues(ctx)
+	if err != nil || len(board) != 3 {
+		t.Fatalf("board = %d, %v", len(board), err)
+	}
+}
+
+func TestIssueUpdateChecksTheVersionAndTheTransitionTable(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	project := seedProject(t, db, "ONE")
+	id, err := db.CreateIssue(ctx, newIssue(project, "work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := db.Issue(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := created.Issue
+	edit.Title, edit.Status = "renamed", models.IssueStatusInProgress
+	if err := db.UpdateIssue(ctx, edit); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpdateIssue(ctx, edit); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("a replayed version = %v, want stale", err)
+	}
+	moved, err := db.Issue(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.Version != 2 || moved.Title != "renamed" || moved.Status != models.IssueStatusInProgress {
+		t.Fatalf("moved = %+v", moved.Issue)
+	}
+	last := moved.Activities[len(moved.Activities)-1]
+	if last.Kind != models.IssueActivityKindStatusChanged || last.Metadata.From != models.IssueStatusTodo || last.Metadata.To != models.IssueStatusInProgress {
+		t.Fatalf("last activity = %+v", last)
+	}
+	skip := moved.Issue
+	skip.Status = models.IssueStatusBacklog
+	if err := db.UpdateIssue(ctx, skip); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("InProgress to Backlog = %v, want stale", err)
+	}
+	review := moved.Issue
+	review.Status = models.IssueStatusInReview
+	if err := db.UpdateIssue(ctx, review); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("a human moving an issue into review = %v, want stale", err)
+	}
+	absent := moved.Issue
+	absent.ID = 999
+	if err := db.UpdateIssue(ctx, absent); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("missing issue = %v", err)
+	}
+}
+
+func TestIssueRefusesUnknownAssigneesAndProjects(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	project := seedProject(t, db, "ONE")
+	ghost := int64(77)
+	assigned := newIssue(project, "work")
+	assigned.AssigneeID = &ghost
+	if _, err := db.CreateIssue(ctx, assigned); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("unknown assignee = %v, want stale", err)
+	}
+	if _, err := db.CreateIssue(ctx, newIssue(404, "work")); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("unknown project = %v, want missing", err)
+	}
+}
+
+func TestManualCompletionRecordsTheReasonAndBlocksActiveExecutions(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	project := seedProject(t, db, "ONE")
+	id, err := db.CreateIssue(ctx, newIssue(project, "work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CompleteIssueManually(ctx, id, 99, "done by hand"); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("a stale version = %v", err)
+	}
+	insertExecution(t, db, id, "RUNNING")
+	if err := db.CompleteIssueManually(ctx, id, 1, "done by hand"); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("an active execution = %v", err)
+	}
+	if _, err := db.db.ExecContext(ctx, `UPDATE executions SET phase = 'STOPPED' WHERE issue_id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CompleteIssueManually(ctx, id, 1, "done by hand"); err != nil {
+		t.Fatal(err)
+	}
+	done, err := db.Issue(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.Status != models.IssueStatusDone || done.Version != 2 {
+		t.Fatalf("done = %+v", done.Issue)
+	}
+	kinds := []models.IssueActivityKind{}
+	for _, activity := range done.Activities {
+		kinds = append(kinds, activity.Kind)
+	}
+	if len(kinds) != 3 || kinds[1] != models.IssueActivityKindCompletedManually || kinds[2] != models.IssueActivityKindStatusChanged {
+		t.Fatalf("activities = %v", kinds)
+	}
+	last := done.Activities[2].Metadata
+	if !last.Override || last.Reason != "done by hand" {
+		t.Fatalf("status change = %+v", last)
+	}
+	reopen := done.Issue
+	reopen.Status = models.IssueStatusTodo
+	if err := db.UpdateIssue(ctx, reopen); err != nil {
+		t.Fatalf("reopen after a stopped execution that was completed by hand: %v", err)
+	}
+	if err := db.CompleteIssueManually(ctx, id, 3, "again"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CompleteIssueManually(ctx, id, 4, "twice"); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("a Done issue = %v", err)
+	}
+}
+
+func TestDoneIssueStaysDoneWhileAnExecutionIsUnsettled(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	project := seedProject(t, db, "ONE")
+	id, err := db.CreateIssue(ctx, newIssue(project, "work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertExecution(t, db, id, "FAILED")
+	if err := db.CompleteIssueManually(ctx, id, 1, "by hand"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.ExecContext(ctx, `DELETE FROM issue_activities WHERE kind = 'COMPLETED_MANUALLY'`); err != nil {
+		t.Fatal(err)
+	}
+	done, err := db.Issue(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopen := done.Issue
+	reopen.Status = models.IssueStatusTodo
+	if err := db.UpdateIssue(ctx, reopen); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("reopen with an execution that was not completed by hand = %v, want stale", err)
+	}
+}
+
+func TestIssueCommentsReplayByKeyAndRejectAChangedBody(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	project := seedProject(t, db, "ONE")
+	id, err := db.CreateIssue(ctx, newIssue(project, "work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "k-1"
+	first, err := db.AddIssueComment(ctx, id, models.IssueComment{Key: &key, Actor: models.ActorHuman, Content: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := db.AddIssueComment(ctx, id, models.IssueComment{Key: &key, Actor: models.ActorHuman, Content: "hello"})
+	if err != nil || again.ID != first.ID {
+		t.Fatalf("replay = %+v, %v", again, err)
+	}
+	if _, err := db.AddIssueComment(ctx, id, models.IssueComment{Key: &key, Actor: models.ActorHuman, Content: "other"}); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("a changed body = %v, want stale", err)
+	}
+	if _, err := db.AddIssueComment(ctx, id, models.IssueComment{Actor: models.ActorHuman, Content: "no key"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AddIssueComment(ctx, 404, models.IssueComment{Actor: models.ActorHuman, Content: "x"}); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("missing issue = %v", err)
+	}
+	issue, err := db.Issue(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commented := 0
+	for _, activity := range issue.Activities {
+		if activity.Kind == models.IssueActivityKindCommented {
+			commented++
+		}
+	}
+	if len(issue.Comments) != 2 || commented != 2 {
+		t.Fatalf("comments = %d, commented activities = %d, want 2 and 2", len(issue.Comments), commented)
+	}
+}

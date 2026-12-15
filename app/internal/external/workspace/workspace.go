@@ -1,12 +1,3 @@
-// Package workspace prepares the isolated Git worktree of an issue and captures
-// what actually changed in it.
-//
-// Participants can write anything inside their worktree, including its .git
-// file, .gitattributes and hook directories. Every Git command issued here
-// therefore names the repository metadata recorded at creation and disables
-// hooks, so worktree content never makes the application run a program. Git
-// would otherwise also obey the configuration of a submodule it inspects, so
-// submodules are handled here: see submodule.go.
 package workspace
 
 import (
@@ -22,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,40 +21,33 @@ import (
 )
 
 const (
-	// MaxPatchBytes bounds one repository's captured patch.
 	MaxPatchBytes = 8 << 20
 
 	maxStderrBytes = 4 << 10
 )
 
 var (
-	// ErrNotRepository means the path is not the root of a Git checkout.
 	ErrNotRepository = errors.New("path is not the root of a Git checkout")
-	// ErrDirty means a checkout has uncommitted or untracked changes.
-	ErrDirty = errors.New("worktree has changes; preserve or resolve them before continuing")
-	// ErrPatchTooLarge means a change set exceeds MaxPatchBytes.
+	ErrDirty         = errors.New("worktree has changes; preserve or resolve them before continuing")
 	ErrPatchTooLarge = errors.New("change set exceeds the 8 MiB evidence limit")
 )
 
-// Repository is one repository linked to a project.
 type Repository struct {
-	ID   string `json:"id"`
+	ID   int64  `json:"id"`
 	Name string `json:"name"`
 	Path string `json:"path"`
 }
 
-// Checkout is a worktree this application created.
 type Checkout struct {
 	Repository Repository
-	Base       string // commit the worktree started from
+	Base       string
 	Dir        string
-	GitDir     string // the worktree's metadata directory, recorded at creation
-	Branch     string // symbolic HEAD at binding, empty for a detached worktree
+	GitDir     string
+	Branch     string
 
-	objects string // a further object directory to read, when Dir is a submodule
+	objects string
 }
 
-// File is one changed file. Added and Deleted are -1 for binary files.
 type File struct {
 	Path    string `json:"path"`
 	Status  string `json:"status"`
@@ -70,21 +55,16 @@ type File struct {
 	Deleted int    `json:"deleted"`
 }
 
-// Snapshot is the complete content of a worktree relative to its base,
-// including new files and any commits the participant made.
 type Snapshot struct {
-	Commit      string // a commit on Base holding the content; retained by an evidence ref
+	Commit      string
 	Tree        string
 	Files       []File
 	Patch       string
 	PatchSHA256 string
 }
 
-// Changed reports whether the worktree differs from its base.
 func (s Snapshot) Changed() bool { return len(s.Files) > 0 }
 
-// Resolve returns the canonical root of the repository at path. A leading "~/"
-// is expanded.
 func Resolve(ctx context.Context, path string) (string, error) {
 	path = strings.TrimSpace(path)
 	if rest, ok := strings.CutPrefix(path, "~/"); ok {
@@ -115,8 +95,6 @@ func Resolve(ctx context.Context, path string) (string, error) {
 	return absolute, nil
 }
 
-// Create adds a detached worktree of the repository's current HEAD under its
-// .worktrees directory. repository.Path must come from Resolve.
 func Create(ctx context.Context, repository Repository, label string) (Checkout, error) {
 	checkout := Checkout{Repository: repository}
 	head, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--verify", "HEAD^{commit}")
@@ -143,7 +121,9 @@ func Create(ctx context.Context, repository Repository, label string) (Checkout,
 	if resolved != parent {
 		return checkout, errors.New("worktree directory resolves outside its canonical path")
 	}
-	// Reserve a unique name; git creates the directory itself.
+	if err := ignoreWorktrees(ctx, root); err != nil {
+		return checkout, err
+	}
 	dir, err := os.MkdirTemp(parent, label+"-*")
 	if err != nil {
 		return checkout, fmt.Errorf("reserve worktree name: %w", err)
@@ -163,7 +143,46 @@ func Create(ctx context.Context, repository Repository, label string) (Checkout,
 	return checkout, nil
 }
 
-// BindCurrent selects the exact clean checkout requested by the Director.
+const worktreesExclude = "/.worktrees/"
+
+func ignoreWorktrees(ctx context.Context, root string) error {
+	if _, err := run(ctx, nil, "-C", root, "check-ignore", "-q", "--", ".worktrees/probe"); err == nil {
+		return nil
+	}
+	located, err := run(ctx, nil, "-C", root, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+	if err != nil {
+		return fmt.Errorf("locate the local exclude file: %w", err)
+	}
+	file := strings.TrimSpace(located)
+	current, err := os.ReadFile(file)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read the local exclude file: %w", err)
+	}
+	if slices.Contains(strings.Split(string(current), "\n"), worktreesExclude) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return fmt.Errorf("create the local exclude directory: %w", err)
+	}
+	line := worktreesExclude + "\n"
+	if len(current) > 0 && !strings.HasSuffix(string(current), "\n") {
+		line = "\n" + line
+	}
+	out, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return fmt.Errorf("open the local exclude file: %w", err)
+	}
+	_, err = out.WriteString(line)
+	if err != nil {
+		_ = out.Close()
+		return fmt.Errorf("write the local exclude file: %w", err)
+	}
+	if err := out.Close(); err != nil {
+		return fmt.Errorf("write the local exclude file: %w", err)
+	}
+	return nil
+}
+
 func BindCurrent(ctx context.Context, repository Repository) (Checkout, error) {
 	gitDir, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--absolute-git-dir")
 	if err != nil {
@@ -193,7 +212,6 @@ func BindCurrent(ctx context.Context, repository Repository) (Checkout, error) {
 	return checkout, nil
 }
 
-// VerifyNoCommits reports a commit or branch switch since the checkout was bound.
 func (c Checkout) VerifyNoCommits(ctx context.Context) error {
 	head, err := c.Head(ctx)
 	if err != nil {
@@ -205,7 +223,6 @@ func (c Checkout) VerifyNoCommits(ctx context.Context) error {
 	return nil
 }
 
-// Head names the commit and the branch the checkout is on.
 func (c Checkout) Head(ctx context.Context) (string, error) {
 	commit, err := c.git(ctx, nil, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
@@ -218,8 +235,6 @@ func (c Checkout) Head(ctx context.Context) (string, error) {
 	return strings.TrimSpace(commit) + " " + strings.TrimSpace(branch), nil
 }
 
-// ChangedSince lists the files whose content differs from a captured tree. It
-// is empty when the worktree still holds exactly that content.
 func (c Checkout) ChangedSince(ctx context.Context, tree string) ([]string, error) {
 	current, err := c.Tree(ctx)
 	if err != nil || current == tree {
@@ -232,7 +247,6 @@ func (c Checkout) ChangedSince(ctx context.Context, tree string) ([]string, erro
 	return strings.Split(strings.TrimSuffix(names, "\x00"), "\x00"), nil
 }
 
-// VerifyBinding checks the immutable local identity before any resumed turn.
 func (c Checkout) VerifyBinding(ctx context.Context) error {
 	dir, err := Resolve(ctx, c.Dir)
 	if err != nil {
@@ -251,8 +265,6 @@ func (c Checkout) VerifyBinding(ctx context.Context) error {
 	return nil
 }
 
-// Discard removes a worktree that holds no work. Git refuses when it has
-// changes, and that refusal is returned so the files stay for inspection.
 func Discard(ctx context.Context, checkout Checkout) error {
 	_, err := run(ctx, nil, "-C", checkout.Repository.Path, "worktree", "remove", checkout.Dir)
 	return err
@@ -268,7 +280,6 @@ func (c Checkout) gitTo(ctx context.Context, env map[string]string, stdout io.Wr
 	return runTo(ctx, env, stdout, args...)
 }
 
-// command completes a Git command that uses the checkout's own metadata.
 func (c Checkout) command(env map[string]string, args []string) (map[string]string, []string) {
 	if c.objects != "" {
 		env = maps.Clone(env)
@@ -280,15 +291,12 @@ func (c Checkout) command(env map[string]string, args []string) (map[string]stri
 	return env, append([]string{"--git-dir=" + c.GitDir, "--work-tree=" + c.Dir}, args...)
 }
 
-// Tree stores the worktree's current content and returns its tree id. It uses a
-// private index, so the participant's index state (including assume-unchanged
-// flags) cannot hide a change.
 func (c Checkout) Tree(ctx context.Context) (string, error) {
 	directory, err := os.MkdirTemp("", "ae-index-*")
 	if err != nil {
 		return "", fmt.Errorf("create snapshot index: %w", err)
 	}
-	defer func() { _ = os.RemoveAll(directory) }() // Best effort: a stray temp index is harmless.
+	defer func() { _ = os.RemoveAll(directory) }()
 	env := map[string]string{"GIT_INDEX_FILE": filepath.Join(directory, "index")}
 	if _, err := c.git(ctx, env, "read-tree", c.Base); err != nil {
 		return "", fmt.Errorf("read base tree: %w", err)
@@ -300,9 +308,6 @@ func (c Checkout) Tree(ctx context.Context) (string, error) {
 	if _, err := c.git(ctx, env, append([]string{"-C", c.Dir, "add", "--all", "--", "."}, submodules...)...); err != nil {
 		return "", fmt.Errorf("index worktree: %w", err)
 	}
-	// The native harness's own bookkeeping and linked worktrees are never part of
-	// a change set, so those paths return to their base state. Excluding them in
-	// "git add" fails when the repository ignores them.
 	if _, err := c.git(ctx, env, "-C", c.Dir, "reset", "--quiet", c.Base, "--",
 		":(top,glob)**/.claude/.cc-writes/**", ":(top,glob)**/.claude/settings.local.json", ":(top,glob).worktrees/**"); err != nil {
 		return "", fmt.Errorf("exclude harness files: %w", err)
@@ -314,7 +319,6 @@ func (c Checkout) Tree(ctx context.Context) (string, error) {
 	return strings.TrimSpace(tree), nil
 }
 
-// Capture records the worktree's content as a commit and its patch.
 func (c Checkout) Capture(ctx context.Context, message string) (Snapshot, error) {
 	var snapshot Snapshot
 	tree, err := c.Tree(ctx)
@@ -366,7 +370,6 @@ func (c Checkout) Capture(ctx context.Context, message string) (Snapshot, error)
 	return snapshot, nil
 }
 
-// VerifyClean reports uncommitted or untracked changes.
 func (c Checkout) VerifyClean(ctx context.Context) error {
 	status, err := c.git(ctx, nil, "-C", c.Dir, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--", ".", ":(exclude,top,glob).worktrees/**")
 	if err != nil {
@@ -405,7 +408,7 @@ func parseFiles(status, counts string) []File {
 func lineCount(field string) int {
 	n, err := strconv.Atoi(field)
 	if err != nil {
-		return -1 // Git prints "-" for binary content.
+		return -1
 	}
 	return n
 }
@@ -436,7 +439,6 @@ func run(ctx context.Context, env map[string]string, args ...string) (string, er
 	return stdout.String(), nil
 }
 
-// runTo runs one Git command and streams its output to stdout.
 func runTo(ctx context.Context, env map[string]string, stdout io.Writer, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, CommandTimeout())
 	defer cancel()
@@ -456,7 +458,6 @@ func runTo(ctx context.Context, env map[string]string, stdout io.Writer, args ..
 	return nil
 }
 
-// Current returns the root of the process's current repository.
 func Current(ctx context.Context) (string, error) {
 	return run(ctx, nil, "rev-parse", "--show-toplevel")
 }

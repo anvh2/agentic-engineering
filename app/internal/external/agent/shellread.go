@@ -4,11 +4,6 @@ import (
 	"strings"
 )
 
-// shellReadPaths returns the files a shell command only reads and prints,
-// when the command is exactly such a read: cat, head, tail, nl, bat, or sed in
-// print-only mode (sed -n), on explicit paths. Anything with a pipe, redirect,
-// substitution or command separator, or with a program that may do more than
-// read, yields nothing, so a document is counted as read only on evidence.
 func shellReadPaths(command string) []string {
 	command = unwrapShell(strings.TrimSpace(command))
 	if command == "" || strings.ContainsAny(command, ";|&><`\n") || strings.Contains(command, "$(") {
@@ -35,7 +30,7 @@ func shellReadPaths(command string) []string {
 			case a == "-n" || a == "--quiet" || a == "--silent":
 				quiet = true
 			case strings.HasPrefix(a, "-") && strings.ContainsAny(a, "ie") && !strings.HasPrefix(a, "--"):
-				return nil // in-place edit or script from an option
+				return nil
 			}
 		}
 		if !quiet {
@@ -43,15 +38,13 @@ func shellReadPaths(command string) []string {
 		}
 		files := operandFiles(args, nil)
 		if len(files) < 2 {
-			return nil // the first operand is the script
+			return nil
 		}
 		return files[1:]
 	}
 	return nil
 }
 
-// operandFiles returns the arguments that are not options. valued lists the
-// options that take the next word as their value.
 func operandFiles(args []string, valued map[string]bool) []string {
 	var files []string
 	skip := false
@@ -69,7 +62,6 @@ func operandFiles(args []string, valued map[string]bool) []string {
 	return files
 }
 
-// unwrapShell removes a login-shell wrapper such as /bin/zsh -lc 'script'.
 func unwrapShell(command string) string {
 	words := strings.SplitN(command, " ", 3)
 	if len(words) < 3 {
@@ -89,8 +81,6 @@ func unwrapShell(command string) string {
 	return script
 }
 
-// shellWords splits a command into words, honoring single and double quotes. An
-// unterminated quote is not a command it can read.
 func shellWords(command string) ([]string, bool) {
 	var words []string
 	var current strings.Builder

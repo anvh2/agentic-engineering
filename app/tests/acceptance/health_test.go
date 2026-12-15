@@ -13,20 +13,11 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/healthfix"
 )
-
-// The Health Service scenario. A Go backend and a JavaScript frontend live in
-// two disposable Git repositories. The mock Developer writes real code and runs
-// the real `go test` and `node --test` in its worktrees; the mock Reviewer
-// inspects the submitted snapshot in its own worktrees, runs the same commands
-// itself and decides from what it finds. Nothing in the application decides the
-// outcome: SQLite, Git, worktrees, the runner, MCP and the review gates are real.
 
 const (
 	healthCriteria = healthfix.Criteria
@@ -36,7 +27,6 @@ const (
 
 type healthScenario struct{ f *execfixture.Fixture }
 
-// newHealth seeds the two repositories and opens the application over them.
 func newHealth(t *testing.T) healthScenario {
 	t.Helper()
 	opts := execfixture.Options{Description: healthCriteria, MCP: true}
@@ -63,11 +53,11 @@ func run(dir, name string, args ...string) (string, bool) {
 	return string(out), err == nil
 }
 
-// develop writes the change and runs both test suites in the Developer's own
-// worktrees. A failing suite fails the turn, as a real developer would stop.
 func (h healthScenario) develop(status string) agentmock.Response {
 	return agentmock.Response{
-		Result: agent.TurnResult{FinalText: "Added GET /health and the frontend states; go test and node --test pass."},
+		Result: agent.TurnResult{
+			FinalText: "Added GET /health and the frontend states; go test and node --test pass.",
+		},
 		Do: func(ctx context.Context, spec agent.TurnSpec) error {
 			err := execfixture.WriteFiles(spec, map[string]string{
 				"0/server.go": healthfix.BackendServer(status), "0/server_test.go": healthfix.BackendTest(status),
@@ -87,8 +77,6 @@ func (h healthScenario) develop(status string) agentmock.Response {
 	}
 }
 
-// revise reads the Reviewer's findings over MCP, as the revision prompt tells
-// it to, and corrects the status value only if the findings ask for that.
 func (h healthScenario) revise(feedback *[]string) agentmock.Response {
 	fixed := h.develop("ok")
 	return agentmock.Response{
@@ -112,8 +100,6 @@ func (h healthScenario) revise(feedback *[]string) agentmock.Response {
 
 var okContract = regexp.MustCompile(`"status":\s*"ok"`)
 
-// review runs the suites in the reviewer's worktrees, reads the contract from
-// the submitted source and returns a verdict that follows from both.
 func (h healthScenario) review(kind agent.Kind) agentmock.Response {
 	var contractOK bool
 	return agentmock.Response{
@@ -132,39 +118,39 @@ func (h healthScenario) review(kind agent.Kind) agentmock.Response {
 		Do: func(ctx context.Context, spec agent.TurnSpec) error {
 			return h.f.WithCollaborator(ctx, spec, func(c execfixture.Collaborator) error {
 				if contractOK {
-					return c.Review(ctx, core.VerdictApproved, "All criteria hold on the submitted snapshot.", execfixture.Passed("", "", "", goTest, nodeTest))
+					return c.Review(ctx, models.ReviewVerdictApproved, "All criteria hold on the submitted snapshot.", execfixture.Passed("", "", "", goTest, nodeTest))
 				}
 				report := `[{"id":"AC-1","status":"FAILED","evidence":"server.go does not return {\"status\":\"ok\"}; the contract is lower case."},` +
 					`{"id":"AC-2","status":"PASSED","evidence":"status.mjs renders the healthy state."},` +
 					`{"id":"AC-3","status":"PASSED","evidence":"status.mjs renders the unavailable state."},` +
 					`{"id":"AC-4","status":"PASSED","evidence":"Ran it in the review worktree.","command":"go test ./..."},` +
 					`{"id":"AC-5","status":"PASSED","evidence":"Ran it in the review worktree.","command":"node --test"}]`
-				return c.Review(ctx, core.VerdictChangesRequested, "Change the status value to lower case: the contract is {\"status\":\"ok\"}.", report)
+				return c.Review(ctx, models.ReviewVerdictChangesRequested, "Change the status value to lower case: the contract is {\"status\":\"ok\"}.", report)
 			})
 		},
 	}
 }
 
-// E2E-06 Full lifecycle on the Health Service, including delivery to both
-// repositories and the Director's acceptance (E2E-12).
 func TestE2E06HealthServiceLifecycle(t *testing.T) {
 	h := newHealth(t)
 	f := h.f
 	f.AssigneeAdapter().Queue(h.develop("ok"))
 	f.ReviewerAdapter().Queue(h.review(agent.Codex))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, models.ExecutionPhaseInReview)
 
-	purposes := []string{}
+	duties := []models.Duty{}
 	for _, r := range view.Runs {
-		purposes = append(purposes, r.Purpose)
+		duties = append(duties, r.Participant.Duty)
 	}
-	if !slices.Equal(purposes, []string{"implement", "review"}) || view.Reviews[0].Verdict != core.VerdictApproved {
-		t.Fatalf("runs=%v reviews=%+v", purposes, view.Reviews)
+	reviews := f.Reviews(t, f.IssueID)
+	if !slices.Equal(duties, []models.Duty{models.DutyAssignee, models.DutyReviewer}) ||
+		len(reviews) != 1 || reviews[0].Verdict != models.ReviewVerdictApproved {
+		t.Fatalf("runs=%v reviews=%+v", duties, reviews)
 	}
 	observed := map[string]bool{}
 	for _, c := range view.Commands {
-		if c.Succeeded && c.Duty == core.DutyReviewer {
+		if c.Succeeded && c.Duty == models.DutyReviewer {
 			observed[c.Command] = true
 		}
 	}
@@ -176,31 +162,27 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 	}
 	for i, r := range view.Repositories {
 		want := []string{"server.go", "status.mjs"}[i]
-		if r.Delivery != workspace.DeliveryApplies || r.SnapshotCommit == "" || !strings.Contains(r.Patch, want) || r.PatchSHA256 == "" {
+		if r.Delivery != workspace.DeliveryApplies || r.Checkout.SnapshotCommit == "" || !strings.Contains(r.Patch, want) || r.Checkout.PatchChecksum == "" {
 			t.Fatalf("delivery evidence for %s: %+v", r.Name, r)
 		}
 	}
-	// The reviewer's worktrees were left unchanged and the checkouts untouched.
 	for _, repo := range f.Repos {
 		if status := execfixture.Git(t, repo, "status", "--porcelain"); strings.TrimSpace(status) != "" {
 			t.Fatalf("checkout %s changed before acceptance:\n%s", repo, status)
 		}
 	}
-	if f.IssueStatus(t) != working.InReview {
+	if f.IssueStatus(t) != models.IssueStatusInReview {
 		t.Fatalf("board status = %s", f.IssueStatus(t))
 	}
 
-	// The Director accepts; the issue is Done and a second click changes nothing.
 	f.Restart(t)
 	accepted, err := f.Service.Accept(context.Background(), f.IssueID, "Reviewed the diff and both test runs.")
-	if err != nil || accepted.Phase != issues.PhaseAccepted || f.IssueStatus(t) != working.Done {
+	if err != nil || accepted.Phase != models.ExecutionPhaseAccepted || f.IssueStatus(t) != models.IssueStatusDone {
 		t.Fatalf("accept: %v %s", err, accepted.Phase)
 	}
 
-	// Deliver exactly what was reviewed: apply each patch to its checkout and
-	// run the suites there, not in a worktree.
 	for i, r := range accepted.Repositories {
-		patch, err := os.ReadFile(r.PatchPath)
+		patch, err := os.ReadFile(r.Checkout.PatchPath)
 		if err != nil {
 			t.Fatalf("patch %s: %v", r.Name, err)
 		}
@@ -222,53 +204,46 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 	}
 }
 
-// E2E-07 Independent review finds a defect that the Developer's own tests do
-// not, the runtime sends the work back, the Developer revises without the
-// Director, and only the corrected snapshot is approved.
 func TestE2E07ReviewFindsDefectAndRevisionIsAutonomous(t *testing.T) {
 	h := newHealth(t)
 	f := h.f
-	f.AssigneeAdapter().Queue(h.develop("OK")) // self-consistent defect: its own tests pass
+	f.AssigneeAdapter().Queue(h.develop("OK"))
 	f.ReviewerAdapter().Queue(h.review(agent.Codex))
 	var feedback []string
 	f.AssigneeAdapter().Queue(h.revise(&feedback))
 	f.ReviewerAdapter().Queue(h.review(agent.Codex))
-	f.Start(t) // the only Director action until review is complete
-	view := f.Wait(t, issues.PhaseInReview)
+	f.Start(t)
+	view := f.Wait(t, models.ExecutionPhaseInReview)
 
-	purposes := []string{}
+	duties := []models.Duty{}
 	for _, r := range view.Runs {
-		purposes = append(purposes, r.Purpose)
+		duties = append(duties, r.Participant.Duty)
 	}
-	if !slices.Equal(purposes, []string{"implement", "review", "revise", "review"}) {
-		t.Fatalf("runs = %v", purposes)
+	if !slices.Equal(duties, []models.Duty{models.DutyAssignee, models.DutyReviewer, models.DutyAssignee, models.DutyReviewer}) {
+		t.Fatalf("runs = %v", duties)
 	}
-	if view.ReviewRounds != 2 || len(view.Reviews) != 2 ||
-		view.Reviews[0].Verdict != core.VerdictChangesRequested || view.Reviews[1].Verdict != core.VerdictApproved {
-		t.Fatalf("rounds=%d reviews=%+v", view.ReviewRounds, view.Reviews)
+	reviews := f.Reviews(t, f.IssueID)
+	if view.Metadata.ReviewRounds != 2 || len(reviews) != 2 ||
+		reviews[0].Verdict != models.ReviewVerdictChangesRequested || reviews[1].Verdict != models.ReviewVerdictApproved {
+		t.Fatalf("rounds=%d reviews=%+v", view.Metadata.ReviewRounds, reviews)
 	}
-	if !strings.Contains(view.Reviews[0].Summary, "lower case") {
-		t.Fatalf("feedback not recorded: %+v", view.Reviews[0])
+	if reviews[0].Metadata.Review == nil || !strings.Contains(reviews[0].Metadata.Review.Summary, "lower case") {
+		t.Fatalf("feedback not recorded: %+v", reviews[0])
 	}
-	// The approved snapshot holds the corrected code, not the defective one.
 	if patch := view.Repositories[0].Patch; !strings.Contains(patch, `"status": "ok"`) || strings.Contains(patch, `"OK"`) {
 		t.Fatalf("approved snapshot still holds the defect:\n%s", patch)
 	}
-	// The revision resumed the Developer's own session and read the findings
-	// from the Reviewer over MCP rather than from the Director.
 	if view.Runs[2].NativeSessionID != view.Runs[0].NativeSessionID {
 		t.Fatalf("revision did not resume the session: %+v", view.Runs)
 	}
 	if !strings.Contains(strings.Join(feedback, "\n"), "lower case") {
 		t.Fatalf("Developer read %q", feedback)
 	}
-	// Nothing finished by itself: the issue waits in review for the Director.
-	if f.IssueStatus(t) != working.InReview || view.Phase == issues.PhaseAccepted {
+	if f.IssueStatus(t) != models.IssueStatusInReview || view.Phase == models.ExecutionPhaseAccepted {
 		t.Fatalf("board status = %s", f.IssueStatus(t))
 	}
-	// Review history survives a restart and is not overwritten.
 	f.Restart(t)
-	if again := f.View(t); len(again.Reviews) != 2 || again.Reviews[0].Verdict != core.VerdictChangesRequested {
-		t.Fatalf("review history after restart: %+v", again.Reviews)
+	if again := f.Reviews(t, f.IssueID); len(again) != 2 || again[0].Verdict != models.ReviewVerdictChangesRequested {
+		t.Fatalf("review history after restart: %+v", again)
 	}
 }

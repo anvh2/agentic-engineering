@@ -10,11 +10,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	configurationapi "github.com/anvh2/agentic-engineering/app/api/configuration"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	model "github.com/anvh2/agentic-engineering/app/internal/models/discovery"
 )
 
-type Status = model.Status
+type Status = configurationapi.Status
 
 func candidates(name, home string) ([]string, error) {
 	paths := []string{}
@@ -51,8 +51,6 @@ func probeStreams(parent context.Context, path string, args ...string) (string, 
 	ctx, cancel := context.WithTimeout(parent, Timeouts().Probe)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
-	// Finder does not inherit the interactive shell PATH. Include the binary's
-	// directory for npm-installed CLI scripts that use /usr/bin/env node.
 	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(path)+":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:"+os.Getenv("PATH"))
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -70,16 +68,16 @@ func Scan(ctx context.Context, name, override string) Status {
 	if status, ok := mockStatus(name); ok {
 		return status
 	}
-	s := Status{Name: name, State: "Not installed", Authentication: "Unknown"}
+	s := Status{Name: name, State: "NOT_INSTALLED", Authentication: "UNKNOWN"}
 	if err := ctx.Err(); err != nil {
 		s.State = "Error"
 		s.Diagnostic = "Native CLI scan cancelled"
 		return s
 	}
 	binary := "claude"
-	if name == "Codex" {
+	if name == "CODEX" {
 		binary = "codex"
-	} else if name != "Claude" {
+	} else if name != "CLAUDE" {
 		s.State = "Error"
 		s.Diagnostic = "Unsupported agent"
 		return s
@@ -127,35 +125,34 @@ func Scan(ctx context.Context, name, override string) Status {
 		version = version[:200]
 	}
 	s.Version = version
-	s.State = "Detected"
-	if name == "Claude" {
+	s.State = "DETECTED"
+	if name == "CLAUDE" {
 		out, err := probe(ctx, s.Path, "auth", "status")
 		var result struct {
 			LoggedIn *bool `json:"loggedIn"`
 		}
 		if json.Unmarshal([]byte(out), &result) == nil && result.LoggedIn != nil {
 			if *result.LoggedIn && err == nil {
-				s.Authentication = "Authenticated"
-				s.State = "Connected"
+				s.Authentication = "AUTHENTICATED"
+				s.State = "CONNECTED"
 			} else if !*result.LoggedIn {
-				s.Authentication = "Login required"
-				s.State = "Login required"
+				s.Authentication = "LOGIN_REQUIRED"
+				s.State = "LOGIN_REQUIRED"
 			}
 		}
 	} else {
 		stdout, stderr, err := probeStreams(ctx, s.Path, "login", "status")
 		s.Authentication, s.State = codexAuthentication(stdout, stderr, err)
 	}
-	if s.Authentication == "Unknown" {
+	if s.Authentication == "UNKNOWN" {
 		s.Diagnostic = "Authentication could not be verified. Check native CLI login in Terminal."
 	}
-	if s.State == "Connected" {
+	if s.State == "CONNECTED" {
 		s.Diagnostic = "Native login detected. MCP and execution are not verified."
 	}
 	return s
 }
 
-// Codex versions may report login status on stderr even on success.
 func codexAuthentication(stdout, stderr string, err error) (string, string) {
 	loggedIn, loggedOut := false, false
 	for _, line := range strings.Split(stdout+"\n"+stderr, "\n") {
@@ -168,10 +165,10 @@ func codexAuthentication(stdout, stderr string, err error) (string, string) {
 		}
 	}
 	if loggedIn && !loggedOut && err == nil {
-		return "Authenticated", "Connected"
+		return "AUTHENTICATED", "CONNECTED"
 	}
 	if loggedOut && !loggedIn {
-		return "Login required", "Login required"
+		return "LOGIN_REQUIRED", "LOGIN_REQUIRED"
 	}
-	return "Unknown", "Detected"
+	return "UNKNOWN", "DETECTED"
 }

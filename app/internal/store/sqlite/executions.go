@@ -4,164 +4,217 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
+	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Coordination) LoadExecutions(ctx context.Context) ([]store.ExecutionCheckpoint, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT e.uid, i.uid, coalesce(e.objective_id,''), e.phase,
-		(SELECT max(number) FROM execution_attempts WHERE execution_id = e.id), e.version, e.checkpoint,
-		e.context_snapshots FROM executions e JOIN issues i ON i.id = e.issue_id ORDER BY e.id`)
-	if err != nil {
-		return nil, err
-	}
-	var result []store.ExecutionCheckpoint
-	for rows.Next() {
-		var checkpoint store.ExecutionCheckpoint
-		var snapshots string
-		if err := rows.Scan(&checkpoint.UID, &checkpoint.IssueUID, &checkpoint.ObjectiveID, &checkpoint.Phase,
-			&checkpoint.Attempt, &checkpoint.Version, &checkpoint.Data, &snapshots); err != nil {
-			return nil, finishRows(rows, "close execution checkpoints", err)
-		}
-		if snapshots != "" {
-			checkpoint.ContextSnapshots = []byte(snapshots)
-		}
-		result = append(result, checkpoint)
-	}
-	return result, finishRows(rows, "close execution checkpoints", rows.Err())
+const terminalPhases = `('ACCEPTED', 'CANCELLED')`
+
+var executionColumns = []string{"phase", "version", "metadata", "accepted_at", "updated_at"}
+
+var advanceAttempt = clause.OnConflict{
+	Columns:   []clause.Column{{Name: "execution_id"}, {Name: "number"}},
+	DoUpdates: clause.AssignmentColumns([]string{"status", "updated_at"}),
 }
 
-func (s *Coordination) ExecutionRunAttempts(ctx context.Context, uid string) (map[string]int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT r.turn_id, a.number FROM execution_runs r
-		JOIN execution_attempts a ON a.id = r.attempt_id
-		JOIN executions e ON e.id = a.execution_id WHERE e.uid = ?`, uid)
-	if err != nil {
-		return nil, err
-	}
-	result := map[string]int{}
-	for rows.Next() {
-		var turnID string
-		var attempt int
-		if err := rows.Scan(&turnID, &attempt); err != nil {
-			return nil, finishRows(rows, "close execution run attempts", err)
-		}
-		result[turnID] = attempt
-	}
-	return result, finishRows(rows, "close execution run attempts", rows.Err())
+func (s *Store) Execution(ctx context.Context, id int64) (models.Execution, error) {
+	var execution models.Execution
+	err := models.NewExecutionQuerySet(ctx, s.orm).IDEq(id).One(&execution)
+	return execution, missing(err)
 }
 
-func (s *Coordination) SaveExecution(ctx context.Context, cp store.ExecutionCheckpoint) error {
-	var snapshots any // NULL keeps the stored snapshots
-	if cp.ContextSnapshots != nil {
-		snapshots = string(cp.ContextSnapshots)
+func (s *Store) Executions(ctx context.Context) ([]models.Execution, error) {
+	var executions []models.Execution
+	err := models.NewExecutionQuerySet(ctx, s.orm).OrderAscByID().All(&executions)
+	return executions, err
+}
+
+func (s *Store) ActiveExecution(ctx context.Context, issueID int64) (models.Execution, error) {
+	var execution models.Execution
+	err := s.orm.WithContext(ctx).Where("issue_id = ? AND phase NOT IN "+terminalPhases, issueID).Take(&execution).Error
+	return execution, missing(err)
+}
+
+func (s *Store) IssueExecutions(ctx context.Context, issueID int64) ([]models.Execution, error) {
+	var executions []models.Execution
+	err := models.NewExecutionQuerySet(ctx, s.orm).IssueIDEq(issueID).OrderAscByID().All(&executions)
+	return executions, err
+}
+
+func (s *Store) NextAttemptNumber(ctx context.Context, issueID int64) (int, error) {
+	var next int
+	err := s.orm.WithContext(ctx).Raw(`SELECT COALESCE(MAX(a.number), 0) + 1 FROM execution_attempts a
+		JOIN executions e ON e.id = a.execution_id WHERE e.issue_id = ?`, issueID).Scan(&next).Error
+	return next, err
+}
+
+func (s *Store) Attempts(ctx context.Context, executionID int64) ([]models.ExecutionAttempt, error) {
+	var attempts []models.ExecutionAttempt
+	err := models.NewExecutionAttemptQuerySet(ctx, s.orm).ExecutionIDEq(executionID).OrderAscByNumber().All(&attempts)
+	return attempts, err
+}
+
+func (s *Store) AttemptByKey(ctx context.Context, key string) (models.ExecutionAttempt, error) {
+	var attempt models.ExecutionAttempt
+	err := models.NewExecutionAttemptQuerySet(ctx, s.orm).KeyEq(key).One(&attempt)
+	return attempt, missing(err)
+}
+
+func (s *Store) StartExecution(ctx context.Context, execution models.Execution, attempt models.ExecutionAttempt, cancelActive bool) (models.Execution, models.ExecutionAttempt, error) {
+	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
+		var issue models.Issue
+		if err := models.NewIssueQuerySet(ctx, db).IDEq(execution.IssueID).One(&issue); err != nil {
+			return missing(err)
+		}
+		var active models.Execution
+		err := db.WithContext(ctx).Where("issue_id = ? AND phase NOT IN "+terminalPhases, issue.ID).Take(&active).Error
+		if err == nil && !cancelActive {
+			return store.ErrStale
+		}
+		if err == nil {
+			if err := cancelExecution(ctx, tx, active); err != nil {
+				return err
+			}
+		}
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		now := time.Now().UTC()
+		execution.ID, execution.Version, execution.CreatedAt, execution.UpdatedAt = 0, 1, now, now
+		if err := execution.Create(db.WithContext(ctx)); err != nil {
+			return err
+		}
+		attempt.ID, attempt.ExecutionID, attempt.CreatedAt, attempt.UpdatedAt = 0, execution.ID, now, now
+		if attempt.Number == 0 {
+			attempt.Number = 1
+		}
+		attempt.Status, _ = settledStatuses(execution.Phase, issue.Status)
+		if err := attempt.Create(db.WithContext(ctx)); err != nil {
+			return err
+		}
+		if err := ensureConversation(ctx, db, models.Conversation{Type: models.ConversationTypeIssue, RefID: strconv.FormatInt(issue.ID, 10)}); err != nil {
+			return err
+		}
+		return moveIssue(ctx, db, issue, execution.Phase)
+	})
+	return execution, attempt, err
+}
+
+func cancelExecution(ctx context.Context, tx *sql.Tx, execution models.Execution) error {
+	now := time.Now().UTC()
+	for _, statement := range []string{
+		`UPDATE execution_turns SET status = 'INTERRUPTED', updated_at = ?1, ended_at = ?1
+			WHERE status = 'RUNNING' AND attempt_id IN (SELECT id FROM execution_attempts WHERE execution_id = ?2)`,
+		`UPDATE execution_sessions SET status = 'CLOSED', updated_at = ?1, closed_at = ?1
+			WHERE status = 'ACTIVE' AND participant_id IN (SELECT id FROM execution_participants WHERE execution_id = ?2)`,
+		`UPDATE execution_attempts SET status = 'CANCELLED', updated_at = ?1
+			WHERE execution_id = ?2 AND status IN ('IN_PROGRESS', 'IN_REVIEW')`,
+	} {
+		if _, err := tx.ExecContext(ctx, statement, now, execution.ID); err != nil {
+			return err
+		}
 	}
-	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		if cp.Version == 0 {
-			err := singleWrite(tx.ExecContext(ctx, `INSERT INTO executions(uid, issue_id, objective_id, phase, version,
-				checkpoint, context_snapshots, created_at, updated_at)
-				SELECT ?, id, nullif(?, ''), ?, 1, ?, coalesce(?, ''), ?, ? FROM issues WHERE uid = ?
-				ON CONFLICT(issue_id) DO NOTHING`, cp.UID, cp.ObjectiveID, cp.Phase, string(cp.Data), snapshots, utcNow(), utcNow(), cp.IssueUID))
-			if err != nil {
-				return err
-			}
-		} else {
-			err := singleWrite(tx.ExecContext(ctx, `UPDATE executions SET objective_id = nullif(?, ''),
-				phase = ?, version = version + 1, checkpoint = ?, context_snapshots = coalesce(?, context_snapshots),
-				updated_at = ? WHERE uid = ? AND version = ?`,
-				cp.ObjectiveID, cp.Phase, string(cp.Data), snapshots, utcNow(), cp.UID, cp.Version))
-			if err != nil {
-				return err
-			}
+	execution.Phase, execution.UpdatedAt = models.ExecutionPhaseCancelled, now
+	result := bind(tx).WithContext(ctx).Model(&execution).Where("version = ?", execution.Version).
+		Updates(map[string]any{"phase": execution.Phase, "version": gorm.Expr("version + 1"), "updated_at": now})
+	return singleUpdate(result.RowsAffected, result.Error)
+}
+
+func (s *Store) SaveExecution(ctx context.Context, execution models.Execution, attempt models.ExecutionAttempt) (models.Execution, models.ExecutionAttempt, error) {
+	version := execution.Version
+	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
+		var issue models.Issue
+		if err := models.NewIssueQuerySet(ctx, db).IDEq(execution.IssueID).One(&issue); err != nil {
+			return missing(err)
 		}
-		var (
-			executionID, issueID int64
-			issueStatus          working.Status
-		)
-		if err := tx.QueryRowContext(ctx, `SELECT e.id, i.id, i.status FROM executions e
-			JOIN issues i ON i.id = e.issue_id WHERE e.uid = ?`, cp.UID).Scan(&executionID, &issueID, &issueStatus); err != nil {
+		now := time.Now().UTC()
+		execution.Version, execution.UpdatedAt = version+1, now
+		result := db.WithContext(ctx).Model(&execution).Where("version = ?", version).Select(executionColumns).Updates(&execution)
+		if err := singleUpdate(result.RowsAffected, result.Error); err != nil {
 			return err
 		}
-		attemptStatus, issueNext := executionStatuses(cp.Phase, issueStatus)
-		// The request identity is written once, with the attempt it began; the
-		// unique index rejects its reuse for any other attempt.
-		if _, err := tx.ExecContext(ctx, `INSERT INTO execution_attempts(execution_id, number, status, request_id, started_at, updated_at)
-			VALUES (?, ?, ?, nullif(?, ''), ?, ?) ON CONFLICT(execution_id, number) DO UPDATE SET status = excluded.status,
-			updated_at = excluded.updated_at`, executionID, cp.Attempt, attemptStatus, cp.RequestID, utcNow(), utcNow()); err != nil {
+		attempt.ExecutionID, attempt.UpdatedAt = execution.ID, now
+		if attempt.CreatedAt.IsZero() {
+			attempt.CreatedAt = now
+		}
+		var next models.IssueStatus
+		attempt.Status, next = settledStatuses(execution.Phase, issue.Status)
+		attempt.ID = 0
+		if err := attempt.Create(db.WithContext(ctx).Clauses(advanceAttempt)); err != nil {
 			return err
 		}
-		if cp.Phase == "ACCEPTED" {
-			// Acceptance activates the attempt's delivery group. With a group, the
-			// issue is Done only once the group's policy is satisfied.
-			var attemptID int64
-			if err := tx.QueryRowContext(ctx, `SELECT id FROM execution_attempts WHERE execution_id = ? AND number = ?`,
-				executionID, cp.Attempt).Scan(&attemptID); err != nil {
-				return err
-			}
-			found, completed, err := activateDelivery(ctx, tx, attemptID)
+		if err := models.NewExecutionAttemptQuerySet(ctx, db).ExecutionIDEq(execution.ID).NumberEq(attempt.Number).One(&attempt); err != nil {
+			return err
+		}
+		if execution.Phase == models.ExecutionPhaseAccepted {
+			found, completed, err := activateDelivery(ctx, db, attempt.ID)
 			if err != nil {
 				return err
 			}
 			if found && !completed {
-				issueNext = issueStatus
+				next = issue.Status
 			}
 		}
-		// A conversation belongs to the issue, not the replaceable objective.
-		// Persist it in the same transaction as the first execution checkpoint.
-		if _, err := tx.ExecContext(ctx, `INSERT INTO issue_conversations(issue_id, uid, created_at)
-			VALUES (?, ?, ?) ON CONFLICT(issue_id) DO NOTHING`, issueID, cp.IssueUID, utcNow()); err != nil {
-			return err
-		}
-		// A Done issue stays Done until the Director reopens it: after a manual
-		// override the execution keeps its own phase without moving the issue.
-		if issueNext == issueStatus || issueStatus == working.Done {
+		if next == issue.Status || issue.Status == models.IssueStatusDone {
 			return nil
 		}
-		if !issueStatus.Allows(issueNext) {
+		if !allowsIssueStatus(issue.Status, next) {
 			return store.ErrStale
 		}
-		if err := updateIssueLifecycle(ctx, tx, issueID, issueStatus, issueNext, working.ActorRuntime); err != nil {
-			return err
-		}
-		return nil
+		return updateIssueLifecycle(ctx, db, issue.ID, issue.Status, next, models.ActorRuntime, false, "")
 	})
-}
-
-func executionStatuses(phase string, current working.Status) (string, working.Status) {
-	switch phase {
-	case "ACCEPTED":
-		return phase, working.Done
-	case "IN_REVIEW":
-		return phase, working.InReview
-	case "ACCEPTING":
-		return "IN_REVIEW", current
-	case "FAILED", "STOPPED", "INTERRUPTED":
-		if current == working.InReview {
-			return phase, working.InProgress
-		}
-		return phase, current
-	default:
-		return "IN_PROGRESS", working.InProgress
-	}
-}
-
-func updateIssueLifecycle(ctx context.Context, tx *sql.Tx, id int64, before, after working.Status, actor string) error {
-	err := singleWrite(tx.ExecContext(ctx, `UPDATE issues SET status = ?, revision = revision + 1,
-		updated_at = ?, record = json_set(record, '$.status', ?) WHERE id = ? AND status = ?`,
-		after, utcNow(), after, id, before))
 	if err != nil {
-		return err
+		return models.Execution{}, models.ExecutionAttempt{}, err
 	}
-	return insertActivity(ctx, tx, id, actor, statusChanged, string(before)+statusArrow+string(after))
+	return execution, attempt, nil
 }
 
-func (s *Coordination) LinkExecutionRun(ctx context.Context, uid string, attempt int, turnID string, launch []byte) error {
-	err := singleWrite(s.queries.ExecContext(ctx, `INSERT INTO execution_runs(attempt_id, turn_id, launch)
-		SELECT ea.id, ?, ? FROM execution_attempts ea JOIN executions e ON e.id = ea.execution_id
-		WHERE e.uid = ? AND ea.number = ? AND ea.status = 'IN_PROGRESS'
-		AND e.phase IN ('IMPLEMENTING','REVIEWING','REVISING','RESPONDING')`, turnID, string(launch), uid, attempt))
-	if errors.Is(err, store.ErrStale) {
-		return store.ErrTurnRunning
+func moveIssue(ctx context.Context, db *gorm.DB, issue models.Issue, phase models.ExecutionPhase) error {
+	_, next := settledStatuses(phase, issue.Status)
+	if next == issue.Status || issue.Status == models.IssueStatusDone {
+		return nil
 	}
-	return err
+	if !allowsIssueStatus(issue.Status, next) {
+		return store.ErrStale
+	}
+	return updateIssueLifecycle(ctx, db, issue.ID, issue.Status, next, models.ActorRuntime, false, "")
+}
+
+func settledStatuses(phase models.ExecutionPhase, current models.IssueStatus) (models.AttemptStatus, models.IssueStatus) {
+	switch phase {
+	case models.ExecutionPhaseAccepted:
+		return models.AttemptStatusAccepted, models.IssueStatusDone
+	case models.ExecutionPhaseInReview:
+		return models.AttemptStatusInReview, models.IssueStatusInReview
+	case models.ExecutionPhaseAccepting:
+		return models.AttemptStatusInReview, current
+	case models.ExecutionPhaseFailed, models.ExecutionPhaseStopped, models.ExecutionPhaseInterrupted:
+		status := map[models.ExecutionPhase]models.AttemptStatus{
+			models.ExecutionPhaseFailed:      models.AttemptStatusFailed,
+			models.ExecutionPhaseStopped:     models.AttemptStatusStopped,
+			models.ExecutionPhaseInterrupted: models.AttemptStatusInterrupted,
+		}[phase]
+		if current == models.IssueStatusInReview {
+			return status, models.IssueStatusInProgress
+		}
+		return status, current
+	case models.ExecutionPhaseCancelled:
+		return models.AttemptStatusCancelled, current
+	default:
+		return models.AttemptStatusInProgress, models.IssueStatusInProgress
+	}
+}
+
+func ensureConversation(ctx context.Context, db *gorm.DB, conversation models.Conversation) error {
+	now := time.Now().UTC()
+	conversation.ID, conversation.CreatedAt, conversation.UpdatedAt = 0, now, now
+	return conversation.Create(db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}))
 }

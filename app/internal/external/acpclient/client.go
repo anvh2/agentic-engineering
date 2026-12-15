@@ -8,15 +8,12 @@ import (
 	"github.com/coder/acp-go-sdk"
 )
 
-// ACP public metadata retains the protocol's existing JSON contract.
 type (
 	Command      = acp.AvailableCommand
 	Usage        = acp.Usage
 	ContextUsage = acp.SessionUsageUpdate
 )
 
-// ACP callbacks are deliberately restricted until scoped filesystem and
-// interactive permission support are implemented.
 type desktopACPClient struct {
 	mu       sync.Mutex
 	updates  func(Update)
@@ -63,7 +60,6 @@ func (c *desktopACPClient) SessionUpdate(_ context.Context, n acp.SessionNotific
 	return nil
 }
 
-// Update is a user-visible ACP notification. Private reasoning is omitted.
 type Update struct {
 	Text   string
 	ToolID string

@@ -7,8 +7,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// processTable returns every process. It asks the kernel, so ending a harness
-// never depends on starting another program.
 func processTable() ([]processEntry, error) {
 	processes, err := unix.SysctlKinfoProcSlice("kern.proc.all")
 	if err != nil {

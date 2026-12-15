@@ -5,17 +5,22 @@ import (
 	"testing"
 )
 
-// good is a context that satisfies every expectation below.
 func good() (Expect, Observed) {
 	expect := Expect{
-		Bootstrap:    "sent",
-		Instructions: TextExpect{Must: []string{"Never log secrets", "Verify everything"}, MustNot: []string{"UI skill body"}},
-		Prompt:       TextExpect{Must: []string{"Implement the issue now"}},
-		Description:  []string{"Both files are updated"},
-		Messages:     TextExpect{Must: []string{"lower case greeting"}},
-		Discoverable: []string{"go-standards"}, NotDiscoverable: []string{"ui-skill"},
-		Evidence:       []string{"0/hello.txt"},
-		MaxPromptBytes: 400, MaxInstructionBytes: 400, MaxMessageBytes: 200,
+		Bootstrap: "sent",
+		Instructions: TextExpect{
+			Must:    []string{"Never log secrets", "Verify everything"},
+			MustNot: []string{"UI skill body"},
+		},
+		Prompt:              TextExpect{Must: []string{"Implement the issue now"}},
+		Description:         []string{"Both files are updated"},
+		Messages:            TextExpect{Must: []string{"lower case greeting"}},
+		Discoverable:        []string{"go-standards"},
+		NotDiscoverable:     []string{"ui-skill"},
+		Evidence:            []string{"0/hello.txt"},
+		MaxPromptBytes:      400,
+		MaxInstructionBytes: 400,
+		MaxMessageBytes:     200,
 	}
 	return expect, Observed{
 		NewSession:   true,
@@ -42,8 +47,6 @@ func TestACompleteContextHasNoViolations(t *testing.T) {
 	}
 }
 
-// Each case injects one context defect through the test seam. The assertions
-// must catch it: a checker that passes defective context proves nothing.
 func TestNegativeControlsAreDetected(t *testing.T) {
 	cases := []struct {
 		name   string

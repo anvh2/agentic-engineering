@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-// finished is an assignee turn that changes files and ends with a response.
 func finished(files map[string]string, response string) agentmock.Response {
 	return agentmock.Response{
 		Result: agent.TurnResult{FinalText: response},
@@ -21,39 +21,37 @@ func finished(files map[string]string, response string) agentmock.Response {
 	}
 }
 
-func handoffs(view issues.Execution) []issues.Message {
-	var out []issues.Message
-	for _, m := range view.Messages {
-		if strings.HasPrefix(m.Body, "Handoff:") {
+func handoffs(t *testing.T, f *execfixture.Fixture, issueID int64) []collaborationapi.Message {
+	t.Helper()
+	var out []collaborationapi.Message
+	for _, m := range f.Conversation(t, issueID, 0) {
+		if m.Type == models.MessageTypeHandoff {
 			out = append(out, m)
 		}
 	}
 	return out
 }
 
-// The Developer's final response is the handoff of exactly the snapshot the
-// runtime captured: it makes no call, and the reviewer gets the text with the
-// snapshot it describes. It is recorded once and a restart does not repeat it.
 func TestTheFinalResponseIsTheHandoffOfTheCapturedSnapshot(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(finished(change, "Changed the greeting; go test ./... passed."))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), nil))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), nil))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, models.ExecutionPhaseInReview)
 
-	check := func(view issues.Execution) {
+	check := func(view executionapi.Execution) {
 		t.Helper()
-		sent := handoffs(view)
-		if len(sent) != 1 || sent[0].From != f.Assignee.Username || sent[0].To != f.Reviewer.Username {
+		sent := handoffs(t, f, view.IssueID)
+		if len(sent) != 1 || sent[0].Sender != f.Assignee.Username || sent[0].Recipient != f.Reviewer.Username {
 			t.Fatalf("handoffs = %+v, want one from the assignee to the reviewer", sent)
 		}
 		for _, repository := range view.Repositories {
-			if repository.SnapshotCommit == "" || !strings.Contains(sent[0].Body, repository.SnapshotCommit) {
-				t.Fatalf("the handoff does not name snapshot %q: %s", repository.SnapshotCommit, sent[0].Body)
+			if repository.Checkout.SnapshotCommit == "" || !strings.Contains(sent[0].Content, repository.Checkout.SnapshotCommit) {
+				t.Fatalf("the handoff does not name snapshot %q: %s", repository.Checkout.SnapshotCommit, sent[0].Content)
 			}
 		}
-		if view.Submission != "Changed the greeting; go test ./... passed." {
-			t.Fatalf("submission = %q", view.Submission)
+		if view.Metadata.Submission != "Changed the greeting; go test ./... passed." {
+			t.Fatalf("submission = %q", view.Metadata.Submission)
 		}
 	}
 	check(view)
@@ -67,20 +65,17 @@ func TestTheFinalResponseIsTheHandoffOfTheCapturedSnapshot(t *testing.T) {
 	}
 }
 
-// An empty response still hands the change over and says that nobody described it.
 func TestAnEmptyResponseStillHandsTheChangeOver(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(finished(change, ""))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), nil))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), nil))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
-	if sent := handoffs(view); len(sent) != 1 || !strings.Contains(sent[0].Body, "gave no description") {
+	view := f.Wait(t, models.ExecutionPhaseInReview)
+	if sent := handoffs(t, f, view.IssueID); len(sent) != 1 || !strings.Contains(sent[0].Content, "gave no description") {
 		t.Fatalf("handoffs = %+v", sent)
 	}
 }
 
-// A turn that failed never hands over, whatever it wrote or said. The retry's
-// response is the handoff.
 func TestAFailedTurnIsNeverAHandoff(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	failed := finished(change, "All done.")
@@ -90,28 +85,27 @@ func TestAFailedTurnIsNeverAHandoff(t *testing.T) {
 	}
 	f.AssigneeAdapter().Queue(failed)
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseFailed)
-	if len(handoffs(view)) != 0 || len(f.ReviewerAdapter().Specs()) != 0 || view.Submission != "" {
-		t.Fatalf("a failed turn was handed over: %+v, submission %q", view.Messages, view.Submission)
+	view := f.Wait(t, models.ExecutionPhaseFailed)
+	if len(handoffs(t, f, view.IssueID)) != 0 || len(f.ReviewerAdapter().Specs()) != 0 || view.Metadata.Submission != "" {
+		t.Fatalf("a failed turn was handed over: %q, submission %q", f.Contents(t, view.IssueID), view.Metadata.Submission)
 	}
 
 	f.AssigneeAdapter().Queue(finished(change, "Finished on the retry."))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), nil))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), nil))
 	f.Start(t)
-	if sent := handoffs(f.Wait(t, issues.PhaseInReview)); len(sent) != 1 || !strings.Contains(sent[0].Body, "Finished on the retry.") {
+	if sent := handoffs(t, f, f.Wait(t, models.ExecutionPhaseInReview).IssueID); len(sent) != 1 || !strings.Contains(sent[0].Content, "Finished on the retry.") {
 		t.Fatalf("handoffs after the retry = %+v", sent)
 	}
 }
 
-// A credential the response repeats never reaches the reviewer or the store.
 func TestAHandoffCarriesNoCredential(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	const key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"
 	f.AssigneeAdapter().Queue(finished(change, "Done with "+key+"."))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), nil))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), nil))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
-	if sent := handoffs(view); len(sent) != 1 || strings.Contains(sent[0].Body, key) || strings.Contains(view.Submission, key) {
+	view := f.Wait(t, models.ExecutionPhaseInReview)
+	if sent := handoffs(t, f, view.IssueID); len(sent) != 1 || strings.Contains(sent[0].Content, key) || strings.Contains(view.Metadata.Submission, key) {
 		t.Fatalf("the credential was handed over: %+v", sent)
 	}
 	if strings.Contains(f.ReviewerAdapter().Specs()[0].Prompt, key) {

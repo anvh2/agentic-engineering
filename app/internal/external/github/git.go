@@ -28,14 +28,10 @@ type Client struct {
 	maxBytes    int64
 }
 
-// DefaultMaxBytes bounds a synced knowledge checkout, .git included (SEC-09).
 const DefaultMaxBytes = 64 << 20
 
-// blobLimit asks the server to leave out any single file larger than the
-// per-document limit, so an oversized blob is never downloaded.
 const blobLimit = "--filter=blob:limit=2m"
 
-// WithMaxBytes sets the checkout size quota. A non-positive value keeps the default.
 func (c *Client) WithMaxBytes(n int64) *Client {
 	if n > 0 {
 		c.maxBytes = n
@@ -44,15 +40,11 @@ func (c *Client) WithMaxBytes(n int64) *Client {
 }
 
 var (
-	// ErrTooLarge reports a checkout that exceeds the download quota.
-	ErrTooLarge = errors.New("knowledge source exceeds the download size limit")
-	// ErrInvalidURL reports a knowledge source that is not a github.com repository URL.
+	ErrTooLarge   = errors.New("knowledge source exceeds the download size limit")
 	ErrInvalidURL = errors.New("not an HTTPS github.com repository URL")
-	// ErrInvalidRef reports a branch or tag name Git cannot use.
 	ErrInvalidRef = errors.New("invalid Git branch or tag")
 )
 
-// checkoutSize adds up the regular files under dir, stopping once limit is passed.
 func checkoutSize(ctx context.Context, dir string, limit int64) (int64, error) {
 	var total int64
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -132,7 +124,6 @@ func validateKnowledgeRef(ref string) error {
 	return nil
 }
 
-// Sync updates a cached GitHub checkout for the requested branch or tag.
 func (c *Client) Sync(ctx context.Context, rawURL, selectedRef string) (root, ref string, err error) {
 	repo, ref, err := ParseURL(rawURL)
 	if err != nil {
@@ -190,7 +181,6 @@ func (c *Client) Sync(ctx context.Context, rawURL, selectedRef string) (root, re
 	if _, err := command(ctx, "-C", root, "fetch", "--quiet", "--depth=1", blobLimit, repo+".git", ref); err != nil {
 		return "", "", fmt.Errorf("fetch GitHub source: %w", err)
 	}
-	// The working tree still holds the previous good revision until the reset.
 	if _, err := checkoutSize(ctx, root, c.maxBytes); err != nil {
 		return "", "", fmt.Errorf("fetch GitHub source: %w", err)
 	}
@@ -205,7 +195,6 @@ type GitRef struct {
 	Kind string `json:"kind"`
 }
 
-// ListGitRefs uses read-only Git discovery; it does not checkout or run repository scripts.
 func (c *Client) ListRefs(ctx context.Context, rawURL string) ([]GitRef, error) {
 	repo, _, err := ParseURL(rawURL)
 	if err != nil {
@@ -248,7 +237,6 @@ func (c *Client) ListRefs(ctx context.Context, rawURL string) ([]GitRef, error) 
 	return refs, nil
 }
 
-// Revision reports the checked-out Git commit of a knowledge pack, if present.
 func Revision(ctx context.Context, directory string) (string, error) {
 	_, err := os.Stat(filepath.Join(directory, ".git"))
 	if errors.Is(err, os.ErrNotExist) {

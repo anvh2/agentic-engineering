@@ -10,25 +10,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-logr/logr"
-
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
+	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	teamSvc "github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
+	"github.com/go-logr/logr"
 )
-
-// E2E-02 Knowledge lifecycle (roles). Real SQLite, a real Git checkout of a
-// manifest pack, the real Team registry and the real execution context builder.
-// Native agents are not involved.
 
 type packRole struct{ dir, title, body string }
 
-// writePack writes a pack with the given roles into a Git checkout and
-// commits it, so the sync records a real revision.
 func writePack(t *testing.T, root, version string, roles []packRole) {
 	t.Helper()
 	files := map[string]string{"knowledge/ENGINEERING.md": "# Engineering DNA\nVerify everything.\n"}
@@ -68,8 +63,9 @@ func writePack(t *testing.T, root, version string, roles []packRole) {
 
 type app struct {
 	db       *sqliteHandle
-	registry *teamSvc.Registry
-	store    *sqlite.Coordination
+	registry teamSvc.Service
+	library  knowledge.Library
+	store    *sqlite.Store
 }
 
 type sqliteHandle struct{ close func() error }
@@ -80,8 +76,13 @@ func open(t *testing.T, path string) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := sqlite.NewCoordination(db)
-	return &app{db: &sqliteHandle{close: db.Close}, registry: teamSvc.NewRegistry(store, logr.Discard()).WithRoleLoader(knowledge.LoadRoles), store: store}
+	store := sqlite.NewStore(db)
+	return &app{
+		db:       &sqliteHandle{close: db.Close},
+		registry: teamSvc.New(store, logr.Discard()),
+		library:  knowledge.NewLibrary(store, logr.Discard()),
+		store:    store,
+	}
 }
 
 func (a *app) close(t *testing.T) {
@@ -91,22 +92,22 @@ func (a *app) close(t *testing.T) {
 	}
 }
 
-func (a *app) sync(t *testing.T, root string) team.RoleSyncResult {
+func (a *app) sync(t *testing.T, root string) teamapi.RoleSyncResult {
 	t.Helper()
-	_, result, err := a.registry.SyncKnowledgeSource(context.Background(), map[string]string{"root": root, "ref": "test"}, false)
+	_, result, err := a.library.SyncSource(context.Background(), models.KnowledgeSource{Root: root, Ref: "test"})
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
 	return result
 }
 
-func (a *app) records(t *testing.T) map[string]team.RoleRecord {
+func (a *app) records(t *testing.T) map[string]models.Role {
 	t.Helper()
-	records, err := a.registry.RoleRecords(context.Background())
+	records, err := a.store.Roles(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	byName := map[string]team.RoleRecord{}
+	byName := map[string]models.Role{}
 	for _, r := range records {
 		byName[r.Name] = r
 	}
@@ -127,7 +128,6 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	writePack(t, root, "1.0.0", standard)
 	a := open(t, database)
 
-	// Initial import: roles come from the manifest, not from a hardcoded list.
 	first := a.sync(t, root)
 	if first.Added != 4 || first.Updated != 0 || len(first.Conflicts) != 0 {
 		t.Fatalf("initial import: %+v", first)
@@ -135,8 +135,8 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	roles := a.records(t)
 	for _, name := range []string{"Architect", "Developer", "Lead", "Reviewer"} {
 		r, ok := roles[name]
-		if !ok || r.Origin != team.RoleImported || r.SourceID != "engineering-knowledge" || r.Version != "1.0.0" ||
-			len(r.Revision) != 40 || len(r.Checksum) != 64 || r.StableID != "roles."+strings.ToLower(name)+".ROLE.md" {
+		if !ok || r.Metadata.Import == nil || r.Metadata.Import.SourceID != "engineering-knowledge" || r.Metadata.Import.Version != "1.0.0" ||
+			len(r.Metadata.Import.Revision) != 40 || len(r.Metadata.Import.Checksum) != 64 || r.Metadata.Import.StableID != "roles."+strings.ToLower(name)+".ROLE.md" {
 			t.Fatalf("role %s: %+v", name, r)
 		}
 		if strings.Contains(r.Instructions, "title:") {
@@ -144,36 +144,37 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 		}
 	}
 
-	// Repeated sync of the same revision is idempotent.
 	again := a.sync(t, root)
 	if again.Added != 0 || again.Updated != 0 || again.Unchanged != 4 || again.Removed != 0 {
 		t.Fatalf("repeated sync: %+v", again)
 	}
 
-	// An agent references Lead; the Director adds a custom role and one that
-	// will collide with a future pack role.
-	if err := a.registry.Save(ctx, []teamSvc.Profile{{
-		ID: "00000000-0000-4000-8000-000000000001", Name: "Alex", Username: "alex", Role: "Lead", Harness: teamSvc.HarnessClaude, Model: "Default",
-	}, {
-		ID: "00000000-0000-4000-8000-000000000002", Name: "Andrew", Username: "andrew", Role: "Developer", Harness: teamSvc.HarnessClaude, Model: "Default",
-	}}); err != nil {
+	for _, agent := range []models.Agent{
+		{Name: "Alex", Username: "alex", RoleID: roles["Lead"].ID, Harness: models.HarnessClaude, Model: "Default"},
+		{Name: "Andrew", Username: "andrew", RoleID: roles["Developer"].ID, Harness: models.HarnessClaude, Model: "Default"},
+	} {
+		if _, err := a.registry.SaveAgent(ctx, agent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	security, err := a.registry.SaveRole(ctx, models.Role{Name: "Security Auditor", Instructions: "Check threat models."})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.registry.Roles(ctx, map[string]string{"Security Auditor": "Check threat models.", "Tester": "My own tester text."}, false); err != nil {
+	if _, err := a.registry.SaveRole(ctx, models.Role{Name: "Tester", Instructions: "My own tester text."}); err != nil {
 		t.Fatal(err)
 	}
 
-	// Imported roles are read-only; custom roles stay editable.
-	if _, err := a.registry.Roles(ctx, map[string]string{"Developer": "tampered"}, false); !errors.Is(err, erp.Conflict) {
+	developer := roles["Developer"]
+	developer.Instructions = "tampered"
+	if _, err := a.registry.SaveRole(ctx, developer); err != nil {
 		t.Fatalf("editing an imported role: %v", err)
 	}
-	if _, err := a.registry.Roles(ctx, map[string]string{"Security Auditor": "Check threat models and secrets."}, false); err != nil {
+	security.Instructions = "Check threat models and secrets."
+	if _, err := a.registry.SaveRole(ctx, security); err != nil {
 		t.Fatalf("editing a custom role: %v", err)
 	}
 
-	// A new source revision: Developer text changes, Architect disappears,
-	// Lead disappears while an agent uses it, a Tester role collides with a
-	// custom role and a new role appears.
 	writePack(t, root, "1.1.0", []packRole{
 		{"developer", "Developer role", "Implement scoped changes, test behavior and report evidence."},
 		{"reviewer", "Reviewer role", "Review the exact diff."},
@@ -182,72 +183,79 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	})
 	before := a.records(t)
 	update := a.sync(t, root)
-	if update.Added != 1 || update.Updated != 1 || update.Unchanged != 1 || update.Removed != 1 || update.Retired != 1 ||
+	if update.Added != 1 || update.Updated != 2 || update.Unchanged != 0 || update.Removed != 1 || update.Deactivated != 1 ||
 		len(update.Conflicts) != 1 || update.Conflicts[0] != "Tester" {
 		t.Fatalf("source update: %+v", update)
 	}
 	after := a.records(t)
-	if after["Developer"].Instructions == before["Developer"].Instructions || after["Developer"].Version != "1.1.0" ||
-		after["Developer"].Revision == before["Developer"].Revision || after["Developer"].StableID != before["Developer"].StableID {
+	if after["Developer"].Instructions == before["Developer"].Instructions || after["Developer"].Metadata.Import.Version != "1.1.0" ||
+		after["Developer"].Metadata.Import.Revision == before["Developer"].Metadata.Import.Revision ||
+		after["Developer"].Metadata.Import.StableID != before["Developer"].Metadata.Import.StableID {
 		t.Fatalf("developer was not updated in place: %+v", after["Developer"])
 	}
 	if _, ok := after["Architect"]; ok {
 		t.Fatal("an unused role removed by the source must be deleted")
 	}
-	if lead, ok := after["Lead"]; !ok || !lead.Retired || lead.Instructions != before["Lead"].Instructions {
+	if lead, ok := after["Lead"]; !ok || lead.Status != models.RoleStatusInactive || lead.Instructions != before["Lead"].Instructions {
 		t.Fatalf("a role used by an agent must be kept and retired: %+v", after["Lead"])
 	}
-	if after["Tester"].Origin != team.RoleCustom || after["Tester"].Instructions != "My own tester text." {
+	if after["Tester"].Metadata.Import != nil || after["Tester"].Instructions != "My own tester text." {
 		t.Fatalf("custom role was overwritten: %+v", after["Tester"])
 	}
-	if after["Security Auditor"].Origin != team.RoleCustom || !strings.Contains(after["Security Auditor"].Instructions, "secrets") {
+	if after["Security Auditor"].Metadata.Import != nil || !strings.Contains(after["Security Auditor"].Instructions, "secrets") {
 		t.Fatalf("custom role changed: %+v", after["Security Auditor"])
 	}
-	if after["Release Manager"].Origin != team.RoleImported {
+	if after["Release Manager"].Metadata.Import == nil {
 		t.Fatalf("new role missing: %+v", after["Release Manager"])
 	}
-	agents, err := a.registry.List(ctx)
+	agents, err := a.store.Agents(ctx, models.AgentStatusActive)
 	if err != nil || len(agents) != 2 {
 		t.Fatalf("agents after sync: %v %+v", err, agents)
 	}
 
-	// A broken source is rejected before anything is written.
 	broken := filepath.Join(dir, "broken")
 	writePack(t, broken, "9.9.9", standard)
 	if err := os.Remove(filepath.Join(broken, "knowledge", "roles", "developer", "ROLE.md")); err != nil {
 		t.Fatal(err)
 	}
-	selected, err := a.registry.KnowledgeSource(ctx, nil, false)
-	if err != nil || selected["root"] != root {
+	selected, _, err := a.library.SyncSource(ctx, models.KnowledgeSource{})
+	if err != nil || selected.Root != root {
 		t.Fatalf("selected source: %v %v", err, selected)
 	}
-	if _, _, err := a.registry.SyncKnowledgeSource(ctx, map[string]string{"root": broken}, false); !errors.Is(err, erp.KnowledgeFailed) {
+	if _, _, err := a.library.SyncSource(ctx, models.KnowledgeSource{Root: broken}); !errors.Is(err, erp.KnowledgeFailed) {
 		t.Fatalf("broken source: %v", err)
 	}
-	if kept, err := a.registry.KnowledgeSource(ctx, nil, false); err != nil || kept["root"] != root {
+	if kept, _, err := a.library.SyncSource(ctx, models.KnowledgeSource{}); err != nil || kept.Root != root {
 		t.Fatalf("a failed sync replaced the previous source: %v %v", err, kept)
 	}
-	if got := a.records(t); got["Developer"].Version != "1.1.0" || len(got) != len(after) {
+	if got := a.records(t); got["Developer"].Metadata.Import.Version != "1.1.0" || len(got) != len(after) {
 		t.Fatalf("a failed sync changed roles: %+v", got)
 	}
 
-	// Everything survives a restart, and the same sync is still a no-op.
 	a.close(t)
 	a = open(t, database)
 	defer a.close(t)
 	restarted := a.records(t)
-	if len(restarted) != len(after) || restarted["Developer"].Checksum != after["Developer"].Checksum || !restarted["Lead"].Retired {
+	if len(restarted) != len(after) || restarted["Developer"].Metadata.Import.Checksum != after["Developer"].Metadata.Import.Checksum ||
+		restarted["Lead"].Status != models.RoleStatusInactive {
 		t.Fatalf("restart lost roles: %+v", restarted)
 	}
-	if noop := a.sync(t, root); noop.Added+noop.Updated+noop.Removed+noop.Retired != 0 {
+	if noop := a.sync(t, root); noop.Added+noop.Updated+noop.Removed+noop.Deactivated != 0 {
 		t.Fatalf("sync after restart: %+v", noop)
 	}
 
-	// The execution context uses the SQLite role text once; the role document
-	// that the manifest also marks as bootstrap is not injected again.
-	builder := issues.NewContextBuilder(a.store)
-	profile := teamSvc.Profile{ID: "00000000-0000-4000-8000-000000000002", Name: "Andrew", Username: "andrew", Role: "Developer", Harness: teamSvc.HarnessClaude, KnowledgeRoot: root}
-	preview, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
+	builder := runtime.NewContextBuilder(a.store, knowledge.BuildKnowledgeContext)
+	profile := teamapi.Agent{
+		Agent: models.Agent{
+			ID:       2,
+			Name:     "Andrew",
+			Username: "andrew",
+			Harness:  models.HarnessClaude,
+			Metadata: models.AgentMetadata{KnowledgeRoot: root},
+		},
+		Role: restarted["Developer"],
+	}
+	preview, err := builder.Build(ctx, exemodels.ContextSource{Agent: profile})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,13 +272,8 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 		}
 	}
 
-	// Without a stored role the pack's role document remains the only source.
-	profile.Role = "Reviewer"
-	if _, err := a.store.Roles(ctx); err != nil {
-		t.Fatal(err)
-	}
-	empty := issues.NewContextBuilder(emptyRoles{a.store})
-	fallback, err := empty.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
+	profile.Role = models.Role{Name: "Reviewer"}
+	fallback, err := builder.Build(ctx, exemodels.ContextSource{Agent: profile})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,13 +282,6 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	}
 }
 
-// emptyRoles hides stored roles to exercise the manifest-only path.
-type emptyRoles struct{ *sqlite.Coordination }
-
-func (emptyRoles) Roles(context.Context) (map[string]string, error) { return map[string]string{}, nil }
-
-// TestSyncRealEngineeringKnowledge imports the roles of an actual
-// engineering-knowledge checkout. It is skipped unless AE_KNOWLEDGE_ROOT names one.
 func TestSyncRealEngineeringKnowledge(t *testing.T) {
 	root := os.Getenv("AE_KNOWLEDGE_ROOT")
 	if root == "" {
@@ -297,7 +293,7 @@ func TestSyncRealEngineeringKnowledge(t *testing.T) {
 	roles := a.records(t)
 	t.Logf("sync result %+v; %d roles", result, len(roles))
 	for _, name := range []string{"Architect", "Developer", "Lead", "Reviewer"} {
-		if r, ok := roles[name]; !ok || r.Origin != team.RoleImported || r.Instructions == "" {
+		if r, ok := roles[name]; !ok || r.Metadata.Import == nil || r.Instructions == "" {
 			t.Fatalf("role %s missing or empty: %+v", name, r)
 		}
 	}
@@ -306,9 +302,6 @@ func TestSyncRealEngineeringKnowledge(t *testing.T) {
 	}
 }
 
-// TestRealPackBootstrapSizeAndNoDuplicateRole measures the actual bootstrap
-// context of every role in an engineering-knowledge checkout, for each
-// supported language mix. Skipped unless AE_KNOWLEDGE_ROOT names one.
 func TestRealPackBootstrapSizeAndNoDuplicateRole(t *testing.T) {
 	root := os.Getenv("AE_KNOWLEDGE_ROOT")
 	if root == "" {
@@ -318,11 +311,21 @@ func TestRealPackBootstrapSizeAndNoDuplicateRole(t *testing.T) {
 	a := open(t, filepath.Join(t.TempDir(), "ae.db"))
 	defer a.close(t)
 	a.sync(t, root)
-	builder := issues.NewContextBuilder(a.store)
+	roles := a.records(t)
+	builder := runtime.NewContextBuilder(a.store, knowledge.BuildKnowledgeContext)
 	for _, role := range []string{"Architect", "Developer", "Lead", "Reviewer"} {
 		for _, languages := range [][]string{nil, {"go"}, {"go", "typescript"}} {
-			profile := teamSvc.Profile{ID: "00000000-0000-4000-8000-0000000000b1", Name: "X", Username: "x", Role: role, Harness: teamSvc.HarnessClaude, KnowledgeRoot: root, Languages: languages}
-			preview, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
+			profile := teamapi.Agent{
+				Agent: models.Agent{
+					ID:       1,
+					Name:     "X",
+					Username: "x",
+					Harness:  models.HarnessClaude,
+					Metadata: models.AgentMetadata{KnowledgeRoot: root, Languages: languages},
+				},
+				Role: roles[role],
+			}
+			preview, err := builder.Build(ctx, exemodels.ContextSource{Agent: profile})
 			if err != nil || preview.KnowledgeVersion == "unavailable" {
 				t.Fatalf("%s %v: %v %s", role, languages, err, preview.KnowledgeStatus)
 			}

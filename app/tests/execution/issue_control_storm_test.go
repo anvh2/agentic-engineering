@@ -7,27 +7,24 @@ import (
 	"testing"
 	"time"
 
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 	"github.com/google/uuid"
 )
 
-// TestConcurrentControlsLaunchOneTurn fires Retry, Start fresh, Stop and a
-// Director comment at a stopped execution at the same moment. One control may
-// launch the next turn; no other may start a second native turn, hang, or leave
-// the execution unable to stop and run again.
 func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	started := make(chan agent.TurnSpec, 16)
 	f.AssigneeAdapter().Queue(f.Hang(map[string]string{"0/partial.txt": "x\n"}, started))
 	f.Start(t)
 	<-started
-	if _, err := f.Service.Stop(f.IssueID); err != nil {
+	if _, err := f.Service.Stop(context.Background(), f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, issues.PhaseStopped)
+	f.Wait(t, models.ExecutionPhaseStopped)
 	launched := len(f.AssigneeAdapter().Specs())
 	for range 8 {
 		f.AssigneeAdapter().Queue(f.Hang(nil, started))
@@ -43,19 +40,19 @@ func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 			defer wait.Done()
 			<-release
 			err := do()
-			if err != nil && !errors.Is(err, issues.ErrAlreadyRunning) && !errors.Is(err, erp.Conflict) &&
-				!errors.Is(err, erp.IssueWorkspaceBusy) && !errors.Is(err, issues.ErrNotInReview) {
+			if err != nil && !errors.Is(err, erp.IssueRunning) && !errors.Is(err, erp.Conflict) &&
+				!errors.Is(err, erp.IssueWorkspaceBusy) && !errors.Is(err, erp.IssueNotInReview) {
 				t.Errorf("unexpected control error: %v", err)
 			}
 		}()
 	}
 	for range 3 {
 		control(func() error {
-			_, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID})
+			_, err := f.Service.Start(context.Background(), executionapi.StartRequest{IssueID: f.IssueID})
 			return err
 		})
 		control(func() error {
-			_, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID, Fresh: true})
+			_, err := f.Service.Start(context.Background(), executionapi.StartRequest{IssueID: f.IssueID, Fresh: true})
 			return err
 		})
 	}
@@ -71,8 +68,6 @@ func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("a control deadlocked")
 	}
-	// The winner prepares a worktree before its turn runs: wait for that turn,
-	// then give a wrongly admitted second turn the time to show itself.
 	select {
 	case <-started:
 	case <-time.After(30 * time.Second):
@@ -83,8 +78,8 @@ func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 	if got := len(f.AssigneeAdapter().Specs()) - launched; got != 1 {
 		t.Fatalf("native turns launched by the storm = %d, want 1", got)
 	}
-	if _, err := f.Service.Stop(f.IssueID); err != nil {
+	if _, err := f.Service.Stop(context.Background(), f.IssueID); err != nil {
 		t.Fatalf("stop after the storm: %v", err)
 	}
-	f.Wait(t, issues.PhaseStopped)
+	f.Wait(t, models.ExecutionPhaseStopped)
 }

@@ -1,9 +1,3 @@
-// Regression for the managed ACP adapter consent and installation flow, driven
-// through the real desktop frontend. The first half runs against the real
-// backend and stops at Cancel, so no adapter is downloaded. The second half
-// replaces the Wails bridge in the page with a scripted one, so the confirm,
-// progress, failure and ready states are observed without any download.
-// The webview has no native confirm(); the flow must not depend on it.
 const results = [];
 const check = (id, name, ok, detail = "") => { results.push({ id, ok: !!ok }); console.log(`${ok ? "PASS" : "FAIL"} ${id} ${name}${detail ? " — " + detail : ""}`); };
 
@@ -22,7 +16,6 @@ export default async ({ evaluate, screenshot, sleep, errors, waitFor }) => {
   if (!shown) { await shot("00-missing"); process.exitCode = 1; return; }
   check("CONSENT-02", "the open licence review asks for confirmation (Review and install)", (await body()).includes("Review and install"));
 
-  // Instrument: any use of the native confirm() and any call to the backend.
   await evaluate(`(()=>{window.__confirms=0;window.confirm=()=>{window.__confirms++;return false};
     const c=window.go.cmd.AgentConnection;window.__calls=[];const real=c.InstallAdapter;
     c.InstallAdapter=(...a)=>{window.__calls.push(a);return real(...a)};return true})()`);
@@ -36,7 +29,6 @@ export default async ({ evaluate, screenshot, sleep, errors, waitFor }) => {
     await evaluate(`(()=>{[...document.querySelectorAll('.dialog button')].find(b=>b.textContent.trim()==="Cancel")?.click();return true})()`)
     && !(await has('.dialog')) && typeof before === "string" && (await evaluate(`document.querySelector('.team-profile')?.innerText`)) === before && (await evaluate("window.__calls.length")) === 0);
 
-  // Scripted bridge: install progress, a refused install, then success.
   await evaluate(`(()=>{
     const layer=(o)=>({state:"",diagnostic:"",kind:"",retryable:false,version:"0.115.0",done:0,total:0,action:"",notice:"",...o});
     const status=(adapter,protocol,ready)=>({name:"Claude",path:"/usr/local/bin/claude",version:"2.1.400",authentication:"Authenticated",state:"Connected",diagnostic:"",
@@ -53,7 +45,6 @@ export default async ({ evaluate, screenshot, sleep, errors, waitFor }) => {
       return status(layer({state:"Not installed",action:"confirm",notice:"licence review is open"}),layer({state:"Waiting"}),false)};
     return true})()`);
 
-  // A refused request is shown, not swallowed.
   await evaluate(`window.__phase="refuse"`);
   await clickSel('[data-install-adapter="Claude"]'); await waitFor(`!!document.querySelector('.dialog')`, 5000);
   await clickSel('[data-adapter-confirm="Claude"]');
@@ -61,7 +52,6 @@ export default async ({ evaluate, screenshot, sleep, errors, waitFor }) => {
   check("CONSENT-07", "a refused installation shows an actionable error", refused && (await body()).includes("desktop is not ready"));
   await shot("02-refused");
 
-  // Confirm: the backend is asked with consent, progress shows, readiness refreshes.
   await evaluate(`window.__phase="idle";window.__calls=[]`);
   await clickSel('[data-install-adapter="Claude"]'); await waitFor(`!!document.querySelector('.dialog')`, 5000);
   check("CONSENT-08", "confirming starts the managed installation with consent", await clickSel('[data-adapter-confirm="Claude"]') && await waitFor(`window.__calls.length===1`, 5000)
@@ -71,7 +61,6 @@ export default async ({ evaluate, screenshot, sleep, errors, waitFor }) => {
   check("CONSENT-10", "readiness refreshes to Connected after the handshake", await waitFor(`document.querySelector('.team-profile')?.innerText.includes("Ready") && document.querySelector('.team-connection-status.connected')!==null`, 15000));
   await shot("04-ready");
 
-  // Failure: actionable error and a Retry that asks again without a dialog.
   await evaluate(`window.__phase="failed";window.__calls=[]`);
   await evaluate(`(()=>{[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Test connection")?.click()})()`);
   const failed = await waitFor(`document.body.innerText.includes("Retry install") && document.body.innerText.includes("Check the connection and retry")`, 8000);

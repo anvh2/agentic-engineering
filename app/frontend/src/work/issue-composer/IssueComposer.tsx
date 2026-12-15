@@ -29,7 +29,8 @@ export function IssueComposer({projectName,properties,agents,MentionArea}:{proje
  }}>
  <header><span>{projectName} › Create issue</span><div className="wk-issue-actions">{tab==="Manual"&&<button type="button" aria-label="Toggle properties" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><PanelRight size={16}/></button>}<button type="button" ref={close} data-board-close onClick={allowClose} aria-label="Close"><X size={17}/></button></div></header>
  <IssueSourceTabs tab={tab} setTab={setTab}/>
- <div hidden={tab!=="Manual"} className="wk-issue-manual" onInputCapture={()=>setDirty(true)} onChangeCapture={()=>setDirty(true)}>
+ {}
+ <div hidden={tab!=="Manual"} className="wk-issue-manual" onInput={()=>setDirty(true)} onChange={()=>setDirty(true)}>
  <div className={"wk-issue-grid"+(expanded?"":" wk-issue-grid-collapsed")}>
  <article className="wk-issue-editor" ref={editor}>
  <input className="wk-title" id="issue-title" aria-label="Issue title" placeholder="Issue title" value={title} onChange={e=>setTitle(e.target.value)}/>

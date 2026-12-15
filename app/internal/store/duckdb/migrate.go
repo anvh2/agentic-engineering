@@ -1,5 +1,3 @@
-// Package duckdb owns the embedded analytical store for execution telemetry.
-// It has no dependency on the application's SQLite business state.
 package duckdb
 
 import (
@@ -9,14 +7,19 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	schema "github.com/anvh2/agentic-engineering/app/db"
 )
 
+const legacyFirstMigration = "001_create_observability.sql"
+
 var (
+	ErrLegacySchema      = errors.New("observability file was written by the earlier telemetry schema")
 	ErrNewerSchema       = errors.New("observability schema is newer than this build")
 	ErrMigrationMismatch = errors.New("observability migration was changed after application")
 )
@@ -63,9 +66,6 @@ func migrations() ([]migration, error) {
 	return result, nil
 }
 
-// ApplyMigrations is an explicit, forward-only operation. The desktop startup
-// does not call it. The caller must snapshot an existing database before an
-// upgrade, then call this with exclusive access to the DuckDB file.
 func ApplyMigrations(ctx context.Context, database *sql.DB) error {
 	if database == nil {
 		return errors.New("DuckDB connection is required")
@@ -74,7 +74,6 @@ func ApplyMigrations(ctx context.Context, database *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	// Migration metadata is separate from the application's SQLite metadata.
 	_, err = database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version INTEGER PRIMARY KEY,
 		name VARCHAR NOT NULL,
@@ -99,6 +98,9 @@ func ApplyMigrations(ctx context.Context, database *sql.DB) error {
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
 	}
+	if len(applied) > 0 && applied[0].name == legacyFirstMigration {
+		return ErrLegacySchema
+	}
 	if len(applied) > len(available) {
 		return fmt.Errorf("%w: found %d versions, know %d", ErrNewerSchema, len(applied), len(available))
 	}
@@ -116,6 +118,41 @@ func ApplyMigrations(ctx context.Context, database *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+func OpenMigrated(ctx context.Context, path string) (*sql.DB, bool, error) {
+	database, err := Open(ctx, path)
+	if err != nil {
+		return nil, false, err
+	}
+	err = ApplyMigrations(ctx, database)
+	if err == nil {
+		return database, false, nil
+	}
+	err = errors.Join(err, database.Close())
+	if !errors.Is(err, ErrLegacySchema) {
+		return nil, false, fmt.Errorf("migrate observability store: %w", err)
+	}
+	if err := setAside(path, time.Now().UTC()); err != nil {
+		return nil, false, fmt.Errorf("set aside the earlier observability store: %w", err)
+	}
+	database, err = Open(ctx, path)
+	if err != nil {
+		return nil, true, err
+	}
+	if err := ApplyMigrations(ctx, database); err != nil {
+		return nil, true, errors.Join(fmt.Errorf("migrate observability store: %w", err), database.Close())
+	}
+	return database, true, nil
+}
+
+func setAside(path string, now time.Time) error {
+	aside := path + ".legacy-" + now.Format("20060102T150405.000000000")
+	err := os.Rename(path+".wal", aside+".wal")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.Rename(path, aside)
 }
 
 func applyOne(ctx context.Context, database *sql.DB, next migration) (err error) {
@@ -142,8 +179,6 @@ func applyOne(ctx context.Context, database *sql.DB, next migration) (err error)
 	return tx.Commit()
 }
 
-// splitStatements recognizes quoted literals and SQL line comments. Migration
-// SQL is trusted, reviewed DDL; this is not a parser for arbitrary user SQL.
 func splitStatements(script string) []string {
 	var (
 		statements  []string
@@ -163,7 +198,6 @@ func splitStatements(script string) []string {
 		if quoted != 0 {
 			if char == quoted {
 				if i+1 < len(runes) && runes[i+1] == quoted {
-					// Skip the escaped quote pair without closing the literal.
 					i++
 					continue
 				}

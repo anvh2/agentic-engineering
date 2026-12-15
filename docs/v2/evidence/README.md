@@ -13,6 +13,7 @@ Dated audits, acceptance reports, build records and approved designs. Each descr
 | [m1-final-acceptance-2026-12-09.md](m1-final-acceptance-2026-12-09.md), [native-milestone-audit-2026-12-09.md](native-milestone-audit-2026-12-09.md) | M1 final native acceptance and milestone audit |
 | [m1-native-acceptance-2026-12-10.md](m1-native-acceptance-2026-12-10.md) | Native exercises P2 to P6 by the delegated Lead |
 | [integration-acceptance-pr147.md](integration-acceptance-pr147.md), [pr83-acceptance.md](pr83-acceptance.md), [pr83-final-audit.md](pr83-final-audit.md) | Acceptance of PR #147 and PR #83 |
+| [pr207-hardening.md](pr207-hardening.md) | PR #207 hardening: findings, application test with scripted agents and the upgrade check (2026-12-13) |
 
 ## Efficiency, usage and performance
 
@@ -24,7 +25,9 @@ Dated audits, acceptance reports, build records and approved designs. Each descr
 | [runtime-optimization-plan.md](runtime-optimization-plan.md), [m1-runtime-efficiency.md](m1-runtime-efficiency.md), [performance-engineering.md](performance-engineering.md) | Runtime optimization plan, results and performance report |
 | [aep-28-usage-accounting-2026-12-12.md](aep-28-usage-accounting-2026-12-12.md) | AEP-28 token totals reconciled with native evidence; per-request Claude output and Codex request evidence |
 | [m2-readiness-audit-2026-12-12.md](m2-readiness-audit-2026-12-12.md) | Runtime stability and M2 (#192 to #197) extensibility readiness matrix |
+| [architecture-consolidation-audit-2026-12-12.md](architecture-consolidation-audit-2026-12-12.md) | Phase A audit of the SQLite consolidation (38 tables to 22 to 23) and the service module structure; stops at the architecture review gate |
 | [database-audit-2026-12-12.md](database-audit-2026-12-12.md) | Read-only audit of the SQLite and DuckDB databases (superseded by the SQLite architecture document) |
+| [m1-audit-2026-12-12.md](m1-audit-2026-12-12.md) | M1 final audit: requirement traceability, findings, native validation plan, budget and acceptance gates (for review; nothing implemented) |
 | [benchmark-readiness.md](benchmark-readiness.md), [experiment-2-readiness.md](experiment-2-readiness.md) | Benchmark preparation (not run) |
 | [bootstrap-manifest-first-developer-go.txt](bootstrap-manifest-first-developer-go.txt), [bootstrap-payload-audit-2026-12-04.json](bootstrap-payload-audit-2026-12-04.json) | Raw bootstrap payload samples |
 

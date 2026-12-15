@@ -61,7 +61,6 @@ func TestChangedSinceNamesWhatDiffersFromARetainedSnapshot(t *testing.T) {
 	}
 }
 
-// fixtureRepository returns a committed repository and a Git runner for it.
 func fixtureRepository(t *testing.T, files map[string]string) (Repository, func(...string) string) {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -103,7 +102,10 @@ func TestCaptureCurrentCheckoutExcludesLinkedWorktreesAndHarnessFiles(t *testing
 	}{
 		{name: "worktrees ignored", files: map[string]string{".gitignore": ".worktrees/\n"}},
 		{name: "worktrees not ignored", files: map[string]string{"README": "x"}},
-		{name: "harness settings tracked", files: map[string]string{".gitignore": ".worktrees/\n", ".claude/settings.local.json": "{}"}},
+		{
+			name:  "harness settings tracked",
+			files: map[string]string{".gitignore": ".worktrees/\n", ".claude/settings.local.json": "{}"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -129,8 +131,6 @@ func TestCaptureCurrentCheckoutExcludesLinkedWorktreesAndHarnessFiles(t *testing
 	}
 }
 
-// What a review and a delivery check read must be what the snapshot stores,
-// whatever the repository tells Git to show in its place.
 func TestSnapshotsShowWhatIsStored(t *testing.T) {
 	f := newSubmoduleFixture(t)
 	ctx := t.Context()
@@ -151,5 +151,68 @@ func TestSnapshotsShowWhatIsStored(t *testing.T) {
 		if !strings.Contains(content, "stored") || strings.Contains(content, "shown") {
 			t.Errorf("the %s is not what the snapshot stores: %q", name, content)
 		}
+	}
+}
+
+func TestCreateKeepsWorktreesOutOfTheCanonicalStatusWithoutTrackedChanges(t *testing.T) {
+	ctx := context.Background()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := run(ctx, nil, append([]string{"-C", dir}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	git("init", "--quiet")
+	git("-c", "user.name=Fixture", "-c", "user.email=test@localhost", "commit", "--quiet", "--allow-empty", "-m", "base")
+	repo := Repository{Name: "fixture", Path: dir}
+	for range 2 {
+		if _, err := Create(ctx, repo, "assignee"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if status := git("status", "--porcelain=v1", "--untracked-files=all"); status != "" {
+		t.Fatalf("status of the canonical checkout = %q, want clean", status)
+	}
+	exclude, err := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude"))
+	if err != nil || strings.Count(string(exclude), worktreesExclude) != 1 {
+		t.Fatalf("local exclude = %q, %v; want the worktree line once", exclude, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".gitignore")); !os.IsNotExist(err) {
+		t.Fatalf("a tracked .gitignore was created: %v", err)
+	}
+}
+
+func TestCreateLeavesTheLocalExcludeAloneWhenWorktreesAreAlreadyIgnored(t *testing.T) {
+	ctx := context.Background()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := run(ctx, nil, append([]string{"-C", dir}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	git("init", "--quiet")
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".worktrees/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".gitignore")
+	git("-c", "user.name=Fixture", "-c", "user.email=test@localhost", "commit", "--quiet", "-m", "base")
+	if _, err := Create(ctx, Repository{Name: "fixture", Path: dir}, "assignee"); err != nil {
+		t.Fatal(err)
+	}
+	exclude, err := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude"))
+	if err == nil && strings.Contains(string(exclude), worktreesExclude) {
+		t.Fatalf("local exclude %q repeats what .gitignore already says", exclude)
 	}
 }

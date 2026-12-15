@@ -73,8 +73,6 @@ func sha512Of(b []byte) Digest {
 	return Digest("sha512-" + base64.StdEncoding.EncodeToString(sum[:]))
 }
 
-// fixture serves the artifacts of a Claude-like (single binary, zip) and a
-// Codex-like (script plus runtime, tar.gz) adapter and counts the requests.
 type fixture struct {
 	server   *httptest.Server
 	hits     atomic.Int32
@@ -82,7 +80,7 @@ type fixture struct {
 	codex    []byte
 	node     []byte
 	manifest Manifest
-	handler  func(w http.ResponseWriter, r *http.Request, body []byte) bool // optional override
+	handler  func(w http.ResponseWriter, r *http.Request, body []byte) bool
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -109,16 +107,48 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(f.server.Close)
 	u := f.server.URL
 	platform := PlatformKey()
-	f.manifest = Manifest{Adapters: map[string]Adapter{
-		"Claude": {Harness: "Claude", CLIEnv: "CLAUDE_CODE_EXECUTABLE", MinCLI: "2.1.328",
-			Adapter: Component{Name: "claude-agent-acp", Version: "1.0.0", Entry: "claude-agent-acp", Only: []string{"claude-agent-acp"}, License: LicenseApproved,
-				Artifacts: map[string]Artifact{platform: {URL: u + "/claude.zip", Digest: sha256Of(f.claude), Size: int64(len(f.claude)), Format: FormatZip}}}},
-		"Codex": {Harness: "Codex", CLIEnv: "CODEX_PATH", MinCLI: "0.172.0",
-			Adapter: Component{Name: "codex-acp", Version: "2.0.0", Strip: 1, Entry: "dist/index.js", Notices: []string{"LICENSE"}, Only: []string{"dist/index.js", "LICENSE", "package.json"},
-				License: LicenseApproved, Artifacts: map[string]Artifact{"*": {URL: u + "/codex.tgz", Digest: sha512Of(f.codex), Format: FormatTarGz}}},
-			Runtime: &Component{Name: "node", Version: "22.0.0", Strip: 1, Entry: "bin/node", Notices: []string{"LICENSE"}, Only: []string{"bin/node", "LICENSE"},
-				License: LicenseApproved, Artifacts: map[string]Artifact{platform: {URL: u + "/node.tgz", Digest: sha256Of(f.node), Format: FormatTarGz}}}},
-	}}
+	f.manifest = Manifest{
+		Adapters: map[string]Adapter{
+			"CLAUDE": {
+				Harness: "CLAUDE",
+				CLIEnv:  "CLAUDE_CODE_EXECUTABLE",
+				MinCLI:  "2.1.328",
+				Adapter: Component{
+					Name:      "claude-agent-acp",
+					Version:   "1.0.0",
+					Entry:     "claude-agent-acp",
+					Only:      []string{"claude-agent-acp"},
+					License:   LicenseApproved,
+					Artifacts: map[string]Artifact{platform: {URL: u + "/claude.zip", Digest: sha256Of(f.claude), Size: int64(len(f.claude)), Format: FormatZip}},
+				},
+			},
+			"CODEX": {
+				Harness: "CODEX",
+				CLIEnv:  "CODEX_PATH",
+				MinCLI:  "0.172.0",
+				Adapter: Component{
+					Name:      "codex-acp",
+					Version:   "2.0.0",
+					Strip:     1,
+					Entry:     "dist/index.js",
+					Notices:   []string{"LICENSE"},
+					Only:      []string{"dist/index.js", "LICENSE", "package.json"},
+					License:   LicenseApproved,
+					Artifacts: map[string]Artifact{"*": {URL: u + "/codex.tgz", Digest: sha512Of(f.codex), Format: FormatTarGz}},
+				},
+				Runtime: &Component{
+					Name:      "node",
+					Version:   "22.0.0",
+					Strip:     1,
+					Entry:     "bin/node",
+					Notices:   []string{"LICENSE"},
+					Only:      []string{"bin/node", "LICENSE"},
+					License:   LicenseApproved,
+					Artifacts: map[string]Artifact{platform: {URL: u + "/node.tgz", Digest: sha256Of(f.node), Format: FormatTarGz}},
+				},
+			},
+		},
+	}
 	return f
 }
 
@@ -152,14 +182,14 @@ func TestFreshInstallResolvesAbsolutePathsAndRepeatedInstallDownloadsNothing(t *
 	m := f.manager(t, "")
 	ctx := context.Background()
 
-	claude, err := m.Ensure(ctx, "Claude", false)
+	claude, err := m.Ensure(ctx, "CLAUDE", false)
 	if err != nil || !filepath.IsAbs(claude.Executable) || len(claude.Args) != 0 {
 		t.Fatalf("claude install: %+v, %v", claude, err)
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(claude.Executable), "claude")); !os.IsNotExist(err) {
 		t.Fatalf("the bundled CLI copy must not be unpacked: %v", err)
 	}
-	codex, err := m.Ensure(ctx, "Codex", false)
+	codex, err := m.Ensure(ctx, "CODEX", false)
 	if err != nil || !filepath.IsAbs(codex.Executable) || len(codex.Args) != 1 || !filepath.IsAbs(codex.Args[0]) || codex.RuntimeVersion != "22.0.0" {
 		t.Fatalf("codex install: %+v, %v", codex, err)
 	}
@@ -172,10 +202,10 @@ func TestFreshInstallResolvesAbsolutePathsAndRepeatedInstallDownloadsNothing(t *
 		t.Fatal("entries outside Only were unpacked")
 	}
 	hits := f.hits.Load()
-	if _, err := m.Ensure(ctx, "Codex", false); err != nil || f.hits.Load() != hits {
+	if _, err := m.Ensure(ctx, "CODEX", false); err != nil || f.hits.Load() != hits {
 		t.Fatalf("a repeated install must not download: %d -> %d, %v", hits, f.hits.Load(), err)
 	}
-	if got := m.State("Codex"); got.Phase != PhaseInstalled {
+	if got := m.State("CODEX"); got.Phase != PhaseInstalled {
 		t.Fatalf("state = %+v", got)
 	}
 	launch, err := m.Launch(codex, "/usr/local/bin/codex")
@@ -185,7 +215,7 @@ func TestFreshInstallResolvesAbsolutePathsAndRepeatedInstallDownloadsNothing(t *
 	if _, err := m.Launch(codex, "codex"); err == nil {
 		t.Fatal("a relative CLI path must be refused")
 	}
-	if left := leftovers(t, m, "Codex"); len(left) != 0 {
+	if left := leftovers(t, m, "CODEX"); len(left) != 0 {
 		t.Fatalf("staging was left behind: %v", left)
 	}
 }
@@ -200,20 +230,20 @@ func TestCorruptedArtifactIsRejectedDiscardedAndRetried(t *testing.T) {
 		return false
 	}
 	m := f.manager(t, "")
-	_, err := m.Ensure(context.Background(), "Claude", false)
+	_, err := m.Ensure(context.Background(), "CLAUDE", false)
 	if !errors.Is(err, ErrIntegrity) {
 		t.Fatalf("expected an integrity failure: %v", err)
 	}
-	if _, ok := m.Installed("Claude"); ok || len(leftovers(t, m, "Claude")) != 0 {
+	if _, ok := m.Installed("CLAUDE"); ok || len(leftovers(t, m, "CLAUDE")) != 0 {
 		t.Fatal("a corrupt download must leave nothing installed or staged")
 	}
-	if state := m.State("Claude"); state.Phase != PhaseFailed || state.Kind != KindIntegrity || !state.Retryable || state.Advice == "" {
+	if state := m.State("CLAUDE"); state.Phase != PhaseFailed || state.Kind != KindIntegrity || !state.Retryable || state.Advice == "" {
 		t.Fatalf("state = %+v", state)
 	}
-	if _, err := m.Ensure(context.Background(), "Claude", false); err != nil {
+	if _, err := m.Ensure(context.Background(), "CLAUDE", false); err != nil {
 		t.Fatalf("retry: %v", err)
 	}
-	if state := m.State("Claude"); state.Phase != PhaseInstalled {
+	if state := m.State("CLAUDE"); state.Phase != PhaseInstalled {
 		t.Fatalf("state after retry = %+v", state)
 	}
 }
@@ -232,14 +262,14 @@ func TestInterruptedDownloadIsDiscardedAndRetried(t *testing.T) {
 		return true
 	}
 	m := f.manager(t, "")
-	_, err := m.Ensure(context.Background(), "Claude", false)
+	_, err := m.Ensure(context.Background(), "CLAUDE", false)
 	if !errors.Is(err, ErrDownload) {
 		t.Fatalf("expected a download failure: %v", err)
 	}
-	if len(leftovers(t, m, "Claude")) != 0 {
+	if len(leftovers(t, m, "CLAUDE")) != 0 {
 		t.Fatal("a partial download was left behind")
 	}
-	if _, err := m.Ensure(context.Background(), "Claude", false); err != nil {
+	if _, err := m.Ensure(context.Background(), "CLAUDE", false); err != nil {
 		t.Fatalf("retry: %v", err)
 	}
 }
@@ -254,12 +284,12 @@ func TestOfflineIsReportedAsOfflineAndRetryable(t *testing.T) {
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
-	adapter := f.manifest.Adapters["Claude"]
+	adapter := f.manifest.Adapters["CLAUDE"]
 	art := adapter.Adapter.Artifacts[PlatformKey()]
 	art.URL = "http://" + addr + "/claude.zip"
 	adapter.Adapter.Artifacts[PlatformKey()] = art
 	m := f.manager(t, "")
-	_, err = m.Ensure(context.Background(), "Claude", false)
+	_, err = m.Ensure(context.Background(), "CLAUDE", false)
 	e, ok := As(err)
 	if !errors.Is(err, ErrOffline) || !ok || !e.Retryable() || !strings.Contains(e.Advice(), "connection") {
 		t.Fatalf("offline = %v", err)
@@ -269,15 +299,15 @@ func TestOfflineIsReportedAsOfflineAndRetryable(t *testing.T) {
 func TestIncompatibleCLIVersionsAreRefused(t *testing.T) {
 	m := newFixture(t).manager(t, "")
 	for version, ok := range map[string]bool{"2.1.332 (Claude Code)": true, "2.1.328": true, "2.1.327": false, "1.9.0": false, "": false, "unknown": false} {
-		err := m.CheckCLI("Claude", version)
+		err := m.CheckCLI("CLAUDE", version)
 		if (err == nil) != ok || (err != nil && !errors.Is(err, ErrIncompatible)) {
 			t.Errorf("CheckCLI(%q) = %v, want ok=%v", version, err, ok)
 		}
 	}
-	if err := m.CheckCLI("Codex", "codex-cli 0.174.0"); err != nil {
+	if err := m.CheckCLI("CODEX", "codex-cli 0.174.0"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.CheckCLI("Codex", "codex-cli 0.171.9"); !errors.Is(err, ErrIncompatible) {
+	if err := m.CheckCLI("CODEX", "codex-cli 0.171.9"); !errors.Is(err, ErrIncompatible) {
 		t.Fatal(err)
 	}
 }
@@ -285,7 +315,7 @@ func TestIncompatibleCLIVersionsAreRefused(t *testing.T) {
 func TestConcurrentInitializationInstallsOnce(t *testing.T) {
 	f := newFixture(t)
 	root := t.TempDir()
-	first, second := f.manager(t, root), f.manager(t, root) // two instances of the application
+	first, second := f.manager(t, root), f.manager(t, root)
 	var wg sync.WaitGroup
 	errs := make(chan error, 16)
 	for i := 0; i < 8; i++ {
@@ -293,7 +323,7 @@ func TestConcurrentInitializationInstallsOnce(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				_, err := m.Ensure(context.Background(), "Claude", false)
+				_, err := m.Ensure(context.Background(), "CLAUDE", false)
 				errs <- err
 			}()
 		}
@@ -323,14 +353,14 @@ func TestStateReportsInstallProgress(t *testing.T) {
 		return true
 	}
 	m := f.manager(t, "")
-	if got := m.Start("Claude", false); got.Phase != PhaseInstalling {
+	if got := m.Start("CLAUDE", false); got.Phase != PhaseInstalling {
 		t.Fatalf("start = %+v", got)
 	}
 	<-half
 	var seen State
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if seen = m.State("Claude"); seen.Done > 0 {
+		if seen = m.State("CLAUDE"); seen.Done > 0 {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -339,7 +369,7 @@ func TestStateReportsInstallProgress(t *testing.T) {
 		t.Fatalf("progress = %+v", seen)
 	}
 	close(release)
-	if _, err := m.Ensure(context.Background(), "Claude", false); err != nil {
+	if _, err := m.Ensure(context.Background(), "CLAUDE", false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -347,25 +377,25 @@ func TestStateReportsInstallProgress(t *testing.T) {
 func TestInterruptedInstallationIsRecoveredAndDamageIsRepaired(t *testing.T) {
 	f := newFixture(t)
 	m := f.manager(t, "")
-	if _, err := m.Ensure(context.Background(), "Claude", false); err != nil {
+	if _, err := m.Ensure(context.Background(), "CLAUDE", false); err != nil {
 		t.Fatal(err)
 	}
-	dir := m.componentDir("Claude", f.manifest.Adapters["Claude"].Adapter)
-	if err := os.Remove(filepath.Join(dir, "claude-agent-acp")); err != nil { // damaged install
+	dir := m.componentDir("CLAUDE", f.manifest.Adapters["CLAUDE"].Adapter)
+	if err := os.Remove(filepath.Join(dir, "claude-agent-acp")); err != nil {
 		t.Fatal(err)
 	}
-	for _, leftover := range []string{".staging-dead", ".trash-dead"} { // a crashed installer
-		if err := os.MkdirAll(filepath.Join(m.harnessDir("Claude"), leftover, "x"), 0o700); err != nil {
+	for _, leftover := range []string{".staging-dead", ".trash-dead"} {
+		if err := os.MkdirAll(filepath.Join(m.harnessDir("CLAUDE"), leftover, "x"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, ok := m.Installed("Claude"); ok {
+	if _, ok := m.Installed("CLAUDE"); ok {
 		t.Fatal("a damaged installation must not count as installed")
 	}
-	if _, err := m.Ensure(context.Background(), "Claude", false); err != nil {
+	if _, err := m.Ensure(context.Background(), "CLAUDE", false); err != nil {
 		t.Fatalf("repair: %v", err)
 	}
-	if left := leftovers(t, m, "Claude"); len(left) != 0 {
+	if left := leftovers(t, m, "CLAUDE"); len(left) != 0 {
 		t.Fatalf("recovery left %v", left)
 	}
 }
@@ -373,40 +403,40 @@ func TestInterruptedInstallationIsRecoveredAndDamageIsRepaired(t *testing.T) {
 func TestPublishRollsBackWhenTheMoveFails(t *testing.T) {
 	f := newFixture(t)
 	m := f.manager(t, "")
-	c := f.manifest.Adapters["Claude"].Adapter
-	final := m.componentDir("Claude", c)
+	c := f.manifest.Adapters["CLAUDE"].Adapter
+	final := m.componentDir("CLAUDE", c)
 	if err := os.MkdirAll(final, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(final, "keep"), []byte("previous"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := m.publish("Claude", c, filepath.Join(t.TempDir(), "missing"))
+	err := m.publish("CLAUDE", c, filepath.Join(t.TempDir(), "missing"))
 	if !errors.Is(err, ErrStorage) {
 		t.Fatalf("publish = %v", err)
 	}
 	if raw, err := os.ReadFile(filepath.Join(final, "keep")); err != nil || string(raw) != "previous" {
 		t.Fatalf("the previous installation was not restored: %q, %v", raw, err)
 	}
-	if left := leftovers(t, m, "Claude"); len(left) != 0 {
+	if left := leftovers(t, m, "CLAUDE"); len(left) != 0 {
 		t.Fatalf("rollback left %v", left)
 	}
 }
 
 func TestPendingLicenceNeedsExplicitConsent(t *testing.T) {
 	f := newFixture(t)
-	adapter := f.manifest.Adapters["Claude"]
+	adapter := f.manifest.Adapters["CLAUDE"]
 	adapter.Adapter.License, adapter.Adapter.LicenseNote = LicensePending, "legal review open"
-	f.manifest.Adapters["Claude"] = adapter
+	f.manifest.Adapters["CLAUDE"] = adapter
 	m := f.manager(t, "")
-	_, err := m.Ensure(context.Background(), "Claude", false)
+	_, err := m.Ensure(context.Background(), "CLAUDE", false)
 	if !errors.Is(err, ErrConsentRequired) || f.hits.Load() != 0 {
 		t.Fatalf("an unreviewed licence must not download on its own: %v, %d requests", err, f.hits.Load())
 	}
-	if state := m.State("Claude"); state.Phase != PhaseFailed || state.Kind != KindConsentRequired || state.License != LicensePending {
+	if state := m.State("CLAUDE"); state.Phase != PhaseFailed || state.Kind != KindConsentRequired || state.License != LicensePending {
 		t.Fatalf("state = %+v", state)
 	}
-	if _, err := m.Ensure(context.Background(), "Claude", true); err != nil {
+	if _, err := m.Ensure(context.Background(), "CLAUDE", true); err != nil {
 		t.Fatalf("with consent: %v", err)
 	}
 }
@@ -414,16 +444,16 @@ func TestPendingLicenceNeedsExplicitConsent(t *testing.T) {
 func TestArchiveEntriesCannotEscapeTheInstallDirectory(t *testing.T) {
 	f := newFixture(t)
 	f.claude = zipOf(t, map[string]string{"claude-agent-acp": "ok", "../evil": "x"})
-	adapter := f.manifest.Adapters["Claude"]
+	adapter := f.manifest.Adapters["CLAUDE"]
 	art := adapter.Adapter.Artifacts[PlatformKey()]
 	art.Digest, art.Size = sha256Of(f.claude), int64(len(f.claude))
 	adapter.Adapter.Artifacts[PlatformKey()] = art
 	adapter.Adapter.Only = nil
-	f.manifest.Adapters["Claude"] = adapter
+	f.manifest.Adapters["CLAUDE"] = adapter
 	f.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(f.claude) })
 	root := t.TempDir()
 	m := f.manager(t, filepath.Join(root, "adapters"))
-	if _, err := m.Ensure(context.Background(), "Claude", false); !errors.Is(err, ErrExtract) {
+	if _, err := m.Ensure(context.Background(), "CLAUDE", false); !errors.Is(err, ErrExtract) {
 		t.Fatalf("expected an extraction failure: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "evil")); !os.IsNotExist(err) {
@@ -438,7 +468,7 @@ func TestUnsupportedPlatformAndHarness(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Close)
-	if _, err := m.Ensure(context.Background(), "Claude", false); !errors.Is(err, ErrUnsupportedPlatform) {
+	if _, err := m.Ensure(context.Background(), "CLAUDE", false); !errors.Is(err, ErrUnsupportedPlatform) {
 		t.Fatalf("platform: %v", err)
 	}
 	if _, err := m.Ensure(context.Background(), "Gemini", false); !errors.Is(err, ErrUnsupportedPlatform) {
@@ -497,7 +527,7 @@ func TestArchiveLinksAreRejected(t *testing.T) {
 func TestReplacedEntryIsNotVerifiedAndChangesIdentity(t *testing.T) {
 	f := newFixture(t)
 	m := f.manager(t, "")
-	inst, err := m.Ensure(context.Background(), "Claude", false)
+	inst, err := m.Ensure(context.Background(), "CLAUDE", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,7 +538,7 @@ func TestReplacedEntryIsNotVerifiedAndChangesIdentity(t *testing.T) {
 	if err := os.Chtimes(inst.Executable, time.Now().Add(time.Hour), time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	again, ok := m.Installed("Claude")
+	again, ok := m.Installed("CLAUDE")
 	if !ok || again.Identity == before {
 		t.Fatalf("identity did not change: ok=%v %q", ok, again.Identity)
 	}
@@ -518,7 +548,7 @@ func TestReplacedEntryIsNotVerifiedAndChangesIdentity(t *testing.T) {
 	if err := os.Symlink("/bin/sh", inst.Executable); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := m.Installed("Claude"); ok {
+	if _, ok := m.Installed("CLAUDE"); ok {
 		t.Fatal("a symlink in place of the adapter must not count as installed")
 	}
 }
@@ -532,7 +562,7 @@ func TestTwoInstancesShareOneInstallation(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := m.Ensure(context.Background(), "Claude", false); err != nil {
+			if _, err := m.Ensure(context.Background(), "CLAUDE", false); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -545,14 +575,44 @@ func TestTwoInstancesShareOneInstallation(t *testing.T) {
 
 func TestConsentDoesNotChangeTheLicenceStatus(t *testing.T) {
 	f := newFixture(t)
-	a := f.manifest.Adapters["Claude"]
+	a := f.manifest.Adapters["CLAUDE"]
 	a.Adapter.License, a.Adapter.LicenseNote = LicensePending, "open"
-	f.manifest.Adapters["Claude"] = a
+	f.manifest.Adapters["CLAUDE"] = a
 	m := f.manager(t, "")
-	if _, err := m.Ensure(context.Background(), "Claude", true); err != nil {
+	if _, err := m.Ensure(context.Background(), "CLAUDE", true); err != nil {
 		t.Fatal(err)
 	}
-	if s := m.State("Claude"); s.License != LicensePending {
+	if s := m.State("CLAUDE"); s.License != LicensePending {
 		t.Fatalf("consent must not approve the licence: %v", s.License)
+	}
+}
+
+func TestCloseStopsAndJoinsARunningInstallation(t *testing.T) {
+	f := newFixture(t)
+	requested := make(chan struct{})
+	f.handler = func(_ http.ResponseWriter, r *http.Request, _ []byte) bool {
+		close(requested)
+		<-r.Context().Done()
+		return true
+	}
+	m := f.manager(t, "")
+	if got := m.Start("CLAUDE", false); got.Phase != PhaseInstalling {
+		t.Fatalf("start = %+v", got)
+	}
+	<-requested
+	m.mu.Lock()
+	running := m.flights["CLAUDE"]
+	m.mu.Unlock()
+	m.Close()
+	select {
+	case <-running.done:
+	default:
+		t.Fatal("Close returned while the installation was still running")
+	}
+	if found := leftovers(t, m, "CLAUDE"); len(found) != 0 {
+		t.Fatalf("an interrupted installation left %v behind", found)
+	}
+	if got := m.Start("CODEX", false); got.Phase == PhaseInstalling {
+		t.Fatalf("a closed manager started an installation: %+v", got)
 	}
 }

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture & boundaries | Antra Engineering Handbook</title><link rel="stylesheet" href="../assets/handbook.css">
+</head>
+<body>
+<nav aria-label="Handbook">
+  <a href="../index.html">Handbook</a>
+  <a href="../vision/index.html">Purpose &amp; principles</a>
+  <a href="../market/index.html">Market &amp; positioning</a>
+  <a href="../architecture/index.html" aria-current="page">Architecture</a>
+  <a href="../decisions/index.html">Decision history</a>
+  <a href="../learnings/index.html">Engineering Learnings</a>
+  <a href="../native/index.html">Native findings</a>
+  <a href="../benchmark/index.html">Benchmarks</a>
+  <a href="../roadmap/index.html">Roadmap</a>
+</nav>
+<main>
+<header><small class="edition">Handbook v1.0 · 12 December 2026 · Public candidate</small>
+<h1>Architecture & boundaries</h1>
+<p class="lead">One application, native execution engines, durable coordination.</p>
+</header>
+<div class="flow"><span>Wails / React</span><b>→</b><span>Go handlers</span><b>→</b><span>Services</span><b>→</b><span>SQLite authority</span>
+</div>
+<div class="flow"><span>Issue workflow</span><b>→</b><span>Native CLI turn</span><b>→</b><span>Native stream / Claude OTLP</span><b>→</b><span>DuckDB traces</span>
+</div>
+<p>SQLite owns domain decisions; DuckDB is observability only. Director Chat uses pooled ACP adapters separately from Working. One native process per Working turn resumes by native session ID; a watcher cleans up recorded process groups after a crash. Four loopback MCP tools authenticate each turn and dispatch collaboration commands to the core service backed by SQLite. <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/app/internal/handler/mcp/server.go">MCP registration</a> · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/app/internal/service/collaboration/runner.go">Turn launch and telemetry</a>.</p>
+<h2>Current issue lifecycle</h2>
+<div class="flow"><span>Issue + objective</span><b>→</b><span>Developer</span><b>→</b><span>Snapshot + handoff</span><b>→</b><span>Reviewer</span><b>→</b><span>Director</span><b>→</b><span>Delivery</span>
+</div>
+<p>Developer and reviewer take sequential turns in distinct sessions on one worktree per issue and repository. CURRENT uses the configured checkout and ISOLATED uses a dedicated worktree. Changes invalidate stale review. The runtime owns Git metadata and delivery. Manual Done is board status only, not fabricated acceptance or delivery.</p>
+<h2>Historical measurements</h2>
+<table>
+<tr><th>Metric</th><th>Before</th><th>After</th>
+</tr>
+<tr><td>Go production lines</td><td>45,429</td><td>39,646</td>
+</tr>
+<tr><td>Checkpoint bytes</td><td>6.37 MB</td><td>3.52 MB</td>
+</tr>
+<tr><td>Go event writer and tracing recorder, idle timer wakes/s</td><td>9</td><td>0</td>
+</tr>
+<tr><td>MCP tools</td><td>5</td><td>4</td>
+</tr>
+</table>
+<p>Baseline fbdb641 versus documented PR #168 revision; full desktop CPU/memory/startup not measured in that comparison. <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/docs/architecture/system-baseline.md">Authoritative baseline</a>.</p>
+<footer><a href="../index.html#classification">Knowledge classifications</a> · <a href="../index.html#audience">Publication scope</a>
+</footer>
+</main>
+</body>
+</html>

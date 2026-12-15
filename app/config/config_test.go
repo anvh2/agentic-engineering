@@ -32,20 +32,6 @@ func TestACPIdleTimeoutConfiguration(t *testing.T) {
 	}
 }
 
-// D-19: only the default data directory takes earlier builds' browser records.
-func TestBrowserImportOnlyForTheDefaultDataDirectory(t *testing.T) {
-	t.Setenv("AE_DATA_DIR", "")
-	cfg, err := Load()
-	if err != nil || !cfg.BrowserImport {
-		t.Fatalf("default data directory: import = %v, error = %v", cfg.BrowserImport, err)
-	}
-	t.Setenv("AE_DATA_DIR", t.TempDir())
-	cfg, err = Load()
-	if err != nil || cfg.BrowserImport {
-		t.Fatalf("explicit data directory: import = %v, error = %v", cfg.BrowserImport, err)
-	}
-}
-
 func TestDeadlinesAndQuotaAreConfigurable(t *testing.T) {
 	t.Setenv("AE_DATA_DIR", t.TempDir())
 	t.Setenv("AE_PROBE_TIMEOUT", "9s")
@@ -89,5 +75,31 @@ func TestTurnLimitsAreConfigurableWithinBounds(t *testing.T) {
 	cfg, err = Load()
 	if err != nil || cfg.TurnTimeout != 90*time.Minute || cfg.TurnSilence != 30*time.Minute || cfg.TurnRepeatedFailures != 5 || cfg.TurnToolCalls != 500 {
 		t.Fatalf("configured = %+v, %v", cfg, err)
+	}
+}
+
+func TestSQLitePoolIsConfigurableWithinBounds(t *testing.T) {
+	t.Setenv("AE_DATA_DIR", t.TempDir())
+	cfg, err := Load()
+	if err != nil || cfg.SQLiteMaxOpenConns != 8 || cfg.SQLiteMaxIdleConns != 2 || cfg.SQLiteConnLifetime != 0 {
+		t.Fatalf("defaults = %+v, %v", cfg, err)
+	}
+	t.Setenv("AE_SQLITE_MAX_OPEN_CONNS", "4")
+	t.Setenv("AE_SQLITE_MAX_IDLE_CONNS", "0")
+	t.Setenv("AE_SQLITE_CONN_LIFETIME", "1h")
+	cfg, err = Load()
+	if err != nil || cfg.SQLiteMaxOpenConns != 4 || cfg.SQLiteMaxIdleConns != 0 || cfg.SQLiteConnLifetime != time.Hour {
+		t.Fatalf("configured = %+v, %v", cfg, err)
+	}
+	for env, values := range map[string]struct{ bad, good string }{
+		"AE_SQLITE_MAX_OPEN_CONNS": {"65", "4"},
+		"AE_SQLITE_MAX_IDLE_CONNS": {"5", "0"},
+		"AE_SQLITE_CONN_LIFETIME":  {"-1s", "1h"},
+	} {
+		t.Setenv(env, values.bad)
+		if _, err := Load(); err == nil {
+			t.Errorf("%s=%s must be refused", env, values.bad)
+		}
+		t.Setenv(env, values.good)
 	}
 }

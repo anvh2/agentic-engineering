@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engineering Learnings | Antra Engineering Handbook</title><link rel="stylesheet" href="../assets/handbook.css">
+</head>
+<body>
+<nav aria-label="Handbook">
+  <a href="../index.html">Handbook</a>
+  <a href="../vision/index.html">Purpose &amp; principles</a>
+  <a href="../market/index.html">Market &amp; positioning</a>
+  <a href="../architecture/index.html">Architecture</a>
+  <a href="../decisions/index.html">Decision history</a>
+  <a href="../learnings/index.html" aria-current="page">Engineering Learnings</a>
+  <a href="../native/index.html">Native findings</a>
+  <a href="../benchmark/index.html">Benchmarks</a>
+  <a href="../roadmap/index.html">Roadmap</a>
+</nav>
+<main>
+<header><small class="edition">Handbook v1.0 · 12 December 2026 · Public candidate</small>
+<h1>Engineering Learnings</h1>
+<p class="lead">Seven assumptions that shaped Antra, and the evidence that changed how we build it.</p>
+</header>
+<section class="lesson">
+<h2>Coordination has a cost</h2>
+<dl>
+<dt>Initial assumption</dt>
+<dd>Adding a reviewer should improve delivery productivity.</dd>
+<dt>What we learned</dt>
+<dd>In T05, the Codex reviewer caught a blank-name defect that both Claude-only teams retained. The Antra Codex pair also used 2.01M workflow tokens against 0.67M for the native pair. Three extra turns followed an inapplicable check.</dd>
+<dt>Design consequence</dt>
+<dd>Count the defects a review catches alongside the time and extra turns it introduces. The comparison ran once per configuration.</dd>
+</dl>
+<p class="sources">Verified · historical T05 runs · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/benchmarks/native-vs-antra/report.md">Benchmark V1 results</a>
+</p>
+</section>
+<section class="lesson">
+<h2>A native session can outlive its process</h2>
+<dl>
+<dt>Initial assumption</dt>
+<dd>Keeping a worker alive between turns should preserve context cheaply.</dd>
+<dt>What we learned</dt>
+<dd>Keeping the process alive also retained leases and required a persistent transport with its own Stop and recovery paths. Both Working adapters can resume a named session in a fresh process. Director Chat has a separate ACP lifecycle.</dd>
+<dt>Design consequence</dt>
+<dd>M1 keeps session identity and starts a process per Working turn. Native validation of the simplified workflow belongs to V1.1.</dd>
+</dl>
+<p class="sources">Current · implemented · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/docs/v2/decisions.md">ADR register</a> · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/app/internal/service/collaboration/runner.go">Turn runner</a>
+</p>
+</section>
+<section class="lesson">
+<h2>A check needs a repository that can run it</h2>
+<dl>
+<dt>Initial assumption</dt>
+<dd>Adding more verification gates should catch more mistakes.</dd>
+<dt>What we learned</dt>
+<dd>V1 preflight recommended npm ci without the lockfile it requires. A separate gate rejected valid chained-command evidence. Both sent work through extra turns.</dd>
+<dt>Design consequence</dt>
+<dd>Preflight now reads project prerequisites. The reviewer selects applicable checks and records verification in free text. The runtime still checks the reviewed snapshot and requires Director acceptance.</dd>
+</dl>
+<p class="sources">Historical findings · current review contract · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/docs/v2/evidence/m1-benchmark-hardening-report.md">M1 hardening evidence</a> · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/docs/v2/evidence/acceptance-criteria-removal.md">Review contract</a>
+</p>
+</section>
+<section class="lesson">
+<h2>An independent verdict needs a stable subject</h2>
+<dl>
+<dt>Initial assumption</dt>
+<dd>A reviewer should always work in a second checkout.</dd>
+<dt>What we learned</dt>
+<dd>The second checkout duplicated dependencies and needed synchronization. Separate native sessions can inspect the same captured change sequentially if the runtime detects mutations. Git-ignored files remain outside the snapshot.</dd>
+<dt>Design consequence</dt>
+<dd>ADR-012 gives each issue one worktree per repository. The runtime checks the tree around review and at acceptance. Each participant retains a distinct session.</dd>
+</dl>
+<p class="sources">Current · implemented · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/docs/v2/decisions.md">ADR register</a> · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/app/internal/service/issues/workflow.go">Issue workflow</a>
+</p>
+</section>
+<section class="lesson">
+<h2>Count accepted outcomes as well as tokens</h2>
+<dl>
+<dt>Initial assumption</dt>
+<dd>Fewer tokens per developer turn should imply cheaper delivery.</dd>
+<dt>What we learned</dt>
+<dd>Codex developer turns used 0.7–1.0 times the native tokens in V1. That measure excludes review, retries and the cost of an unsuccessful attempt. Codex reported no monetary cost.</dd>
+<dt>Design consequence</dt>
+<dd>M2 proposes dividing cohort cost by accepted outcomes and reporting quality and human effort alongside it. A cohort with zero acceptances has no cost-per-acceptance value.</dd>
+</dl>
+<p class="sources">Verified V1 observation · proposed M2 measure · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/benchmarks/native-vs-antra/report.md">Benchmark V1 results</a> · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/docs/v2/evidence/m2-readiness-audit-2026-12-12.md">M2 readiness audit</a>
+</p>
+</section>
+<section class="lesson">
+<h2>Harness capabilities need individual checks</h2>
+<dl>
+<dt>Initial assumption</dt>
+<dd>A common launch interface should give both harnesses the same capabilities.</dd>
+<dt>What we learned</dt>
+<dd>The launch resolver can express explicit skill exclusions for Claude. Codex cannot enforce the same preference. A shared settings field alone would give the operator a false assurance.</dd>
+<dt>Design consequence</dt>
+<dd>Resolve preferences against the selected harness before launch and explain any refusal. Keep native tool access and permissions under the harness.</dd>
+</dl>
+<p class="sources">Current · implemented · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/app/internal/external/agent/launch.go">Launch resolver</a> · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/app/internal/service/issues/profile.go">Preflight refusal</a>
+</p>
+</section>
+<section class="lesson">
+<h2>When does a Lead earn its turn?</h2>
+<dl>
+<dt>Initial assumption</dt>
+<dd>A Lead should plan every assignment.</dd>
+<dt>What we learned</dt>
+<dd>A Director can already assign a known issue directly. A mandatory Lead turn would add a model call even when the assignee, scope and authority are settled. How often planning saves more downstream work remains open.</dd>
+<dt>Design consequence</dt>
+<dd>Compare direct assignment with Lead-assisted work on matched tasks. Include planning calls, human minutes, rework, defects and accepted deliveries. This is an M2 hypothesis.</dd>
+</dl>
+<p class="sources">Proposed · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/docs/v2/evidence/m2-readiness-audit-2026-12-12.md">M2 readiness audit</a> · <a href="https://github.com/anvh2/agentic-engineering/issues/197">Benchmark proposal #197</a>
+</p>
+</section>
+<footer><a href="../index.html#classification">Knowledge classifications</a> · <a href="../index.html#audience">Publication scope</a>
+</footer>
+</main>
+</body>
+</html>

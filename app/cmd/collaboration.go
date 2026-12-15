@@ -15,18 +15,20 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
 type collaborationRuntime struct {
-	runner        *collaboration.Runner
-	service       *core.Service
+	runner        *execruntime.Runner
+	turns         execruntime.Service
+	mailbox       collaboration.Service
 	endpoint      *mcp.Endpoint
-	store         *sqlite.Coordination
+	store         *sqlite.Store
 	lease         *os.File
-	watcher       io.Closer // nil when no watcher runs; closed last
+	watcher       io.Closer
 	events        *store.EventWriter
 	observability *observabilityRuntime
 }
@@ -35,8 +37,6 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	if err := privateDirectory(cfg.DataDir); err != nil {
 		return nil, err
 	}
-	// What an earlier run of the application left behind holds the runtime lock,
-	// so it ends before the lock is taken.
 	records, _ := processRecords(cfg.DataDir)
 	if ended, err := agent.EndOrphans(records); err != nil {
 		log.Error(err, "end processes of an earlier run", "ended", ended)
@@ -58,7 +58,9 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 			err = errors.Join(err, lease.Close())
 		}
 	}()
-	database, err := sqlite.OpenCoordination(ctx, filepath.Join(cfg.DataDir, "collaboration.sqlite"), sqlite.DefaultConfig())
+	pool := sqlite.DefaultConfig()
+	pool.MaxOpenConns, pool.MaxIdleConns, pool.MaxConnLifetime = cfg.SQLiteMaxOpenConns, cfg.SQLiteMaxIdleConns, cfg.SQLiteConnLifetime
+	database, err := sqlite.OpenStore(ctx, filepath.Join(cfg.DataDir, "collaboration.sqlite"), pool)
 	if err != nil {
 		return nil, fmt.Errorf("open collaboration store: %w", err)
 	}
@@ -78,17 +80,17 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 			err = errors.Join(err, telemetry.close(cleanup))
 		}
 	}()
-	service := core.New(database, log)
-	if _, err := service.RecoverInterrupted(ctx); err != nil {
+	runtime := execruntime.New(database, observability.New(database, log), log)
+	mailbox := collaboration.New(database, log)
+	if _, err := runtime.RecoverInterrupted(ctx); err != nil {
 		return nil, fmt.Errorf("recover collaboration store: %w", err)
 	}
-	endpoint, err := mcp.Start(ctx, service, log)
+	endpoint, err := mcp.Start(ctx, runtime, mailbox, log)
 	if err != nil {
 		return nil, fmt.Errorf("start embedded MCP: %w", err)
 	}
 	defer func() {
 		if err != nil {
-			// Resource cleanup must finish even if startup was cancelled.
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
 			defer cancel()
 			err = errors.Join(err, endpoint.Close(cleanup))
@@ -104,12 +106,12 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	}
 	defer func() {
 		if err != nil {
-			// Startup cleanup owns the event writer even after cancellation.
 			err = errors.Join(err, events.Close(context.WithoutCancel(ctx)))
 		}
 	}()
-	runnerConfig := collaboration.Config{
-		Service:             service,
+	runnerConfig := execruntime.Config{
+		Service:             runtime,
+		Participants:        database,
 		Lease:               lease,
 		NativeTurnLimit:     cfg.NativeTurnLimit,
 		MCPURL:              endpoint.URL,
@@ -119,18 +121,24 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 		Telemetry:           telemetry.targets,
 		OnTelemetryDegraded: telemetry.telemetryDegraded,
 	}
-	runner, err := collaboration.Start(ctx, runnerConfig)
+	runner, err := execruntime.Start(ctx, runnerConfig)
 	if err != nil {
 		return nil, fmt.Errorf("start collaboration runner: %w", err)
 	}
-	service.SetMessageNotifier(runner.NotifyMessage)
-	return &collaborationRuntime{runner: runner, service: service, endpoint: endpoint, store: database, lease: lease, watcher: watcher, events: events, observability: telemetry}, nil
+	mailbox.SetMessageNotifier(runner.NotifyMessage)
+	return &collaborationRuntime{
+		runner:        runner,
+		turns:         runtime,
+		mailbox:       mailbox,
+		endpoint:      endpoint,
+		store:         database,
+		lease:         lease,
+		watcher:       watcher,
+		events:        events,
+		observability: telemetry,
+	}, nil
 }
 
-// privateDirectory creates the directory that holds the application's records,
-// or closes an existing one to other users. The directory is what protects
-// them: DuckDB creates its write-ahead log readable by everyone, and does so
-// again after every checkpoint.
 func privateDirectory(path string) error {
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return fmt.Errorf("create app data directory: %w", err)
@@ -150,8 +158,6 @@ func privateDirectory(path string) error {
 
 func (r *collaborationRuntime) close(ctx context.Context) error {
 	r.runner.Close()
-	// No producer is active after runner.Close and the issue workers have
-	// drained. The event writer must finish before closing SQLite.
 	err := errors.Join(r.endpoint.Close(ctx), r.events.Close(context.WithoutCancel(ctx)), r.store.Close(), r.observability.close(ctx), r.lease.Close())
 	if r.watcher != nil {
 		err = errors.Join(err, r.watcher.Close())

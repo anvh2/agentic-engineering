@@ -9,32 +9,24 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
-	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 )
 
-// This file exists only in builds made with -tags agentmock, for acceptance
-// runs of the desktop application. It replaces the native agent processes and
-// nothing else: SQLite, MCP, worktrees, the runner and the UI stay real.
+var mockAdapters []execruntime.Adapter
 
-var mockAdapters []collaboration.Adapter
+func UseMockAgents(adapters ...execruntime.Adapter) { mockAdapters = adapters }
 
-// UseMockAgents installs the adapters that stand in for the native CLIs.
-func UseMockAgents(adapters ...collaboration.Adapter) { mockAdapters = adapters }
-
-func nativeAdapters() []collaboration.Adapter { return mockAdapters }
+func nativeAdapters() []execruntime.Adapter { return mockAdapters }
 
 var mockChat chat.ACP
 
-// UseMockChat installs the transport that stands in for the ACP adapters.
 func UseMockChat(transport chat.ACP) { mockChat = transport }
 
-// chatRuntime never returns the production pool: without an installed stand-in,
-// direct Chat fails. The legacy CLI route is switched off for the same reason.
 func chatRuntime(cfg chat.Config, _ *acpclient.Pool) (chat.Config, chat.ACP) {
-	cfg.Legacy = false
 	if mockChat != nil {
 		return cfg, mockChat
 	}
@@ -49,10 +41,10 @@ func (refusedChat) Run(context.Context, acpclient.Prompt, func(acpclient.Update)
 
 func (refusedChat) Close() error { return nil }
 
-func harnessResolver(*nativeTeam) func(context.Context, string, string) (agent.Binary, string, error) {
-	return func(_ context.Context, harness, model string) (agent.Binary, string, error) {
+func harnessResolver(*nativeTeam) workflow.HarnessResolver {
+	return func(_ context.Context, harness models.Harness, model string) (agent.Binary, string, error) {
 		kind := agent.Claude
-		if harness == team.HarnessCodex {
+		if harness == models.HarnessCodex {
 			kind = agent.Codex
 		}
 		if model == "Default" {
@@ -62,7 +54,6 @@ func harnessResolver(*nativeTeam) func(context.Context, string, string) (agent.B
 	}
 }
 
-// refusedProvider keeps acceptance runs away from any real hosting provider.
 type refusedProvider struct{}
 
 var errMockProvider = errors.New("the hosting provider is not available in agentmock builds")
@@ -79,12 +70,4 @@ func (refusedProvider) Status(context.Context, remote.Repository, int) (remote.S
 	return remote.Status{}, errMockProvider
 }
 
-func (refusedProvider) MarkReady(context.Context, remote.Repository, int) error {
-	return errMockProvider
-}
-
-func (refusedProvider) Merge(context.Context, remote.Repository, int, string) (remote.PullRequest, error) {
-	return remote.PullRequest{}, errMockProvider
-}
-
-func deliveryProvider() deliveries.Provider { return refusedProvider{} }
+func deliveryProvider() delivery.Provider { return refusedProvider{} }

@@ -12,9 +12,6 @@ import (
 	"time"
 )
 
-// claudeRecord is the part of a Claude Code session transcript line that
-// carries usage. One model request is written as several lines with the same
-// message ID; the last one has its final counters.
 type claudeRecord struct {
 	Type        string    `json:"type"`
 	SessionID   string    `json:"sessionId"`
@@ -32,7 +29,6 @@ type claudeRecord struct {
 	} `json:"message"`
 }
 
-// ClaudeHomes lists the directories Claude Code may keep its sessions in.
 func ClaudeHomes() []string {
 	if home := os.Getenv("CLAUDE_CONFIG_DIR"); home != "" {
 		return []string{home}
@@ -44,9 +40,6 @@ func ClaudeHomes() []string {
 	return []string{filepath.Join(user, ".claude")}
 }
 
-// findClaudeTranscript returns the one transcript of a session under the
-// homes. The session ID comes from the native stream and is validated before it
-// is used in a path pattern; none or several matches are not guessed between.
 func findClaudeTranscript(homes []string, sessionID string) (string, bool) {
 	if !threadIDPattern.MatchString(sessionID) {
 		return "", false
@@ -68,16 +61,11 @@ func findClaudeTranscript(homes []string, sessionID string) (string, bool) {
 	return found[0], true
 }
 
-// claudeTranscript follows a session transcript while a turn runs, for the
-// final output count of each main-thread request: a stream event carries the
-// output counted so far, the transcript the request's final usage. It reads
-// only what was appended since its last read, never an unfinished line, and
-// stops for good when the file is replaced or exceeds the read bound.
 type claudeTranscript struct {
 	homes   []string
 	path    string
 	offset  int64
-	outputs map[string]int64 // final output by message ID, until reported
+	outputs map[string]int64
 	failed  bool
 }
 
@@ -85,8 +73,6 @@ func newClaudeTranscript(homes []string) *claudeTranscript {
 	return &claudeTranscript{homes: homes, outputs: map[string]int64{}}
 }
 
-// finalOutputs returns the final output count of each main-thread request of
-// the session the transcript holds so far. The caller deletes what it reported.
 func (t *claudeTranscript) finalOutputs(sessionID string) map[string]int64 {
 	if t.failed {
 		return t.outputs
@@ -94,7 +80,7 @@ func (t *claudeTranscript) finalOutputs(sessionID string) map[string]int64 {
 	if t.path == "" {
 		path, ok := findClaudeTranscript(t.homes, sessionID)
 		if !ok {
-			return t.outputs // not written yet, or ambiguous: asked again later
+			return t.outputs
 		}
 		t.path = path
 	}
@@ -107,7 +93,7 @@ func (t *claudeTranscript) read(sessionID string) {
 	if err != nil {
 		return
 	}
-	defer func() { _ = file.Close() }() // Read only: a failed close loses nothing.
+	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxRolloutBytes || info.Size() < t.offset {
 		t.failed = true
@@ -120,7 +106,7 @@ func (t *claudeTranscript) read(sessionID string) {
 	for {
 		line, consumed, complete := readCompleteLine(reader)
 		if !complete {
-			return // the unfinished last line is read again once it is finished
+			return
 		}
 		t.offset += int64(consumed)
 		var record claudeRecord
@@ -128,16 +114,12 @@ func (t *claudeTranscript) read(sessionID string) {
 			record.Message.ID == "" || record.Message.Usage == nil || record.Message.Usage.Output == nil || strings.HasPrefix(record.Message.Model, "<") {
 			continue
 		}
-		// A request is written as several lines; the last one has its final counters.
 		if _, known := t.outputs[record.Message.ID]; known || len(t.outputs) < nativeIDLimit {
 			t.outputs[record.Message.ID] = *record.Message.Usage.Output
 		}
 	}
 }
 
-// readCompleteLine reads one line and reports the bytes it consumed and
-// whether the line was finished by a newline. A line over the bound is
-// consumed and returned empty.
 func readCompleteLine(reader *bufio.Reader) (line []byte, consumed int, complete bool) {
 	oversized := false
 	for {
@@ -155,13 +137,6 @@ func readCompleteLine(reader *bufio.Reader) (line []byte, consumed int, complete
 	}
 }
 
-// InterruptedClaudeUsage reads, from Claude Code's own transcript, what a turn
-// used that the application lost: the main-thread requests recorded from
-// started until before ended, which is zero when no later turn of the session
-// is known. The counters are a lower bound per model (PARTIAL): a request in
-// flight, subagents and the cost are not in them. It returns nil when the
-// transcript is missing, ambiguous, unreadable or holds no such request, so
-// unknown usage is never mistaken for none.
 func InterruptedClaudeUsage(homes []string, sessionID string, started, ended time.Time) []Usage {
 	if started.IsZero() {
 		return nil
@@ -174,7 +149,7 @@ func InterruptedClaudeUsage(homes []string, sessionID string, started, ended tim
 	if err != nil {
 		return nil
 	}
-	defer func() { _ = file.Close() }() // Read only: a failed close loses nothing.
+	defer func() { _ = file.Close() }()
 	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() > maxRolloutBytes {
 		return nil
 	}
@@ -185,7 +160,6 @@ func InterruptedClaudeUsage(homes []string, sessionID string, started, ended tim
 		if err != nil && !errors.Is(err, io.EOF) {
 			return nil
 		}
-		// A line cut off by the crash does not decode and is skipped.
 		var record claudeRecord
 		if json.Unmarshal(line, &record) == nil && record.Type == "assistant" && record.SessionID == sessionID && !record.IsSidechain &&
 			record.Message.ID != "" && record.Message.Usage != nil && !strings.HasPrefix(record.Message.Model, "<") &&
@@ -200,13 +174,20 @@ func InterruptedClaudeUsage(homes []string, sessionID string, started, ended tim
 	for _, record := range requests {
 		counters := record.Message.Usage
 		if counters.Input == nil || counters.CacheRead == nil || counters.CacheWrite == nil || counters.Output == nil {
-			return nil // an unknown shape is not guessed
+			return nil
 		}
 		u := byModel[record.Message.Model]
 		if u == nil {
 			u = &Usage{
-				Provider: Claude, Model: record.Message.Model, Partial: true, NormalizationVersion: NormalizationVersion,
-				UncachedInput: new(int64), CacheRead: new(int64), CacheWrite: new(int64), Output: new(int64), PeakContext: new(int64),
+				Provider:             Claude,
+				Model:                record.Message.Model,
+				Partial:              true,
+				NormalizationVersion: NormalizationVersion,
+				UncachedInput:        new(int64),
+				CacheRead:            new(int64),
+				CacheWrite:           new(int64),
+				Output:               new(int64),
+				PeakContext:          new(int64),
 			}
 			byModel[record.Message.Model] = u
 		}

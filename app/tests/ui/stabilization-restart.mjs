@@ -1,6 +1,3 @@
-// Runs after stabilization.mjs and a killed application: the manual completion
-// and the failed execution it left alone must still be there, and the execution
-// that was running is now interrupted and can be completed by hand.
 import { readFileSync } from "node:fs";
 import { completionDriver, completeByBothRoutes } from "./completion-lib.mjs";
 
