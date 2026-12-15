@@ -1,5 +1,7 @@
 # PR #207 Owner Decision Baseline
 
+> **Historical decision record.** The Owner's baseline for PR #207 (2026-12-13). PR #207 is merged and the models it froze are implemented (migration 057); its "Status of the approved models" section describes the state before implementation. Its principles, model conventions and engineering standards remain in force and are summarized in [database conventions](../../architecture/database.md#persistence-conventions) and [engineering conventions](../../engineering/conventions.md).
+
 Official Owner baseline for PR #207 (`refactor/service-modules`). It supersedes earlier proposals, audit findings, ADR text and implementation decisions where they conflict (the list is in [Superseded decisions](#superseded-decisions)). After any context compaction or session resume, re-read this file and the relevant engineering-knowledge before continuing, and continue from the actual branch state, not from a summary.
 
 Last consolidated: 2026-12-13. State of that date: the SQLite models are **approved and frozen** and exist as Go code in `app/internal/models/`; nothing in the application uses them yet.

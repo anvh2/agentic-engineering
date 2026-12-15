@@ -1,4 +1,4 @@
-> Moved from `docs/v2/PROGRESS.md` on 2026-12-12. Historical checkpoint: it describes the state on 2026-11-26 and is superseded by [the system baseline](../../architecture/system-baseline.md) and the dated entries in [PROGRESS.md](../PROGRESS.md).
+> Moved from `docs/v2/PROGRESS.md` on 2026-12-12. Historical checkpoint: it describes the state on 2026-11-26 and is superseded by [the system baseline](../system-baseline-2026-12-13.md) and the dated entries in [PROGRESS.md](../progress.md).
 
 # Agentic Engineering V2 — Progress Report
 

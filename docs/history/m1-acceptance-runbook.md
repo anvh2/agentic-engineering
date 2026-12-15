@@ -1,5 +1,7 @@
 # M1 collaboration acceptance runbook (Issue #78)
 
+> **Historical.** M1 runbook for PR #82 (early December 2026). Parts are stale (schema 23, five-second checkpoints, tasks, a default repository, global npm installs of the adapters). Current instructions: [testing](../engineering/testing.md) for native and scripted runs, [runtime](../architecture/runtime.md) for harness compatibility.
+
 Status: **implementation complete with automated evidence; native E2E and Director acceptance pending**. Scripted and socket tests are not proof of authenticated native model turns. Native runs use paid inference and need the owner's authorization.
 
 ## Baseline and invariants

@@ -18,8 +18,8 @@ All evidence below is deterministic: recorded native streams, fault injection an
 
 ## Simplifications the owner asked for
 
-- One worktree per issue and repository, shared by Developer and Reviewer ([ADR-012](../decisions.md)).
-- The Developer's final response is the handoff; `claim_task` and the second handoff turn are gone ([ADR-013](../decisions.md)).
+- One worktree per issue and repository, shared by Developer and Reviewer ([ADR-012](../../architecture/decisions.md)).
+- The Developer's final response is the handoff; `claim_task` and the second handoff turn are gone ([ADR-013](../../architecture/decisions.md)).
 - The Execution Report page is merged into the Execution tab.
 
 ## What was checked

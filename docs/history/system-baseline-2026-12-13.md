@@ -1,6 +1,8 @@
 # System baseline
 
-Status: 2026-12-13, PR #207, SQLite schema version 50. This is the authoritative description of the architecture as implemented. Decisions and their reasons are in [decisions.md](../v2/decisions.md); dated history is in [PROGRESS.md](../v2/PROGRESS.md); measurements are traced to [evidence](../v2/evidence/README.md).
+> **Historical snapshot.** This is the architecture description as of 2026-12-13, written for PR #207 before its final model change (schema version 50, per-module `model`/`api` packages, generations, a heartbeat). It is kept for its measurements (section 8) and simplification audit (section 7). The current architecture is in [architecture/overview.md](../architecture/overview.md), [runtime.md](../architecture/runtime.md) and [database.md](../architecture/database.md).
+
+Status: 2026-12-13, PR #207, SQLite schema version 50. This is the authoritative description of the architecture as implemented. Decisions and their reasons are in [decisions.md](../architecture/decisions.md); dated history is in [PROGRESS.md](progress.md); measurements are traced to [evidence](evidence/README.md).
 
 ## 1. Principle
 
@@ -40,9 +42,9 @@ service/collaboration/chat ──▶ external/acpclient (pooled ACP adapters) �
 | External | `external/agent`, `external/acpclient`, `external/acpadapter` | Native harness launch and stream decoding; ACP chat sessions |
 | | `external/workspace`, `external/remote`, `external/registry`, `external/github`, `external/discovery` | Git worktrees and publishing, the hosting provider, package checks, knowledge fetch, CLI discovery |
 | Store | `store`, `store/sqlite`, `store/duckdb` | Transaction contract, typed persistence, migrations |
-| Shared | `pkg/*` | Error type, error catalog, IDs, build info. Contracts live in `service/<module>/api`, persisted models in `service/<module>/model`; a service reaches another domain only through them ([ADR-018](../v2/decisions.md)) |
+| Shared | `pkg/*` | Error type, error catalog, IDs, build info. Contracts live in `service/<module>/api`, persisted models in `service/<module>/model`; a service reaches another domain only through them ([ADR-018](../architecture/decisions.md)) |
 
-Dependencies point inward. Handlers use service contracts. Services decide transactions through the `store` contract without SQL. Stores use the shared models and the `api` projections their contract returns, never a service; adapters use shared models only. A service imports another domain only through its `api` and `model` packages, apart from `observability/tracing` and `observability/budget`; within a domain the direction is fixed (workflow above runtime, tracer above budget). `app/tools/dependencies_test.go` enforces these rules in the normal test suite. Modules and their reasons: [ADR-018](../v2/decisions.md).
+Dependencies point inward. Handlers use service contracts. Services decide transactions through the `store` contract without SQL. Stores use the shared models and the `api` projections their contract returns, never a service; adapters use shared models only. A service imports another domain only through its `api` and `model` packages, apart from `observability/tracing` and `observability/budget`; within a domain the direction is fixed (workflow above runtime, tracer above budget). `app/tools/dependencies_test.go` enforces these rules in the normal test suite. Modules and their reasons: [ADR-018](../architecture/decisions.md).
 
 ## 3. Processes and background work
 
@@ -88,7 +90,7 @@ Boundaries that stay enforced:
   - WAL with full synchronization, eight open connections, 10 s lock wait.
   - `journal_size_limit` keeps the WAL at 4 MiB after a checkpoint.
   - Migrations are forward-only, checksummed, preceded by a backup, and a build refuses a newer schema.
-  - Inventory and classification: [SQLite architecture](../v2/sqlite-architecture.md).
+  - Inventory and classification: [SQLite architecture](sqlite-architecture-v55.md).
 - **DuckDB** holds observability only: traces, spans, requests, tool calls, usage copies. It is never read for a domain decision. Its optimization is deferred; the measured inputs are in section 7 of the SQLite document.
 - **Files** under the data directory: process records, the watcher log, native event evidence and pre-migration backups.
 
@@ -129,19 +131,19 @@ Owner decision, 2026-12-13. They apply to every module and to agents that change
 | REMOVED | Offline verification executor, `store/memory`, `sqlite.DesktopStore`, unused Codex profile recovery | No production caller |
 | REMOVED | Codex telemetry profile path (orphaned profile directories on a failed cleanup) | Never enabled in production; the leak path is gone with it |
 | REMOVED | `issue_conversation_objectives` | Write-only; 67 of 67 rows derivable (migration 041) |
-| MERGED | Objectives into executions; turns with runs; `working_projects` into `projects`; an agent's profile copy into its columns; settings into one `settings` table; knowledge into one `knowledge` table; role skill preferences into `roles`; conversations, messages (with reviews and deliveries) and usage into `conversations`, `messages` and `usage`; delivery gates and operations into JSON columns of `delivery_repositories` | Migrations 044 to 055, [ADR-018](../v2/decisions.md) |
-| KEPT SEPARATE | Delivery and its repositories; issue comments and activities; execution events | Different lifecycles or readers; see [the simplification audit](../v2/evidence/simplification-audit.md) |
+| MERGED | Objectives into executions; turns with runs; `working_projects` into `projects`; an agent's profile copy into its columns; settings into one `settings` table; knowledge into one `knowledge` table; role skill preferences into `roles`; conversations, messages (with reviews and deliveries) and usage into `conversations`, `messages` and `usage`; delivery gates and operations into JSON columns of `delivery_repositories` | Migrations 044 to 055, [ADR-018](../architecture/decisions.md) |
+| KEPT SEPARATE | Delivery and its repositories; issue comments and activities; execution events | Different lifecycles or readers; see [the simplification audit](evidence/simplification-audit.md) |
 | REMOVED | One-time browser import and its bindings; instruction authority ranking and other code without a production caller; `turn_tokens` | Migration 044, ADR-011 amendment |
-| MOVED | Services and models into their owning modules; `issues`, `core`, `working` and `coordination` packages are gone | [ADR-018](../v2/decisions.md) |
+| MOVED | Services and models into their owning modules; `issues`, `core`, `working` and `coordination` packages are gone | [ADR-018](../architecture/decisions.md) |
 | SIMPLIFIED | Checkpoint: context snapshots in their own column, written when they change; heartbeat 5 s to 30 s | Migration 041; recovery from `execution_events` |
 | SIMPLIFIED | Event writer, tracing recorder and knowledge playback timers run only when they have work | Nine fewer application wakeups per second at idle |
 | SIMPLIFIED | Documentation: 158 Markdown files to 62, of which 14 are active, 43 are dated evidence and 5 are benchmark records; V1, superseded analyses and handoffs removed (git history keeps them); dated reports moved to `docs/v2/evidence/` | This document |
-| MERGED | `agent_run_snapshots`: its readers join `turns`, `sessions`, `participants`, `agents` | Field-level equivalence on 198 of 198 rows; migration 042 refuses to change any attribution; [section 5](../v2/sqlite-architecture.md#5-agent_run_snapshots-merged-migration-042) |
+| MERGED | `agent_run_snapshots`: its readers join `turns`, `sessions`, `participants`, `agents` | Field-level equivalence on 198 of 198 rows; migration 042 refuses to change any attribution; [section 5](sqlite-architecture-v55.md#5-agent_run_snapshots-merged-migration-042) |
 | KEEP | Tracer refresh (3 s, open attempts only), ACP chat pool | User-facing |
 | REMOVED | Unused columns `wake_budget`, `wakes_used`, `notified_seq`, `persistent_sessions` | Dropped by the rebuilds of migrations 044 and 047 |
 | REMOVED | `AE_CHAT_RUNTIME=legacy` chat path, `config.LegacyChat`, `chat.Config.Legacy`, the native JSONL parser in `stream.go`, `app/spikes/acp` and the `acp-smoke` workflow | Owner direction, 2026-12-12. The runtime was opt-in and unused by any script, CI job or benchmark, so the default ACP chat is unchanged. The gap it covered is still open: ACP chat materializes on-demand knowledge in a temporary directory outside the session working directory, and whether Claude can read it there is unverified ([#198](https://github.com/anvh2/agentic-engineering/issues/198)). |
 | DEFER | DuckDB footprint (148 MiB RSS on open, 12.7 GiB default memory limit, duplicated usage) | Kept separate from SQLite by decision |
-| DESIGNED, needs approval | Retention of `execution_events`, raw streams, knowledge materializations and the 13 `*.bak` backups (71.7 MiB): archive, never delete, the evidence that attribution, cost and audit need | [Retention policy](../v2/retention-policy.md); nothing deleted |
+| DESIGNED, needs approval | Retention of `execution_events`, raw streams, knowledge materializations and the 13 `*.bak` backups (71.7 MiB): archive, never delete, the evidence that attribution, cost and audit need | [Retention policy](../planned/retention-policy.md); nothing deleted |
 
 ## 8. Measurements
 
@@ -169,10 +171,10 @@ Earlier measurements (processes, checkpoint size, idle wakeups) are unchanged by
 
 - **Tests.** Hermetic: the unit and race suites, tagged suites (integration, agentmock, duckdbintegration) and frontend checks. No native inference was run.
 - **CI.** The exact-head CI result is recorded on PR #207.
-- **Settled:** the owner approved decisions D1 to D7 as implemented, and the removal of history from before executions, on 2026-12-13 ([ADR-018](../v2/decisions.md)). A trial upgrade of a copy of an existing database from version 37 passed, with rollback and restore checked ([upgrade safety](../v2/sqlite-architecture.md)).
+- **Settled:** the owner approved decisions D1 to D7 as implemented, and the removal of history from before executions, on 2026-12-13 ([ADR-018](../architecture/decisions.md)). A trial upgrade of a copy of an existing database from version 37 passed, with rollback and restore checked ([upgrade safety](sqlite-architecture-v55.md)).
 - **Open, needs the owner:**
-  - Retention: the 30-day hot window and the backup rule are approved in principle. Before any pruning the policy requires crash-safe archiving, exact knowledge reproducibility and an approved dry run ([retention policy](../v2/retention-policy.md)).
+  - Retention: the 30-day hot window and the backup rule are approved in principle. Before any pruning the policy requires crash-safe archiving, exact knowledge reproducibility and an approved dry run ([retention policy](../planned/retention-policy.md)).
   - Whether Claude reads on-demand knowledge in an ACP chat: a stable per-conversation directory passed as `permissions.additionalDirectories` and one native check ([#198](https://github.com/anvh2/agentic-engineering/issues/198)).
   - Remaining text keys (DB-15), judged per entity and kept: business keys, the external `repositories.canonical_id`, and the identifiers the runtime hands to native processes and MCP calls (participants, sessions, turns, reviews, messages). Converting the latter means issuing a second identifier to every native process; the Owner can still ask for it.
   - Native verification of one-process-per-turn resume on an authenticated desktop (Benchmark V1.1, not started).
-  - Differences from [engineering-knowledge](https://github.com/anvh2/engineering-knowledge), checked on 2026-12-13 at `4a278a7`: persisted types sit in each module's `model` package rather than one `internal/models` (owner convention); the GORM conflict clauses are package variables (GO-12); the values that remain lower or mixed case (DB-20) are the harness's and the protocol's own vocabulary or display labels, listed in [SQLite architecture](../v2/sqlite-architecture.md) section 6.
+  - Differences from [engineering-knowledge](https://github.com/anvh2/engineering-knowledge), checked on 2026-12-13 at `4a278a7`: persisted types sit in each module's `model` package rather than one `internal/models` (owner convention); the GORM conflict clauses are package variables (GO-12); the values that remain lower or mixed case (DB-20) are the harness's and the protocol's own vocabulary or display labels, listed in [SQLite architecture](sqlite-architecture-v55.md) section 6.

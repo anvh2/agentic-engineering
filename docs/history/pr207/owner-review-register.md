@@ -1,8 +1,10 @@
 # PR #207 Owner Review Register
 
+> **Historical.** Implementation register of PR #207 (2026-12-13/14), merged as `61bf2188`. It records the autonomous decisions, deviations and behaviour changes of the final implementation and is the best source for why the current code looks as it does.
+
 Autonomous implementation session started 2026-12-13. Baseline SHA `7712fab3da28f0cb293e5785a5f1e19c7063f17e`, branch `refactor/service-modules`, working tree clean at start. Nothing is committed or pushed; every change below is an uncommitted working-tree change.
 
-Re-read this file and [owner-baseline-pr207.md](owner-baseline-pr207.md) after every context compaction or session resume.
+Re-read this file and [owner-baseline-pr207.md](owner-baseline.md) after every context compaction or session resume.
 
 ## How to read this register
 
@@ -220,4 +222,4 @@ The schema change is a big bang: the Owner allows discarding old rows, and every
 
 ## QA and release qualification
 
-An independent QA pass over the committed revision `035bff08199a` is in [qa-pr207/](qa-pr207/README.md): test strategy, inventory, traceability, stress report, native acceptance, defect register (three races and one provider-limit defect fixed), value assessment, database assessment, packaging and the release verdicts.
+An independent QA pass over the committed revision `035bff08199a` is in [qa-pr207/](qa/README.md): test strategy, inventory, traceability, stress report, native acceptance, defect register (three races and one provider-limit defect fixed), value assessment, database assessment, packaging and the release verdicts.

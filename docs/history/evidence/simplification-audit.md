@@ -63,7 +63,7 @@ Measured on this branch (`origin/master` has neither):
 - **Driver and transactions.** GORM only builds statements; the store owns the connection and every transaction. A second SQLite engine (`mattn`) is compiled in to satisfy the dialector.
 - **Verdict.** The audit judged that the ORM does not pay for itself at this ratio. The Owner rejected its removal (decision 1): the goal is maintainability, developer experience and type safety, and generated lines are not hand-written complexity. go-queryset and GORM stay. Query sets serve the CRUD they suit, raw SQL serves joins, CTEs, JSON reads and computed updates, and neither is forced. SQL migrations stay authoritative, there is no `AutoMigrate`, and `go generate` is reproducible.
 
-**Follow-up (Owner decision, 2026-12-13).** Query sets came back to configuration (`settings`), knowledge, collaboration (`conversations`, `messages`) and observability (`usage`), which had lost them in the consolidation, and the remaining raw call sites were reviewed. What stays SQL, and why, is in [system baseline, persistence conventions](../../architecture/system-baseline.md#persistence-conventions). No table, migration or behaviour changed.
+**Follow-up (Owner decision, 2026-12-13).** Query sets came back to configuration (`settings`), knowledge, collaboration (`conversations`, `messages`) and observability (`usage`), which had lost them in the consolidation, and the remaining raw call sites were reviewed. What stays SQL, and why, is in [system baseline, persistence conventions](../system-baseline-2026-12-13.md#persistence-conventions). No table, migration or behaviour changed.
 
 ## 5. Module review
 

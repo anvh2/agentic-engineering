@@ -1,5 +1,7 @@
 # Data retention policy
 
+> **Planned.** Design only; not implemented. Table names below predate migration 057 (for example `issue_conversation_messages`, reviews as a table); the principles still apply. Current data layout: [database](../architecture/database.md).
+
 Status: design, 2026-12-12. **Nothing is implemented and no data has been deleted.** Implementing it is a separate change that needs the owner's approval. It does not belong on the M1 stabilization branch (PR #168).
 
 ## 1. What must survive

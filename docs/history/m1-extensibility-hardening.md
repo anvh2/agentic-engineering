@@ -1,8 +1,10 @@
 # M1 runtime extensibility hardening: proposal
 
+> **Historical.** Decided proposal of 2026-12-12 (PR #168). H1 became [ADR-016](../architecture/decisions.md#adr-016--an-escalation-waits-for-the-director-without-using-up-an-attempt); package names and line references predate the PR #207 module split.
+
 Status: **decided on 2026-12-12.**
 
-- H1 was approved with conditions and is implemented ([ADR-016](decisions.md)).
+- H1 was approved with conditions and is implemented ([ADR-016](../architecture/decisions.md)).
 - H2 is accepted temporarily: chat usage persistence goes to a separate issue.
 - Selective review is deferred to M2 #195. Its verification policy (section 3) is **not approved**.
 - Module boundaries, the objective scope, the mutexes, the notification mechanism and the separate stores stay as they are.

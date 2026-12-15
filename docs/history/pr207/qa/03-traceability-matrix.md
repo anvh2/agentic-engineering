@@ -1,6 +1,6 @@
 # 3. Requirement-to-test traceability matrix
 
-Revision verified: `035bff08199a2ca92a49149083bfc189f43a6c7a`. Requirements come from the Owner Decision Baseline ([owner-baseline-pr207.md](../owner-baseline-pr207.md)), the review register and the QA brief. Test names refer to the [inventory](02-test-case-inventory.md). Native column: T1 to T5 in the [native report](05-native-acceptance-report.md). All listed automated tests PASSED on the revision above.
+Revision verified: `035bff08199a2ca92a49149083bfc189f43a6c7a`. Requirements come from the Owner Decision Baseline ([owner-baseline-pr207.md](../owner-baseline.md)), the review register and the QA brief. Test names refer to the [inventory](02-test-case-inventory.md). Native column: T1 to T5 in the [native report](05-native-acceptance-report.md). All listed automated tests PASSED on the revision above.
 
 | Req | Requirement | Automated evidence | Stress or native | Status |
 |---|---|---|---|---|

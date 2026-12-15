@@ -1,6 +1,6 @@
 # PR #207 hardening: findings and evidence
 
-Branch `refactor/service-modules`, 2026-12-13. Feature development was frozen; the pull request is not merged. Standards: [engineering-knowledge](https://github.com/anvh2/engineering-knowledge) at `4a278a7`. The structural refactoring is described in the pull request and in [system-baseline.md](../../architecture/system-baseline.md); this file records what the hardening loop on top of it found.
+Branch `refactor/service-modules`, 2026-12-13. Feature development was frozen; the pull request is not merged. Standards: [engineering-knowledge](https://github.com/anvh2/engineering-knowledge) at `4a278a7`. The structural refactoring is described in the pull request and in [system-baseline.md](../system-baseline-2026-12-13.md); this file records what the hardening loop on top of it found.
 
 ## Findings fixed
 
@@ -58,7 +58,7 @@ All of these behave the same on `master`; changing them is product work.
 - With no role yet, the new agent form shows an empty Role list and does not say where to create one.
 - Counts read "1 documents" and "1 agents"; delivery activity and usage show raw timestamps and enum values.
 
-Open decisions are listed under "Open, needs the owner" in [system-baseline.md](../../architecture/system-baseline.md).
+Open decisions are listed under "Open, needs the owner" in [system-baseline.md](../system-baseline-2026-12-13.md).
 
 ## Final verification
 

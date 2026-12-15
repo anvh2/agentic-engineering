@@ -1,6 +1,6 @@
 # Database architecture audit — 2026-12-12
 
-> Superseded by [sqlite-architecture.md](../sqlite-architecture.md), which records what was changed. The owner kept SQLite and DuckDB separate, so recommendation 6 below (replace DuckDB) is declined. Counting note: the 41 tables at version 40 are 39 domain tables, `schema_migrations` and `sqlite_sequence`.
+> Superseded by [sqlite-architecture.md](../sqlite-architecture-v55.md), which records what was changed. The owner kept SQLite and DuckDB separate, so recommendation 6 below (replace DuckDB) is declined. Counting note: the 41 tables at version 40 are 39 domain tables, `schema_migrations` and `sqlite_sequence`.
 
 Read-only audit of the owner's migrated databases. No schema or data was changed. Measurements were taken on copies:
 

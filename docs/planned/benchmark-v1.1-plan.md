@@ -1,5 +1,7 @@
 # Benchmark V1.1: plan
 
+> **Planned.** Not started as of 2026-12-15. It was written against PR #168; any run must use the current `master` and record its SHA.
+
 Status: prepared, **not started**. The owner gave a conditional go on 2026-12-12. Paid inference starts only after the owner approves the budget below. Nothing under `benchmarks/` changes; V1 stays as it is.
 
 ## Question

@@ -10,7 +10,7 @@
 |---|---|
 | Code | `master` 49ce21fa plus PR #204 head 19b090be (migrations 001 to 043, including `chat_usage`) |
 | Data | The owner's `collaboration.sqlite` at version 43, opened read-only (`immutable=1`) while the app was stopped; DuckDB schema from `app/db/migrations/duckdb` |
-| Prior evidence reused | [sqlite-architecture.md](../sqlite-architecture.md) and [database-audit-2026-12-12.md](database-audit-2026-12-12.md) (sizes, consumers, migration 041 and 042 checks), [decisions.md](../decisions.md) ADR-012 to ADR-017, [m2-readiness-audit-2026-12-12.md](m2-readiness-audit-2026-12-12.md) |
+| Prior evidence reused | [sqlite-architecture.md](../sqlite-architecture-v55.md) and [database-audit-2026-12-12.md](database-audit-2026-12-12.md) (sizes, consumers, migration 041 and 042 checks), [decisions.md](../../architecture/decisions.md) ADR-012 to ADR-017, [m2-readiness-audit-2026-12-12.md](m2-readiness-audit-2026-12-12.md) |
 | New in this audit | Row-level 1:1 checks, token and review semantics, delivery operation identity, import graph, transaction inventory, Wails namespace dependence, frontend model imports |
 
 Labels: **VERIFIED** means read from code or measured on the data. **ASSUMPTION** means not verified; each one is listed in section 11.

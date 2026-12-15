@@ -1,6 +1,6 @@
-# Evidence
+# Evidence (Historical)
 
-Dated audits, acceptance reports, build records and approved designs. Each describes the state at its date, and later ADRs or code may have superseded it. Read one only when a current document links to it or a claim needs its source. The current architecture is in [the system baseline](../../architecture/system-baseline.md), and the decisions are in [decisions.md](../decisions.md).
+Dated audits, acceptance reports, build records and approved designs. Each describes the state at its date, and later ADRs or code may have superseded it. Read one only when a current document links to it or a claim needs its source. Every file here is a **dated snapshot**: package names, table names and line references describe the code at that date, and many predate the PR #207 module split and migration 057. The current architecture is in [architecture/overview.md](../../architecture/overview.md), and the decisions are in [decisions.md](../../architecture/decisions.md). Moved from `docs/v2/evidence/` on 2026-12-15; contents unchanged except for link targets.
 
 ## Native runs and acceptance
 

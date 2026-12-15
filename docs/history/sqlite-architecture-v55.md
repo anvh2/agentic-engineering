@@ -1,5 +1,7 @@
 # SQLite architecture and table inventory
 
+> **Historical.** SQLite inventory at schema version 55 (2026-12-13). Migration 057 rebuilt every table since then (integer keys only, new message and conversation types, no generation). The migration history and DuckDB measurements below remain useful; the current schema is in [architecture/database.md](../architecture/database.md).
+
 Status: 2026-12-13, schema version 55. SQLite and DuckDB stay separate stores; this document covers SQLite. DuckDB (observability) work is deferred, and its findings are in section 7 for the record.
 
 ## Sources and method
@@ -82,7 +84,7 @@ erDiagram
 | Observability | `usage` | One table for working and Direct Chat usage |
 | Configuration | `settings` | `key`, JSON `value`; one typed Go struct per key |
 
-The store is one Go package on purpose: saving an execution writes the execution, its attempt, the delivery activation, the issue conversation, the issue status and its history in one transaction ([ADR-018](decisions.md)). Ownership is by file.
+The store is one Go package on purpose: saving an execution writes the execution, its attempt, the delivery activation, the issue conversation, the issue status and its history in one transaction ([ADR-018](../architecture/decisions.md)). Ownership is by file.
 
 ### Migrations 043 to 056
 
@@ -133,7 +135,7 @@ The owner approved the merge on 2026-12-12 on condition of field-level equivalen
 - **Text keys that stay (DB-15).** `roles.name`, `settings.key` and `knowledge(type, name)` are business keys. `repositories.canonical_id` is an external identifier. The identifiers of execution participants, sessions and turns and of messages are minted by the runtime and handed to native processes and MCP calls, so they stay opaque text.
 - **JSON that stays.** `executions.checkpoint` and `context_snapshots` are document snapshots. `projects.profile`, `tools`, `environments`, `sources` and `knowledge` are free-form project configuration. `agents.languages`, `assigned` and `assigned_groups` list identifiers of the engineering-knowledge manifest, which are not rows here. `projects.delivery_dependencies` is a configuration value replaced whole when the project is saved and names repositories by uid; it is the one candidate for a table if dependencies ever need to be queried across projects.
 - **Text that is not an enum.** `agents.model` ("Default" or a native model identifier), `agents.effort` and `execution_events.kind` are the harness's own vocabulary, and ACP tool and observation kinds are protocol values. `issue_activities.actor` is a display label recorded at the time of the event, and the execution checkpoint's activity kinds are a display journal that no code branches on (DB-20).
-- **Retention.** Retention of `execution_events`, evidence stream files and backups is unchanged: it would delete history and needs the owner's approval ([retention policy](retention-policy.md)).
+- **Retention.** Retention of `execution_events`, evidence stream files and backups is unchanged: it would delete history and needs the owner's approval ([retention policy](../planned/retention-policy.md)).
 - **VACUUM.** Not run automatically. Freed pages are reused, and a VACUUM rewrites the whole file.
 
 ## 7. DuckDB (deferred, recorded only)

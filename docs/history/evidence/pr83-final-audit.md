@@ -93,7 +93,7 @@ The functional state (installs, handshakes, selects models) and the licence stat
 - The Claude adapter binary stays `LicensePending` in `acpadapter/manifest.go`. The compiled binary embeds the Claude Agent SDK, licensed "SEE LICENSE IN README.md" (Anthropic terms), and the archive ships no notice file.
 - The application does not bundle or mirror it. The user's machine downloads it from the upstream release after an explicit "Review and install" confirmation.
 - That confirmation is not evidence of redistribution rights, and a consented install does not change the status (`TestConsentDoesNotChangeTheLicenceStatus`). **Redistribution rights have not been established**, and nothing here claims they have.
-- Needed from the owner or legal: confirm that fetching the binary from upstream is permitted and where the notice text lives, or switch the Claude adapter to the npm package on the managed Node runtime, as Codex does. Details: [acp-adapter-licenses.md](../acp-adapter-licenses.md).
+- Needed from the owner or legal: confirm that fetching the binary from upstream is permitted and where the notice text lives, or switch the Claude adapter to the npm package on the managed Node runtime, as Codex does. Details: [acp-adapter-licenses.md](../../engineering/acp-adapter-licenses.md).
 - `codex-acp` (Apache-2.0) and Node.js (MIT) are approved.
 
 ### Regression review
