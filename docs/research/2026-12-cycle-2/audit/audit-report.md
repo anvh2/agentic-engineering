@@ -313,3 +313,7 @@ Effort figures are engineering estimates (Inference), not measurements.
    - Recommendation: (a) for the alpha, (b) next.
 5. **Release gate (A-03, A-08).** Should a tag require a green CI run on its SHA and a recorded native acceptance run? Recommendation: yes to both. The native run costs an estimated few dollars of inference (not measured on master), which needs the founder's approval each time.
 6. **Legacy migrations (A-04).** Approve collapsing pre-057 upgrades into a direct reset? This changes how the 057 decision is implemented, not the decision itself. Recommendation: yes, if (1) is not (a) or (e).
+
+## Addendum (16 Dec 2026, read on GitHub after push access returned)
+- A draft prerelease **v0.1.0-alpha.1** already exists, created 15 Dec 2026 17:37 UTC by the macOS alpha release workflow from tag `v0.1.0-alpha.1` at `51554ae5`, with `Antra-v0.1.0-alpha.1-darwin-arm64.dmg` and `SHA256SUMS.txt`. It is a draft, so it is not public. Per this audit it should stay unpublished until the alpha must-haves are done (A-01, A-02, A-03, A-20); publishing is the founder's decision (PDR-011, PDR-013).
+- PR #207 was merged at head `55cd6214` while its CI run's aggregate "Require all checks" job was red (the DuckDB integration run on that head also failed). The code on master `51554ae5` passes DuckDB and integration tests on Linux in this audit, so this is a process gap (A-08), not a known code defect.
