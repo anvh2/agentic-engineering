@@ -17,6 +17,13 @@ const section = (title: string, body: string, cta = "") =>
 function connectAgents(): string {
   const rows = agentNames.map(name => harnessReadiness(agentStatus(name)));
   if (rows.every(row => row.ready)) return "";
+  // One ready harness is enough to start: Claude can be both Developer and Reviewer.
+  // Show the other one as an optional upgrade instead of a blocking checklist.
+  if (rows.some(row => row.ready)) {
+    const missing = rows.filter(row => !row.ready).map(row => agentProduct(row.name)).join(" and ");
+    return '<p class="note" data-harness-optional>' + e(missing) +
+      " is not connected. That is optional: add it under Team to have a second vendor review your Developer's work.</p>";
+  }
   const list = rows.map(row =>
     `<div class="home-row" data-harness-readiness="${e(row.name)}"><span class="home-status ${row.ready ? "DONE" : ""}">${row.ready ? "✓" : ""}</span><div class="home-grow"><b>${e(agentProduct(row.name))}</b> <small>${e(row.headline)}</small>` +
     (row.guidance ? `<small>${e(row.guidance)}${row.command ? ` <code>${e(row.command)}</code>` : ""}</small>` : "") + "</div></div>").join("");
@@ -47,9 +54,13 @@ export function renderOverview(ctx: ViewContext): string {
   const newIssue = button("+ New issue", 'data-home-issue="new"', true);
   const teamAction = button("Add agent", 'data-home-team="new"');
   const repoAction = button("Link repository", 'data-home-repositories');
+  const knowledgeAction = button("Connect", 'data-page="Engineering DNA"');
   const steps = [
     { title: "Link a repository", description: "Connect your codebase", done: project.repos.some(id => state.repos.some(repo => repo.id === id)), cta: repoAction },
-    { title: "Set up your team", description: "Configure agents and roles", done: agents.length > 0, cta: teamAction },
+    // An issue cannot start without a knowledge source (start.go assignment), and the
+    // Developer and Reviewer roles come from it, so this step comes before the team.
+    { title: "Connect engineering knowledge", description: "Imports the Developer and Reviewer roles and the standards agents follow", done: Boolean(state.knowledgePack), cta: knowledgeAction },
+    { title: "Set up your team", description: "Add a Developer and a Reviewer: two agents, both can be Claude", done: agents.length >= 2, cta: teamAction },
     { title: "Create an issue", description: "Start your first engineering task", done: records.length > 0, cta: newIssue },
   ];
   const completed = steps.filter(step => step.done).length;
