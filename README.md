@@ -1,32 +1,33 @@
-# Agentic Engineering V2 (Antra)
+# Antra (Agentic Engineering)
 
-A macOS desktop workspace where AI coding agents running in their native Claude Code and Codex harnesses work on engineering issues under human direction. It is one Go application built with Wails, SQLite, DuckDB (observability only) and an embedded MCP server.
+A macOS desktop app in which AI coding agents, running in their own Claude Code and Codex harnesses, work on engineering issues under a human Director. It is one Go application built with Wails, SQLite, DuckDB (telemetry only) and an embedded MCP server.
 
-- **Issue-driven work.** The Director writes an issue and assigns a Developer and a Reviewer. The runtime prepares worktrees and runs native turns. The Developer's final response is the handoff; an independent Reviewer records a verdict. Only the Director accepts.
-- **Native harnesses.** Agents keep their own tools, sandbox, permissions and sessions. The runtime adds four MCP tools and observes the native stream.
-- **Scoped knowledge.** Each agent gets the applicable engineering DNA, role and standards from [engineering-knowledge](https://github.com/anvh2/engineering-knowledge), with further documents available on demand.
-- **Evidence.** Turns, usage, events and traces are recorded so claims can be checked.
+- **Issue-driven work.** The Director writes an issue and assigns a Developer and a different Reviewer agent (on the same or another harness, for example Claude implements and Codex reviews). Antra prepares Git worktrees and runs one native CLI process per turn. The Developer's final response is the handoff; the Reviewer records a verdict; only the Director accepts. Delivery goes at most as far as a draft pull request.
+- **Native harnesses.** Agents keep their own tools, sandbox, permissions and sessions. Antra adds four MCP tools (`send_message`, `read_messages`, `get_objective`, `submit_review`) and observes the native output stream.
+- **Scoped knowledge.** Each agent starts with the engineering DNA, its role and the applicable standards from [engineering-knowledge](https://github.com/anvh2/engineering-knowledge), within a 24 KB budget; other documents are available on demand.
+- **Evidence.** Turns, usage, cost, events and traces are recorded. Unknown usage stays unknown.
+
+Status: pre-release. Alpha builds for Apple silicon are packaged as `Antra.app` by a draft-release workflow; they are not signed or notarized.
 
 ## Documentation
 
-Read in this order. Stop as soon as you have what you need.
+Start at the [documentation map](docs/README.md). The short path for a new engineer:
 
-1. [AGENTS.md](AGENTS.md): engineering rules for anyone changing the code.
-2. [System baseline](docs/architecture/system-baseline.md): the architecture as implemented: components, entities, storage, processes and measurements.
-3. [Progress](docs/v2/PROGRESS.md): current state, open items and history. [Decisions](docs/v2/decisions.md): the ADRs.
-4. Topic documents in [docs/v2](docs/v2): [SQLite architecture](docs/v2/sqlite-architecture.md), [Retention policy](docs/v2/retention-policy.md), [M1 extensibility hardening](docs/v2/m1-extensibility-hardening.md), [M1 acceptance runbook](docs/v2/m1-acceptance-runbook.md), [Benchmark V1.1 plan](docs/v2/benchmark-v1.1-plan.md), [ACP adapter licences](docs/v2/acp-adapter-licenses.md).
-5. [Evidence](docs/v2/evidence/README.md): dated audits, acceptance reports and build records. They describe the state at their date.
+1. [Product overview](docs/product/overview.md): what Antra does and does not do.
+2. [Architecture overview](docs/architecture/overview.md): processes, code layout, interfaces and data.
+3. [Engineering conventions](docs/engineering/conventions.md) and [AGENTS.md](AGENTS.md): the rules for changing code.
+4. [Testing](docs/engineering/testing.md), then [runtime](docs/architecture/runtime.md) or [database](docs/architecture/database.md) for the area you touch.
 
-V1 documentation was removed from the tree on 2026-12-12; it remains in git history (for example `git show fbdb641:docs/archive/v1/README.md`).
+Pages are labelled **Current**, **Planned** or **Historical**. Decisions are in [ADRs](docs/architecture/decisions.md); dated evidence is in [history](docs/history/README.md).
 
-## Development
+## Quick start (development)
 
-Go 1.26.12+, Node 22+, macOS build tools and Wails v2.10.2.
+Requirements: Go 1.26.12 (from `app/go.mod`; `GOTOOLCHAIN=auto` downloads it), Node 22+, Wails CLI v2.10.2, and on macOS the Xcode command-line tools. Running agents also needs the `claude` and `codex` CLIs, signed in. Delivering a draft pull request also needs `git` and the `gh` CLI, signed in.
 
 ```sh
-cd app/frontend && npm install && npm run typecheck && npm run build && cd ..
-gofmt -l . && go vet ./... && go test -race ./...
-wails dev
+cd app/frontend && npm ci && npm run typecheck && npm run build && cd ..
+gofmt -l . && go vet ./... && go test -race -timeout 45m ./...
+wails dev -ldflags "$(tools/ldflags.sh)"
 ```
 
-See [app/README.md](app/README.md) for data locations, build tags and the native test suites.
+The Go tests use scripted agents and temporary repositories and start no paid inference. The full race suite takes about 35 to 40 minutes on a 4-CPU machine. On Linux, `internal/external/agent` and `internal/external/acpclient` fail because they read the macOS process table; exclude them there, as CI does. More commands, build tags and the CI equivalents: [app/README.md](app/README.md) and [testing](docs/engineering/testing.md).

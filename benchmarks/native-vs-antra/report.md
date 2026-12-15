@@ -1,5 +1,7 @@
 # Antra Engineering Benchmark V1: results
 
+> **Historical** (11 December 2026, revision `ace7ee3`). Not repeated on `master`; Benchmark V1.1 is planned. Current docs: [map](../../docs/README.md).
+
 Three tasks were solved with Claude Code and Codex used directly, and with the same harnesses, models and effort through Antra (revision `ace7ee3`, 11 December 2026). Every configuration ran once per task, so the figures show what happened in these runs. They do not show what usually happens, and no difference is statistically significant.
 
 ## Conclusions
@@ -142,7 +144,7 @@ All executions together, including the gate, used 14.1M Claude tokens ($5.54 as 
 | [manifest.json](manifest.json) | Revisions, settings, limits, approvals |
 | [README.md](README.md) | Method and commands |
 | [results/summary.csv](results/summary.csv) | Every figure per run and scope |
-| [results/timeseries.csv](results/timeseries.csv) | Memory and processes per second |
+| `results/timeseries.csv` (not committed) | Memory and processes per second |
 | [results/verification.json](results/verification.json) | Hidden tests and changed files |
 | [results/gate.md](results/gate.md) | Runtime gate, F1 to F5 |
 | [results/findings.md](results/findings.md) | F6, F7 and the effects of the limits |
