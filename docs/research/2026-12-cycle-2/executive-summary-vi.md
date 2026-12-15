@@ -56,7 +56,7 @@ North Star đề xuất: **số thay đổi được nghiệm thu đáng tin m�
 4. **Đối tượng alpha và ký app (PDR-011):** nội bộ với chữ ký ad-hoc trước; Developer ID (tài khoản trả phí) trước khi có tester bên ngoài.
 5. **Ngân sách trả phí:** một lần chạy native nghiệm thu, Benchmark V1.1 sau khi sửa F-002 (PDR-015), và tùy chọn A/B kiến thức (PDR-016).
 6. **Hỏi Anthropic bằng văn bản (PDR-008)** về việc app desktop chạy `claude -p` trên đăng nhập gói của người dùng và về Agent SDK cho chat.
-7. **Kết nối lại GitHub có quyền push (PDR-018)** để lab mở hai draft PR; merge vẫn chờ bạn đồng ý.
+7. **Nơi lưu tài liệu nghiên cứu (PDR-018):** lab đã mở hai draft PR, #214 (tài liệu) và #215 (nghiên cứu này, trong `docs/research/`); bạn chọn giữ chỗ này hay chỗ khác, và merge vẫn chờ bạn đồng ý.
 8. **Kế hoạch kiểm chứng (PDR-005):** thời gian cho khoảng 34 phỏng vấn, ngân sách quà cảm ơn khoảng 1.600-2.200 USD cộng 500 USD bốc thăm khảo sát, mức trần cho 48 lần chạy thử trả phí, và duyệt mọi bài đăng hay tin nhắn tuyển người.
 
 Lab cũng gộp các quyết định còn treo từ chu kỳ 1 (DQ-01 đến DQ-08, F-002) vào PDR-015 đến PDR-019, và thứ tự M2 cũ (DQ-07) vào PDR-003, để bạn chỉ phải đọc một danh sách.

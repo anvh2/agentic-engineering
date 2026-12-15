@@ -96,7 +96,7 @@ Fields used where they apply: Context · Decision proposed · Options · Consequ
 - **Decision proposed.** Verify checksums at import and sync, pin a commit or tag, restore and protect Engineering Knowledge main; file the Antra-side item for Alex.
 
 ### PDR-018 — Where research artifacts live and GitHub access (DQ-01, DQ-02)
-- **Options.** Keep reports in the lab workspace · commit under `docs/research/` in Antra (the research PR in `cycle-2/research-pr/` proposes this) · a separate research repo. Reconnect GitHub with push access so the lab can open the draft PRs (each merge still on the founder's yes).
+- **Options.** Keep reports in the lab workspace · commit under `docs/research/` in Antra (the research PR in `cycle-2/research-pr/` proposes this) · a separate research repo. GitHub push access was connected on 16 Dec and the lab opened draft PRs #214 (docs) and #215 (this research); each merge stays on the founder's yes. Remaining choice: keep, change or reject `docs/research/` as the home.
 
 ### PDR-019 — Director Desk comments (DQ-05)
 - **Decision proposed.** Post the six drafted comments on the Director Desk page, or close the item since Director Desk is deferred under PDR-003. Recommendation: close, and keep the evaluation (F-004) as a record.
