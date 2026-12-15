@@ -14,7 +14,7 @@ const short=(commit?:string)=>commit?commit.slice(0,10):"";
 
 const executionButton:React.CSSProperties={display:"inline-flex",flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6,height:32,minHeight:32,padding:"0 10px",whiteSpace:"nowrap"};
 
-export function ExecutionStatus({issue,run,state,notice,onInspectEvidence}:{issue:Issue;run?:Execution;state:AppState;notice:string;onInspectEvidence?:()=>void}){
+export function ExecutionStatus({issue,run,state,notice,onInspectEvidence,onReviewChanges}:{issue:Issue;run?:Execution;state:AppState;notice:string;onInspectEvidence?:()=>void;onReviewChanges?:()=>void}){
  const [note,setNote]=useState("");
  const [showDeliveryAccept,setShowDeliveryAccept]=useState(false);
  const loadPlan=useCallback((policy:DeliveryPolicy)=>previewDelivery(issue.id,policy),[issue.id]);
@@ -53,7 +53,7 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence}:{issu
   {retry&&<label style={{display:"grid",gap:6}}><small>Retry guidance (optional)</small><textarea aria-label="Retry guidance" placeholder="Add guidance for the next attempt…" rows={2} value={guidance} onChange={event=>setGuidance(event.target.value)} style={fieldStyle}/></label>}
   {phase==="IN_REVIEW"&&<label style={{display:"grid",gap:6}}><small>Note to the assignee or for acceptance</small><textarea aria-label="Acceptance note" placeholder="Required to request changes; optional when accepting…" rows={2} value={note} onChange={e=>setNote(e.target.value)} style={fieldStyle}/></label>}
   <div className="wk-run-actions" style={{display:"flex",gap:6,alignItems:"center"}}>
-   {phase==="IN_REVIEW"&&<button type="button" className="wk-primary" style={{...executionButton,flex:1}} onClick={()=>setShowDeliveryAccept(true)}><Check size={14}/>Accept &amp; Deliver</button>}
+   {phase==="IN_REVIEW"&&<button type="button" className="wk-primary" data-review-accept style={{...executionButton,flex:1}} onClick={()=>setShowDeliveryAccept(true)}><Check size={14}/>Accept &amp; Deliver</button>}
    {phase==="IN_REVIEW"&&run&&<button type="button" data-request-changes={issue.id} style={executionButton} disabled={submitting||!note.trim()} title={note.trim()?"Send your note to the assignee as a change request":"Write what must change in the note first"} onClick={()=>void requestChanges()}>Request changes</button>}
    {(run?.active||phase==="IN_REVIEW")&&<button type="button" style={{...executionButton,flex:phase==="IN_REVIEW"?undefined:1}} disabled={phase==="STOPPING"||phase==="ACCEPTING"} onClick={()=>void stopIssue(issue.id)}><Square size={14}/>{phase==="IN_REVIEW"?"Stop":"Stop execution"}</button>}
    {issue.status==="DONE"&&<button type="button" data-reopen-issue={issue.id}>Reopen issue</button>}
@@ -61,7 +61,7 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence}:{issu
    {retry&&confirmFresh!==issue.id&&<button type="button" style={executionButton} title="Replace the worktrees and native sessions, and apply changes to the agents, scope or description" onClick={()=>setConfirmFresh(issue.id)}>Start fresh…</button>}
   </div>
 
-  {phase==="IN_REVIEW"&&onInspectEvidence&&<button type="button" onClick={onInspectEvidence}>Inspect Evidence first</button>}
+  {phase==="IN_REVIEW"&&onInspectEvidence&&<button type="button" onClick={onReviewChanges??onInspectEvidence}>{onReviewChanges?"Review changes":"Inspect Evidence first"}</button>}
   {retry&&confirmFresh===issue.id&&<div style={{display:"grid",gap:8,padding:11,border:"1px solid #ffffff20",borderRadius:7,background:"var(--surface, #1c1c20)"}}>
    <strong>Start a fresh execution?</strong>
    <small style={{lineHeight:1.6}}>New worktrees and native sessions. Earlier worktrees, runs and evidence are kept; earlier reviews leave this view. Director comments on the issue are carried over to the new Developer with a note that they predate the fresh start.</small>
@@ -118,7 +118,7 @@ function DeliveryNote({repository,accepted}:{repository:Execution["repositories"
  return <small>{note}{apply&&<> Apply: <code>git -C {repository.path} cherry-pick {repository.snapshotCommit}</code></>}</small>;
 }
 
-export function Evidence({run}:{run?:Execution}){
+export function Evidence({run,onReviewChanges}:{run?:Execution;onReviewChanges?:()=>void}){
  const [selection,setSelection]=useState({issueId:"",turnId:""});
  const turns=run?.runs??[];
  const selected=selection.issueId===run?.issueId?turns.find(t=>t.turnId===selection.turnId):undefined;
@@ -139,7 +139,7 @@ export function Evidence({run}:{run?:Execution}){
     {(r.files??[]).length?<>
      <small>Snapshot {short(r.snapshotCommit)} on base {short(r.baseCommit)}</small>
      <ul className="wk-files">{r.files.map(f=><li key={f.path}><span>{f.status} {f.path}</span><small>{f.added<0?"binary":`+${f.added} −${f.deleted}`}</small></li>)}</ul>
-     <details><summary>Diff</summary><pre>{r.patch}</pre>{r.patchTruncated&&<small>Preview truncated. Full patch: {r.patchPath}</small>}</details>
+     {onReviewChanges?<button type="button" onClick={onReviewChanges}>Review changes ↗</button>:<details><summary>Diff</summary><pre>{r.patch||"Patch evidence unavailable"}</pre></details>}{r.patchTruncated&&<small>Preview truncated. Full patch: {r.patchPath}</small>}
      <DeliveryNote repository={r} accepted={run.phase==="ACCEPTED"}/>
     </>:<small>No change captured.</small>}
     <small>Worktree: {r.assigneeDir||"not created"}</small>

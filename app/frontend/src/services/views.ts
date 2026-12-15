@@ -26,7 +26,7 @@ export interface RepositoryView {
  files:{path:string;status:string;added:number;deleted:number}[];
  patch:string;patchTruncated:boolean;patchSha256:string;patchPath:string;delivery:string;
 }
-export interface Review {id:string;reviewer:string;verdict:string;summary:string;verification:string;createdAt:string}
+export interface Review {turnId?:string;id:string;reviewer:string;verdict:string;summary:string;verification:string;createdAt:string}
 export interface ConversationMessage {
  attempt:number;seq:number;from:string;to:string;body:string;at:string;requestId?:string;
  fromName?:string;fromHarness?:string;fromDuty?:string;deliveries?:{recipient:string;status:string;error?:string}[];
@@ -101,7 +101,7 @@ export function toMessage(message:collaboration.Message):ConversationMessage{
 }
 
 export const toReviews=(messages:collaboration.Message[]):Review[]=>messages.filter(m=>m.type==="REVIEW").map(m=>({
- id:viewId(m.id),reviewer:m.sender,verdict:m.verdict??"",summary:m.metadata?.review?.summary??"",
+ id:viewId(m.id),turnId:m.turn_id==null?undefined:viewId(m.turn_id),reviewer:m.sender,verdict:m.verdict??"",summary:m.metadata?.review?.summary??"",
  verification:m.metadata?.review?.verification??"",createdAt:m.created_at??"",
 }));
 
