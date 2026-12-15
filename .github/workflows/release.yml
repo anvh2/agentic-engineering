@@ -1,0 +1,72 @@
+name: macOS alpha release
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*-alpha.*'
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  package:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-go-app
+      - name: Verify frontend
+        working-directory: app/frontend
+        run: |
+          npm run typecheck
+          npm test
+      - name: Build desktop
+        working-directory: app
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          go vet ./...
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
+          "$(go env GOPATH)/bin/wails" build -clean -skipbindings -platform darwin/arm64 -ldflags "$(tools/ldflags.sh)"
+      - name: Package disk image
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then version="dev-${GITHUB_SHA:0:12}"; fi
+          mkdir -p dist
+          staging="$(mktemp -d)"
+          trap 'rm -rf "$staging"' EXIT
+          app="app/build/bin/AgenticEngineering.app"
+          test -d "$app"
+          ditto "$app" "$staging/AgenticEngineering.app"
+          ln -s /Applications "$staging/Applications"
+          name="Antra-$version-darwin-arm64.dmg"
+          hdiutil create -volname Antra -srcfolder "$staging" -format UDZO -ov "dist/$name"
+          hdiutil verify "dist/$name"
+          (cd dist && shasum -a 256 "$name" > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: antra-macos-arm64
+          path: dist/
+          if-no-files-found: error
+  release:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: antra-macos-arm64
+          path: dist
+      - name: Create draft prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --title "Antra $GITHUB_REF_NAME" --notes "Internal macOS Apple Silicon alpha. Developer ID signing and notarization are not configured. Native harnesses require separate setup. Review installation and acceptance evidence before publishing."
