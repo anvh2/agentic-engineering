@@ -364,6 +364,22 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .chat-transcript .chat-permission-preview p{margin:0}
 .chat-transcript .chat-permission-preview details{border:var(--border-default);border-radius:6px;padding:8px}
 .chat-transcript .chat-permission-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;font-size:12px}
+.chat-transcript .chat-permission-preview{border-style:dashed;opacity:.8}
 .chat-transcript .chat-permission-actions{display:flex;flex-wrap:wrap;gap:8px}
-.chat-transcript .chat-permission-actions button{border:var(--border-default);border-radius:6px;padding:7px 12px;font-size:12px;cursor:not-allowed;opacity:.85}
-.chat-transcript .chat-permission-actions button:first-child{background:#a94a49;color:white}
+.chat-transcript .chat-permission-actions button{border:var(--border-default);border-radius:6px;padding:7px 12px;font-size:12px}
+.chat-transcript .chat-permission-preview .chat-permission-actions button{cursor:not-allowed;opacity:.85}
+.chat-transcript .chat-permission-preview .chat-permission-actions button:first-child{background:#a94a49;color:white}
+
+/* Live permission request raised by the native agent during a turn. */
+.chat-transcript .chat-permission{margin:10px 0;padding:14px;border:1px solid var(--subtle);border-radius:10px;font-size:13px;max-width:620px;display:grid;gap:10px}
+.chat-transcript .chat-permission.waiting{border-color:#c99a56;box-shadow:0 0 0 1px #c99a5633}
+.chat-transcript .chat-permission header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.chat-transcript .chat-permission header>span{color:#c99a56;font-size:16px}
+.chat-transcript .chat-permission small{color:var(--subtle);font-size:11px}
+.chat-transcript .chat-permission p{margin:0;overflow-wrap:anywhere}
+.chat-transcript .chat-permission details{border:var(--border-default);border-radius:6px;padding:8px}
+.chat-transcript .chat-permission pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;font-size:12px;max-height:200px;overflow:auto}
+.chat-transcript .chat-permission-actions button{cursor:pointer}
+.chat-transcript .chat-permission-actions button.primary{background:#a94a49;color:white;border-color:#a94a49}
+.chat-transcript .chat-permission-actions button:focus-visible{outline:2px solid #c99a56;outline-offset:2px}
+.chat-transcript .chat-permission .chat-permission-outcome{font-size:12px}

@@ -1,5 +1,5 @@
 import {escapeHTML} from "./primitives";
-import {agentChatAvatar,type ChatAvatar,type ChatMessage,type ChatBlock} from "../services/chat-conversation";
+import {agentChatAvatar,type ChatAvatar,type ChatMessage,type ChatBlock,type PermissionBlock} from "../services/chat-conversation";
 import {renderMarkdown} from "../services/markdown";
 import {messageTime,messageTimeTitle} from "../services/message-time";
 import {parseReviewMessage,verdictLabel,type ParsedReview} from "../work/reviewMessage";
@@ -10,17 +10,40 @@ function renderReview(review:ParsedReview){
 }
 function activityLabel(agent:Agent,activity:string){
  const value=activity.toLowerCase();
- if(/permission|approval|blocked|failed|error|cancelled|interrupt/.test(value))return activity;
+ if(/permission|approval|blocked|failed|error|cancelled|interrupt|stopp/.test(value))return activity;
+ if(/connect|start|creat|resum|reus|session/.test(value))return "Thinking…";
  if(/edit|writ|patch/.test(value))return "Crafting…";
  if(/test|verif/.test(value))return "Verifying…";
  if(/read|search|explor/.test(value))return "Exploring…";
  return String(agent).toLowerCase().includes("claude")?"Clauding…":"Codexing…";
+}
+const permissionVerbs:Record<string,string>={allow_once:"Allow once",allow_always:"Always allow",reject_once:"Reject",reject_always:"Always reject"};
+export function permissionOutcome(b:PermissionBlock){
+ const chosen=b.options.find(o=>o.id===b.optionId);
+ switch(b.status){
+  case "pending":return "";
+  case "answering":return "Sending your decision…";
+  case "selected":return (b.optionKind?.startsWith("reject")?"Declined":"Approved")+(chosen?" · "+chosen.name:"");
+  case "timed_out":return "No decision in time · the agent stopped this turn";
+  case "disconnected":return "The agent disconnected before a decision";
+  case "failed":return b.error||"Your decision could not be delivered";
+  default:return "Stopped · nothing was approved";
+ }
+}
+// Live permission request from the native agent. Buttons carry only the
+// request id and an option id the adapter offered for that request.
+export function renderPermission(b:PermissionBlock){
+ const pending=b.status==="pending";
+ const actions=pending?'<div class="chat-permission-actions">'+b.options.map(o=>'<button type="button" class="'+(o.kind.startsWith("reject")?"secondary":"primary")+'" data-permission-request="'+escapeHTML(b.id)+'" data-permission-option="'+escapeHTML(o.id)+'" title="'+escapeHTML(permissionVerbs[o.kind]||o.kind)+'">'+escapeHTML(o.name||permissionVerbs[o.kind]||o.id)+'</button>').join("")+'</div>':"";
+ const outcome=permissionOutcome(b);
+ return '<section class="chat-permission'+(pending?" waiting":"")+'" data-permission-id="'+escapeHTML(b.id)+'" role="group" aria-label="Permission request"><header><span aria-hidden="true">◆</span> <strong>'+(pending?"Waiting for your approval":"Permission request")+'</strong>'+(b.toolKind?'<small>'+escapeHTML(b.toolKind)+'</small>':"")+'</header><p>'+escapeHTML(b.title)+'</p>'+(b.input?'<details><summary>Requested action</summary><pre>'+escapeHTML(b.input)+'</pre></details>':"")+actions+(outcome?'<small class="chat-permission-outcome" role="status">'+escapeHTML(outcome)+'</small>':"")+'</section>';
 }
 function renderBlocks(body:string,blocks:ChatBlock[]=[],markdown=false){
  const review=markdown&&!blocks.length?parseReviewMessage(body):undefined;
  if(review)return renderReview(review);
  return blocks.length?blocks.map(b=>{
   if(b.kind==="text")return '<div class="group-body">'+escapeHTML(b.text)+'</div>';
+  if(b.kind==="permission")return renderPermission(b);
   const command=b.label||"Tool call";
   const label=command.length>72?command.slice(0,69)+"…":command;
   const status=b.status==="completed"?"Done":b.status==="failed"?"Failed":"Running";
@@ -40,7 +63,7 @@ export function renderMessage(m:ChatMessage,live?:{agent:Agent;activity:string;b
 }
 // Temporary visual acceptance fixture. Never dispatches native permission decisions.
 function renderPermissionPreview(){
- return '<section class="chat-permission-preview" aria-label="Permission approval preview"><header><span aria-hidden="true">◇</span> <strong>Permission required</strong><small>UI preview · not a live request</small></header><p>The agent requests permission to modify a file in the workspace.</p><details open><summary>Requested action</summary><pre>apply_patch — README.md</pre></details><div class="chat-permission-actions"><button type="button" disabled>Allow once</button><button type="button" disabled>Allow for session</button><button type="button" disabled>Reject</button></div><small>Native approval is not connected yet.</small></section>';
+ return '<section class="chat-permission-preview" aria-label="Permission approval preview"><header><span aria-hidden="true">◇</span> <strong>Permission required</strong><small>UI preview · not a live request</small></header><p>The agent requests permission to modify a file in the workspace.</p><details open><summary>Requested action</summary><pre>apply_patch — README.md</pre></details><div class="chat-permission-actions"><button type="button" disabled>Allow once</button><button type="button" disabled>Allow for session</button><button type="button" disabled>Reject</button></div><small>Live requests appear inside the agent message, with the choices the agent offers.</small></section>';
 }
 export function renderChatView(o:{title?:string;subtitle?:string;headerAvatar?:ChatAvatar;headerActions?:string;messages:ChatMessage[];transcript?:string;live?:{agent:Agent;author?:string;body:string;activity:string;blocks?:ChatBlock[];avatar?:ChatAvatar}[];error?:string;errorActions?:string;welcome?:string;composer:string}){
  return `<section class="direct-chat group-chat">${o.title?`<div class="group-header" style="display:flex;align-items:center;gap:12px;padding:12px 20px">${o.headerAvatar?renderChatAvatar(o.headerAvatar,"group-header-avatar"):`<span class="group-header-avatar">${escapeHTML(o.title[0]||"?")}</span>`}<div style="display:flex;flex-direction:column;gap:3px"><strong>${escapeHTML(o.title)}</strong><small>${escapeHTML(o.subtitle||"")}</small></div>${o.headerActions?`<div class="chat-header-actions">${o.headerActions}</div>`:""}</div>`:""}<div class="chat-transcript" aria-live="polite">${o.transcript??(o.messages.length?o.messages.map(m=>renderMessage(m)).join(""):o.welcome||"")}${(o.live||[]).map(l=>renderMessage({author:l.author??agentLabel(l.agent),body:l.body,avatar:l.avatar??agentChatAvatar(l.author??agentLabel(l.agent),l.agent)},l)).join("")}${renderPermissionPreview()}${o.error?`<div class="chat-error" role="alert">${escapeHTML(o.error)}${o.errorActions||""}</div>`:""}</div>${o.composer}</section>`;

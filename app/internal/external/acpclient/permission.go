@@ -66,8 +66,8 @@ func (r PermissionResolution) Rejected() bool {
 
 // ApprovalSummary describes the permission requests of one turn.
 type ApprovalSummary struct {
-	Requested int
-	Last      *PermissionResolution
+	Requested int                   `json:"requested"`
+	Last      *PermissionResolution `json:"last,omitempty"`
 }
 
 type pendingApproval struct {

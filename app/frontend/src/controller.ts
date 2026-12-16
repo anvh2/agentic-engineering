@@ -15,7 +15,7 @@ import {execution,initIssueRuntime,moveIssue,reopenIssue,commentIssue,startIssue
 import {updateChatStream} from "./components/chat-view";
 import {resizeChatPrompt} from "./components/chat-composer";
 import { saveIssue,statuses,priorities,issues,projectPrefix,setProjectPrefix } from "./services/work-board";
-import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole } from "./services/harness-console";
+import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole, respondPermission } from "./services/harness-console";
 import { installAdapter, scanAgent, scanAgents } from "./services/agent-connection";
 import { adapterConsentModal } from "./components/dialog";
 import type { Agent, DeliveryPolicyValue } from "./types";
@@ -360,6 +360,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(data.directCommand&&page==="Chat"&&detail.startsWith("agent:")){
       const field=root.querySelector<HTMLTextAreaElement>("#agent-chat-prompt");
       if(field){field.value="/"+data.directCommand+" ";field.focus();field.dispatchEvent(new Event("input",{bubbles:true}));}return;
+    }
+    if(data.permissionRequest&&data.permissionOption){
+      const name=el.closest<HTMLElement>("[data-chat-live]")?.dataset.chatLive as Agent|undefined;
+      if(name==="CLAUDE"||name==="CODEX")void respondPermission(name,data.permissionRequest,data.permissionOption,()=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks)});
+      return;
     }
     if("agentSend" in data){const id=detail.slice(6);void sendAgentChat(state,id,value("agent-chat-prompt"),()=>{if(page==="Chat"&&detail==="agent:"+id)render()},projectFilter);return;}
     if("agentStop" in data){void stopAgentChat(detail.slice(6),projectFilter);return;}

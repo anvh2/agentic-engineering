@@ -1,4 +1,8 @@
-export type ChatBlock = {kind:"text";text:string}|{kind:"tool";id:string;label:string;status:string;output:string};
+export interface PermissionChoice {id:string;name:string;kind:string}
+/** A live permission request raised by the agent during this turn. status is
+ * "pending" until the Owner answers, then the outcome reported by the runtime. */
+export interface PermissionBlock {kind:"permission";id:string;title:string;toolKind?:string;input?:string;options:PermissionChoice[];expiresAt?:string;status:string;optionId?:string;optionKind?:string;error?:string}
+export type ChatBlock = {kind:"text";text:string}|{kind:"tool";id:string;label:string;status:string;output:string}|PermissionBlock;
 export interface ChatAvatar {initial:string;tone:"human"|"claude"|"codex"|"agent"|"system";title:string;color?:string}
 export interface ChatMessage {
  author:string;
