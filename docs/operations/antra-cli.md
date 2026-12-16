@@ -1,0 +1,207 @@
+# Antra CLI
+
+Antra Desktop is the human interface; the `antra` command is the agent
+interface. Both call the same application services (validation, transactions,
+workflow guards and notifications). The CLI never opens SQLite, never starts a
+second runtime, never reflects over Wails bindings and does not need MCP.
+
+Code: `app/internal/handler/cli` (server, client, grants, commands),
+`app/cmd/cli.go` (dispatch and application lifecycle),
+`app/internal/store/actor.go` (write attribution).
+
+## Commands
+
+Issues are named by their numeric id or their key (for example `AEP-12`).
+Every command accepts `--json` (structured result or error on stdout) and
+`--timeout` (default `15s`). Flags may come before or after the issue id.
+
+| Command | Flags | Service called |
+| --- | --- | --- |
+| `antra --help`, `antra help` | | none |
+| `antra version [--json]` | | none (build information; works without a running app) |
+| `antra issue --help`, `antra issue <cmd> --help` | | none |
+| `antra issue list` | `--project <id>`, `--status <s>[,<s>]` | `Records.Issues`, `Records.Agents` |
+| `antra issue get <id\|key>` | | `Records.Issues`, `Records.Agents` |
+| `antra issue create` | `--title` (required), `--description`, `--project <id\|key>`, `--priority` | `work.Service.Save` |
+| `antra issue update <id\|key>` | `--title`, `--description`, `--status`, `--priority`, `--version <n>` | `work.Service.Save` |
+| `antra issue assign <id\|key>` | `--assignee <agent id\|username\|name\|none>`, `--version <n>` | `work.Service.Save` |
+| `antra issue comment <id\|key>` | `--body` (required, at most 16 KiB), `--key <uuid>` | `workflow.Service.Comment` |
+
+Values match the domain model: statuses `BACKLOG, TODO, IN_PROGRESS, IN_REVIEW,
+DONE`; priorities `URGENT, HIGH, MEDIUM, LOW, LOWEST, NO_PRIORITY`. The CLI
+accepts `in-progress` or `in progress` for `IN_PROGRESS`.
+
+Behaviour that comes from the services, unchanged:
+
+- `create` makes a `TODO` issue with the desktop's defaults (isolated
+  workspace, no commits, `NO_PRIORITY` unless `--priority`). The key is
+  allocated by the store.
+- `update` and `assign` go through `work.Service.Save`, so the execution guard
+  (`WhileEditable`), the status transition table and optimistic versioning
+  apply. Without `--version` the server edits the version it just read; with
+  `--version` a stale edit fails with `conflict`. The runtime owns
+  `IN_REVIEW`/`DONE` transitions exactly as for the desktop.
+- `assign` only records the assignee; it never starts an execution. Starting
+  work (and therefore budget and governance checks) stays a Director action in
+  the desktop.
+- `comment` uses the workflow comment path (validation, idempotency by key,
+  the "Done issues need reopening" and "accepting" rules). See the security
+  model for what differs for agent comments.
+
+Every successful mutation calls the desktop's issue notification
+(`desktop.IssueEvents.Notify`, the `issue-execution` event), so an open
+desktop refreshes the issue.
+
+## Output and exit codes
+
+Human output goes to stdout; errors go to stderr as `antra: <message>`. With
+`--json`, results and errors are printed on stdout. Results:
+`{"issues":[...]}` for list, `{"issue":{...}}` for get/create/update/assign
+(`comments` included), `{"issue":"AEP-1","comment":{...},"disposition":"recorded"}`
+for comment. Errors are always `{"error":{"code":"...","message":"..."}}`;
+messages are the services' public messages, never internal errors.
+
+| Exit | Codes | Meaning |
+| --- | --- | --- |
+| 0 | | ok |
+| 1 | `timeout`, `canceled`, `internal` | other failure |
+| 2 | `usage`, `invalid_argument` | bad arguments or rejected input |
+| 3 | `not_running`, `not_ready` | Antra is not running, or its runtime has not started |
+| 4 | `unauthorized`, `forbidden` | missing/unknown/revoked/expired token, or outside the grant |
+| 5 | `not_found` | issue, project or agent not found |
+| 6 | `conflict` | stale version or a state the workflow refuses |
+
+## Transport
+
+- The desktop listens on a unix socket `<DataDir>/antra-cli.sock` (mode
+  `0600`, inside the `0700` data directory). A stale socket left by a crash is
+  removed at start; a live socket or a regular file at that path is never
+  replaced. The socket is removed on shutdown.
+- Protocol: JSON over HTTP/1.1 (`net/http`) on the unix listener:
+  `GET /v1/issues`, `GET /v1/issues/{ref}`, `POST /v1/issues`,
+  `PATCH /v1/issues/{ref}`, `PUT /v1/issues/{ref}/assignee`,
+  `POST /v1/issues/{ref}/comments`. Unknown JSON fields are rejected.
+- Limits: 256 KiB request body, 30 s per request, 32 concurrent requests,
+  header/read/write timeouts. A request that outlives its deadline answers
+  `timeout`.
+- The server starts after the issue runtime is ready (`application.start`)
+  and stops first in `application.stop` (graceful `http.Server.Shutdown`
+  bounded by `ShutdownTimeout`, then every grant is revoked). Each request
+  resolves the services through the application's `readyRecords`,
+  `readyWork` and `readyIssues` accessors and answers `not_ready` while they
+  are unavailable.
+- The client reads `ANTRA_CLI_SOCKET` and `ANTRA_CLI_TOKEN`. A missing socket
+  variable, a missing socket file or a refused connection exits 3 with
+  "Antra is not running". SIGINT/SIGTERM cancel the request.
+- Dispatch: the desktop binary is also the CLI. `cmd.Run` runs the CLI before
+  loading configuration when `filepath.Base(os.Args[0])` is `antra` or the
+  first argument is `issue` or `version`. That path opens no database and
+  does not start Wails.
+- PATH: at startup the desktop creates `<DataDir>/bin/antra` (directory
+  `0700`) as a symlink to `os.Executable()`. The macOS bundle ships
+  `Antra.app/Contents/Resources/bin/antra` -> `../../MacOS/Antra`, created by
+  `app/tools/package-macos.sh` before the bundle is sealed; `BinDir` prefers it.
+
+## Integration contract
+
+```go
+package cli
+
+type Scope struct { AgentID int64; AgentName string; ProjectID int64; Label string }
+type Credentials struct { Socket, Token string }
+func (c Credentials) Env() map[string]string // ANTRA_CLI_SOCKET, ANTRA_CLI_TOKEN
+func NewGrants(socket string) *Grants
+func (g *Grants) Issue(scope Scope, ttl time.Duration) (Credentials, func()) // func revokes; ttl <= 0 means 12h
+func (g *Grants) RevokeAll()
+func BinDir(dataDir string) string // directory to prepend to PATH
+func SocketPath(dataDir string) string
+```
+
+The application owns one `*cli.Grants` (`application.grants`, accessor
+`application.CLIGrants()`) and the PATH directory (`application.CLIBinDir()`).
+A native session launcher issues one grant per session from the server-side
+identity of the agent it starts, merges `Credentials.Env()` into the session
+environment, prepends `CLIBinDir()` to `PATH`, and calls the revoke function
+when the session ends.
+
+## Security model
+
+- **Grants.** Tokens are 32 random bytes from `crypto/rand`
+  (base64url, 43 characters), held only in memory as SHA-256 digests and
+  compared in constant time. They expire (default 12 h), can be revoked one by
+  one, and are all revoked at shutdown; they never survive a restart. Tokens
+  are never logged or printed; the audit log line per request records the
+  operation, agent id/name, label, grant project and outcome.
+- **Identity comes from the grant.** No command takes an actor, author,
+  agent or project-of-the-caller argument. The server reads the agent from
+  the grant.
+- **Agents are never the Owner.** Every CLI request runs with
+  `store.WithActor(ctx, models.ActorRuntime)`. Issue creation and status
+  activities and comments made through the CLI are stored with actor
+  `RUNTIME` (shown as "System" on the board); desktop writes keep the
+  default `HUMAN`. An agent comment is recorded on the issue only: it is not
+  delivered to the execution's agents as a Director message and it never
+  relaunches an execution that waits in review (both remain Director powers
+  in the workflow service).
+- **Project scope.** A grant with `ProjectID != 0` can list, read, create in
+  and change only issues of that project; anything else answers `forbidden`
+  (exit 4). `create` defaults to the grant's project.
+- **All-projects grants (`ProjectID == 0`)**, used by the Director console or
+  an all-projects agent chat, may read and change issues of every project,
+  still attributed to `RUNTIME`, but `create` must name `--project`
+  explicitly so an issue never lands in a project by accident. This is the
+  narrowest rule that keeps the console useful; issue a project grant
+  whenever the session belongs to one project.
+- **What agents cannot do through the CLI:** start, stop, retry or accept an
+  execution; move an issue into a runtime-owned status; complete an issue
+  manually; change projects, agents, roles, settings, knowledge or budgets;
+  authorize deliveries; act as the Director; read or mint tokens.
+
+## Capability matrix
+
+| Module | Existing binding / service | Proposed CLI command | Side effects | Status |
+| --- | --- | --- | --- | --- |
+| Issues | `ListWorkingIssues` / `Records.Issues` | `antra issue list` | none | implemented |
+| Issues | `ListWorkingIssues` (one issue) / `Records.Issues` | `antra issue get` | none | implemented |
+| Issues | `SaveWorkingIssue` (new) / `work.Service.Save` | `antra issue create` | new issue, CREATED activity (RUNTIME), desktop notify | implemented |
+| Issues | `SaveWorkingIssue` (edit) / `work.Service.Save` | `antra issue update` | issue version bump, STATUS_CHANGED activity (RUNTIME), notify | implemented |
+| Issues | `SaveWorkingIssue` (assignee) / `work.Service.Save` | `antra issue assign` | assignee change, notify; no execution start | implemented |
+| Issues | `CommentOnIssue` / `workflow.Service.Comment` | `antra issue comment` | comment + COMMENTED activity (RUNTIME), notify | implemented |
+| Issues | `CompleteIssueManually` / `work.Service.CompleteManually` | `antra issue complete` | forces DONE with a Director reason | not exposed: a Director override |
+| Executions | `StartIssue` / `workflow.Service.Start` | `antra issue start` | launches native turns, spends budget | not exposed: paid inference and governance stay with the Director |
+| Executions | `StopIssue` / `workflow.Service.Stop` | `antra issue stop` | cancels running turns | not exposed: Director control |
+| Executions | `AcceptIssue`, `AcceptIssueWithDelivery` / `workflow.Service.Accept*` | none | human acceptance | not exposed: human acceptance boundary |
+| Executions | `GetIssueExecution`, `ListIssueExecutions` / `workflow.Service.Get/List` | `antra execution get\|list` | none | not yet |
+| Executions | `ListAttemptSummaries`, `GetExecutionTrace` / tracer | `antra execution trace` | none | not yet |
+| Conversations | `IssueConversation` / `collaboration.Service.Conversation` | `antra issue conversation` | none | not yet (needs per-project scoping of messages) |
+| Messages | `SendConversationMessage` / `workflow.Service.SendConversationMessage` | none | Director message to running agents | not exposed: Director message; agents use MCP `send_message` inside executions |
+| Messages | MCP `send_message`, `read_messages`, `submit_review` (turn principal) | none | execution mailbox | not exposed: already served by the embedded MCP with turn-bound tokens |
+| Projects | `ListProjects` / `Records.Projects` | `antra project list\|get` | none | not yet (planned read-only) |
+| Projects | `SaveProject`, `SelectProject`, `ScanProjectFolder`, `DetectProjectTools` | none | project configuration | not exposed: Director configuration |
+| Repositories | `SaveProject` repositories, `BrowseRepository`, `CurrentRepository`, `SaveChatRepository` | none | local paths, dialogs | not exposed: desktop-only and path selection |
+| Agents | `ListTeamAgents`, `ListInactiveTeamAgents`, `TeamAgentActivity` / `Records.Agents` | `antra agent list\|get` | none | not yet (planned read-only) |
+| Agents | `SaveTeamAgent`, `SetTeamAgentActive`, `DeleteTeamAgent` / `team.Service` | none | team configuration | not exposed: Director configuration |
+| Agents | `ScanAgent`, `ListAgentModels`, `InstallAdapter`, `CheckEnvironment`, `Discover*` | none | probes, installs | not exposed: environment administration |
+| Roles | `ListRoles` / `Records.Roles` | `antra role list` | none | not yet |
+| Roles | `SaveRole`, `SaveRoleSkillExclusions`, `PreviewRoleLaunch`, `PreviewExecutionContext` | none | role configuration | not exposed: Director configuration |
+| Knowledge | `ListKnowledge` / `Records.Knowledge` | `antra knowledge list` | none | not yet |
+| Knowledge | `SaveKnowledge`, `DeleteKnowledge`, `SyncKnowledgeSource`, `ImportJSON`, `SyncRepository`, `LoadLocal`, `ReadEntry`, `ListGitRefs` | none | permanent knowledge | not exposed: permanent knowledge approval boundary |
+| Deliveries | `IssueDelivery`, `IssueDeliveryHistory`, `ProjectDeliveries`, `PullRequestStatus`, `PreviewDelivery` | `antra delivery get\|list` | none (PR status reads the provider) | not yet |
+| Deliveries | `RetryDelivery` / `delivery.Service` | none | remote git operations | not exposed: delivery authorization is the Director's |
+| Usage / budget | `ChatUsage`, budget in `Settings`/`SaveDesktopSettings`, execution spend | `antra usage` (read-only) | none | not yet; changing budgets is not exposed |
+| Console | `RunPrompt`, `StopPrompt`, `RunAgentContextChat`, `ChatHistory`, `RecordChatNote`, `OpenTerminal` | none | native harness sessions | not exposed: the CLI runs inside those sessions |
+| Settings | `Settings`, `SaveDesktopSettings`, `SaveHarnessPaths` | none | application settings | not exposed: Director configuration |
+
+## Known limitations
+
+- Agent identity is not persisted on issue records: the domain model's
+  `Actor` is `HUMAN` or `RUNTIME` (enforced by a SQLite CHECK), so CLI writes
+  are stored as `RUNTIME` and the agent id/name appear only in the audit log
+  and the response. Persisting the agent needs a schema change (an `AGENT`
+  actor plus an agent reference) and is left for a follow-up.
+- The desktop reloads the board on the notification only when the issue has
+  no execution or its execution phase changed. A CLI edit of an issue with an
+  unchanged execution refreshes the execution panel but not the board card
+  until the next board load.
+- `list` and `get` read all issues through `Records.Issues`, as the desktop
+  board does; there is no server-side pagination yet.
