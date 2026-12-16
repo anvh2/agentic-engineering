@@ -396,7 +396,7 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 	contextText.WriteString("Document status 'draft' means provisional guidance, not owner-approved or runtime authorization.\n")
 	contextText.WriteString("The following bootstrap context applies to this execution:\n")
 	contextText.WriteString(selected.Bootstrap)
-	if selected.Directory != "" {
+	if selected.Directory != "" && strings.TrimSpace(selected.Index) != "" {
 		contextText.WriteString("\nOn-demand directory: " + selected.Directory + "\n")
 		contextText.WriteString("Available document IDs, titles, kinds, descriptions and paths:\n" + selected.Index)
 		contextText.WriteString("Read these local files only when relevant; their contents were not injected into the prompt.\n")
@@ -407,13 +407,6 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 	}
 	contextText.WriteString("\n--- User request ---\n" + prompt)
 
-	if selected.Directory == "" {
-		selected.Directory, err = os.MkdirTemp("", "ae-knowledge-run-*")
-		if err != nil {
-			return runResult{ChatResult: h.failure(err, "create a temporary knowledge directory")}
-		}
-		defer h.removeTemporaryDirectory(selected.Directory)
-	}
 	if conversationKey != "" && strings.TrimSpace(request.RepositoryDir) == "" {
 		digest := sha256.Sum256([]byte(name + "\x00" + conversationKey))
 		request.RepositoryDir = filepath.Join(h.cfg.CacheDir, "acp-chat", fmt.Sprintf("%x", digest[:12]))
@@ -422,10 +415,11 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 		}
 	}
 	var followUp strings.Builder
-	if selected.Directory != "" {
+	if selected.Directory != "" && strings.TrimSpace(selected.Index) != "" {
 		fmt.Fprintf(&followUp, "Current on-demand directory: %s\nAvailable document IDs and paths:\n%s\nPrevious temporary paths may have expired.\n", selected.Directory, selected.Index)
+		followUp.WriteString("--- User request ---\n")
 	}
-	followUp.WriteString("--- User request ---\n" + prompt)
+	followUp.WriteString(prompt)
 	if strings.HasPrefix(strings.TrimSpace(prompt), "/") {
 		followUp.Reset()
 		followUp.WriteString(strings.TrimSpace(prompt))
