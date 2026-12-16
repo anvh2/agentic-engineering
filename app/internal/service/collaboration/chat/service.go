@@ -218,7 +218,7 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 	stream.activity("Connecting to " + req.Harness + " ACP…")
 	updates := func(update acpclient.Update) {
 		stream.text(update.Text)
-		stream.tool(update.ToolID, update.Label, update.Status, "")
+		stream.tool(update.ToolID, update.Label, update.Status, update.Output)
 		if update.Usage != nil && stream.emit != nil {
 			body, err := json.Marshal(update.Usage)
 			if err != nil {
