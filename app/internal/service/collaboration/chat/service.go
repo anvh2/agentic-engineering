@@ -38,9 +38,13 @@ type ACP interface {
 }
 
 // AgentAccess issues the credentials a native session uses to reach the
-// Antra CLI for one agent and project. The returned environment is added to
-// the adapter process and release runs when that process ends.
-type AgentAccess func(agentID, projectID int64, label string) (env map[string]string, release func())
+// Antra CLI for one agent and project. Ready reports whether credentials can
+// be issued now; Issue returns the environment added to the adapter process,
+// and release runs when that process ends.
+type AgentAccess struct {
+	Ready func() bool
+	Issue func(agentID, projectID int64, label string) (env map[string]string, release func())
+}
 
 var (
 	errStopped   = errors.New("stopped by the Owner")
@@ -516,9 +520,9 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 	access := h.access
 	h.mu.Unlock()
 	var environment func() (map[string]string, func())
-	if access != nil {
+	if access.Issue != nil && access.Ready != nil && access.Ready() {
 		environment = func() (map[string]string, func()) {
-			return access(req.AgentID, req.ProjectID, "chat")
+			return access.Issue(req.AgentID, req.ProjectID, "chat")
 		}
 	}
 	var contextText strings.Builder

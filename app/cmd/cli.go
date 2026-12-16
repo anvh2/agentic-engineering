@@ -32,20 +32,24 @@ func runCLI(args []string) int {
 // startCLI serves the agent CLI once the issue runtime is ready. A failure
 // leaves the desktop running without the CLI.
 func (a *application) startCLI() {
-	if a.grants == nil || a.cliServer != nil {
+	if a.grants == nil || a.cliReady() {
 		return
 	}
 	if dir, err := cli.InstallShim(a.cfg.DataDir); err != nil {
 		a.log.Error(err, "install the antra command link")
 	} else {
+		a.mu.Lock()
 		a.cliBin = dir
+		a.mu.Unlock()
 	}
 	server, err := cli.Listen(cli.SocketPath(a.cfg.DataDir), a.grants, a.cliSources(), a.log)
 	if err != nil {
 		a.log.Error(err, "start the Antra CLI server")
 		return
 	}
+	a.mu.Lock()
 	a.cliServer = server
+	a.mu.Unlock()
 }
 
 func (a *application) stopCLI(ctx context.Context) {
@@ -79,14 +83,19 @@ func (a *application) CLIBinDir() string {
 	return cli.BinDir(a.cfg.DataDir)
 }
 
+// cliReady reports whether the CLI server is serving, so agents are only told
+// about antra when it can answer.
+func (a *application) cliReady() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.grants != nil && a.cliServer != nil
+}
+
 // agentAccess issues CLI credentials for one native agent session. The agent
 // identity comes from the runtime, never from command arguments; the grant is
 // revoked when the adapter process that received it shuts down.
 func (a *application) agentAccess(agentID, projectID int64, label string) (map[string]string, func()) {
-	a.mu.RLock()
-	running := a.cliServer != nil
-	a.mu.RUnlock()
-	if a.grants == nil || !running || agentID <= 0 {
+	if !a.cliReady() || agentID <= 0 {
 		return nil, func() {}
 	}
 	credentials, revoke := a.grants.Issue(cli.Scope{AgentID: agentID, ProjectID: projectID, Label: label}, 0)

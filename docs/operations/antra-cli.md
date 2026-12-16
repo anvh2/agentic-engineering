@@ -79,7 +79,8 @@ messages are the services' public messages, never internal errors.
 ## Transport
 
 - The desktop listens on a unix socket `<DataDir>/antra-cli.sock` (mode
-  `0600`, inside the `0700` data directory). A stale socket left by a crash is
+  `0600`). The data directory is created `0700` when it does not exist; an
+  existing directory keeps its mode. A stale socket left by a crash is
   removed at start; a live socket or a regular file at that path is never
   replaced. The socket is removed on shutdown.
 - Protocol: JSON over HTTP/1.1 (`net/http`) on the unix listener:
@@ -92,8 +93,9 @@ messages are the services' public messages, never internal errors.
   header/read/write timeouts. A request that outlives its deadline answers
   `timeout`.
 - The server starts after the issue runtime is ready (`application.start`)
-  and stops first in `application.stop` (graceful `http.Server.Shutdown`
-  bounded by `ShutdownTimeout`, then every grant is revoked). Each request
+  and stops first in `application.stop`: every grant is revoked, then the
+  server shuts down gracefully (`http.Server.Shutdown` bounded by
+  `ShutdownTimeout`). Each request
   resolves the services through the application's `readyRecords`,
   `readyWork` and `readyIssues` accessors and answers `not_ready` while they
   are unavailable.
@@ -131,6 +133,21 @@ identity of the agent it starts, merges `Credentials.Env()` into the session
 environment, prepends `CLIBinDir()` to `PATH`, and calls the revoke function
 when the session ends.
 
+Wired today: **agent chats** (`RunAgentContextChat`). When the CLI server is
+serving (`application.cliReady`), the chat service passes the ACP pool an
+environment function. The pool calls it once when it starts the adapter
+process for that agent and project, so the grant is scoped to the agent id
+and project the runtime resolved, never to anything the agent typed. The
+grant is revoked when that adapter process shuts down (idle timeout, Stop
+that kills it, app shutdown) and, as a backstop, by `RevokeAll` at stop.
+The first prompt of a new session starts with the instruction "You are
+operating inside Antra. Use the antra CLI to discover and interact with
+authorized workspace resources. Run antra --help to discover available
+capabilities."; the token itself is never put in a prompt.
+
+Not wired yet: the Director console (`RunPrompt`, no agent identity) and
+issue executions (they keep using the embedded MCP with turn-bound tokens).
+
 ## Security model
 
 - **Grants.** Tokens are 32 random bytes from `crypto/rand`
@@ -163,6 +180,14 @@ when the session ends.
   explicitly so an issue never lands in a project by accident. This is the
   narrowest rule that keeps the console useful; issue a project grant
   whenever the session belongs to one project.
+- **Token visibility (accepted risk).** The token is in the adapter
+  process environment, so every child process the agent starts inherits it,
+  and the agent can print it with `env`, which would place it in tool output
+  and chat history. Any credential an agent can use is readable by that
+  agent; the controls are scope (one agent, one project, never Owner
+  credentials), server-side authorization, the audit log, and revocation when
+  the adapter process ends. A follow-up can shorten the lifetime further or
+  default grants to read-only.
 - **What agents cannot do through the CLI:** start, stop, retry or accept an
   execution; move an issue into a runtime-owned status; complete an issue
   manually; change projects, agents, roles, settings, knowledge or budgets;

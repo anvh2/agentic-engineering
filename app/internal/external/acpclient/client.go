@@ -34,6 +34,10 @@ type desktopACPClient struct {
 	turn            chan struct{}
 	turnOnce        *sync.Once
 	approval        ApprovalSummary
+	// waiting counts requests still recording their outcome; endPrompt waits
+	// for them so the turn's summary always includes how each one ended.
+	waiting int
+	settled *sync.Cond
 }
 
 // RequestPermission forwards the adapter's request to the Owner and waits for
@@ -65,6 +69,7 @@ func (c *desktopACPClient) RequestPermission(ctx context.Context, req acp.Reques
 	turn := c.turn
 	title, kind := permissionTitle(req.ToolCall)
 	c.approval.Requested++
+	c.waiting++
 	c.updates(Update{Permission: &PermissionRequest{
 		ID:         id,
 		SessionID:  string(req.SessionId),
@@ -96,6 +101,10 @@ func (c *desktopACPClient) RequestPermission(ctx context.Context, req acp.Reques
 		if c.updates != nil {
 			c.updates(Update{PermissionResolved: &resolution})
 		}
+	}
+	c.waiting--
+	if c.waiting == 0 && c.settled != nil {
+		c.settled.Broadcast()
 	}
 	c.mu.Unlock()
 	if resolution.Outcome != ApprovalSelected {
@@ -230,6 +239,13 @@ func (c *desktopACPClient) endPrompt() ApprovalSummary {
 	c.stopTurn()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// stopTurn released every waiting request; let each record its outcome.
+	for c.waiting > 0 {
+		if c.settled == nil {
+			c.settled = sync.NewCond(&c.mu)
+		}
+		c.settled.Wait()
+	}
 	summary := c.approval
 	c.updates = nil
 	c.promptSession = ""
