@@ -24,6 +24,7 @@ const pageLabels:Record<string,string> = {
  "Engineering DNA":"Engineering DNA & skills", Sessions:"Executions", "Execution Tracer":"Tracer"
 };
 function pageLabel(name:string){return pageLabels[name]||name;}
+const settingsPath='<path d="M12 2h1l1 3 2 1 3-1 2 3-2 2v3l2 2-2 3-3-1-2 1-1 3h-3l-1-3-2-1-3 1-2-3 2-2v-3L2 8l2-3 3 1 2-1 1-3z"/><circle cx="12" cy="12" r="3"/>';
 const paths:Record<string,string> = {
  Harnesses:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/>',
  Roles:'<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11zM9 12l2 2 4-4"/>',
@@ -35,7 +36,7 @@ const paths:Record<string,string> = {
  Work:'<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M8 5V3h8v2M3 11h18"/>',
  Team:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m3 9v-2a5 5 0 0 0-3-5"/>',
  Chat:'<path d="M21 11a8 8 0 0 1-8 8H8l-5 3 1-6a8 8 0 0 1 7-13h2a8 8 0 0 1 8 8Z"/>',
- Settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3"/>',
+ Settings:settingsPath,
  Overview:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
  Objectives:'<path d="m3 6 2 2 4-4M11 6h10M3 13l2 2 4-4M11 13h10M3 20l2 2 4-4M11 20h10"/>',
  Projects:'<path d="M3 5h7l2 3h9v12H3Z"/>',
@@ -52,7 +53,7 @@ const railPaths:Record<string,string> = {
  Chat:'<path d="M14 9a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10l4-4h6a2 2 0 0 0 2-2z"/><path d="M8 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10l-4-4h-4"/>',
  Knowledge:'<rect x="3" y="4" width="4" height="16" rx="1"/><rect x="7" y="4" width="4" height="16" rx="1"/><path d="m14 5 4-1 4 15-4 1zM3 8h8"/>',
  Insights:'<path d="M3 3v18h18M7 14l4-4 4 4 6-7M17 7h4v4"/>',
- Settings:'<path d="M12 2h1l1 3 2 1 3-1 2 3-2 2v3l2 2-2 3-3-1-2 1-1 3h-3l-1-3-2-1-3 1-2-3 2-2v-3L2 8l2-3 3 1 2-1 1-3z"/><circle cx="12" cy="12" r="3"/>'
+ Settings:settingsPath
 };
 function railIcon(name:string){if(name==="Home")return icon("Home");return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+railPaths[name]+'</svg>'}
 function sidebarHeading(title:string,first=false){
