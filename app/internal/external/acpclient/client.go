@@ -2,7 +2,9 @@ package acpclient
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/coder/acp-go-sdk"
@@ -56,15 +58,43 @@ func (c *desktopACPClient) SessionUpdate(_ context.Context, n acp.SessionNotific
 			ToolID: string(u.ToolCall.ToolCallId),
 			Label:  u.ToolCall.Title,
 			Status: string(u.ToolCall.Status),
+			Output: toolOutput(u.ToolCall.Content, u.ToolCall.RawOutput),
 		})
 	case u.ToolCallUpdate != nil:
 		status := ""
 		if u.ToolCallUpdate.Status != nil {
 			status = fmt.Sprint(*u.ToolCallUpdate.Status)
 		}
-		c.updates(Update{ToolID: string(u.ToolCallUpdate.ToolCallId), Status: status})
+		label := ""
+		if u.ToolCallUpdate.Title != nil {
+			label = *u.ToolCallUpdate.Title
+		}
+		c.updates(Update{ToolID: string(u.ToolCallUpdate.ToolCallId), Label: label, Status: status, Output: toolOutput(u.ToolCallUpdate.Content, u.ToolCallUpdate.RawOutput)})
 	}
 	return nil
+}
+
+// toolOutput prefers protocol display text and falls back to structured raw output.
+func toolOutput(content []acp.ToolCallContent, raw any) string {
+	var parts []string
+	for _, block := range content {
+		if block.Content != nil && block.Content.Content.Text != nil {
+			parts = append(parts, block.Content.Content.Text.Text)
+		}
+	}
+	if output := strings.Join(parts, "\n"); output != "" {
+		return output
+	}
+	if raw == nil {
+		return ""
+	}
+	if output, ok := raw.(string); ok {
+		return output
+	}
+	if output, err := json.MarshalIndent(raw, "", "  "); err == nil {
+		return string(output)
+	}
+	return ""
 }
 
 type Update struct {
@@ -72,6 +102,7 @@ type Update struct {
 	ToolID string
 	Label  string
 	Status string
+	Output string
 	Usage  *acp.SessionUsageUpdate
 }
 
