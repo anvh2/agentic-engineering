@@ -324,3 +324,8 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 
 .group-header-avatar{width:36px;height:36px;flex-shrink:0;display:grid;place-items:center;border-radius:9px;background:#31594e;font-weight:var(--weight-strong)}
 .chat-avatar.personal-avatar,.group-avatar.personal-avatar,.group-header-avatar.personal-avatar,.team-view .team-avatar.personal-avatar,.home-avatar.personal-avatar,.wk-shell .wk-avatar.personal-avatar,.wk-menu .wk-avatar.personal-avatar{background:var(--avatar-fill)}
+
+/* Keep the collapsed control in the existing header band, outside content flow. */
+.desktop-shell.sidebar-collapsed>main{position:relative}
+.desktop-shell.sidebar-collapsed>main>.sidebar-toggle{position:absolute;top:10px;left:8px;z-index:7}
+.desktop-shell.sidebar-collapsed>main>.app-breadcrumb,.desktop-shell.sidebar-collapsed .wk-toolbar,.desktop-shell.sidebar-collapsed .group-header{padding-left:46px!important}
