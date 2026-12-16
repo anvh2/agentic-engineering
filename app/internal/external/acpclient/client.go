@@ -15,13 +15,20 @@ type (
 )
 
 type desktopACPClient struct {
-	mu       sync.Mutex
-	updates  func(Update)
-	commands []acp.AvailableCommand
-	usage    *acp.SessionUsageUpdate
+	mu                sync.Mutex
+	updates           func(Update)
+	promptSession     acp.SessionId
+	permissionBlocked bool
+	commands          []acp.AvailableCommand
+	usage             *acp.SessionUsageUpdate
 }
 
-func (c *desktopACPClient) RequestPermission(_ context.Context, _ acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+func (c *desktopACPClient) RequestPermission(_ context.Context, req acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.promptSession != "" && c.promptSession == req.SessionId {
+		c.permissionBlocked = true
+	}
 	return acp.RequestPermissionResponse{}, fmt.Errorf("permission requires explicit approval; unavailable in ACP preview")
 }
 
@@ -74,11 +81,23 @@ func (c *desktopACPClient) emitUsage() {
 	}
 }
 
-func (c *desktopACPClient) setUpdates(emit func(Update)) {
+func (c *desktopACPClient) beginPrompt(session acp.SessionId, emit func(Update)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.updates = emit
+	c.promptSession = session
+	c.permissionBlocked = false
 	c.emitUsage()
+}
+
+func (c *desktopACPClient) endPrompt() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	blocked := c.permissionBlocked
+	c.updates = nil
+	c.promptSession = ""
+	c.permissionBlocked = false
+	return blocked
 }
 
 func (c *desktopACPClient) supports(name string) bool {

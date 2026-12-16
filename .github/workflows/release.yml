@@ -1,9 +1,15 @@
 name: macOS alpha release
 on:
   workflow_dispatch:
+    inputs:
+      sign:
+        description: Sign and notarize the DMG (master only)
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/release.yml'
+      - 'app/tools/package-macos.sh'
       - 'app/wails.json'
       - 'app/build/**'
   push:
@@ -18,8 +24,29 @@ jobs:
   package:
     runs-on: macos-15
     timeout-minutes: 90
+    outputs:
+      sign: ${{ steps.mode.outputs.sign }}
     steps:
+      - name: Choose packaging mode
+        id: mode
+        env:
+          SIGN_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.sign }}
+        run: |
+          set -euo pipefail
+          sign=false
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            sign=true
+          elif [[ "$SIGN_REQUESTED" == true ]]; then
+            if [[ "$GITHUB_REF" != refs/heads/master ]]; then
+              echo "::error::Signed manual builds must run on master."
+              exit 1
+            fi
+            sign=true
+          fi
+          echo "sign=$sign" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-go-app
       - name: Verify frontend
         working-directory: app/frontend
@@ -36,45 +63,83 @@ jobs:
           go vet ./...
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
           "$(go env GOPATH)/bin/wails" build -clean -skipbindings -platform darwin/arm64 -ldflags "$(tools/ldflags.sh)"
-      - name: Package disk image
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$GITHUB_REF_NAME"
-          if [[ "$GITHUB_REF_TYPE" != tag ]]; then version="dev-${GITHUB_SHA:0:12}"; fi
-          mkdir -p dist
-          staging="$(mktemp -d)"
-          trap 'rm -rf "$staging"' EXIT
-          app="app/build/bin/Antra.app"
-          test -d "$app"
-          test -x "$app/Contents/MacOS/Antra"
-          file "$app/Contents/MacOS/Antra" | grep -q arm64
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$app/Contents/Info.plist" | grep -x Antra
-          ditto "$app" "$staging/Antra.app"
-          ln -s /Applications "$staging/Applications"
-          name="Antra-$version-darwin-arm64.dmg"
-          hdiutil create -volname Antra -srcfolder "$staging" -format UDZO -ov "dist/$name"
-          hdiutil verify "dist/$name"
-          (cd dist && shasum -a 256 "$name" > SHA256SUMS.txt)
+      - name: Package internal test disk image
+        if: steps.mode.outputs.sign == 'false'
+        run: bash app/tools/package-macos.sh internal app/build/bin/Antra.app "dev-${GITHUB_SHA:0:12}"
       - uses: actions/upload-artifact@v4
+        if: steps.mode.outputs.sign == 'false'
         with:
           name: antra-macos-arm64
           path: dist/
           if-no-files-found: error
-  release:
-    if: github.ref_type == 'tag'
+      - name: Archive bundle for signing
+        if: steps.mode.outputs.sign == 'true'
+        run: |
+          mkdir -p unsigned
+          ditto -c -k --sequesterRsrc --keepParent app/build/bin/Antra.app unsigned/Antra.zip
+      - uses: actions/upload-artifact@v4
+        if: steps.mode.outputs.sign == 'true'
+        with:
+          name: antra-unsigned-bundle
+          path: unsigned/Antra.zip
+          retention-days: 3
+          if-no-files-found: error
+  signed-package:
+    if: needs.package.outputs.sign == 'true'
     needs: package
+    environment: macos-signing
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm source is on master
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/master || {
+            echo "::error::Signing requires a commit already on master."
+            exit 1
+          }
+      - uses: actions/download-artifact@v4
+        with:
+          name: antra-unsigned-bundle
+          path: unsigned
+      - name: Sign, notarize, and verify disk image
+        env:
+          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGNING_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ditto -x -k unsigned/Antra.zip unsigned/bundle
+          version="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then version="dev-${GITHUB_SHA:0:12}"; fi
+          bash app/tools/package-macos.sh signed unsigned/bundle/Antra.app "$version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: antra-macos-arm64-notarized
+          path: dist/
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: signed-package
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: antra-macos-arm64
+          name: antra-macos-arm64-notarized
           path: dist
-      - name: Create draft prerelease
+      - name: Verify and create draft prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --title "Antra $GITHUB_REF_NAME" --notes "Internal macOS Apple Silicon alpha. Developer ID signing and notarization are not configured. Native harnesses require separate setup. Review installation and acceptance evidence before publishing."
+          name="Antra-$GITHUB_REF_NAME-darwin-arm64.dmg"
+          (cd dist && test -f "$name" && sha256sum -c SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" "dist/$name" dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --title "Antra $GITHUB_REF_NAME" --notes "Developer ID signed and notarized for Apple Silicon. Native harnesses require separate setup. Complete clean-Mac smoke testing and review acceptance evidence before publishing."

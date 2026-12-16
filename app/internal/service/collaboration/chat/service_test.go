@@ -68,13 +68,18 @@ func TestChatRefusesUnenforceableExclusions(t *testing.T) {
 }
 
 type scriptedACP struct {
-	got acpclient.Prompt
-	err error
+	got    acpclient.Prompt
+	err    error
+	result acpclient.Result
 }
 
 func (s *scriptedACP) Run(_ context.Context, req acpclient.Prompt, _ func(acpclient.Update), _ func(acpclient.Start)) (acpclient.Result, error) {
 	s.got = req
-	return acpclient.Result{StopReason: "end_turn"}, s.err
+	result := s.result
+	if result.StopReason == "" {
+		result.StopReason = "end_turn"
+	}
+	return result, s.err
 }
 
 func (s *scriptedACP) Close() error { return nil }
@@ -85,6 +90,31 @@ func TestRunACPPassesTheConfiguredModel(t *testing.T) {
 	result := service.runACP(context.Background(), acpclient.Prompt{Harness: "CODEX", Model: "gpt-5-codex"}, &chatStream{name: "CODEX"}, nil)
 	if result.Error != "" || pool.got.Model != "gpt-5-codex" {
 		t.Fatalf("model %q, error %q", pool.got.Model, result.Error)
+	}
+}
+
+func TestRunACPDistinguishesApprovalDenialFromUnexplainedCancellation(t *testing.T) {
+	prompt := acpclient.Prompt{Harness: "CODEX"}
+	pool := &scriptedACP{result: acpclient.Result{StopReason: "cancelled"}}
+	svc := New(Config{}, logr.Discard(), pool, knowledge.BuildKnowledgeContext).(*service)
+	run := func(ctx context.Context) string {
+		return svc.runACP(ctx, prompt, &chatStream{name: "CODEX"}, nil).Error
+	}
+	if got := run(t.Context()); !strings.Contains(got, "did not report why") || strings.Contains(got, "approval") {
+		t.Fatalf("unexplained cancellation: %q", got)
+	}
+	pool.result.PermissionBlocked = true
+	if got := run(t.Context()); !strings.Contains(got, "requested approval") || !strings.Contains(got, "Working") {
+		t.Fatalf("permission denial: %q", got)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got := run(ctx); !strings.Contains(got, "cancelled or timed out") || strings.Contains(got, "approval") {
+		t.Fatalf("caller cancellation: %q", got)
+	}
+	pool.result.StopReason = "end_turn"
+	if got := run(t.Context()); got != "" {
+		t.Fatalf("completed turn: %q", got)
 	}
 }
 

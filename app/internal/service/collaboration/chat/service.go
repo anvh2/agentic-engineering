@@ -263,9 +263,13 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 	} else if adapterErr, ok := acpadapter.As(err); ok {
 		h.log.Error(errors.New("ACP adapter unavailable"), "run ACP prompt", "harness", req.Harness, "kind", adapterErr.Kind)
 		result.Error = adapterErr.Public() + ". " + adapterErr.Advice()
+	} else if outcome.PermissionBlocked && (err != nil || outcome.StopReason != "end_turn") {
+		result.Error = "The adapter requested approval during this turn. Director Chat cannot approve that action. For repository edits, use a Working issue with the standard sandbox."
 	} else if err != nil {
 		h.log.Error(errors.New("ACP request failed"), "run ACP prompt", "harness", req.Harness, "error_type", fmt.Sprintf("%T", err))
 		result.Error = "ACP request failed; verify the native login and adapter installation"
+	} else if outcome.StopReason == "cancelled" {
+		result.Error = "ACP stopped: cancelled. The adapter did not report why. Check the harness diagnostics before retrying."
 	} else if outcome.StopReason != "end_turn" {
 		result.Error = "ACP stopped: " + outcome.StopReason
 	}
