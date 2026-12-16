@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -72,7 +73,7 @@ type Server struct {
 	grants   *Grants
 	sources  Sources
 	log      logr.Logger
-	timeout  time.Duration
+	timeout  atomic.Int64 // nanoseconds
 	slots    chan struct{}
 	served   chan struct{}
 	close    sync.Once
@@ -114,10 +115,10 @@ func Listen(socket string, grants *Grants, sources Sources, log logr.Logger) (*S
 		grants:   grants,
 		sources:  sources,
 		log:      log.WithName("cli"),
-		timeout:  defaultRequestTimeout,
 		slots:    make(chan struct{}, maxConcurrentRequests),
 		served:   make(chan struct{}),
 	}
+	s.timeout.Store(int64(defaultRequestTimeout))
 	s.http = &http.Server{
 		Handler:           s.routes(),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -209,7 +210,7 @@ func (s *Server) handle(operation string, next handlerFunc) http.Handler {
 			writeError(w, failure(CodeUnauthorized, "the CLI token is missing, unknown, revoked or expired"))
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), s.timeout)
+		ctx, cancel := context.WithTimeout(r.Context(), time.Duration(s.timeout.Load()))
 		defer cancel()
 		select {
 		case s.slots <- struct{}{}:
@@ -221,7 +222,7 @@ func (s *Server) handle(operation string, next handlerFunc) http.Handler {
 		r.Body = http.MaxBytesReader(w, r.Body, MaxRequestBytes)
 		ctx = store.WithActor(ctx, models.ActorRuntime)
 		result, failed := next(ctx, &call{scope: scope, request: r.WithContext(ctx)})
-		if failed == nil && ctx.Err() != nil {
+		if ctx.Err() != nil && (failed == nil || failed.Code == CodeInternal) {
 			failed = failure(CodeTimeout, "the request did not finish in time")
 		}
 		outcome := "ok"

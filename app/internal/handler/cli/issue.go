@@ -30,7 +30,7 @@ type IssueView struct {
 	Version     int64         `json:"version"`
 	CreatedAt   time.Time     `json:"created_at"`
 	UpdatedAt   time.Time     `json:"updated_at"`
-	Comments    []CommentView `json:"comments,omitempty"`
+	Comments    []CommentView `json:"comments,omitzero"`
 }
 
 // AgentRef names an agent referenced by an issue.
