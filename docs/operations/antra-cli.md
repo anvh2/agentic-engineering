@@ -11,7 +11,8 @@ Code: `app/internal/handler/cli` (server, client, grants, commands),
 
 ## Commands
 
-Issues are named by their numeric id or their key (for example `AEP-12`).
+Issues are named by their numeric id or their key (for example `AEP-12`),
+projects by id or key (`AEP`), agents by id or username.
 Every command accepts `--json` (structured result or error on stdout) and
 `--timeout` (default `15s`). Flags may come before or after the issue id.
 
@@ -26,6 +27,10 @@ Every command accepts `--json` (structured result or error on stdout) and
 | `antra issue update <id\|key>` | `--title`, `--description`, `--status`, `--priority`, `--version <n>` | `work.Service.Save` |
 | `antra issue assign <id\|key>` | `--assignee <agent id\|username\|name\|none>`, `--version <n>` | `work.Service.Save` |
 | `antra issue comment <id\|key>` | `--body` (required, at most 16 KiB), `--key <uuid>` | `workflow.Service.Comment` |
+| `antra project list` | | `Records.Projects` (only the grant's project for a project grant) |
+| `antra project get <id\|key>` | | `Records.Projects` |
+| `antra agent list` | `--all` (include inactive) | `Records.Agents` |
+| `antra agent get <id\|username>` | | `Records.Agents` |
 
 Values match the domain model: statuses `BACKLOG, TODO, IN_PROGRESS, IN_REVIEW,
 DONE`; priorities `URGENT, HIGH, MEDIUM, LOW, LOWEST, NO_PRIORITY`. The CLI
@@ -80,7 +85,9 @@ messages are the services' public messages, never internal errors.
 - Protocol: JSON over HTTP/1.1 (`net/http`) on the unix listener:
   `GET /v1/issues`, `GET /v1/issues/{ref}`, `POST /v1/issues`,
   `PATCH /v1/issues/{ref}`, `PUT /v1/issues/{ref}/assignee`,
-  `POST /v1/issues/{ref}/comments`. Unknown JSON fields are rejected.
+  `POST /v1/issues/{ref}/comments`, `GET /v1/projects`,
+  `GET /v1/projects/{ref}`, `GET /v1/agents`, `GET /v1/agents/{ref}`.
+  Unknown JSON fields are rejected.
 - Limits: 256 KiB request body, 30 s per request, 32 concurrent requests,
   header/read/write timeouts. A request that outlives its deadline answers
   `timeout`.
@@ -95,7 +102,7 @@ messages are the services' public messages, never internal errors.
   "Antra is not running". SIGINT/SIGTERM cancel the request.
 - Dispatch: the desktop binary is also the CLI. `cmd.Run` runs the CLI before
   loading configuration when `filepath.Base(os.Args[0])` is `antra` or the
-  first argument is `issue` or `version`. That path opens no database and
+  first argument is `issue`, `project`, `agent` or `version`. That path opens no database and
   does not start Wails.
 - PATH: at startup the desktop creates `<DataDir>/bin/antra` (directory
   `0700`) as a symlink to `os.Executable()`. The macOS bundle ships
@@ -146,6 +153,10 @@ when the session ends.
 - **Project scope.** A grant with `ProjectID != 0` can list, read, create in
   and change only issues of that project; anything else answers `forbidden`
   (exit 4). `create` defaults to the grant's project.
+- **Projects and agents** are read-only. `project list|get` follow the same
+  project scope. The team is global in the domain model, so `agent list|get`
+  show every agent to every grant (id, username, name, role name, harness,
+  status; no knowledge paths or model settings).
 - **All-projects grants (`ProjectID == 0`)**, used by the Director console or
   an all-projects agent chat, may read and change issues of every project,
   still attributed to `RUNTIME`, but `create` must name `--project`
@@ -176,10 +187,11 @@ when the session ends.
 | Conversations | `IssueConversation` / `collaboration.Service.Conversation` | `antra issue conversation` | none | not yet (needs per-project scoping of messages) |
 | Messages | `SendConversationMessage` / `workflow.Service.SendConversationMessage` | none | Director message to running agents | not exposed: Director message; agents use MCP `send_message` inside executions |
 | Messages | MCP `send_message`, `read_messages`, `submit_review` (turn principal) | none | execution mailbox | not exposed: already served by the embedded MCP with turn-bound tokens |
-| Projects | `ListProjects` / `Records.Projects` | `antra project list\|get` | none | not yet (planned read-only) |
+| Projects | `ListProjects` / `Records.Projects` | `antra project list\|get` | none | implemented (read-only) |
 | Projects | `SaveProject`, `SelectProject`, `ScanProjectFolder`, `DetectProjectTools` | none | project configuration | not exposed: Director configuration |
 | Repositories | `SaveProject` repositories, `BrowseRepository`, `CurrentRepository`, `SaveChatRepository` | none | local paths, dialogs | not exposed: desktop-only and path selection |
-| Agents | `ListTeamAgents`, `ListInactiveTeamAgents`, `TeamAgentActivity` / `Records.Agents` | `antra agent list\|get` | none | not yet (planned read-only) |
+| Agents | `ListTeamAgents`, `ListInactiveTeamAgents` / `Records.Agents` | `antra agent list\|get` | none | implemented (read-only) |
+| Agents | `TeamAgentActivity` / `Records.AgentActivity` | `antra agent activity` | none | not yet |
 | Agents | `SaveTeamAgent`, `SetTeamAgentActive`, `DeleteTeamAgent` / `team.Service` | none | team configuration | not exposed: Director configuration |
 | Agents | `ScanAgent`, `ListAgentModels`, `InstallAdapter`, `CheckEnvironment`, `Discover*` | none | probes, installs | not exposed: environment administration |
 | Roles | `ListRoles` / `Records.Roles` | `antra role list` | none | not yet |

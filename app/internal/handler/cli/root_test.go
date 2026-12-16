@@ -20,6 +20,10 @@ func TestHelpIsPrintedForEveryLevel(t *testing.T) {
 		"issue update":  {"issue", "update", "--help"},
 		"issue assign":  {"issue", "assign", "--help"},
 		"issue comment": {"issue", "comment", "--help"},
+		"project":       {"project", "--help"},
+		"project get":   {"project", "get", "--help"},
+		"agent":         {"agent", "-h"},
+		"agent list":    {"agent", "list", "--help"},
 	}
 	for name, args := range cases {
 		exit, stdout, _ := runWith(nil, args...)
@@ -47,6 +51,8 @@ func TestUsageErrorsExitWithTwo(t *testing.T) {
 		"no command":       {},
 		"unknown command":  {"deploy"},
 		"no issue command": {"issue"},
+		"no agent command": {"agent"},
+		"unknown project":  {"project", "delete"},
 		"unknown issue":    {"issue", "delete", "1"},
 		"unknown flag":     {"issue", "list", "--owner", "me"},
 		"missing id":       {"issue", "get"},
@@ -105,7 +111,7 @@ func TestFlagsMayFollowPositionalArguments(t *testing.T) {
 }
 
 func TestCommandsAreTheCLIWordsOnly(t *testing.T) {
-	if !slices.Equal(Commands, []string{"issue", "version"}) {
+	if !slices.Equal(Commands, []string{"issue", "project", "agent", "version"}) {
 		t.Fatalf("Commands = %v", Commands)
 	}
 }

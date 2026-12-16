@@ -19,7 +19,7 @@ const DefaultTimeout = 15 * time.Second
 
 // Commands are the top-level words that make the Antra binary act as the
 // CLI instead of starting the desktop application.
-var Commands = []string{"issue", "version"}
+var Commands = []string{"issue", "project", "agent", "version"}
 
 // IO is the process environment of one CLI invocation.
 type IO struct {
@@ -37,7 +37,23 @@ type command struct {
 	setup                func(fs *flag.FlagSet) action
 }
 
-var issueCommands = []command{listCommand, getCommand, createCommand, updateCommand, assignCommand, commentCommand}
+// group is a top-level noun such as "issue" with its commands.
+type group struct {
+	name, summary, note string
+	commands            []command
+}
+
+var (
+	issueCommands = []command{listCommand, getCommand, createCommand, updateCommand, assignCommand, commentCommand}
+	groups        = []group{
+		{name: "issue", summary: "List, read, create, update, assign and comment on issues", commands: issueCommands,
+			note: "Issues are named by their numeric id or their key, such as AEP-12."},
+		{name: "project", summary: "List and read projects (read-only)", commands: projectCommands,
+			note: "Projects are named by their numeric id or their key, such as AEP."},
+		{name: "agent", summary: "List and read team agents (read-only)", commands: agentCommands,
+			note: "Agents are named by their numeric id or their username."},
+	}
+)
 
 const rootUsage = `Antra CLI: the agent interface to the running Antra application.
 
@@ -46,6 +62,8 @@ Usage:
 
 Commands:
   issue     List, read, create, update, assign and comment on issues
+  project   List and read projects (read-only)
+  agent     List and read team agents (read-only)
   version   Print the Antra build
 
 Every command talks to the running Antra desktop application through
@@ -55,7 +73,7 @@ agent sessions it starts.
 Exit codes: 0 ok, 1 failure, 2 usage, 3 Antra not running or not ready,
 4 unauthorized, 5 not found, 6 conflict.
 
-Run "antra issue --help" for the issue commands.
+Run "antra <command> --help" for the commands of a group.
 `
 
 // Main runs one CLI invocation and returns the process exit code.
@@ -67,11 +85,13 @@ func Main(ctx context.Context, args []string, env IO) int {
 		}
 		return ExitOK
 	}
-	switch args[0] {
-	case "version":
+	if args[0] == "version" {
 		return runVersion(args[1:], env)
-	case "issue":
-		return runIssue(ctx, args[1:], env)
+	}
+	for _, g := range groups {
+		if g.name == args[0] {
+			return runGroup(ctx, g, args[1:], env)
+		}
 	}
 	fmt.Fprintf(env.Stderr, "antra: unknown command %q\n\n%s", args[0], rootUsage)
 	return ExitUsage
@@ -79,38 +99,37 @@ func Main(ctx context.Context, args []string, env IO) int {
 
 func isHelp(arg string) bool { return arg == "help" || arg == "--help" || arg == "-h" }
 
-func issueUsage() string {
+func (g group) usage() string {
 	var b strings.Builder
-	b.WriteString("Usage:\n  antra issue <command> [arguments] [flags]\n\nCommands:\n")
+	fmt.Fprintf(&b, "Usage:\n  antra %s <command> [arguments] [flags]\n\nCommands:\n", g.name)
 	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
-	for _, cmd := range issueCommands {
+	for _, cmd := range g.commands {
 		fmt.Fprintf(w, "  %s\t%s\n", cmd.name, cmd.summary)
 	}
 	_ = w.Flush()
-	b.WriteString("\nIssues are named by their numeric id or their key, such as AEP-12.\n")
-	b.WriteString("Run \"antra issue <command> --help\" for the flags of a command.\n")
+	fmt.Fprintf(&b, "\n%s\nRun \"antra %s <command> --help\" for the flags of a command.\n", g.note, g.name)
 	return b.String()
 }
 
-func runIssue(ctx context.Context, args []string, env IO) int {
+func runGroup(ctx context.Context, g group, args []string, env IO) int {
 	if len(args) == 0 || isHelp(args[0]) {
-		fmt.Fprint(env.Stdout, issueUsage())
+		fmt.Fprint(env.Stdout, g.usage())
 		if len(args) == 0 {
 			return ExitUsage
 		}
 		return ExitOK
 	}
-	for _, cmd := range issueCommands {
+	for _, cmd := range g.commands {
 		if cmd.name == args[0] {
-			return run(ctx, cmd, args[1:], env)
+			return run(ctx, g.name, cmd, args[1:], env)
 		}
 	}
-	fmt.Fprintf(env.Stderr, "antra: unknown issue command %q\n\n%s", args[0], issueUsage())
+	fmt.Fprintf(env.Stderr, "antra: unknown %s command %q\n\n%s", g.name, args[0], g.usage())
 	return ExitUsage
 }
 
-func run(ctx context.Context, cmd command, args []string, env IO) int {
-	fs := flag.NewFlagSet("antra issue "+cmd.name, flag.ContinueOnError)
+func run(ctx context.Context, noun string, cmd command, args []string, env IO) int {
+	fs := flag.NewFlagSet("antra "+noun+" "+cmd.name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	jsonOut := fs.Bool("json", false, "print the result, or the error, as JSON on stdout")
 	timeout := fs.Duration("timeout", DefaultTimeout, "give up after this long")

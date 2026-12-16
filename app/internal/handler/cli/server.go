@@ -187,6 +187,10 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("PATCH /v1/issues/{ref}", s.handle("issue.update", s.updateIssue))
 	mux.Handle("PUT /v1/issues/{ref}/assignee", s.handle("issue.assign", s.assignIssue))
 	mux.Handle("POST /v1/issues/{ref}/comments", s.handle("issue.comment", s.commentIssue))
+	mux.Handle("GET /v1/projects", s.handle("project.list", s.listProjects))
+	mux.Handle("GET /v1/projects/{ref}", s.handle("project.get", s.getProject))
+	mux.Handle("GET /v1/agents", s.handle("agent.list", s.listAgents))
+	mux.Handle("GET /v1/agents/{ref}", s.handle("agent.get", s.getAgent))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, failure(CodeNotFound, "unknown CLI operation"))
 	})
