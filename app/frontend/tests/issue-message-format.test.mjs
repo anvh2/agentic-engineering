@@ -15,7 +15,7 @@ const load=async (name,folder="services")=>{
 try{
  const {renderMarkdown,safeLink}=await load("markdown");
  const {messageTime,messageTimeTitle}=await load("message-time");
- const {renderChatAvatar,renderMessage}=await load("chat-view","components");
+ const {renderChatAvatar,renderChatView,renderMessage}=await load("chat-view","components");
  const {agentChatAvatar,systemChatMessage}=await load("chat-conversation");
 
  const verdict='Review verdict: APPROVED\n\nFindings:\nAll criteria hold.\n\nVerification:\n'+JSON.stringify([{id:"AC-1",status:"PASSED",evidence:"<img src=x onerror=alert(1)>",command:"go test ./..."}]);
@@ -106,10 +106,16 @@ try{
  assert.match(issue,/<time class="message-time" datetime="2026-12-06T08:05:00Z" title="[^"]+">[^<]+<\/time>/);
  assert.ok(!/<b>/.test(issue));
 
- const andrew=agentChatAvatar("Andrew","CLAUDE");
- const matthew=agentChatAvatar("Matthew","CODEX");
- assert.match(renderChatAvatar(andrew,"chat-avatar"),/chat-avatar claude[^>]*>A<\/span>/);
- assert.match(renderChatAvatar(matthew,"group-avatar"),/group-avatar codex[^>]*>M<\/span>/);
+ const andrew=agentChatAvatar("Andrew","CLAUDE",undefined,"1");
+ const alex=agentChatAvatar("Alex","CLAUDE",undefined,"2");
+ const matthew=agentChatAvatar("Matthew","CODEX",undefined,"3");
+ assert.notEqual(andrew.hue,alex.hue);
+ assert.equal(andrew.hue,agentChatAvatar("Renamed","CODEX","Reviewer","1").hue);
+ assert.equal(systemChatMessage("notice").avatar.hue,undefined);
+ assert.match(renderChatAvatar(andrew,"chat-avatar"),/chat-avatar claude personal-avatar[^>]*>A<\/span>/);
+ assert.match(renderChatAvatar(matthew,"group-avatar"),/group-avatar codex personal-avatar[^>]*>M<\/span>/);
+ assert.match(renderChatAvatar(andrew,"team-avatar"),new RegExp("--chat-avatar-hue:"+andrew.hue+'">A<'));
+ assert.match(renderChatView({title:"Andrew",headerAvatar:andrew,messages:[],composer:""}),new RegExp("group-header-avatar claude personal-avatar[^>]*--chat-avatar-hue:"+andrew.hue+'">A<'));
  assert.equal(agentChatAvatar("Alex",undefined).tone,"agent");
  assert.equal(agentChatAvatar("  émilie","claude").initial,"É");
  const system=renderMessage(systemChatMessage("Execution summary, attempt 3. **Completed**.", "2026-12-06T08:05:00Z"));

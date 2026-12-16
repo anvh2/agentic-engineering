@@ -85,11 +85,12 @@ export function renderChat(ctx:ViewContext):string {
  const conv=conversationState(id,selected==="all"?0:Number(selected));
  const history=conv?.messages??[];
  const label=(attempt:number)=>attempt?"Attempt "+attempt:"Unattributed messages";
+ const profileIdsByUsername=new Map(profiles(ctx.state).map(profile=>[profile.username,profile.id]));
  const author=(m:ConversationMessage)=>m.from==="human"?"You":m.fromName||[run.assignee,run.reviewer].find(p=>p?.username===m.from)?.name||m.from;
  const avatar=(m:ConversationMessage):ChatAvatar=>{
   if(m.from==="human")return {initial:"Y",tone:"human",title:"You · Director"};
   const known=[run.assignee,run.reviewer].find(p=>p?.username===m.from),name=author(m),harness=m.fromHarness||known?.harness||"";
-  return agentChatAvatar(name,harness,m.fromDuty||known?.duty);
+  return agentChatAvatar(name,harness,m.fromDuty||known?.duty,known?.id||profileIdsByUsername.get(m.from)||m.from);
  };
  let previous=-1;
  const messages=history.map(m=>{const attempt=m.attempt||0;const separator=previous!==attempt?'<div role="separator" class="issue-attempt-divider">'+label(attempt)+'</div>':"";previous=attempt;return separator+renderMessage(m.from==="system"?systemChatMessage(m.body,m.at):{author:author(m),body:m.body,markdown:true,at:m.at,avatar:avatar(m),footer:m.from==="human"?renderDeliveries(run,m,issue.status==="DONE"):undefined});}).join("");
@@ -115,7 +116,7 @@ export function renderChat(ctx:ViewContext):string {
  if(ctx.nav.detail.startsWith("agent:")){
  const id=ctx.nav.detail.slice(6),c=conversation(id,ctx.nav.projectFilter),a=profiles(ctx.state).find(a=>a.id===id);
  const title=id==="group"?"Group":a?.name||"Agent";
- return withMembers(renderChatView({title,headerActions:membersToggle,subtitle:id==="group"?profiles(ctx.state).map(a=>a.name).join(" · "):a?.role+" · "+a?.harness,messages:c.messages.map(m=>m.author==="You"||m.avatar?m:{...m,avatar:agentChatAvatar(m.author,a?.harness)}),live:c.active?[{agent:c.active.harness,author:c.active.name,body:consoles[c.active.harness].output,blocks:consoles[c.active.harness].blocks,activity:consoles[c.active.harness].activity||"Waiting for native CLI…"}]:[],error:c.error,composer:renderChatComposer({id:"agent-chat-prompt",placeholder:"Message "+title+"…",running:c.running,disabled:c.running,send:"data-agent-send",stop:"data-agent-stop",toolbar:'<div id="direct-command-options" aria-label="Available commands" style="display:flex;gap:6px;flex-wrap:wrap"></div>',hint:"Enter to send · Shift+Enter for a new line"})}),"agent:"+id, '<h3>Members</h3>'+ (a?'<strong>'+escapeHTML(a.name)+'</strong>'+renderSessionMonitor(ctx):profiles(ctx.state).map(p=>'<p>'+escapeHTML(p.name)+'</p>').join("")));
+ return withMembers(renderChatView({title,headerAvatar:a?agentChatAvatar(a.name,a.harness,undefined,a.id):undefined,headerActions:membersToggle,subtitle:id==="group"?profiles(ctx.state).map(a=>a.name).join(" · "):a?.role+" · "+a?.harness,messages:c.messages.map(m=>m.author==="You"||m.avatar?m:{...m,avatar:agentChatAvatar(m.author,a?.harness,undefined,a?.id)}),live:c.active?[{agent:c.active.harness,author:c.active.name,avatar:agentChatAvatar(c.active.name,c.active.harness,undefined,a?.id),body:consoles[c.active.harness].output,blocks:consoles[c.active.harness].blocks,activity:consoles[c.active.harness].activity||"Waiting for native CLI…"}]:[],error:c.error,composer:renderChatComposer({id:"agent-chat-prompt",placeholder:"Message "+title+"…",running:c.running,disabled:c.running,send:"data-agent-send",stop:"data-agent-stop",toolbar:'<div id="direct-command-options" aria-label="Available commands" style="display:flex;gap:6px;flex-wrap:wrap"></div>',hint:"Enter to send · Shift+Enter for a new line"})}),"agent:"+id, '<h3>Members</h3>'+ (a?'<strong>'+escapeHTML(a.name)+'</strong>'+renderSessionMonitor(ctx):profiles(ctx.state).map(p=>'<p>'+escapeHTML(p.name)+'</p>').join("")));
  }
  if(!profiles(ctx.state).length&&ctx.nav.detail!=="CLAUDE"&&ctx.nav.detail!=="CODEX")return emptyState("No agents to chat with", "Create an agent in Team to start a conversation.", emptyAction("Go to Team", 'data-page="Team"', true), "chat");
  return renderConsole(ctx.nav.detail==="CLAUDE"?"CLAUDE":"CODEX");
