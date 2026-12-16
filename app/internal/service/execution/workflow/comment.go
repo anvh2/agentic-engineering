@@ -81,7 +81,7 @@ func (s *service) comment(ctx context.Context, issueID int64, key, body string, 
 	if e != nil && (e.row.Phase == models.ExecutionPhaseAccepting || e.row.Phase == models.ExecutionPhaseAccepted) {
 		return none, erp.Invalid(erp.CommentNotAccepted)
 	}
-	actor := store.ActorFrom(ctx)
+	actor := models.ActorFrom(ctx)
 	saved, err := s.store.AddIssueComment(ctx, issueID, models.IssueComment{Key: &key, Actor: actor, Content: body})
 	if errors.Is(err, store.ErrStale) {
 		return none, erp.Conflict

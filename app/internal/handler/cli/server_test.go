@@ -23,7 +23,6 @@ import (
 	workapi "github.com/anvh2/agentic-engineering/app/api/work"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 // backend is an in-memory stand-in for the records, work and workflow
@@ -109,7 +108,7 @@ func (b *backend) Save(ctx context.Context, issue models.Issue) (workapi.Issue, 
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.actors = append(b.actors, store.ActorFrom(ctx))
+	b.actors = append(b.actors, models.ActorFrom(ctx))
 	if strings.TrimSpace(issue.Title) == "" {
 		return workapi.Issue{}, erp.Invalid(erp.IssueTitleRequired)
 	}
@@ -140,7 +139,7 @@ func (b *backend) Save(ctx context.Context, issue models.Issue) (workapi.Issue, 
 func (b *backend) Comment(ctx context.Context, issueID int64, key, body string) (executionapi.CommentResult, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.actors = append(b.actors, store.ActorFrom(ctx))
+	b.actors = append(b.actors, models.ActorFrom(ctx))
 	for i := range b.issues {
 		if b.issues[i].ID != issueID {
 			continue
@@ -152,7 +151,7 @@ func (b *backend) Comment(ctx context.Context, issueID int64, key, body string) 
 		}
 		k := key
 		b.issues[i].Comments = append(b.issues[i].Comments, models.IssueComment{
-			ID: int64(len(b.issues[i].Comments) + 1), IssueID: issueID, Key: &k, Actor: store.ActorFrom(ctx), Content: body,
+			ID: int64(len(b.issues[i].Comments) + 1), IssueID: issueID, Key: &k, Actor: models.ActorFrom(ctx), Content: body,
 		})
 		return executionapi.CommentResult{Disposition: "recorded", Recipients: []string{}}, nil
 	}

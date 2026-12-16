@@ -21,7 +21,6 @@ import (
 	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
 	workapi "github.com/anvh2/agentic-engineering/app/api/work"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 const (
@@ -224,7 +223,7 @@ func (s *Server) handle(operation string, next handlerFunc) http.Handler {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, MaxRequestBytes)
-		ctx = store.WithActor(ctx, models.ActorRuntime)
+		ctx = models.WithActor(ctx, models.ActorRuntime)
 		result, failed := next(ctx, &call{scope: scope, request: r.WithContext(ctx)})
 		if ctx.Err() != nil && (failed == nil || failed.Code == CodeInternal) {
 			failed = failure(CodeTimeout, "the request did not finish in time")

@@ -250,7 +250,7 @@ func TestIssueCommentsReplayByKeyAndRejectAChangedBody(t *testing.T) {
 }
 
 func TestIssueActivitiesFollowTheContextActor(t *testing.T) {
-	ctx := store.WithActor(context.Background(), models.ActorRuntime)
+	ctx := models.WithActor(context.Background(), models.ActorRuntime)
 	db := openProjectStore(t)
 	project := seedProject(t, db, "ONE")
 	id, err := db.CreateIssue(ctx, newIssue(project, "agent work"))

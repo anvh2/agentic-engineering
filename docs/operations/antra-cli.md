@@ -7,7 +7,7 @@ second runtime, never reflects over Wails bindings and does not need MCP.
 
 Code: `app/internal/handler/cli` (server, client, grants, commands),
 `app/cmd/cli.go` (dispatch and application lifecycle),
-`app/internal/store/actor.go` (write attribution).
+`app/internal/models/actor.go` (write attribution).
 
 ## Commands
 
@@ -143,7 +143,7 @@ when the session ends.
   agent or project-of-the-caller argument. The server reads the agent from
   the grant.
 - **Agents are never the Owner.** Every CLI request runs with
-  `store.WithActor(ctx, models.ActorRuntime)`. Issue creation and status
+  `models.WithActor(ctx, models.ActorRuntime)`. Issue creation and status
   activities and comments made through the CLI are stored with actor
   `RUNTIME` (shown as "System" on the board); desktop writes keep the
   default `HUMAN`. An agent comment is recorded on the issue only: it is not
