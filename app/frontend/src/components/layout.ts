@@ -112,12 +112,8 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  toggle.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>';
  const heading=sidebar.querySelector<HTMLElement>(".section-heading")!;
  const main=shell.querySelector<HTMLElement>("main")!;
- const breadcrumb=main.querySelector<HTMLElement>(".app-breadcrumb")!;
- const fallback=document.createElement("div");
- fallback.style.cssText="display:none;flex-shrink:0;padding:0 8px";
- main.prepend(fallback);
  heading.style.cssText="display:flex;align-items:center;justify-content:space-between";
- const applySidebar=()=>{shell.classList.toggle("sidebar-collapsed",sidebarCollapsed);sidebar.hidden=sidebarCollapsed;const useFallback=sidebarCollapsed&&getComputedStyle(breadcrumb).display==="none";fallback.style.display=useFallback?"flex":"none";if(sidebarCollapsed){(useFallback?fallback:breadcrumb).prepend(toggle);}else{heading.append(toggle);}toggle.setAttribute("aria-expanded",String(!sidebarCollapsed));toggle.title=sidebarCollapsed?"Expand sidebar":"Collapse sidebar";toggle.setAttribute("aria-label",toggle.title);};
+ const applySidebar=()=>{shell.classList.toggle("sidebar-collapsed",sidebarCollapsed);sidebar.hidden=sidebarCollapsed;if(sidebarCollapsed){main.prepend(toggle);}else{heading.append(toggle);}toggle.setAttribute("aria-expanded",String(!sidebarCollapsed));toggle.title=sidebarCollapsed?"Expand sidebar":"Collapse sidebar";toggle.setAttribute("aria-label",toggle.title);};
  toggle.addEventListener("click",()=>{sidebarCollapsed=!sidebarCollapsed;applySidebar();});
  applySidebar();
  const memberPanel=root.querySelector<HTMLElement>("[data-member-scope]");
