@@ -17,6 +17,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/handler/cli"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
@@ -53,14 +54,20 @@ type application struct {
 	team    *nativeTeam
 
 	adapters    *acpadapter.Manager
+	grants      *cli.Grants
 	mu          sync.RWMutex
 	issues      *issueRuntime
 	startFailed bool
+	cliServer   *cli.Server
+	cliBin      string
 }
 
 func Run() error {
 	if len(os.Args) == 3 && os.Args[1] == agent.WatchProcessesArg {
 		return watchProcesses(os.Args[2])
+	}
+	if isCLI(os.Args) {
+		os.Exit(runCLI(os.Args[1:]))
 	}
 	log := logr.FromSlogHandler(slog.NewTextHandler(os.Stderr, nil))
 	build := buildinfo.Current()
@@ -85,6 +92,7 @@ func Run() error {
 		chat:     chat.New(chatConfig, log, transport, knowledge.BuildKnowledgeContext),
 		adapters: adapters,
 		team:     &nativeTeam{},
+		grants:   cli.NewGrants(cli.SocketPath(cfg.DataDir)),
 	}
 	cache := filepath.Join(cfg.CacheDir, "knowledge")
 	discovery.SetTimeouts(discovery.Deadlines{Probe: cfg.ProbeTimeout, ModelCatalog: cfg.ModelCatalogTimeout})
@@ -146,6 +154,7 @@ func (a *application) start(ctx context.Context) {
 	a.chat.UseHistory(started.collaboration.store)
 	a.chat.UsePreferences(chat.RolePreferences(started.preferences))
 	a.session.Set(ctx)
+	a.startCLI()
 }
 
 func (a *application) readyIssues() (desktop.IssueService, error) {
@@ -289,6 +298,7 @@ func (a *application) readyLibrary() (knowledge.Library, error) {
 }
 
 func (a *application) stop(ctx context.Context) {
+	a.stopCLI(ctx)
 	a.session.Clear()
 	a.adapters.Close()
 	if err := a.chat.Close(); err != nil {
