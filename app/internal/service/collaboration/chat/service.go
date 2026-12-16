@@ -25,7 +25,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/coder/acp-go-sdk"
 	"github.com/go-logr/logr"
 )
 
@@ -347,7 +346,7 @@ func (h *service) turnError(ctx context.Context, harness string, outcome acpclie
 		h.log.Error(errors.New("ACP adapter unavailable"), "run ACP prompt", "harness", harness, "kind", adapterErr.Kind)
 		return adapterErr.Public() + ". " + adapterErr.Advice()
 	}
-	if last != nil && (err != nil || outcome.StopReason == string(acp.StopReasonCancelled)) {
+	if last != nil && (err != nil || outcome.StopReason == "cancelled") {
 		switch {
 		case last.Outcome == acpclient.ApprovalTimedOut:
 			return "No decision was made on the approval request in time, so " + label + " stopped this turn. Send the message again to retry."
@@ -360,13 +359,13 @@ func (h *service) turnError(ctx context.Context, harness string, outcome acpclie
 		}
 	}
 	if err != nil {
-		var rpc *acp.RequestError
+		code, message, adapterError := acpclient.AdapterError(err)
 		switch {
-		case errors.As(err, &rpc) && rpc.Code == -32000:
+		case adapterError && code == acpclient.CodeAuthRequired:
 			return label + " needs you to sign in again. Run the " + label + " CLI in a terminal, sign in, then retry."
-		case errors.As(err, &rpc):
-			h.log.Error(errors.New("ACP request failed"), "run ACP prompt", "harness", harness, "code", rpc.Code)
-			return fmt.Sprintf("%s reported an error (code %d): %s", label, rpc.Code, clipMessage(rpc.Message))
+		case adapterError:
+			h.log.Error(errors.New("ACP request failed"), "run ACP prompt", "harness", harness, "code", code)
+			return fmt.Sprintf("%s reported an error (code %d): %s", label, code, clipMessage(message))
 		case errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) || strings.Contains(err.Error(), "peer connection closed"):
 			h.log.Error(errors.New("ACP adapter exited"), "run ACP prompt", "harness", harness, "error_type", fmt.Sprintf("%T", err))
 			return "The " + label + " adapter exited unexpectedly during the turn. Send the message again to start a fresh session."
@@ -376,15 +375,15 @@ func (h *service) turnError(ctx context.Context, harness string, outcome acpclie
 		}
 	}
 	switch outcome.StopReason {
-	case string(acp.StopReasonEndTurn):
+	case "end_turn":
 		return ""
-	case string(acp.StopReasonCancelled):
+	case "cancelled":
 		return "ACP stopped: cancelled. The adapter did not report why. Check the harness diagnostics before retrying."
-	case string(acp.StopReasonMaxTokens):
+	case "max_tokens":
 		return label + " stopped: the response reached its token limit."
-	case string(acp.StopReasonMaxTurnRequests):
+	case "max_turn_requests":
 		return label + " stopped: the turn reached its request limit."
-	case string(acp.StopReasonRefusal):
+	case "refusal":
 		return label + " refused to continue this request."
 	}
 	return "ACP stopped: " + outcome.StopReason

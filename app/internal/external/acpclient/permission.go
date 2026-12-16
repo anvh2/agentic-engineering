@@ -154,3 +154,17 @@ func permissionTitle(call acp.ToolCallUpdate) (title, kind string) {
 	}
 	return title, kind
 }
+
+// CodeAuthRequired is the ACP error code an adapter returns when the native
+// harness needs the user to sign in again.
+const CodeAuthRequired = -32000
+
+// AdapterError reports the JSON-RPC error an adapter returned for a request,
+// so callers outside this package can explain it without the ACP SDK.
+func AdapterError(err error) (code int, message string, ok bool) {
+	var rpc *acp.RequestError
+	if !errors.As(err, &rpc) {
+		return 0, "", false
+	}
+	return rpc.Code, rpc.Message, true
+}

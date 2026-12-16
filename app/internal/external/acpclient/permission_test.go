@@ -17,8 +17,7 @@ import (
 // do and reports what it received, so tests prove the decision reached it.
 type approvalAdapter struct {
 	acp.Agent
-	conn     *acp.AgentSideConnection
-	requests int
+	conn *acp.AgentSideConnection
 }
 
 func (a *approvalAdapter) Cancel(context.Context, acp.CancelNotification) error { return nil }
