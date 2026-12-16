@@ -333,6 +333,6 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .desktop-shell .section-heading>.sidebar-toggle{position:absolute;right:0;top:calc((var(--sidebar-header-height) - 28px)/2)}
 .desktop-shell>main>.app-breadcrumb{box-sizing:border-box;height:var(--sidebar-header-height);min-height:var(--sidebar-header-height);padding-top:0;padding-bottom:0}
 .desktop-shell.sidebar-collapsed>main>.app-breadcrumb,.desktop-shell.sidebar-collapsed .wk-toolbar,.desktop-shell.sidebar-collapsed .group-header{padding-left:46px!important}
-.desktop-shell.sidebar-collapsed>main.issues-page:has(.wk-shell)>.sidebar-toggle{top:10.5px}
+.desktop-shell>main.issues-page .wk-toolbar{box-sizing:border-box;height:var(--sidebar-header-height);flex:0 0 var(--sidebar-header-height)}
 .desktop-shell.sidebar-collapsed>main.chat-page:has(.group-header)>.sidebar-toggle{top:16px}
 
