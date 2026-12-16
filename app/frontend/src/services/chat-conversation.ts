@@ -1,5 +1,5 @@
 export type ChatBlock = {kind:"text";text:string}|{kind:"tool";id:string;label:string;status:string;output:string};
-export interface ChatAvatar {initial:string;tone:"human"|"claude"|"codex"|"agent"|"system";title:string;hue?:number}
+export interface ChatAvatar {initial:string;tone:"human"|"claude"|"codex"|"agent"|"system";title:string;color?:string}
 export interface ChatMessage {
  author:string;
  body:string;
@@ -10,21 +10,39 @@ export interface ChatMessage {
  at?:string;
  avatar?:ChatAvatar;
 }
-function agentAvatarHue(identity:string):number {
- // Sequential registry IDs land far apart on the colour wheel.
+const agentPalette = [
+ "#344050","#493b40","#353f39","#41394d",
+ "#4b4037","#343e47","#47454e","#344445",
+ "#473a45","#3e4336","#3b3d50","#4a3e3a",
+ "#364238","#43404c","#3b414b","#444133",
+] as const;
+const rolePalette:Record<string,string>={architect:"#3b3d50",developer:"#344050",lead:"#4b4037",reviewer:"#3e4336"};
+const providerPalette={claude:"#624536",codex:"#34484a"} as const;
+
+function avatarInitial(name:string):string {
+ return Array.from(name.trim())[0]?.toUpperCase()||"?";
+}
+function agentAvatarColor(identity:string):string {
  if (/^[1-9][0-9]*$/.test(identity)) {
-  const offset=Array.from(identity).reduce((value,digit)=>(value*10+Number(digit))%360,0);
-  return (offset*137+24)%360;
+  const slot=Array.from(identity).reduce((value,digit)=>(value*10+Number(digit))%agentPalette.length,0);
+  return agentPalette[(slot+agentPalette.length-1)%agentPalette.length];
  }
  let hash=2166136261;
- for (const character of identity) hash=Math.imul(hash^character.codePointAt(0)!,16777619);
- return (hash>>>0)%360;
+ for (const character of identity) hash=Math.imul(hash^(character.codePointAt(0)??0),16777619);
+ return agentPalette[(hash>>>0)%agentPalette.length];
 }
 export function agentChatAvatar(name:string,harness?:string,duty?:string,agentId?:string):ChatAvatar {
  const provider=harness?.toLowerCase();
  const tone=provider==="claude"||provider==="codex"?provider:"agent";
- const initial=Array.from(name.trim())[0]?.toUpperCase()||"?";
- return {initial,tone,title:[name,duty,harness].filter(Boolean).join(" · "),hue:agentAvatarHue(agentId||name.trim().toLowerCase())};
+ return {initial:avatarInitial(name),tone,title:[name,duty,harness].filter(Boolean).join(" · "),color:agentAvatarColor(agentId||name.trim().toLowerCase())};
+}
+export function roleAvatar(name:string):ChatAvatar {
+ return {initial:avatarInitial(name),tone:"agent",title:name,color:Object.entries(rolePalette).find(([key])=>key===name.trim().toLowerCase())?.[1]??"#3b414b"};
+}
+export function harnessAvatar(harness:string,name:string):ChatAvatar {
+ const provider=harness.toLowerCase();
+ const tone=provider==="claude"||provider==="codex"?provider:"agent";
+ return {initial:avatarInitial(name),tone,title:name,color:tone==="agent"?"#3b414b":providerPalette[tone]};
 }
 export function systemChatMessage(body:string,at?:string):ChatMessage {
  return {author:"System",body,at,markdown:true,avatar:{initial:"S",tone:"system",title:"System-generated message"}};

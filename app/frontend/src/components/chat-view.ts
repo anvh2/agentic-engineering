@@ -13,9 +13,9 @@ function renderBlocks(body:string,blocks:ChatBlock[]=[],markdown=false){
  if(review)return renderReview(review);
  return blocks.length?blocks.map(b=>b.kind==="text"?'<div class="group-body">'+escapeHTML(b.text)+'</div>':'<details data-tool-id="'+escapeHTML(b.id)+'" style="margin:6px 0;color:var(--subtle)"><summary style="cursor:pointer;font-size:12px;overflow-wrap:anywhere">'+(b.status==="completed"?"✓":b.status==="failed"?"×":"◌")+' '+escapeHTML(b.label||"Tool call")+' · '+escapeHTML(b.status)+'</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;font-size:11px">'+escapeHTML(b.output||"No output reported")+'</pre></details>').join(""):'<div class="group-body'+(markdown?' markdown':'')+'">'+(markdown?renderMarkdown(body):escapeHTML(body))+'</div>';
 }
-export function renderChatAvatar(avatar:ChatAvatar,placement:"group-avatar"|"chat-avatar"|"team-avatar"|"group-header-avatar"):string{
- const personal=avatar.hue!==undefined&&Number.isInteger(avatar.hue)&&avatar.hue>=0&&avatar.hue<360;
- const color=personal?' style="--chat-avatar-hue:'+avatar.hue+'"':"";
+export function renderChatAvatar(avatar:ChatAvatar,placement:"group-avatar"|"chat-avatar"|"team-avatar"|"group-header-avatar"|"home-avatar"):string{
+ const personal=avatar.color!==undefined&&/^#[a-f0-9]{6}$/.test(avatar.color);
+ const color=personal?' style="--avatar-fill:'+avatar.color+'"':"";
  return '<span class="'+placement+' '+avatar.tone+(personal?" personal-avatar":"")+'" title="'+escapeHTML(avatar.title)+'"'+color+'>'+escapeHTML(avatar.initial)+'</span>';
 }
 export function renderMessage(m:ChatMessage,live?:{agent:Agent;activity:string;blocks?:ChatBlock[]}){

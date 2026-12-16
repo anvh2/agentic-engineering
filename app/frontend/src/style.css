@@ -323,4 +323,4 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .chat-avatar.system,.group-avatar.system{background:#38383e}
 
 .group-header-avatar{width:36px;height:36px;flex-shrink:0;display:grid;place-items:center;border-radius:9px;background:#31594e;font-weight:var(--weight-strong)}
-.chat-avatar.personal-avatar,.group-avatar.personal-avatar,.group-header-avatar.personal-avatar,.team-view .team-avatar.personal-avatar{background:hsl(var(--chat-avatar-hue) 37% 29%)}
+.chat-avatar.personal-avatar,.group-avatar.personal-avatar,.group-header-avatar.personal-avatar,.team-view .team-avatar.personal-avatar,.home-avatar.personal-avatar,.wk-shell .wk-avatar.personal-avatar,.wk-menu .wk-avatar.personal-avatar{background:var(--avatar-fill)}
