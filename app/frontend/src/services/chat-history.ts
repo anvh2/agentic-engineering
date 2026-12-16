@@ -1,7 +1,7 @@
 import {ChatHistory,RecordChatNote,SaveChatRepository} from "../wailsjs/go/cmd/HarnessConsole";
 import {collaboration} from "../wailsjs/go/models";
 import {SelectProject,Settings} from "../wailsjs/go/cmd/IssueRuntime";
-import type {ChatBlock,ChatMessage} from "./chat-conversation";
+import {systemChatMessage,type ChatBlock,type ChatMessage} from "./chat-conversation";
 import type {NativeResult} from "./native-result";
 import {dbId,viewId} from "./views";
 
@@ -20,7 +20,8 @@ export async function readConversation(key:ChatKey):Promise<StoredConversation>{
  return {
   repositoryDir:stored.repository_dir||undefined,
   messages:(stored.messages??[]).map(m=>({
-   author:m.sender_type==="HUMAN"?"You":m.sender,body:m.content,at:m.created_at,error:m.metadata?.error,
+   ...(m.sender_type==="SYSTEM"?{...systemChatMessage(m.content,m.created_at),markdown:false}:{author:m.sender_type==="HUMAN"?"You":m.sender,body:m.content,at:m.created_at}),
+   error:m.metadata?.error,
    blocks:(m.metadata?.blocks??[]).map(b=>b.kind==="TOOL"
     ?{kind:"tool",id:b.id,label:b.label??"",status:(b.status??"").toLowerCase(),output:b.output??""}
     :{kind:"text",text:b.text??""}) as ChatBlock[],

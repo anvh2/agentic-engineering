@@ -10,6 +10,12 @@ export interface ChatMessage {
  at?:string;
  avatar?:ChatAvatar;
 }
+export function agentChatAvatar(name:string,harness?:string,duty?:string):ChatAvatar {
+ const provider=harness?.toLowerCase();
+ const tone=provider==="claude"||provider==="codex"?provider:"agent";
+ const initial=Array.from(name.trim())[0]?.toUpperCase()||"?";
+ return {initial,tone,title:[name,duty,harness].filter(Boolean).join(" · ")};
+}
 export function systemChatMessage(body:string,at?:string):ChatMessage {
  return {author:"System",body,at,markdown:true,avatar:{initial:"S",tone:"system",title:"System-generated message"}};
 }
