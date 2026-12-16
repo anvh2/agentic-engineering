@@ -8,6 +8,7 @@ import {agentLabel} from "../services/agent-connection";
 function renderReview(review:ParsedReview){
  return '<div class="group-body wk-review" data-review-evidence><p>'+escapeHTML(verdictLabel(review.verdict))+'</p><div class="markdown">'+renderMarkdown(review.findings)+'</div><small>Reviewer verification</small><pre>'+escapeHTML(review.verification)+'</pre></div>';
 }
+const activityMark='<svg class="chat-activity-mark" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">'+[0,90,180,270].map((turn,i)=>'<path class="wing wing-'+i+'" transform="rotate('+turn+' 12 12)" d="M12 11.2C10.4 8.6 10.6 4.6 12 2c1.4 2.6 1.6 6.6 0 9.2Z"/>').join("")+'</svg>';
 function activityLabel(agent:Agent,activity:string){
  const value=activity.toLowerCase();
  if(/permission|approval|blocked|failed|error|cancelled|interrupt|stopp/.test(value))return activity;
@@ -59,7 +60,7 @@ export function renderMessage(m:ChatMessage,live?:{agent:Agent;activity:string;b
  const cls=m.avatar?.tone??(m.author==="You"?"human":m.author==="Claude"?"claude":"codex");
  const time=messageTime(m.at);
  const avatar=m.avatar?renderChatAvatar(m.avatar,"group-avatar"):'<span class="group-avatar">'+escapeHTML(m.author[0]||"?")+'</span>';
- return '<article class="group-message '+cls+'">'+avatar+'<div class="group-message-content"><header>'+escapeHTML(m.author)+(time?' <time class="message-time" datetime="'+escapeHTML(m.at||"")+'" title="'+escapeHTML(messageTimeTitle(m.at))+'">'+escapeHTML(time)+'</time>':'')+'</header><div '+(live?'data-chat-live="'+live.agent+'"':'')+'>'+renderBlocks(m.body,live?.blocks??m.blocks,m.markdown)+'</div>'+(m.error?'<div class="chat-error" role="alert">'+escapeHTML(m.error)+'</div>':'')+(m.footer?'<div class="message-status">'+m.footer+'</div>':'')+(live?'<small data-chat-activity="'+live.agent+'" role="status" class="chat-native-activity"><span class="chat-activity-mark" aria-hidden="true">✦</span><span data-activity-label>'+escapeHTML(activityLabel(live.agent,live.activity))+'</span></small>':'')+'</div></article>';
+ return '<article class="group-message '+cls+'">'+avatar+'<div class="group-message-content"><header>'+escapeHTML(m.author)+(time?' <time class="message-time" datetime="'+escapeHTML(m.at||"")+'" title="'+escapeHTML(messageTimeTitle(m.at))+'">'+escapeHTML(time)+'</time>':'')+'</header><div '+(live?'data-chat-live="'+live.agent+'"':'')+'>'+renderBlocks(m.body,live?.blocks??m.blocks,m.markdown)+'</div>'+(m.error?'<div class="chat-error" role="alert">'+escapeHTML(m.error)+'</div>':'')+(m.footer?'<div class="message-status">'+m.footer+'</div>':'')+(live?'<small data-chat-activity="'+live.agent+'" role="status" class="chat-native-activity'+(/approval/i.test(live.activity)?" waiting":"")+'">'+activityMark+'<span data-activity-label>'+escapeHTML(activityLabel(live.agent,live.activity))+'</span></small>':'')+'</div></article>';
 }
 // Temporary visual acceptance fixture. Never dispatches native permission decisions.
 function renderPermissionPreview(){
@@ -73,6 +74,6 @@ export function updateChatStream(root:HTMLElement,agent:Agent,body:string,activi
  const transcript=t?.closest(".chat-transcript");
  const follow=transcript?transcript.scrollHeight-transcript.scrollTop-transcript.clientHeight<80:false;
  if(t){const open=new Set(Array.from(t.querySelectorAll<HTMLDetailsElement>("details[open]")).map(d=>d.dataset.toolId));t.innerHTML=renderBlocks(body,blocks);t.querySelectorAll<HTMLDetailsElement>("details").forEach(d=>{d.open=open.has(d.dataset.toolId);});}
- if(a){const label=a.querySelector("[data-activity-label]");if(label)label.textContent=activityLabel(agent,activity);}
+ if(a){const label=a.querySelector("[data-activity-label]");if(label)label.textContent=activityLabel(agent,activity);a.classList.toggle("waiting",/approval/i.test(activity));}
  if(transcript&&follow)transcript.scrollTop=transcript.scrollHeight;
 }

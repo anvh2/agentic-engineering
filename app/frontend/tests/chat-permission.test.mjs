@@ -12,7 +12,7 @@ try{
  await build({entryPoints:[join(root,"src/services/chat-permission.ts")],bundle:true,platform:"node",format:"esm",outfile:events,logLevel:"error"});
  await build({entryPoints:[join(root,"src/components/chat-view.ts")],bundle:true,platform:"node",format:"esm",outfile:view,logLevel:"error",loader:{".svg":"text",".png":"dataurl"}});
  const {permissionEvent}=await import(pathToFileURL(events).href);
- const {renderPermission,permissionOutcome,renderChatView}=await import(pathToFileURL(view).href);
+ const {renderPermission,permissionOutcome,renderChatView,renderMessage}=await import(pathToFileURL(view).href);
 
  const turn={blocks:[],activity:"Codexing…"};
  const request={id:"r1",title:"Edit <README.md>",tool_kind:"edit",input:"patch",options:[{id:"ok",name:"Allow once",kind:"allow_once"},{id:"no",name:"Reject",kind:"reject_once"}]};
@@ -40,6 +40,13 @@ try{
  const page=renderChatView({messages:[],composer:""});
  assert.match(page,/UI preview · not a live request/);
  assert.ok(!/data-permission-option/.test(page),"the preview never carries a dispatchable choice");
+ const working=renderMessage({author:"Codex",body:""},{agent:"CODEX",activity:"Reading files",blocks:[]});
+ assert.equal((working.match(/class="wing wing-/g)||[]).length,4,"the activity mark has four wings");
+ assert.match(working,/Exploring…/);
+ assert.ok(!/chat-native-activity waiting/.test(working));
+ const waiting=renderMessage({author:"Codex",body:""},{agent:"CODEX",activity:"Waiting for your approval",blocks:[]});
+ assert.match(waiting,/chat-native-activity waiting/);
+ assert.match(waiting,/Waiting for your approval/);
  console.log("chat permission ok");
 }finally{
  await rm(dir,{recursive:true,force:true});

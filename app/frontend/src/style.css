@@ -347,10 +347,18 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 
 /* Native activity and tool details, scoped to the chat transcript. */
 .chat-transcript .chat-native-activity{display:flex;align-items:center;gap:7px;color:var(--subtle);margin:8px 0;font-size:12px}
-.chat-transcript .chat-activity-mark{display:inline-block;font-size:16px;animation:chat-native-pulse 1.8s ease-in-out infinite}
-.chat-transcript .claude .chat-activity-mark{color:#d97757}
-@keyframes chat-native-pulse{0%,100%{opacity:.4;transform:scale(.85)}50%{opacity:1;transform:scale(1)}}
-@media(prefers-reduced-motion:reduce){.chat-transcript .chat-activity-mark{animation:none}}
+/* Activity mark: four red wings that beat in turn while the agent works,
+   hold still while it waits for the Owner, and never move with reduced motion. */
+.chat-transcript .chat-activity-mark{flex:0 0 auto;animation:chat-wings-turn 6s linear infinite}
+.chat-transcript .chat-activity-mark .wing{fill:#c8423f;transform-box:view-box;transform-origin:12px 12px;opacity:.45;animation:chat-wing-beat 1.6s ease-in-out infinite}
+.chat-transcript .chat-activity-mark .wing-1{animation-delay:.4s}
+.chat-transcript .chat-activity-mark .wing-2{animation-delay:.8s}
+.chat-transcript .chat-activity-mark .wing-3{animation-delay:1.2s}
+.chat-transcript .chat-native-activity.waiting .chat-activity-mark,.chat-transcript .chat-native-activity.waiting .chat-activity-mark .wing{animation:none;opacity:1}
+.chat-transcript .chat-native-activity.waiting{color:#c99a56}
+@keyframes chat-wing-beat{0%,100%{opacity:.35}50%{opacity:1}}
+@keyframes chat-wings-turn{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.chat-transcript .chat-activity-mark,.chat-transcript .chat-activity-mark .wing{animation:none;opacity:1}}
 .chat-transcript .chat-tool{margin:6px 0;color:var(--subtle);font-size:12px}
 .chat-transcript .chat-tool summary{cursor:pointer;overflow-wrap:anywhere}
 .chat-transcript .chat-tool-detail{padding:10px;margin-top:6px;border:var(--border-default);border-radius:6px}
