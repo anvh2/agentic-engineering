@@ -30,6 +30,10 @@ export function RecordChatNote(arg1, arg2, arg3) {
   return window['go']['cmd']['HarnessConsole']['RecordChatNote'](arg1, arg2, arg3);
 }
 
+export function RespondPermission(arg1, arg2, arg3) {
+  return window['go']['cmd']['HarnessConsole']['RespondPermission'](arg1, arg2, arg3);
+}
+
 export function RunAgentContextChat(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8) {
   return window['go']['cmd']['HarnessConsole']['RunAgentContextChat'](arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8);
 }

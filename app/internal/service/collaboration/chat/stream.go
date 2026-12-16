@@ -3,6 +3,8 @@ package chat
 import (
 	"bytes"
 	"encoding/json"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 )
 
 type chatStream struct {
@@ -31,6 +33,24 @@ func (s *chatStream) tool(id, label, status, output string) {
 	body, err := json.Marshal(map[string]string{"id": id, "label": label, "status": status, "output": output})
 	if err == nil {
 		s.emit("tool", string(body))
+	}
+}
+
+// permission streams a live approval request, or its resolution, to the
+// conversation that raised it.
+func (s *chatStream) permission(request *acpclient.PermissionRequest, resolved *acpclient.PermissionResolution) {
+	if s.emit == nil {
+		return
+	}
+	kind, value := "permission", any(request)
+	if request == nil {
+		kind, value = "permission-resolved", any(resolved)
+	}
+	if value == nil || (request == nil && resolved == nil) {
+		return
+	}
+	if body, err := json.Marshal(value); err == nil {
+		s.emit(kind, string(body))
 	}
 }
 

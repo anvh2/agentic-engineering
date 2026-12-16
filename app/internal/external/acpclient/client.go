@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
+	"unicode/utf8"
 
 	"github.com/coder/acp-go-sdk"
 )
@@ -17,21 +19,102 @@ type (
 )
 
 type desktopACPClient struct {
-	mu                sync.Mutex
-	updates           func(Update)
-	promptSession     acp.SessionId
-	permissionBlocked bool
-	commands          []acp.AvailableCommand
-	usage             *acp.SessionUsageUpdate
+	mu            sync.Mutex
+	updates       func(Update)
+	promptSession acp.SessionId
+	commands      []acp.AvailableCommand
+	usage         *acp.SessionUsageUpdate
+
+	// Interactive approval: approvals routes Owner decisions, scope names the
+	// conversation allowed to answer, and turn closes when the prompt ends or
+	// is stopped so every pending request is answered as cancelled.
+	approvals       *approvals
+	approvalTimeout time.Duration
+	scope           string
+	turn            chan struct{}
+	turnOnce        *sync.Once
+	approval        ApprovalSummary
 }
 
-func (c *desktopACPClient) RequestPermission(_ context.Context, req acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+// RequestPermission forwards the adapter's request to the Owner and waits for
+// a decision without holding the client lock. It never approves on its own:
+// with no live turn or no way to ask, the request is answered as cancelled,
+// which ACP defines as "the user did not respond".
+func (c *desktopACPClient) RequestPermission(ctx context.Context, req acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+	cancelled := acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.promptSession != "" && c.promptSession == req.SessionId {
-		c.permissionBlocked = true
+	if c.promptSession == "" || c.promptSession != req.SessionId || c.updates == nil || c.approvals == nil || c.scope == "" {
+		if c.promptSession != "" && c.promptSession == req.SessionId {
+			c.approval.Requested++
+			c.approval.Last = &PermissionResolution{Outcome: ApprovalUnattended}
+		}
+		c.mu.Unlock()
+		return cancelled, nil
 	}
-	return acp.RequestPermissionResponse{}, fmt.Errorf("permission requires explicit approval; unavailable in ACP preview")
+	id, err := newApprovalID()
+	if err != nil {
+		c.mu.Unlock()
+		return cancelled, nil
+	}
+	timeout := c.approvalTimeout
+	if timeout <= 0 {
+		timeout = DefaultApprovalTimeout
+	}
+	pending := c.approvals.register(id, c.scope, req.Options)
+	defer c.approvals.drop(id)
+	turn := c.turn
+	title, kind := permissionTitle(req.ToolCall)
+	c.approval.Requested++
+	c.updates(Update{Permission: &PermissionRequest{
+		ID:         id,
+		SessionID:  string(req.SessionId),
+		ToolCallID: string(req.ToolCall.ToolCallId),
+		Title:      title,
+		ToolKind:   kind,
+		Input:      clip(toolOutput(nil, req.ToolCall.RawInput), toolInputLimit),
+		Options:    permissionOptions(req.Options),
+		ExpiresAt:  time.Now().Add(timeout).UTC(),
+	}})
+	c.mu.Unlock()
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	resolution := PermissionResolution{ID: id}
+	select {
+	case option := <-pending.decided:
+		resolution.Outcome, resolution.OptionID, resolution.OptionKind = ApprovalSelected, option, pending.options[option]
+	case <-turn:
+		resolution.Outcome = ApprovalStopped
+	case <-ctx.Done():
+		resolution.Outcome = ApprovalDisconnected
+	case <-timer.C:
+		resolution.Outcome = ApprovalTimedOut
+	}
+	c.mu.Lock()
+	if c.turn == turn {
+		c.approval.Last = &resolution
+		if c.updates != nil {
+			c.updates(Update{PermissionResolved: &resolution})
+		}
+	}
+	c.mu.Unlock()
+	if resolution.Outcome != ApprovalSelected {
+		return cancelled, nil
+	}
+	return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(acp.PermissionOptionId(resolution.OptionID))}, nil
+}
+
+const toolInputLimit = 2048
+
+func clip(value string, limit int) string {
+	if len(value) <= limit {
+		return value
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(value[cut]) {
+		cut--
+	}
+	return value[:cut] + " …"
 }
 
 func (c *desktopACPClient) SessionUpdate(_ context.Context, n acp.SessionNotification) error {
@@ -98,12 +181,14 @@ func toolOutput(content []acp.ToolCallContent, raw any) string {
 }
 
 type Update struct {
-	Text   string
-	ToolID string
-	Label  string
-	Status string
-	Output string
-	Usage  *acp.SessionUsageUpdate
+	Text               string
+	ToolID             string
+	Label              string
+	Status             string
+	Output             string
+	Usage              *acp.SessionUsageUpdate
+	Permission         *PermissionRequest
+	PermissionResolved *PermissionResolution
 }
 
 func (c *desktopACPClient) emitUsage() {
@@ -112,23 +197,47 @@ func (c *desktopACPClient) emitUsage() {
 	}
 }
 
-func (c *desktopACPClient) beginPrompt(session acp.SessionId, emit func(Update)) {
+func (c *desktopACPClient) beginPrompt(session acp.SessionId, emit func(Update), scope string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.updates = emit
 	c.promptSession = session
-	c.permissionBlocked = false
+	c.scope = scope
+	c.turn = make(chan struct{})
+	c.turnOnce = &sync.Once{}
+	c.approval = ApprovalSummary{}
 	c.emitUsage()
 }
 
-func (c *desktopACPClient) endPrompt() bool {
+func (c *desktopACPClient) attachApprovals(a *approvals, timeout time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	blocked := c.permissionBlocked
+	c.approvals, c.approvalTimeout = a, timeout
+}
+
+// stopTurn answers every pending permission request of the current turn as
+// cancelled. It is safe to call more than once and from any goroutine.
+func (c *desktopACPClient) stopTurn() {
+	c.mu.Lock()
+	turn, once := c.turn, c.turnOnce
+	c.mu.Unlock()
+	if once != nil {
+		once.Do(func() { close(turn) })
+	}
+}
+
+func (c *desktopACPClient) endPrompt() ApprovalSummary {
+	c.stopTurn()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	summary := c.approval
 	c.updates = nil
 	c.promptSession = ""
-	c.permissionBlocked = false
-	return blocked
+	c.scope = ""
+	c.turn = nil
+	c.turnOnce = nil
+	c.approval = ApprovalSummary{}
+	return summary
 }
 
 func (c *desktopACPClient) supports(name string) bool {

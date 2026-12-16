@@ -54,4 +54,10 @@ func (c *Chat) Run(ctx context.Context, req acpclient.Prompt, emit func(acpclien
 	return result, nil
 }
 
+// RespondPermission refuses every decision: the UI mock never raises approval
+// requests.
+func (*Chat) RespondPermission(string, string, string) error {
+	return acpclient.ErrApprovalNotPending
+}
+
 func (*Chat) Close() error { return nil }

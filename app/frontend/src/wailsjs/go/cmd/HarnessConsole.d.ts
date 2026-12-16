@@ -18,6 +18,8 @@ export function OpenTerminal(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function RecordChatNote(arg1:collaboration.ChatKey,arg2:string,arg3:string):Promise<void>;
 
+export function RespondPermission(arg1:collaboration.ChatKey,arg2:string,arg3:string):Promise<void>;
+
 export function RunAgentContextChat(arg1:string,arg2:string,arg3:string,arg4:number,arg5:number,arg6:string,arg7:knowledge.KnowledgeContextRequest,arg8:string):Promise<collaboration.ChatResult>;
 
 export function RunPrompt(arg1:string,arg2:string,arg3:string,arg4:string):Promise<collaboration.ChatResult>;

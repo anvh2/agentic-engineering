@@ -34,6 +34,23 @@ type Pool struct {
 	timers      sync.WaitGroup
 	log         logr.Logger
 	resolver    Resolver
+
+	approvals       approvals
+	approvalTimeout time.Duration
+}
+
+// SetApprovalTimeout bounds how long one permission request waits for the
+// Owner. Zero keeps DefaultApprovalTimeout.
+func (p *Pool) SetApprovalTimeout(timeout time.Duration) { p.approvalTimeout = timeout }
+
+// RespondPermission delivers the Owner's decision to the pending adapter
+// request id. The decision must come from the conversation scope that the
+// request was raised in and must name an option the adapter offered.
+func (p *Pool) RespondPermission(scope, id, option string) error {
+	if scope == "" || id == "" || option == "" {
+		return ErrApprovalNotPending
+	}
+	return p.approvals.respond(scope, id, option)
 }
 
 type Resolver interface {
@@ -117,9 +134,25 @@ func findACPAdapter(name, nativePath string) (string, string, error) {
 	return "", "", acpadapter.NewError(name, acpadapter.KindNotInstalled, fmt.Errorf("%s was not found on PATH", binary))
 }
 
-func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, directory, resumeID, model string, meta map[string]any, telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
+func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, directory, resumeID, model string, meta map[string]any, environment func() (map[string]string, func()), telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
 	if err := agent.NativeLaunchAllowed(); err != nil {
 		return nil, err
+	}
+	revoke := func() {}
+	if environment != nil {
+		extra, release := environment()
+		if release != nil {
+			revoke = release
+		}
+		if dir := extra["PATH"]; dir != "" {
+			launch.SearchPath = dir + string(os.PathListSeparator) + launch.SearchPath
+		}
+		launch.Env = mergeEnv(launch.Env, extra)
+		defer func() {
+			if err != nil {
+				revoke()
+			}
+		}()
 	}
 	cmd := exec.Command(launch.Executable, launch.Args...)
 	cmd.Dir = directory
@@ -146,6 +179,7 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 	tree := agent.TrackProcess(cmd.Process.Pid)
 	session := &acpChatSession{client: &desktopACPClient{}}
 	session.shutdown = func() error {
+		defer revoke()
 		var closeErr error
 		tree.Remember()
 		killErr := agent.KillTree(cmd.Process.Pid)
@@ -212,7 +246,7 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 	return session, nil
 }
 
-func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, directory, resumeID, model string, meta map[string]any, telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {
+func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, directory, resumeID, model string, meta map[string]any, environment func() (map[string]string, func()), telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {
 	var stale *acpChatSession
 	p.mu.Lock()
 	if p.closed {
@@ -255,7 +289,7 @@ func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, dir
 	var session *acpChatSession
 	launch, err := p.resolveAdapter(ctx, name, nativePath)
 	if err == nil {
-		session, err = startConfiguredACPSession(ctx, launch, name, directory, resumeID, model, meta, telemetry...)
+		session, err = startConfiguredACPSession(ctx, launch, name, directory, resumeID, model, meta, environment, telemetry...)
 	}
 	p.mu.Lock()
 	defer p.pending.Done()
@@ -394,6 +428,31 @@ type Prompt struct {
 	Model           string
 	Launch          agent.LaunchConfig
 	Telemetry       *agent.ClaudeTelemetry `json:"-"`
+	// ApprovalScope names the conversation allowed to answer this turn's
+	// permission requests. Empty disables interactive approval.
+	ApprovalScope string `json:"-"`
+	// Environment adds variables to a newly started adapter process (a PATH
+	// entry is prepended to the search path) and
+	// returns a release function run when that process ends. It is not
+	// called when an existing session is reused.
+	Environment func() (map[string]string, func()) `json:"-"`
+}
+
+func mergeEnv(base, extra map[string]string) map[string]string {
+	if len(extra) == 0 {
+		return base
+	}
+	merged := make(map[string]string, len(base)+len(extra))
+	for key, value := range base {
+		merged[key] = value
+	}
+	for key, value := range extra {
+		if key == "PATH" {
+			continue
+		}
+		merged[key] = value
+	}
+	return merged
 }
 
 func sessionMeta(harness string, launch agent.LaunchConfig) (map[string]any, error) {
@@ -414,14 +473,14 @@ type Start struct {
 }
 
 type Result struct {
-	SessionID         string
-	SessionReused     bool
-	SessionResumed    bool
-	Commands          []acp.AvailableCommand
-	Usage             *acp.Usage
-	Context           *acp.SessionUsageUpdate
-	StopReason        string
-	PermissionBlocked bool
+	SessionID      string
+	SessionReused  bool
+	SessionResumed bool
+	Commands       []acp.AvailableCommand
+	Usage          *acp.Usage
+	Context        *acp.SessionUsageUpdate
+	StopReason     string
+	Approval       ApprovalSummary
 }
 
 var ErrCommandUnavailable = errors.New("command unavailable in current ACP session")
@@ -456,6 +515,7 @@ func (s *acpChatSession) prompt(ctx context.Context, text string) (acp.PromptRes
 	returned := make(chan struct{})
 	defer close(returned)
 	stop := context.AfterFunc(ctx, func() {
+		s.client.stopTurn()
 		select {
 		case <-returned:
 		case <-time.After(cancelGrace):
@@ -493,7 +553,7 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 		session, err = p.acquireCommandSession(key, strings.TrimPrefix(strings.Fields(req.FollowUp)[0], "/"))
 		reused = err == nil
 	} else {
-		session, reused, err = p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.Model, meta, req.Telemetry)
+		session, reused, err = p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.Model, meta, req.Environment, req.Telemetry)
 	}
 	if err != nil {
 		return Result{}, err
@@ -519,17 +579,18 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 	if onStart != nil {
 		onStart(Start{Reused: reused, Resumed: resumed})
 	}
-	session.client.beginPrompt(session.id, emit)
+	session.client.attachApprovals(&p.approvals, p.approvalTimeout)
+	session.client.beginPrompt(session.id, emit, req.ApprovalScope)
 	response, err := session.prompt(ctx, prompt)
-	permissionBlocked := session.client.endPrompt()
+	approval := session.client.endPrompt()
 	commands, usage := session.client.metadata()
 	result := Result{
-		SessionID:         string(session.id),
-		SessionReused:     reused,
-		SessionResumed:    resumed,
-		Commands:          commands,
-		Context:           usage,
-		PermissionBlocked: permissionBlocked,
+		SessionID:      string(session.id),
+		SessionReused:  reused,
+		SessionResumed: resumed,
+		Commands:       commands,
+		Context:        usage,
+		Approval:       approval,
 	}
 	if err != nil {
 		return result, fmt.Errorf("ACP prompt: %w", err)

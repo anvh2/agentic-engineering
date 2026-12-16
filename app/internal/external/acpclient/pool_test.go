@@ -166,7 +166,7 @@ func (a *fakeAdapter) Prompt(ctx context.Context, request acp.PromptRequest) (ac
 				Kind:     acp.PermissionOptionKindAllowOnce,
 			}},
 		}
-		if _, err := a.conn.RequestPermission(ctx, permission); err == nil {
+		if response, err := a.conn.RequestPermission(ctx, permission); err == nil && response.Outcome.Cancelled == nil {
 			return acp.PromptResponse{}, errors.New("permission must not be granted")
 		}
 		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
@@ -412,12 +412,12 @@ func TestACPPermissionDenialIsScopedToThePrompt(t *testing.T) {
 		}
 	})
 	blocked, err := pool.Run(ctx, prompt, nil, nil)
-	if err != nil || !blocked.PermissionBlocked || blocked.StopReason != "cancelled" {
+	if err != nil || blocked.Approval.Requested != 1 || blocked.Approval.Last == nil || blocked.Approval.Last.Outcome != ApprovalUnattended || blocked.StopReason != "cancelled" {
 		t.Fatalf("expected a blocked permission, got %+v, %v", blocked, err)
 	}
 	prompt.FollowUp = "read only"
 	next, err := pool.Run(ctx, prompt, nil, nil)
-	if err != nil || !next.SessionReused || next.PermissionBlocked || next.StopReason != "end_turn" {
+	if err != nil || !next.SessionReused || next.Approval.Requested != 0 || next.StopReason != "end_turn" {
 		t.Fatalf("blocked permission carried over to the next turn: %+v, %v", next, err)
 	}
 }

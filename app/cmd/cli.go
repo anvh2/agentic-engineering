@@ -79,6 +79,22 @@ func (a *application) CLIBinDir() string {
 	return cli.BinDir(a.cfg.DataDir)
 }
 
+// agentAccess issues CLI credentials for one native agent session. The agent
+// identity comes from the runtime, never from command arguments; the grant is
+// revoked when the adapter process that received it shuts down.
+func (a *application) agentAccess(agentID, projectID int64, label string) (map[string]string, func()) {
+	a.mu.RLock()
+	running := a.cliServer != nil
+	a.mu.RUnlock()
+	if a.grants == nil || !running || agentID <= 0 {
+		return nil, func() {}
+	}
+	credentials, revoke := a.grants.Issue(cli.Scope{AgentID: agentID, ProjectID: projectID, Label: label}, 0)
+	env := credentials.Env()
+	env["PATH"] = a.CLIBinDir()
+	return env, revoke
+}
+
 func (a *application) cliSources() cli.Sources {
 	return cli.Sources{
 		Records: func() (cli.Records, error) {

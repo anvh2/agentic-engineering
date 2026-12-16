@@ -66,6 +66,17 @@ func (h *HarnessConsole) prompt(input collaborationapi.ChatPrompt) collaboration
 	return h.service.RunPrompt(ctx, input, chatEvents(ctx))
 }
 
+// RespondPermission answers a live permission request raised by the agent in
+// the conversation identified by key. The option must be one the adapter
+// offered for that request.
+func (h *HarnessConsole) RespondPermission(key collaborationapi.ChatKey, requestID, optionID string) error {
+	ctx, err := h.session.get()
+	if err != nil {
+		return err
+	}
+	return h.service.RespondPermission(ctx, key, requestID, optionID)
+}
+
 func (h *HarnessConsole) StopPrompt(name string) {
 	h.service.StopPrompt(models.Harness(name))
 }
