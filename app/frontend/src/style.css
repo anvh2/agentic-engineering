@@ -332,7 +332,15 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .desktop-shell>.section-sidebar>.section-heading{position:relative;box-sizing:border-box;height:var(--sidebar-header-height);min-height:var(--sidebar-header-height);margin-top:-12px;margin-bottom:12px;padding:0 38px 0 8px;display:flex;align-items:center}
 .desktop-shell .section-heading>.sidebar-toggle{position:absolute;right:0;top:calc((var(--sidebar-header-height) - 28px)/2)}
 .desktop-shell>main>.app-breadcrumb{box-sizing:border-box;height:var(--sidebar-header-height);min-height:var(--sidebar-header-height);padding-top:0;padding-bottom:0}
-.desktop-shell.sidebar-collapsed>main>.app-breadcrumb,.desktop-shell.sidebar-collapsed .wk-toolbar,.desktop-shell.sidebar-collapsed .group-header{padding-left:46px!important}
+.desktop-shell.sidebar-collapsed>main>.app-breadcrumb,.desktop-shell.sidebar-collapsed .wk-toolbar{padding-left:46px!important}
 .desktop-shell>main.issues-page .wk-toolbar{box-sizing:border-box;height:var(--sidebar-header-height);flex:0 0 var(--sidebar-header-height)}
-.desktop-shell.sidebar-collapsed>main.chat-page:has(.group-header)>.sidebar-toggle{top:16px}
 
+
+
+.desktop-shell>main.chat-page>.app-breadcrumb{flex:0 0 var(--sidebar-header-height)}
+.chat-members-layout .group-header{box-sizing:border-box;min-height:56px;padding:10px 20px!important}
+.chat-members-panel{padding-top:0}
+.chat-members-heading{box-sizing:border-box;display:flex;align-items:center;gap:8px;min-height:56px;margin:0 -16px 12px;padding:0 16px;border-bottom:var(--border-default);font-size:var(--type-section)}
+.chat-members-heading>[data-toggle-chat-members]{display:grid;place-items:center;width:30px;height:28px;padding:0;border:0;background:transparent;color:var(--subtle);flex-shrink:0}
+.chat-members-heading>[data-toggle-chat-members]:hover{background:var(--selection);color:var(--ink)}
+@media(max-width:850px){.chat-members-layout>.chat-members-panel{top:0;z-index:7}}
