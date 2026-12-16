@@ -39,6 +39,7 @@ type Records interface {
 	Projects(context.Context) ([]projectapi.Project, error)
 	Issues(context.Context) ([]workapi.Issue, error)
 	Agents(context.Context, models.AgentStatus) ([]teamapi.Agent, error)
+	Roles(context.Context) ([]models.Role, error)
 }
 
 // Work saves issues through the same service as the desktop board.
@@ -190,6 +191,8 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET /v1/projects/{ref}", s.handle("project.get", s.getProject))
 	mux.Handle("GET /v1/agents", s.handle("agent.list", s.listAgents))
 	mux.Handle("GET /v1/agents/{ref}", s.handle("agent.get", s.getAgent))
+	mux.Handle("GET /v1/roles", s.handle("role.list", s.listRoles))
+	mux.Handle("GET /v1/roles/{ref}", s.handle("role.get", s.getRole))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, failure(CodeNotFound, "unknown CLI operation"))
 	})

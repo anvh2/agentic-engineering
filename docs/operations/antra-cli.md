@@ -12,7 +12,8 @@ Code: `app/internal/handler/cli` (server, client, grants, commands),
 ## Commands
 
 Issues are named by their numeric id or their key (for example `AEP-12`),
-projects by id or key (`AEP`), agents by id or username.
+projects by id or key (`AEP`), agents by id or username, roles by id or
+name.
 Every command accepts `--json` (structured result or error on stdout) and
 `--timeout` (default `15s`). Flags may come before or after the issue id.
 
@@ -31,6 +32,8 @@ Every command accepts `--json` (structured result or error on stdout) and
 | `antra project get <id\|key>` | | `Records.Projects` |
 | `antra agent list` | `--all` (include inactive) | `Records.Agents` |
 | `antra agent get <id\|username>` | | `Records.Agents` |
+| `antra role list` | `--all` (include inactive) | `Records.Roles` (id, name, status) |
+| `antra role get <id\|name>` | | `Records.Roles` (adds the role instructions) |
 
 Values match the domain model: statuses `BACKLOG, TODO, IN_PROGRESS, IN_REVIEW,
 DONE`; priorities `URGENT, HIGH, MEDIUM, LOW, LOWEST, NO_PRIORITY`. The CLI
@@ -87,7 +90,8 @@ messages are the services' public messages, never internal errors.
   `GET /v1/issues`, `GET /v1/issues/{ref}`, `POST /v1/issues`,
   `PATCH /v1/issues/{ref}`, `PUT /v1/issues/{ref}/assignee`,
   `POST /v1/issues/{ref}/comments`, `GET /v1/projects`,
-  `GET /v1/projects/{ref}`, `GET /v1/agents`, `GET /v1/agents/{ref}`.
+  `GET /v1/projects/{ref}`, `GET /v1/agents`, `GET /v1/agents/{ref}`, `GET /v1/roles`,
+  `GET /v1/roles/{ref}`.
   Unknown JSON fields are rejected.
 - Limits: 256 KiB request body, 30 s per request, 32 concurrent requests,
   header/read/write timeouts. A request that outlives its deadline answers
@@ -104,7 +108,7 @@ messages are the services' public messages, never internal errors.
   "Antra is not running". SIGINT/SIGTERM cancel the request.
 - Dispatch: the desktop binary is also the CLI. `cmd.Run` runs the CLI before
   loading configuration when `filepath.Base(os.Args[0])` is `antra` or the
-  first argument is `issue`, `project`, `agent` or `version`. That path opens no database and
+  first argument is `issue`, `project`, `agent`, `role` or `version`. That path opens no database and
   does not start Wails.
 - PATH: at startup the desktop creates `<DataDir>/bin/antra` (directory
   `0700`) as a symlink to `os.Executable()`. The macOS bundle ships
@@ -170,6 +174,9 @@ issue executions (they keep using the embedded MCP with turn-bound tokens).
 - **Project scope.** A grant with `ProjectID != 0` can list, read, create in
   and change only issues of that project; anything else answers `forbidden`
   (exit 4). `create` defaults to the grant's project.
+- **Projects, agents and roles** are read-only. Roles, like agents, are
+  global in the domain model, so `role list|get` show every role to every
+  grant.
 - **Projects and agents** are read-only. `project list|get` follow the same
   project scope. The team is global in the domain model, so `agent list|get`
   show every agent to every grant (id, username, name, role name, harness,
@@ -219,7 +226,7 @@ issue executions (they keep using the embedded MCP with turn-bound tokens).
 | Agents | `TeamAgentActivity` / `Records.AgentActivity` | `antra agent activity` | none | not yet |
 | Agents | `SaveTeamAgent`, `SetTeamAgentActive`, `DeleteTeamAgent` / `team.Service` | none | team configuration | not exposed: Director configuration |
 | Agents | `ScanAgent`, `ListAgentModels`, `InstallAdapter`, `CheckEnvironment`, `Discover*` | none | probes, installs | not exposed: environment administration |
-| Roles | `ListRoles` / `Records.Roles` | `antra role list` | none | not yet |
+| Roles | `ListRoles` / `Records.Roles` | `antra role list\|get` | none | implemented (read-only) |
 | Roles | `SaveRole`, `SaveRoleSkillExclusions`, `PreviewRoleLaunch`, `PreviewExecutionContext` | none | role configuration | not exposed: Director configuration |
 | Knowledge | `ListKnowledge` / `Records.Knowledge` | `antra knowledge list` | none | not yet |
 | Knowledge | `SaveKnowledge`, `DeleteKnowledge`, `SyncKnowledgeSource`, `ImportJSON`, `SyncRepository`, `LoadLocal`, `ReadEntry`, `ListGitRefs` | none | permanent knowledge | not exposed: permanent knowledge approval boundary |

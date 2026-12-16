@@ -86,6 +86,14 @@ func (b *backend) Issues(context.Context) ([]workapi.Issue, error) {
 	return append([]workapi.Issue(nil), b.issues...), nil
 }
 
+func (b *backend) Roles(context.Context) ([]models.Role, error) {
+	return []models.Role{
+		{ID: 2, Name: "Reviewer", Status: models.RoleStatusActive, Instructions: "Review changes."},
+		{ID: 1, Name: "Developer", Status: models.RoleStatusActive, Instructions: "Write code."},
+		{ID: 3, Name: "Retired", Status: models.RoleStatusInactive},
+	}, nil
+}
+
 func (b *backend) Agents(_ context.Context, status models.AgentStatus) ([]teamapi.Agent, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

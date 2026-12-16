@@ -19,7 +19,7 @@ const DefaultTimeout = 15 * time.Second
 
 // Commands are the top-level words that make the Antra binary act as the
 // CLI instead of starting the desktop application.
-var Commands = []string{"issue", "project", "agent", "version"}
+var Commands = []string{"issue", "project", "agent", "role", "version"}
 
 // IO is the process environment of one CLI invocation.
 type IO struct {
@@ -52,6 +52,8 @@ var (
 			note: "Projects are named by their numeric id or their key, such as AEP."},
 		{name: "agent", summary: "List and read team agents (read-only)", commands: agentCommands,
 			note: "Agents are named by their numeric id or their username."},
+		{name: "role", summary: "List and read team roles (read-only)", commands: roleCommands,
+			note: "Roles are named by their numeric id or their name."},
 	}
 )
 
