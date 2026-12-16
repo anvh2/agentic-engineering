@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
@@ -44,6 +45,7 @@ type Service interface {
 	RunPrompt(ctx context.Context, req api.ChatPrompt, events api.ChatEvents) api.ChatResult
 	RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, events api.ChatEvents) api.ChatResult
 	StopPrompt(harness models.Harness)
+	AnswerPermission(harness models.Harness, id string, allow bool) error
 	OpenTerminal(ctx context.Context, harness models.Harness, path, dir string) error
 	Conversation(ctx context.Context, key api.ChatKey) (api.ChatConversation, error)
 	Note(ctx context.Context, key api.ChatKey, prompt, reply string) error
@@ -77,6 +79,10 @@ type service struct {
 	active      map[models.Harness]context.CancelFunc
 	closed      bool
 	runs        sync.WaitGroup
+
+	permissionMu  sync.Mutex
+	permissions   map[permissionKey]chan acpclient.PermissionDecision
+	permissionSeq atomic.Uint64
 }
 
 func New(cfg Config, logger logr.Logger, pool ACP, load knowledgeapi.Loader) Service {
@@ -243,6 +249,7 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 			onStart(state)
 		}
 	}
+	req.Approve = h.approver(ctx, req.Harness, stream)
 	outcome, err := h.acp.Run(ctx, req, updates, started)
 	result := api.ChatResult{
 		Output:         stream.answer.String(),
@@ -263,9 +270,13 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 	} else if adapterErr, ok := acpadapter.As(err); ok {
 		h.log.Error(errors.New("ACP adapter unavailable"), "run ACP prompt", "harness", req.Harness, "kind", adapterErr.Kind)
 		result.Error = adapterErr.Public() + ". " + adapterErr.Advice()
+	} else if outcome.PermissionBlocked && (err != nil || outcome.StopReason != "end_turn") {
+		result.Error = "Stopped: " + req.Harness + " asked for permission and it was not granted, so it ended the turn. Send the request again and choose Allow once to let it continue."
 	} else if err != nil {
 		h.log.Error(errors.New("ACP request failed"), "run ACP prompt", "harness", req.Harness, "error_type", fmt.Sprintf("%T", err))
 		result.Error = "ACP request failed; verify the native login and adapter installation"
+	} else if outcome.StopReason == "cancelled" {
+		result.Error = "ACP stopped: cancelled. The adapter did not report why. Check the harness diagnostics before retrying."
 	} else if outcome.StopReason != "end_turn" {
 		result.Error = "ACP stopped: " + outcome.StopReason
 	}

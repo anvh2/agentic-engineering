@@ -15,14 +15,13 @@ type (
 )
 
 type desktopACPClient struct {
-	mu       sync.Mutex
-	updates  func(Update)
-	commands []acp.AvailableCommand
-	usage    *acp.SessionUsageUpdate
-}
-
-func (c *desktopACPClient) RequestPermission(_ context.Context, _ acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
-	return acp.RequestPermissionResponse{}, fmt.Errorf("permission requires explicit approval; unavailable in ACP preview")
+	mu                sync.Mutex
+	updates           func(Update)
+	approve           Approver
+	promptSession     acp.SessionId
+	permissionBlocked bool
+	commands          []acp.AvailableCommand
+	usage             *acp.SessionUsageUpdate
 }
 
 func (c *desktopACPClient) SessionUpdate(_ context.Context, n acp.SessionNotification) error {
@@ -74,11 +73,48 @@ func (c *desktopACPClient) emitUsage() {
 	}
 }
 
-func (c *desktopACPClient) setUpdates(emit func(Update)) {
+// beginPrompt scopes updates, the Approver and the permission record to one
+// prompt of one session.
+func (c *desktopACPClient) beginPrompt(session acp.SessionId, emit func(Update), approve Approver) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.updates = emit
+	c.approve = approve
+	c.promptSession = session
+	c.permissionBlocked = false
 	c.emitUsage()
+}
+
+// endPrompt detaches the prompt and reports whether any permission request of
+// that prompt was not granted.
+func (c *desktopACPClient) endPrompt() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	blocked := c.permissionBlocked
+	c.updates = nil
+	c.approve = nil
+	c.promptSession = ""
+	c.permissionBlocked = false
+	return blocked
+}
+
+// permissionTarget returns the prompt's Approver for a request of its session.
+func (c *desktopACPClient) permissionTarget(session acp.SessionId) (Approver, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	current := c.promptSession != "" && c.promptSession == session
+	if !current {
+		return nil, false
+	}
+	return c.approve, true
+}
+
+func (c *desktopACPClient) recordBlocked(session acp.SessionId) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.promptSession != "" && c.promptSession == session {
+		c.permissionBlocked = true
+	}
 }
 
 func (c *desktopACPClient) supports(name string) bool {

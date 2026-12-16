@@ -394,6 +394,8 @@ type Prompt struct {
 	Model           string
 	Launch          agent.LaunchConfig
 	Telemetry       *agent.ClaudeTelemetry `json:"-"`
+	// Approve receives the native permission requests of this turn. Nil refuses them all.
+	Approve Approver `json:"-"`
 }
 
 func sessionMeta(harness string, launch agent.LaunchConfig) (map[string]any, error) {
@@ -421,6 +423,9 @@ type Result struct {
 	Usage          *acp.Usage
 	Context        *acp.SessionUsageUpdate
 	StopReason     string
+	// PermissionBlocked is true when a permission request of this prompt was
+	// rejected, cancelled or could not be asked.
+	PermissionBlocked bool
 }
 
 var ErrCommandUnavailable = errors.New("command unavailable in current ACP session")
@@ -499,8 +504,6 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 	}
 	healthy := false
 	defer func() { p.release(key, session, healthy) }()
-	session.client.setUpdates(emit)
-	defer session.client.setUpdates(nil)
 	resumed := !reused && session.resumed
 	if !reused && session.resumeErr != nil {
 		p.log.Error(session.resumeErr, "resume ACP session", "harness", req.Harness)
@@ -520,15 +523,17 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 	if onStart != nil {
 		onStart(Start{Reused: reused, Resumed: resumed})
 	}
+	session.client.beginPrompt(session.id, emit, req.Approve)
 	response, err := session.prompt(ctx, prompt)
-	session.client.setUpdates(nil)
+	permissionBlocked := session.client.endPrompt()
 	commands, usage := session.client.metadata()
 	result := Result{
-		SessionID:      string(session.id),
-		SessionReused:  reused,
-		SessionResumed: resumed,
-		Commands:       commands,
-		Context:        usage,
+		SessionID:         string(session.id),
+		SessionReused:     reused,
+		SessionResumed:    resumed,
+		Commands:          commands,
+		Context:           usage,
+		PermissionBlocked: permissionBlocked,
 	}
 	if err != nil {
 		return result, fmt.Errorf("ACP prompt: %w", err)

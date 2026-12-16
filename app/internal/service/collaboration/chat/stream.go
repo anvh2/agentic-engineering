@@ -39,3 +39,13 @@ func (s *chatStream) activity(message string) {
 		s.emit("activity", message)
 	}
 }
+
+func (s *chatStream) permission(card permissionCard) {
+	if s.emit == nil {
+		return
+	}
+	body, err := json.Marshal(card)
+	if err == nil {
+		s.emit("permission", string(body))
+	}
+}

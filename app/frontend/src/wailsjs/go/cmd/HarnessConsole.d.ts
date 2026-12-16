@@ -4,6 +4,8 @@ import {collaboration} from '../models';
 import {desktop} from '../models';
 import {knowledge} from '../models';
 
+export function AnswerPermission(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
 export function BrowseRepository():Promise<string>;
 
 export function ChatHistory(arg1:collaboration.ChatKey):Promise<collaboration.ChatConversation>;

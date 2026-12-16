@@ -70,6 +70,11 @@ func (h *HarnessConsole) StopPrompt(name string) {
 	h.service.StopPrompt(models.Harness(name))
 }
 
+// AnswerPermission answers one pending Chat permission request: allow it once or reject it.
+func (h *HarnessConsole) AnswerPermission(name, id string, allow bool) error {
+	return h.service.AnswerPermission(models.Harness(name), id, allow)
+}
+
 func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
 	ctx, err := h.session.get()
 	if err != nil {

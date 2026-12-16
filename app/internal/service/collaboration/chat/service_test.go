@@ -68,13 +68,18 @@ func TestChatRefusesUnenforceableExclusions(t *testing.T) {
 }
 
 type scriptedACP struct {
-	got acpclient.Prompt
-	err error
+	got    acpclient.Prompt
+	err    error
+	result acpclient.Result
 }
 
 func (s *scriptedACP) Run(_ context.Context, req acpclient.Prompt, _ func(acpclient.Update), _ func(acpclient.Start)) (acpclient.Result, error) {
 	s.got = req
-	return acpclient.Result{StopReason: "end_turn"}, s.err
+	result := s.result
+	if result.StopReason == "" {
+		result.StopReason = "end_turn"
+	}
+	return result, s.err
 }
 
 func (s *scriptedACP) Close() error { return nil }

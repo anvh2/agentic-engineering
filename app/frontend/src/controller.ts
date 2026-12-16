@@ -15,7 +15,7 @@ import {execution,initIssueRuntime,moveIssue,reopenIssue,commentIssue,startIssue
 import {updateChatStream} from "./components/chat-view";
 import {resizeChatPrompt} from "./components/chat-composer";
 import { saveIssue,statuses,priorities,issues,projectPrefix,setProjectPrefix } from "./services/work-board";
-import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole } from "./services/harness-console";
+import { consoles, runPrompt, stopPrompt, answerPermission, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole } from "./services/harness-console";
 import { installAdapter, scanAgent, scanAgents } from "./services/agent-connection";
 import { adapterConsentModal } from "./components/dialog";
 import type { Agent, DeliveryPolicyValue } from "./types";
@@ -363,6 +363,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     }
     if("agentSend" in data){const id=detail.slice(6);void sendAgentChat(state,id,value("agent-chat-prompt"),()=>{if(page==="Chat"&&detail==="agent:"+id)render()},projectFilter);return;}
     if("agentStop" in data){void stopAgentChat(detail.slice(6),projectFilter);return;}
+    if(data.permissionAnswer&&data.permissionId&&(data.permissionAgent==="CLAUDE"||data.permissionAgent==="CODEX")){
+      const name=data.permissionAgent as Agent,id=data.permissionId,allow=data.permissionAnswer==="allow";
+      el.closest("[data-permission-card]")?.querySelectorAll("button").forEach(b=>{(b as HTMLButtonElement).disabled=true});
+      void answerPermission(name,id,allow).catch(e=>{consoles[name].error=String(e);render()});return;
+    }
     if(data.harness){detail=detail===data.harness?"":data.harness;if(page==="Team"&&profiles(state).some(a=>a.id===data.harness)){tab="Knowledge Graph";}render();return;}
     if(data.runPrompt||data.stopPrompt||data.terminal){
       const name=(data.runPrompt||data.stopPrompt||data.terminal) as Agent;
