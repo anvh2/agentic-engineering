@@ -266,6 +266,12 @@ func (t *transcript) add(kind, body string) {
 			if tool.Label == "" {
 				tool.Label = t.blocks[i].Label
 			}
+			if tool.Output == "" {
+				tool.Output = t.blocks[i].Output
+			}
+			if tool.Status == "" {
+				tool.Status = t.blocks[i].Status
+			}
 			t.blocks[i] = tool
 			return
 		}
