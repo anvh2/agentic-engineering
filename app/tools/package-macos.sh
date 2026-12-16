@@ -39,6 +39,13 @@ plist_value() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist"; }
 # Replace the old generic Wails identifier (which contains a space) in the
 # distributed bundle before sealing it. The runtime resolves its data directory separately.
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier io.github.anvh2.antra' "$plist"
+# Ship `antra`, the agent CLI, as a relative link to the app executable so agent
+# sessions can prepend Contents/Resources/bin to PATH. The link is created
+# before sealing, so the bundle signature covers it.
+cli_link="$app/Contents/Resources/bin/antra"
+mkdir -p "$(dirname "$cli_link")"
+ln -sfn ../../MacOS/Antra "$cli_link"
+[[ "$(readlink "$cli_link")" == ../../MacOS/Antra && -x "$cli_link" ]] || die "The antra CLI link is invalid."
 
 if [[ "$mode" == signed ]]; then
   keychain="$work/signing.keychain-db"
