@@ -16,6 +16,7 @@ try{
  const {renderMarkdown,safeLink}=await load("markdown");
  const {messageTime,messageTimeTitle}=await load("message-time");
  const {renderMessage}=await load("chat-view","components");
+ const {systemChatMessage}=await load("chat-conversation");
 
  const verdict='Review verdict: APPROVED\n\nFindings:\nAll criteria hold.\n\nVerification:\n'+JSON.stringify([{id:"AC-1",status:"PASSED",evidence:"<img src=x onerror=alert(1)>",command:"go test ./..."}]);
  const reviewed=renderMessage({author:"Rev",body:verdict,markdown:true});
@@ -104,6 +105,12 @@ try{
  assert.match(issue,/<div class="group-body markdown"><p><strong>x<\/strong> &lt;b&gt;<\/p><\/div>/);
  assert.match(issue,/<time class="message-time" datetime="2026-12-06T08:05:00Z" title="[^"]+">[^<]+<\/time>/);
  assert.ok(!/<b>/.test(issue));
+
+ const system=renderMessage(systemChatMessage("Execution summary, attempt 3. **Completed**.", "2026-12-06T08:05:00Z"));
+ assert.match(system,/class="group-message system"/);
+ assert.match(system,/<span class="group-avatar" title="System-generated message">S<\/span>/);
+ assert.match(system,/<header>System <time/);
+ assert.match(system,/Execution summary, attempt 3\. <strong>Completed<\/strong>/);
 
  console.log("issue-message-format: all checks passed");
 }finally{

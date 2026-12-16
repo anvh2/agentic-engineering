@@ -5,7 +5,7 @@ import {profiles,conversation} from "../services/agent-chat";
 import {conversationState} from "../services/issue-conversation";
 import {monitoringCommands,type CommandResult} from "../services/issue-commands";
 import {renderChatView,renderMessage} from "../components/chat-view";
-import type {ChatAvatar} from "../services/chat-conversation";
+import {systemChatMessage,type ChatAvatar} from "../services/chat-conversation";
 import {renderChatComposer} from "../components/chat-composer";
 import {escapeHTML} from "../components/primitives";
 import {consoles} from "../services/harness-console";
@@ -93,7 +93,7 @@ export function renderChat(ctx:ViewContext):string {
   return {initial:(name[0]||"?").toUpperCase(),tone,title:[name,m.fromDuty||known?.duty,harness].filter(Boolean).join(" · ")};
  };
  let previous=-1;
- const messages=history.map(m=>{const attempt=m.attempt||0;const separator=previous!==attempt?'<div role="separator" class="issue-attempt-divider">'+label(attempt)+'</div>':"";previous=attempt;return separator+renderMessage({author:author(m),body:m.body,markdown:true,at:m.at,avatar:avatar(m),footer:m.from==="human"?renderDeliveries(run,m,issue.status==="DONE"):undefined});}).join("");
+ const messages=history.map(m=>{const attempt=m.attempt||0;const separator=previous!==attempt?'<div role="separator" class="issue-attempt-divider">'+label(attempt)+'</div>':"";previous=attempt;return separator+renderMessage(m.from==="system"?systemChatMessage(m.body,m.at):{author:author(m),body:m.body,markdown:true,at:m.at,avatar:avatar(m),footer:m.from==="human"?renderDeliveries(run,m,issue.status==="DONE"):undefined});}).join("");
  const earlier=conv?.hasMore?'<button type="button" class="chat-load-earlier" data-issue-load-earlier '+(conv.loadingEarlier?"disabled":"")+'>'+(conv.loadingEarlier?"Loading earlier messages…":"Load earlier messages")+'</button>':"";
  const retry='<button type="button" data-issue-conversation-retry>Retry</button>';
  const failure=conv?.status==="error"?conversationNotice("error","Could not load the conversation. "+conv.error,history.length?"":retry):conv?.error?conversationNotice("error","Could not load earlier messages. "+conv.error):"";
