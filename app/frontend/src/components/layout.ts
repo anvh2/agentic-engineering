@@ -102,8 +102,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const nativeDesktop = Boolean((window as unknown as {go?: {cmd?: {IssueRuntime?: unknown}}}).go?.cmd?.IssueRuntime);
  root.innerHTML='<div class="native-dragbar" aria-hidden="true"></div><div class="layout desktop-shell"><nav class="app-rail" aria-label="Primary navigation">'+projectAvatar+''+groups.map(g=>'<button class="rail-item '+(g===group?'active':'')+'" data-page="'+g.pages[0]+'" aria-label="'+g.name+'" title="'+g.name+'" aria-current="'+(g===group?"page":"false")+'">'+railIcon(g.name)+'</button>').join('')+'</nav><aside id="context-sidebar" class="section-sidebar"><div class="section-heading">'+escapeHTML(selectedProject?"Project settings":group.name)+'</div>'+(selectedProject?projectSidebar:group.name==='Chat'?sidebarHeading("Direct messages",true)+profiles(state).map(a=>'<button class="nav chat-person '+(nav.page==="Chat"&&nav.detail==="agent:"+a.id?"active":"")+'" data-agent-chat="'+a.id+'">'+renderChatAvatar(agentChatAvatar(a.name,a.harness,undefined,a.id),"chat-avatar")+escapeHTML(a.name)+'</button>').join('')+issueSidebar:group.name==='Team'?teamSidebar:group.name==='Knowledge'?knowledgeSidebar:group.name==='Work'?'<button class="nav '+(nav.page==='Objectives'&&nav.tab!=='Backlog'?'active':'')+'" data-page="Objectives"><span class="nav-icon">'+icon('Objectives')+'</span> Working</button><button class="nav '+(nav.page==='Objectives'&&nav.tab==='Backlog'?'active':'')+'" data-board-view="Backlog"><span class="nav-icon">'+icon('Backlog')+'</span> Backlog</button>'+'':group.pages.map(link).join(''))+'<div class="sidebar-foot"><small>Native harnesses</small>'+(["CLAUDE","CODEX"] as const).map(n=>{const label=harnessLabel(n);return '<div class="harness-indicator" title="'+escapeHTML(label)+'" aria-label="'+agentLabel(n)+': '+escapeHTML(label)+'"><i aria-hidden="true" class="'+(harnessReady(n)?"online":label==="Checking"?"checking":"unavailable")+'"></i>'+agentLabel(n)+'</div>';}).join('')+'</div></aside><main class="'+(nav.page==='Chat'?'chat-page':nav.page==='Objectives'?'issues-page':(nav.page==='Execution Tracer'||nav.page==='Sessions')?'tracer-page':'')+'"><div class="app-breadcrumb"'+(nav.page==='Chat'?' hidden style="display:none"':'')+'>'+escapeHTML(group.name)+'<span>/</span>'+escapeHTML(nav.page==='Chat'?(nav.detail==='agent:group'?'Group':profiles(state).find(a=>'agent:'+a.id===nav.detail)?.name||'Chat'):group.name==='Team'?teamTab:group.name==='Knowledge'?knowledgeBreadcrumb:pageLabel(nav.page))+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?'':'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+(nav.page==="Objectives"?'<div id="work-root"></div>':(nav.page==="Execution Tracer"||nav.page==="Sessions")?'<div id="trace-root"></div>':renderPage(ctx))+'</div>'+'</main></div>'+(nav.modal?renderDialog(ctx):'');
  const shell=root.querySelector<HTMLElement>(".desktop-shell")!;
- const titlebar=root.querySelector<HTMLElement>(".native-dragbar")!;
- titlebar.removeAttribute("aria-hidden");
+
  const sidebar=shell.querySelector<HTMLElement>(".section-sidebar")!;
  sidebar.id="context-sidebar";
  const toggle=document.createElement("button");
@@ -111,8 +110,14 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  toggle.className="sidebar-toggle";
  toggle.setAttribute("aria-controls",sidebar.id);
  toggle.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>';
- titlebar.append(toggle);
- const applySidebar=()=>{shell.classList.toggle("sidebar-collapsed",sidebarCollapsed);sidebar.hidden=sidebarCollapsed;toggle.setAttribute("aria-expanded",String(!sidebarCollapsed));toggle.title=sidebarCollapsed?"Expand sidebar":"Collapse sidebar";toggle.setAttribute("aria-label",toggle.title);};
+ const heading=sidebar.querySelector<HTMLElement>(".section-heading")!;
+ const main=shell.querySelector<HTMLElement>("main")!;
+ const breadcrumb=main.querySelector<HTMLElement>(".app-breadcrumb")!;
+ const fallback=document.createElement("div");
+ fallback.style.cssText="display:none;flex-shrink:0;padding:0 8px";
+ main.prepend(fallback);
+ heading.style.cssText="display:flex;align-items:center;justify-content:space-between";
+ const applySidebar=()=>{shell.classList.toggle("sidebar-collapsed",sidebarCollapsed);sidebar.hidden=sidebarCollapsed;const useFallback=sidebarCollapsed&&getComputedStyle(breadcrumb).display==="none";fallback.style.display=useFallback?"flex":"none";if(sidebarCollapsed){(useFallback?fallback:breadcrumb).prepend(toggle);}else{heading.append(toggle);}toggle.setAttribute("aria-expanded",String(!sidebarCollapsed));toggle.title=sidebarCollapsed?"Expand sidebar":"Collapse sidebar";toggle.setAttribute("aria-label",toggle.title);};
  toggle.addEventListener("click",()=>{sidebarCollapsed=!sidebarCollapsed;applySidebar();});
  applySidebar();
  const memberPanel=root.querySelector<HTMLElement>("[data-member-scope]");
