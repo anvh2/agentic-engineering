@@ -207,6 +207,7 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 		}
 	}()
 	session.conn = acp.NewClientSideConnection(session.client, stdin, stdout)
+	session.conn.SetLogger(connectionLogger())
 	init, err := session.conn.Initialize(ctx, acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber})
 	if err != nil {
 		return nil, acpadapter.NewError(name, acpadapter.KindProtocol, fmt.Errorf("ACP initialize: %w", err))
