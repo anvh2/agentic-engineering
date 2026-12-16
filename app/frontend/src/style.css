@@ -286,10 +286,10 @@ button.primary,.desktop-shell .ae-empty button{min-height:var(--control-height);
 .desktop-shell.sidebar-collapsed>main{border-left:var(--border-default);border-radius:12px}
 
 .native-dragbar{display:flex;align-items:center;padding-left:88px;box-sizing:border-box}
-.native-dragbar>.sidebar-toggle{--wails-draggable:no-drag;display:grid;place-items:center;width:30px;height:28px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--subtle);cursor:pointer}
-.native-dragbar>.sidebar-toggle svg{width:17px;height:17px;pointer-events:none}
-.native-dragbar>.sidebar-toggle:hover{background:var(--selection);color:var(--ink)}
-.native-dragbar>.sidebar-toggle:focus-visible{outline:1px solid currentColor;outline-offset:-2px}
+.desktop-shell .sidebar-toggle{--wails-draggable:no-drag;display:grid;place-items:center;width:30px;height:28px;flex-shrink:0;padding:0;border:0;border-radius:5px;background:transparent;color:var(--subtle);cursor:pointer}
+.desktop-shell .sidebar-toggle svg{width:17px;height:17px;pointer-events:none}
+.desktop-shell .sidebar-toggle:hover{background:var(--selection);color:var(--ink)}
+.desktop-shell .sidebar-toggle:focus-visible{outline:1px solid currentColor;outline-offset:-2px}
 
 body{-webkit-font-smoothing:antialiased;font-weight:var(--weight-regular)}
 h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
