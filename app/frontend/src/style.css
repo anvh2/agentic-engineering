@@ -349,14 +349,14 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .chat-transcript .chat-native-activity{display:flex;align-items:center;gap:7px;color:var(--subtle);margin:8px 0;font-size:12px}
 /* Activity mark: four red wings that beat in turn while the agent works,
    hold still while it waits for the Owner, and never move with reduced motion. */
-.chat-transcript .chat-activity-mark{flex:0 0 auto;animation:chat-wings-turn 6s linear infinite}
-.chat-transcript .chat-activity-mark .wing{fill:#c8423f;transform-box:view-box;transform-origin:12px 12px;opacity:.45;animation:chat-wing-beat 1.6s ease-in-out infinite}
+.chat-transcript .chat-activity-mark{flex:0 0 20px;width:20px;height:20px;overflow:visible}
+.chat-transcript .chat-activity-mark .wing{fill:#c8423f;transform-box:view-box;transform-origin:12px 12px;opacity:.8;animation:chat-wing-beat 1.6s ease-in-out infinite}
 .chat-transcript .chat-activity-mark .wing-1{animation-delay:.4s}
 .chat-transcript .chat-activity-mark .wing-2{animation-delay:.8s}
 .chat-transcript .chat-activity-mark .wing-3{animation-delay:1.2s}
 .chat-transcript .chat-native-activity.waiting .chat-activity-mark,.chat-transcript .chat-native-activity.waiting .chat-activity-mark .wing{animation:none;opacity:1}
 .chat-transcript .chat-native-activity.waiting{color:#c99a56}
-@keyframes chat-wing-beat{0%,100%{opacity:.35}50%{opacity:1}}
+@keyframes chat-wing-beat{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.75)}}
 @keyframes chat-wings-turn{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.chat-transcript .chat-activity-mark,.chat-transcript .chat-activity-mark .wing{animation:none;opacity:1}}
 .chat-transcript .chat-tool{margin:6px 0;color:var(--subtle);font-size:12px}
@@ -364,23 +364,9 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .chat-transcript .chat-tool-detail{padding:10px;margin-top:6px;border:var(--border-default);border-radius:6px}
 .chat-transcript .chat-tool-detail pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;font-size:11px}
 
-/* Temporary permission preview, scoped to the chat transcript. */
-.chat-transcript .chat-permission-preview{margin:12px 20px 16px 48px;padding:14px;border:1px solid var(--subtle);border-radius:10px;font-size:13px;max-width:620px;display:grid;gap:10px}
-.chat-transcript .chat-permission-preview header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.chat-transcript .chat-permission-preview header>span{color:#c99a56;font-size:18px}
-.chat-transcript .chat-permission-preview small{color:var(--subtle);font-size:11px}
-.chat-transcript .chat-permission-preview p{margin:0}
-.chat-transcript .chat-permission-preview details{border:var(--border-default);border-radius:6px;padding:8px}
-.chat-transcript .chat-permission-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;font-size:12px}
-.chat-transcript .chat-permission-preview{border-style:dashed;opacity:.8}
-.chat-transcript .chat-permission-actions{display:flex;flex-wrap:wrap;gap:8px}
-.chat-transcript .chat-permission-actions button{border:var(--border-default);border-radius:6px;padding:7px 12px;font-size:12px}
-.chat-transcript .chat-permission-preview .chat-permission-actions button{cursor:not-allowed;opacity:.85}
-.chat-transcript .chat-permission-preview .chat-permission-actions button:first-child{background:#a94a49;color:white}
-
 /* Live permission request raised by the native agent during a turn. */
-.chat-transcript .chat-permission{margin:10px 0;padding:14px;border:1px solid var(--subtle);border-radius:10px;font-size:13px;max-width:620px;display:grid;gap:10px}
-.chat-transcript .chat-permission.waiting{border-color:#c99a56;box-shadow:0 0 0 1px #c99a5633}
+.chat-transcript .chat-permission{margin:10px 0;padding:12px;border:var(--border-default);border-radius:8px;font-size:13px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;display:grid;gap:8px}
+.chat-transcript .chat-permission.waiting{border:var(--border-default);box-shadow:none}
 .chat-transcript .chat-permission header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .chat-transcript .chat-permission header>span{color:#c99a56;font-size:16px}
 .chat-transcript .chat-permission small{color:var(--subtle);font-size:11px}
@@ -391,3 +377,10 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .chat-transcript .chat-permission-actions button.primary{background:#a94a49;color:white;border-color:#a94a49}
 .chat-transcript .chat-permission-actions button:focus-visible{outline:2px solid #c99a56;outline-offset:2px}
 .chat-transcript .chat-permission .chat-permission-outcome{font-size:12px}
+
+/* Compact approval controls within the message column. */
+.chat-transcript .group-message-content{min-width:0}
+.chat-transcript .chat-permission-actions{display:flex;flex-wrap:wrap;gap:7px;min-width:0}
+.chat-transcript .chat-permission-actions button{border:var(--border-default);border-radius:6px;padding:6px 10px;font-size:12px;line-height:1.4;min-height:0;height:auto;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.chat-transcript .chat-permission header small{margin-left:auto}
+.chat-transcript .chat-native-activity.waiting{display:none}
