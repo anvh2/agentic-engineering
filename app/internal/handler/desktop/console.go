@@ -6,7 +6,6 @@ import (
 
 	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
-	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 
@@ -80,7 +79,7 @@ func (h *HarnessConsole) RespondPermission(key collaborationapi.ChatKey, request
 
 // RespondDecision answers a live form the agent asked in the conversation
 // identified by key. The answer must fit the form the agent sent.
-func (h *HarnessConsole) RespondDecision(key collaborationapi.ChatKey, requestID string, answer acpclient.DecisionAnswer) error {
+func (h *HarnessConsole) RespondDecision(key collaborationapi.ChatKey, requestID string, answer collaborationapi.DecisionAnswer) error {
 	ctx, err := h.session.get()
 	if err != nil {
 		return err

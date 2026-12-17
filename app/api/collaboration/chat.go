@@ -12,6 +12,10 @@ type ChatKey struct {
 	ProjectID int64          `json:"project_id"`
 }
 
+// DecisionAnswer is the Owner's reply to a form the agent asked: accept with
+// the values filled in, or decline.
+type DecisionAnswer = acpclient.DecisionAnswer
+
 func (k ChatKey) Valid() bool {
 	console := k.Harness == models.HarnessClaude || k.Harness == models.HarnessCodex
 	return k.ProjectID >= 0 && ((k.AgentID > 0 && k.Harness == "") || (k.AgentID == 0 && console))
