@@ -27,7 +27,7 @@ agent disconnected before a decision*.
 | Owner picks an option | The option id is sent to the adapter as ACP `selected`; the turn continues. |
 | Option id not offered for that request | Refused ("the agent did not offer this choice"). |
 | Duplicate or stale decision (already answered, expired, turn ended) | Refused ("no longer waiting"). |
-| Decision from another conversation | Refused: each request is bound to the conversation scope that raised it (`chat:<agent>:<harness>:<project>`). |
+| Decision from another conversation | Refused: each request is bound to the conversation scope that raised it (`chat:<agent>:<harness>:<project>:<conversation>`). |
 | Owner presses Stop while a request waits | The request is answered ACP `cancelled`; the turn ends "Stopped while waiting for your approval. Nothing was approved." |
 | No decision within 10 minutes | Answered `cancelled`; the turn ends with "No decision was made on the approval request in time". |
 | Adapter disconnects while waiting | Request released; the turn reports the disconnect. |
@@ -42,9 +42,13 @@ outcome), `pool.go` (`RespondPermission`), the chat service
 `HarnessConsole.RespondPermission(key, requestID, optionID)`, and the
 frontend (`services/chat-permission.ts`, `components/chat-view.ts`).
 
-The adapter's own sandbox and permission mode are unchanged: Antra still
-starts adapters in read-only mode, and approving a request only answers that
-request.
+The adapter's own sandbox and permission mode are unchanged, and approving a
+request only answers that request. Antra sets `INITIAL_AGENT_MODE=read-only`
+for both adapters; codex-acp reads it, but claude-agent-acp 0.115.0 does not,
+so a Claude chat runs in the Owner's own Claude Code permission mode (for
+example `acceptEdits` from `~/.claude/settings.json`). Each approved,
+declined or unanswered card is stored in the conversation as an approval
+record; the values typed into a Decision form are not stored.
 
 ## Why a turn stopped
 
