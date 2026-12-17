@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	acp "github.com/coder/acp-go-sdk"
-
 	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
@@ -411,13 +409,13 @@ func (t *transcript) resolve(id string, accepted bool, outcome string) {
 
 func permissionChoice(kind string) string {
 	switch kind {
-	case string(acp.PermissionOptionKindAllowOnce):
+	case acpclient.OptionAllowOnce:
 		return "The Owner allowed it once."
-	case string(acp.PermissionOptionKindAllowAlways):
+	case acpclient.OptionAllowAlways:
 		return "The Owner always allowed it."
-	case string(acp.PermissionOptionKindRejectOnce):
+	case acpclient.OptionRejectOnce:
 		return "The Owner declined it."
-	case string(acp.PermissionOptionKindRejectAlways):
+	case acpclient.OptionRejectAlways:
 		return "The Owner always declined it."
 	}
 	return "The Owner chose an option."
