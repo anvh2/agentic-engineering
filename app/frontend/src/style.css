@@ -434,3 +434,14 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .group-chat .chat-transcript:has(>.conversation-state[data-state="empty"]:only-child){display:flex;align-items:center;justify-content:center}
 .group-chat .conversation-state[data-state="empty"]{text-align:center;max-width:420px}
 .group-chat .conversation-state[data-state="empty"] p{margin:6px 0 0;opacity:.7}
+
+/* Direct chat polish */
+.group-chat .conversation-state.chat-welcome{border:0;display:flex;flex-direction:column;align-items:center;gap:8px;padding:24px;text-align:center;max-width:420px}
+.group-chat .chat-welcome strong{font-size:18px;color:inherit;font-weight:600}
+.group-chat .chat-welcome svg{margin-bottom:8px;flex:none}
+.group-chat .conversation-state.chat-welcome p{margin:0;opacity:.9}
+.chat-session-hint{line-height:1.5;color:var(--subtle);margin-top:4px}
+.section-sidebar .conversation-row .conversation-menu>summary{opacity:0}
+.section-sidebar .conversation-row:hover .conversation-menu>summary,.section-sidebar .conversation-row:focus-within .conversation-menu>summary,.section-sidebar .conversation-row.active .conversation-menu>summary,.section-sidebar .conversation-menu[open]>summary{opacity:1}
+.section-sidebar .conversation-row:hover{background:#80808012}
+.section-sidebar .conversation-row.active{background:#34343a}
