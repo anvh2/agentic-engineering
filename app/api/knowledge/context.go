@@ -16,6 +16,10 @@ type KnowledgeContextRequest struct {
 	Phase             string   `json:"phase,omitempty"`
 	SkipRoleDocuments bool     `json:"skipRoleDocuments,omitempty"`
 	ManifestFirst     bool     `json:"manifestFirst,omitempty"`
+	// OnDemand injects no document: every selected document, bootstrap ones
+	// marked required, is written to MaterializeDir with an index.json that
+	// the antra knowledge command reads.
+	OnDemand bool `json:"-"`
 }
 
 type KnowledgeTraceEvent struct {
@@ -50,3 +54,28 @@ type KnowledgeContext struct {
 }
 
 type Loader func(context.Context, KnowledgeContextRequest) (KnowledgeContext, error)
+
+// IndexFile is the name of the document index written beside on-demand
+// knowledge. The antra knowledge command reads it.
+const IndexFile = "index.json"
+
+// KnowledgeIndex describes the knowledge one agent may read on demand.
+type KnowledgeIndex struct {
+	Pack      string            `json:"pack"`
+	Version   string            `json:"version"`
+	Status    string            `json:"status"`
+	Revision  string            `json:"revision"`
+	Role      string            `json:"role"`
+	Documents []IndexedDocument `json:"documents"`
+}
+
+// IndexedDocument is one readable document. Path is relative to the index.
+type IndexedDocument struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Kind        string `json:"kind"`
+	Status      string `json:"status"`
+	Description string `json:"description,omitempty"`
+	Required    bool   `json:"required"`
+	Path        string `json:"path"`
+}

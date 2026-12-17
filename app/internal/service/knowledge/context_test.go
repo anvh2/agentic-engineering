@@ -413,3 +413,58 @@ func TestBuildKnowledgeContextIndexNamesResolvedPaths(t *testing.T) {
 		t.Fatal("on-demand content must not be injected")
 	}
 }
+
+func TestBuildKnowledgeContextOnDemandInjectsNothing(t *testing.T) {
+	root := writeKnowledgeFixture(t, []knowledgeapi.KnowledgeEntry{
+		{ID: "dna", Path: "dna.md", Kind: "engineering", Load: "bootstrap", Status: "draft", Title: "DNA"},
+		{ID: "role.developer", Path: "roles/developer.md", Kind: "roles", Load: "bootstrap", Roles: []string{"developer"}},
+		{ID: "std.go", Path: "go.md", Load: "on-demand", Description: "Go rules", Languages: []string{"go"}},
+	}, map[string]string{"dna.md": "DNA-BODY", "roles/developer.md": "ROLE-BODY", "go.md": "GO-BODY"})
+
+	if _, err := BuildKnowledgeContext(context.Background(), knowledgeapi.KnowledgeContextRequest{
+		Root: root, Role: "developer", OnDemand: true,
+	}); err == nil {
+		t.Fatal("on-demand knowledge without a stable directory must fail")
+	}
+	dir := filepath.Join(t.TempDir(), "knowledge")
+	got, err := BuildKnowledgeContext(context.Background(), knowledgeapi.KnowledgeContextRequest{
+		Root: root, Role: "developer", Languages: []string{"go"}, OnDemand: true, MaterializeDir: dir,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Bootstrap != "" {
+		t.Fatalf("on-demand mode injected documents:\n%s", got.Bootstrap)
+	}
+	if got.Directory != dir {
+		t.Fatalf("directory = %q, want %q", got.Directory, dir)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, knowledgeapi.IndexFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var index knowledgeapi.KnowledgeIndex
+	if err := json.Unmarshal(raw, &index); err != nil {
+		t.Fatal(err)
+	}
+	if index.Role != "developer" || index.Pack != "fixture-knowledge" || index.Documents[1].Title != "role.developer" {
+		t.Fatalf("index header = %+v", index)
+	}
+	required := map[string]bool{}
+	for _, document := range index.Documents {
+		required[document.ID] = document.Required
+		body, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(document.Path)))
+		if err != nil || len(body) == 0 {
+			t.Fatalf("%s at %q: %v", document.ID, document.Path, err)
+		}
+	}
+	want := map[string]bool{"dna": true, "role.developer": true, "std.go": false}
+	if len(required) != len(want) {
+		t.Fatalf("indexed = %v, want %v", required, want)
+	}
+	for id, need := range want {
+		if have, ok := required[id]; !ok || have != need {
+			t.Fatalf("%s required = %v (listed %v), want %v", id, have, ok, need)
+		}
+	}
+}
