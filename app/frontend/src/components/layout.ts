@@ -64,6 +64,7 @@ function sidebarHeading(title:string,first=false){
  return '<small style="display:block;opacity:.65;margin:'+(first?14:20)+'px 10px 6px">'+escapeHTML(title)+'</small>';
 }
 let sidebarCollapsed = false;
+let sidebarWidth: number | undefined;
 export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const {nav,state,getProject}=ctx;
  const project=nav.projectFilter==="all"?undefined:getProject(nav.projectFilter);
@@ -132,6 +133,39 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const applySidebar=()=>{shell.classList.toggle("sidebar-collapsed",sidebarCollapsed);sidebar.hidden=sidebarCollapsed;if(sidebarCollapsed){main.prepend(toggle);}else{heading.append(toggle);}toggle.setAttribute("aria-expanded",String(!sidebarCollapsed));toggle.title=sidebarCollapsed?"Expand sidebar":"Collapse sidebar";toggle.setAttribute("aria-label",toggle.title);};
  toggle.addEventListener("click",()=>{sidebarCollapsed=!sidebarCollapsed;applySidebar();});
  applySidebar();
+ const resizeHandle=document.createElement("div");
+ resizeHandle.className="sidebar-resize-handle";
+ resizeHandle.tabIndex=0;
+ resizeHandle.setAttribute("role","separator");
+ resizeHandle.setAttribute("aria-label","Resize sidebar");
+ resizeHandle.setAttribute("aria-orientation","vertical");
+ const maxWidth=()=>Math.max(150,Math.min(360,shell.clientWidth-420));
+ const setWidth=(width:number)=>{
+  sidebarWidth=Math.round(Math.max(150,Math.min(maxWidth(),width)));
+  shell.style.setProperty("--sidebar-user-width",sidebarWidth+"px");
+  resizeHandle.setAttribute("aria-valuenow",String(sidebarWidth));
+  resizeHandle.setAttribute("aria-valuemin","150");
+  resizeHandle.setAttribute("aria-valuemax",String(maxWidth()));
+ };
+ if(sidebarWidth!==undefined)setWidth(sidebarWidth);
+ else resizeHandle.setAttribute("aria-valuenow",String(Math.round(sidebar.getBoundingClientRect().width)||184));
+ sidebar.append(resizeHandle);
+ resizeHandle.addEventListener("pointerdown",event=>{
+  if(event.button!==0)return;
+  event.preventDefault();
+  resizeHandle.setPointerCapture(event.pointerId);
+  const startX=event.clientX,startWidth=sidebar.getBoundingClientRect().width;
+  const move=(e:PointerEvent)=>setWidth(startWidth+e.clientX-startX);
+  const finish=()=>{resizeHandle.removeEventListener("pointermove",move);resizeHandle.removeEventListener("lostpointercapture",finish);};
+  resizeHandle.addEventListener("pointermove",move);
+  resizeHandle.addEventListener("lostpointercapture",finish);
+ });
+ resizeHandle.addEventListener("keydown",event=>{
+  if(event.key!=="ArrowLeft"&&event.key!=="ArrowRight")return;
+  event.preventDefault();
+  setWidth(sidebar.getBoundingClientRect().width+(event.key==="ArrowRight"?12:-12));
+ });
+ resizeHandle.addEventListener("dblclick",()=>{sidebarWidth=undefined;shell.style.removeProperty("--sidebar-user-width");resizeHandle.setAttribute("aria-valuenow",String(Math.round(sidebar.getBoundingClientRect().width)));});
  const memberPanel=root.querySelector<HTMLElement>("[data-member-scope]");
  const memberToggle=root.querySelector<HTMLButtonElement>("[data-toggle-chat-members]");
  if(memberPanel&&memberToggle){
