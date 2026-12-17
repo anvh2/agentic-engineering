@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 // UpdateRequest changes the fields it names. Version, when set, must match
@@ -71,6 +73,11 @@ func (s *Server) updateIssue(ctx context.Context, c *call) (any, *Error) {
 	records, current, failed := s.loadIssue(ctx, c)
 	if failed != nil {
 		return nil, failed
+	}
+	// Closing and reopening an issue are Director actions: an agent may not
+	// move a Done issue back onto the board.
+	if req.Status != nil && current.Status == models.IssueStatusDone {
+		return nil, failure(CodeForbidden, "reopening a Done issue is a Director action")
 	}
 	edit := current.Issue
 	if req.Version != 0 {

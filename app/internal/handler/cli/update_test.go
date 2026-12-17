@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 func TestUpdateEditsThroughTheWorkService(t *testing.T) {
@@ -58,5 +60,19 @@ func TestUpdateCommand(t *testing.T) {
 	}
 	if exit, _, _ := h.run(t, projectAgent, "issue", "update", "AEP-9", "--title", "x"); exit != ExitNotFound {
 		t.Fatalf("missing exit = %d", exit)
+	}
+}
+
+func TestUpdateRefusesToReopenADoneIssue(t *testing.T) {
+	h := newHarness(t)
+	done := h.backend.seed(1, "Closed by the Director", models.IssueStatusDone)
+	client := h.client(t, projectAgent)
+	todo := "todo"
+	if _, err := client.UpdateIssue(context.Background(), done.Key, UpdateRequest{Status: &todo}); code(err) != CodeForbidden {
+		t.Fatalf("reopen = %v; want forbidden", err)
+	}
+	title := "Still editable"
+	if _, err := client.UpdateIssue(context.Background(), done.Key, UpdateRequest{Title: &title}); err != nil {
+		t.Fatalf("title edit = %v", err)
 	}
 }

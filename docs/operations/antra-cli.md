@@ -206,7 +206,7 @@ issue executions (they keep using the embedded MCP with turn-bound tokens).
   default grants to read-only.
 - **What agents cannot do through the CLI:** start, stop, retry or accept an
   execution; move an issue into a runtime-owned status; complete an issue
-  manually; change projects, agents, roles, settings, knowledge or budgets;
+  manually or reopen a Done one; change projects, agents, roles, settings, knowledge or budgets;
   authorize deliveries; act as the Director; read or mint tokens.
 
 ## Capability matrix
