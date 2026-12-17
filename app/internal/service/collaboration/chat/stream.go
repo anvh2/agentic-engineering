@@ -54,6 +54,27 @@ func (s *chatStream) permission(request *acpclient.PermissionRequest, resolved *
 	}
 }
 
+// decision streams a live Decision form, or its resolution, to the
+// conversation that raised it.
+func (s *chatStream) decision(request *acpclient.DecisionRequest, resolved *acpclient.DecisionResolution) {
+	if s.emit == nil {
+		return
+	}
+	var kind string
+	var value any
+	switch {
+	case request != nil:
+		kind, value = "decision", request
+	case resolved != nil:
+		kind, value = "decision-resolved", resolved
+	default:
+		return
+	}
+	if body, err := json.Marshal(value); err == nil {
+		s.emit(kind, string(body))
+	}
+}
+
 func (s *chatStream) activity(message string) {
 	if s.emit != nil {
 		s.emit("activity", message)

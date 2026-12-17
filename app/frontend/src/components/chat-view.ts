@@ -1,5 +1,6 @@
 import {escapeHTML} from "./primitives";
 import {agentChatAvatar,type ChatAvatar,type ChatMessage,type ChatBlock,type PermissionBlock} from "../services/chat-conversation";
+import {renderDecision} from "./decision-card";
 import {renderMarkdown} from "../services/markdown";
 import {messageTime,messageTimeTitle} from "../services/message-time";
 import {parseReviewMessage,verdictLabel,type ParsedReview} from "../work/reviewMessage";
@@ -11,7 +12,7 @@ function renderReview(review:ParsedReview){
 const activityMark='<svg class="chat-activity-mark" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">'+[0,90,180,270].map((turn,i)=>'<g class="wing wing-'+i+'"><path transform="rotate('+turn+' 12 12)" d="M12 10.8Q5 6 12 1Q19 6 12 10.8Z"/></g>').join("")+'</svg>';
 function activityLabel(agent:Agent,activity:string){
  const value=activity.toLowerCase();
- if(/permission|approval|blocked|failed|error|cancelled|interrupt|stopp/.test(value))return activity;
+ if(/permission|approval|answer|blocked|failed|error|cancelled|interrupt|stopp/.test(value))return activity;
  if(/connect|start|creat|resum|reus|session/.test(value))return "Thinking…";
  if(/edit|writ|patch/.test(value))return "Crafting…";
  if(/test|verif/.test(value))return "Verifying…";
@@ -45,6 +46,7 @@ function renderBlocks(body:string,blocks:ChatBlock[]=[],markdown=false){
  return blocks.length?blocks.map(b=>{
   if(b.kind==="text")return '<div class="group-body'+(markdown?' markdown':'')+'">'+(markdown?renderMarkdown(b.text):escapeHTML(b.text))+'</div>';
   if(b.kind==="permission")return renderPermission(b);
+  if(b.kind==="decision")return renderDecision(b);
   const command=b.label||"Tool call";
   const label=command.length>72?command.slice(0,69)+"…":command;
   const status=b.status==="completed"?"Done":b.status==="failed"?"Failed":"Running";
@@ -60,7 +62,7 @@ export function renderMessage(m:ChatMessage,live?:{agent:Agent;activity:string;b
  const cls=m.avatar?.tone??(m.author==="You"?"human":m.author==="Claude"?"claude":"codex");
  const time=messageTime(m.at);
  const avatar=m.avatar?renderChatAvatar(m.avatar,"group-avatar"):'<span class="group-avatar">'+escapeHTML(m.author[0]||"?")+'</span>';
- return '<article class="group-message '+cls+'">'+avatar+'<div class="group-message-content"><header>'+escapeHTML(m.author)+(time?' <time class="message-time" datetime="'+escapeHTML(m.at||"")+'" title="'+escapeHTML(messageTimeTitle(m.at))+'">'+escapeHTML(time)+'</time>':'')+'</header><div '+(live?'data-chat-live="'+live.agent+'"':'')+'>'+renderBlocks(m.body,live?.blocks??m.blocks,m.markdown??m.author!=="You")+'</div>'+(m.error?'<div class="chat-error" role="alert">'+escapeHTML(m.error)+'</div>':'')+(m.footer?'<div class="message-status">'+m.footer+'</div>':'')+(live?'<small data-chat-activity="'+live.agent+'" role="status" class="chat-native-activity'+(/approval/i.test(live.activity)?" waiting":"")+'">'+activityMark+'<span data-activity-label>'+escapeHTML(activityLabel(live.agent,live.activity))+'</span></small>':'')+'</div></article>';
+ return '<article class="group-message '+cls+'">'+avatar+'<div class="group-message-content"><header>'+escapeHTML(m.author)+(time?' <time class="message-time" datetime="'+escapeHTML(m.at||"")+'" title="'+escapeHTML(messageTimeTitle(m.at))+'">'+escapeHTML(time)+'</time>':'')+'</header><div '+(live?'data-chat-live="'+live.agent+'"':'')+'>'+renderBlocks(m.body,live?.blocks??m.blocks,m.markdown??m.author!=="You")+'</div>'+(m.error?'<div class="chat-error" role="alert">'+escapeHTML(m.error)+'</div>':'')+(m.footer?'<div class="message-status">'+m.footer+'</div>':'')+(live?'<small data-chat-activity="'+live.agent+'" role="status" class="chat-native-activity'+(/approval|answer/i.test(live.activity)?" waiting":"")+'">'+activityMark+'<span data-activity-label>'+escapeHTML(activityLabel(live.agent,live.activity))+'</span></small>':'')+'</div></article>';
 }
 export function renderChatView(o:{title?:string;subtitle?:string;headerAvatar?:ChatAvatar;headerActions?:string;messages:ChatMessage[];transcript?:string;live?:{agent:Agent;author?:string;body:string;activity:string;blocks?:ChatBlock[];avatar?:ChatAvatar}[];error?:string;errorActions?:string;welcome?:string;composer:string}){
  return `<section class="direct-chat group-chat">${o.title?`<div class="group-header" style="display:flex;align-items:center;gap:12px;padding:12px 20px">${o.headerAvatar?renderChatAvatar(o.headerAvatar,"group-header-avatar"):`<span class="group-header-avatar">${escapeHTML(o.title[0]||"?")}</span>`}<div style="display:flex;flex-direction:column;gap:3px"><strong>${escapeHTML(o.title)}</strong><small>${escapeHTML(o.subtitle||"")}</small></div>${o.headerActions?`<div class="chat-header-actions">${o.headerActions}</div>`:""}</div>`:""}<div class="chat-transcript" aria-live="polite">${o.transcript??(o.messages.length?o.messages.map(m=>renderMessage(m)).join(""):o.welcome||"")}${(o.live||[]).map(l=>renderMessage({author:l.author??agentLabel(l.agent),body:l.body,avatar:l.avatar??agentChatAvatar(l.author??agentLabel(l.agent),l.agent)},l)).join("")}${o.error?`<div class="chat-error" role="alert">${escapeHTML(o.error)}${o.errorActions||""}</div>`:""}</div>${o.composer}</section>`;
@@ -69,7 +71,7 @@ export function updateChatStream(root:HTMLElement,agent:Agent,body:string,activi
  const t=root.querySelector<HTMLElement>('[data-chat-live="'+agent+'"]'),a=root.querySelector('[data-chat-activity="'+agent+'"]');
  const transcript=t?.closest(".chat-transcript");
  const follow=transcript?transcript.scrollHeight-transcript.scrollTop-transcript.clientHeight<80:false;
- if(t){const open=new Set(Array.from(t.querySelectorAll<HTMLDetailsElement>("details[open]")).map(d=>d.dataset.toolId));t.innerHTML=renderBlocks(body,blocks,true);t.querySelectorAll<HTMLDetailsElement>("details").forEach(d=>{d.open=open.has(d.dataset.toolId);});}
- if(a){const label=a.querySelector("[data-activity-label]");if(label)label.textContent=activityLabel(agent,activity);a.classList.toggle("waiting",/approval/i.test(activity));}
+ if(t){const open=new Set(Array.from(t.querySelectorAll<HTMLDetailsElement>("details[open]")).map(d=>d.dataset.toolId));const typing=document.activeElement instanceof HTMLInputElement&&t.contains(document.activeElement)&&document.activeElement.type==="text"?{key:document.activeElement.dataset.decisionField,at:document.activeElement.selectionStart}:undefined;t.innerHTML=renderBlocks(body,blocks,true);t.querySelectorAll<HTMLDetailsElement>("details").forEach(d=>{d.open=open.has(d.dataset.toolId);});if(typing?.key){const field=Array.from(t.querySelectorAll<HTMLInputElement>("input[data-decision-field]")).find(i=>i.dataset.decisionField===typing.key&&i.type==="text");if(field){field.focus();if(typing.at!==null)field.setSelectionRange(typing.at,typing.at);}}}
+ if(a){const label=a.querySelector("[data-activity-label]");if(label)label.textContent=activityLabel(agent,activity);a.classList.toggle("waiting",/approval|answer/i.test(activity));}
  if(transcript&&follow)transcript.scrollTop=transcript.scrollHeight;
 }

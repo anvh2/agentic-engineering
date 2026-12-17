@@ -74,6 +74,19 @@ type scriptedACP struct {
 	err     error
 	result  acpclient.Result
 	answers []string
+	replies []acpclient.DecisionAnswer
+}
+
+func (s *scriptedACP) RespondDecision(scope, id string, answer acpclient.DecisionAnswer) error {
+	if id != "pending" {
+		return acpclient.ErrApprovalNotPending
+	}
+	if answer.Action != acpclient.DecisionAccept && answer.Action != acpclient.DecisionDecline {
+		return acpclient.ErrDecisionAnswer
+	}
+	s.answers = append(s.answers, scope+"/"+id+"/"+answer.Action)
+	s.replies = append(s.replies, answer)
+	return nil
 }
 
 func (s *scriptedACP) RespondPermission(scope, id, option string) error {

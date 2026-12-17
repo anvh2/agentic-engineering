@@ -1,13 +1,14 @@
 import type {NativeResult} from "./native-result";
 import type {collaboration} from "../wailsjs/go/models";
 import {dbId} from "./views";
-import {freshConversation,type ChatConversation,type ChatBlock,type PermissionBlock} from "./chat-conversation";
+import {freshConversation,type ChatConversation,type ChatBlock,type PermissionBlock,type DecisionBlock} from "./chat-conversation";
 import type { Agent } from "../types";
 import { agentStatus } from "./agent-connection";
 import { consoleKey, readConversation } from "./chat-history";
 import { permissionEvent } from "./chat-permission";
+import { decisionEvent, decisionValues, editDecision } from "./chat-decision";
 interface ContextRequest {repositoryDir?:string;agentId:string;root:string;role:string;languages:string[];assigned:string[];task:string}
-interface ConsoleBridge { DetectProjectTools():Promise<{name:string;path:string}[]>; ScanProjectFolder(path:string):Promise<string[]>; RunAgentContextChat(name:string,path:string,model:string,agentId:number,projectId:number,author:string,request:ContextRequest,prompt:string):Promise<collaboration.ChatResult>; BrowseRepository():Promise<string>; CurrentRepository():Promise<string>; RunPrompt(name:string,path:string,dir:string,prompt:string):Promise<collaboration.ChatResult>; StopPrompt(name:string):Promise<void>; RespondPermission(key:ChatKeyInput,requestId:string,optionId:string):Promise<void>; OpenTerminal(name:string,path:string,dir:string):Promise<void> }
+interface ConsoleBridge { DetectProjectTools():Promise<{name:string;path:string}[]>; ScanProjectFolder(path:string):Promise<string[]>; RunAgentContextChat(name:string,path:string,model:string,agentId:number,projectId:number,author:string,request:ContextRequest,prompt:string):Promise<collaboration.ChatResult>; BrowseRepository():Promise<string>; CurrentRepository():Promise<string>; RunPrompt(name:string,path:string,dir:string,prompt:string):Promise<collaboration.ChatResult>; StopPrompt(name:string):Promise<void>; RespondPermission(key:ChatKeyInput,requestId:string,optionId:string):Promise<void>; RespondDecision(key:ChatKeyInput,requestId:string,answer:{action:string;values?:Record<string,string[]>}):Promise<void>; OpenTerminal(name:string,path:string,dir:string):Promise<void> }
 type ChatKeyInput={agent_id:number;harness:string;project_id:number};
 const bridge=()=> (window as unknown as {go?:{cmd?:{HarnessConsole?:ConsoleBridge}}}).go?.cmd?.HarnessConsole;
 interface ConsoleState extends ChatConversation {dir:string;prompt:string;output:string;running:boolean;error:string;activity:string;blocks:ChatBlock[];acpContext?:NativeResult["acpContext"];chatKey?:ChatKeyInput}
@@ -35,7 +36,7 @@ export async function runPrompt(name:Agent,override?:string,context?:{request:Co
   c.output="";c.error=r.error;
   if(!context){const stored=await readConversation(consoleKey(name));c.messages=stored.messages;if(stored.messages[stored.messages.length-1]?.error===r.error)c.error="";}
   return r;
- }catch(e){c.error=String(e);return {output:"",error:c.error}}finally{c.running=false;c.activity="";c.chatKey=undefined;for(const b of c.blocks)if(b.kind==="permission"&&(b.status==="pending"||b.status==="answering"))b.status="stopped"}
+ }catch(e){c.error=String(e);return {output:"",error:c.error}}finally{c.running=false;c.activity="";c.chatKey=undefined;for(const b of c.blocks)if((b.kind==="permission"||b.kind==="decision")&&(b.status==="pending"||b.status==="answering"))b.status="stopped"}
 }
 export async function stopPrompt(name:Agent){await bridge()?.StopPrompt(name)}
 /** Sends the Owner's decision for a live permission request. Only an option
@@ -50,8 +51,34 @@ export async function respondPermission(name:Agent,requestId:string,optionId:str
  update();
 }
 
+const liveDecision=(name:Agent,id:string)=>{const c=consoles[name];const block=c.blocks.find((b):b is DecisionBlock=>b.kind==="decision"&&b.id===id);return block&&c.running&&c.chatKey?{c,block}:undefined};
+/** Records the Owner's draft for a live form. It sends nothing. */
+export function editDecisionField(name:Agent,id:string,key:string,value:string,checked:boolean){
+ const live=liveDecision(name,id);if(!live)return;
+ editDecision(live.block,key,value,checked);
+ return live.block;
+}
+/** Sends the Owner's answer to a live form: "accept" with the values the
+ * Owner filled, or "decline". The runtime checks it against the form the agent
+ * asked; a refused answer leaves the form pending so it can be corrected. */
+export async function respondDecision(name:Agent,id:string,action:"accept"|"decline",update:()=>void){
+ const live=liveDecision(name,id);
+ if(!live||live.block.status!=="pending")return;
+ const b=bridge();if(!b)return;
+ const {c,block}=live;
+ block.status="answering";block.error="";update();
+ try{await b.RespondDecision(c.chatKey!,id,action==="accept"?{action,values:decisionValues(block)}:{action})}
+ catch(e){
+  if(block.status==="answering"){
+   const message=String(e).replace(/^Error:\s*/,"");
+   block.status=/no longer waiting/i.test(message)?"failed":"pending";block.error=message;
+  }
+ }
+ update();
+}
+
 export async function openTerminal(name:Agent){const b=bridge();if(!b)throw Error("Native desktop required");await b.OpenTerminal(name,agentStatus(name).path,consoles[name].dir)}
 
-export function subscribeChat(update:(name:Agent)=>void){const rt=(window as unknown as {runtime?:{EventsOn:(event:string,cb:(e:{name:Agent;kind:string;body:string})=>void)=>void}}).runtime;rt?.EventsOn("native-chat",e=>{const c=consoles[e.name];if(!c?.running)return;if(e.kind==="acp-usage"){try{c.acpContext=JSON.parse(e.body)??undefined;}catch{return;}}else if(e.kind==="text"){c.output+=e.body;const last=c.blocks[c.blocks.length-1];if(last?.kind==="text")last.text+=e.body;else c.blocks.push({kind:"text",text:e.body});}else if(e.kind==="tool"){try{const tool=JSON.parse(e.body) as Extract<ChatBlock,{kind:"tool"}>;const old=c.blocks.find(b=>b.kind==="tool"&&b.id===tool.id);if(old?.kind==="tool"){Object.assign(old,{...tool,label:tool.label||old.label});}else c.blocks.push({...tool,kind:"tool"});}catch{return;}}else if(e.kind==="permission"||e.kind==="permission-resolved")permissionEvent(c,e.kind,e.body);else if(e.kind==="activity"&&!c.blocks.some(b=>b.kind==="permission"&&b.status==="pending"))c.activity=e.body;update(e.name)})}
+export function subscribeChat(update:(name:Agent)=>void){const rt=(window as unknown as {runtime?:{EventsOn:(event:string,cb:(e:{name:Agent;kind:string;body:string})=>void)=>void}}).runtime;rt?.EventsOn("native-chat",e=>{const c=consoles[e.name];if(!c?.running)return;if(e.kind==="acp-usage"){try{c.acpContext=JSON.parse(e.body)??undefined;}catch{return;}}else if(e.kind==="text"){c.output+=e.body;const last=c.blocks[c.blocks.length-1];if(last?.kind==="text")last.text+=e.body;else c.blocks.push({kind:"text",text:e.body});}else if(e.kind==="tool"){try{const tool=JSON.parse(e.body) as Extract<ChatBlock,{kind:"tool"}>;const old=c.blocks.find(b=>b.kind==="tool"&&b.id===tool.id);if(old?.kind==="tool"){Object.assign(old,{...tool,label:tool.label||old.label});}else c.blocks.push({...tool,kind:"tool"});}catch{return;}}else if(e.kind==="permission"||e.kind==="permission-resolved")permissionEvent(c,e.kind,e.body);else if(e.kind==="decision"||e.kind==="decision-resolved")decisionEvent(c,e.kind,e.body);else if(e.kind==="activity"&&!c.blocks.some(b=>(b.kind==="permission"||b.kind==="decision")&&b.status==="pending"))c.activity=e.body;update(e.name)})}
 export async function detectProjectTools(){const b=bridge();if(!b)throw Error("Native desktop required");return b.DetectProjectTools()}
 export async function scanProjectFolder(path:string){const b=bridge();if(!b)throw Error("Native desktop required");return b.ScanProjectFolder(path)}

@@ -38,6 +38,9 @@ func (a *approvalAdapter) ask(ctx context.Context, session acp.SessionId, call s
 
 func (a *approvalAdapter) Prompt(ctx context.Context, request acp.PromptRequest) (acp.PromptResponse, error) {
 	text := request.Prompt[0].Text.Text
+	if strings.HasPrefix(text, "ask") {
+		return a.askQuestions(ctx, request.SessionId, text)
+	}
 	calls := []string{"write"}
 	if text == "edit twice" {
 		calls = []string{"write-1", "write-2"}
@@ -74,6 +77,9 @@ type approvalHarness struct {
 	text     strings.Builder
 	requests chan PermissionRequest
 	resolved []PermissionResolution
+
+	forms     chan DecisionRequest
+	formsDone []DecisionResolution
 }
 
 func newApprovalHarness(t *testing.T, pool *Pool, scope string) *approvalHarness {
@@ -83,7 +89,7 @@ func newApprovalHarness(t *testing.T, pool *Pool, scope string) *approvalHarness
 	adapter := &approvalAdapter{}
 	adapter.conn = acp.NewAgentSideConnection(adapter, adapterOutput, toAdapter)
 	client := &desktopACPClient{}
-	h := &approvalHarness{pool: pool, requests: make(chan PermissionRequest, 4)}
+	h := &approvalHarness{pool: pool, requests: make(chan PermissionRequest, 4), forms: make(chan DecisionRequest, 4)}
 	h.closer = func() error { return errors.Join(clientOutput.Close(), adapterOutput.Close()) }
 	h.session = &acpChatSession{
 		id:       acp.SessionId("session-" + scope),
@@ -119,6 +125,12 @@ func (h *approvalHarness) emit(update Update) {
 	}
 	if update.PermissionResolved != nil {
 		h.resolved = append(h.resolved, *update.PermissionResolved)
+	}
+	if update.Decision != nil {
+		h.forms <- *update.Decision
+	}
+	if update.DecisionResolved != nil {
+		h.formsDone = append(h.formsDone, *update.DecisionResolved)
 	}
 }
 

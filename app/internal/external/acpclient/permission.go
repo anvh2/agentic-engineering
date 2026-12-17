@@ -30,6 +30,9 @@ var (
 	// ErrApprovalOption reports a decision naming an option the adapter did
 	// not offer for the request.
 	ErrApprovalOption = errors.New("the adapter did not offer this option")
+	// ErrDecisionAnswer reports an answer that does not fit the form the
+	// adapter asked, or is of a different kind than the pending request.
+	ErrDecisionAnswer = errors.New("the answer does not fit the question")
 )
 
 // PermissionOption is one choice the adapter offered, unchanged.
@@ -70,10 +73,13 @@ type ApprovalSummary struct {
 	Last      *PermissionResolution `json:"last,omitempty"`
 }
 
+// pendingApproval is one adapter request waiting for the Owner, whether it
+// asked for a permission or for a form to be filled. check refuses an answer
+// the adapter could not accept, so only a valid answer ends the wait.
 type pendingApproval struct {
 	scope   string
-	options map[string]string
-	decided chan string
+	check   func(answer any) error
+	decided chan any
 }
 
 // approvals routes Owner decisions to the adapter request that is waiting for
@@ -91,11 +97,8 @@ func newApprovalID() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-func (a *approvals) register(id, scope string, options []acp.PermissionOption) *pendingApproval {
-	p := &pendingApproval{scope: scope, options: make(map[string]string, len(options)), decided: make(chan string, 1)}
-	for _, option := range options {
-		p.options[string(option.OptionId)] = string(option.Kind)
-	}
+func (a *approvals) register(id, scope string, check func(any) error) *pendingApproval {
+	p := &pendingApproval{scope: scope, check: check, decided: make(chan any, 1)}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.pending == nil {
@@ -113,18 +116,18 @@ func (a *approvals) drop(id string) {
 
 // respond delivers one decision. A request from another scope reads as not
 // pending, so a conversation cannot probe or answer another one's requests.
-func (a *approvals) respond(scope, id, option string) error {
+func (a *approvals) respond(scope, id string, answer any) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	p := a.pending[id]
 	if p == nil || p.scope != scope {
 		return ErrApprovalNotPending
 	}
-	if _, ok := p.options[option]; !ok {
-		return ErrApprovalOption
+	if err := p.check(answer); err != nil {
+		return err
 	}
 	delete(a.pending, id)
-	p.decided <- option
+	p.decided <- answer
 	return nil
 }
 

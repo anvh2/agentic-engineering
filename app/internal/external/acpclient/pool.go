@@ -53,6 +53,16 @@ func (p *Pool) RespondPermission(scope, id, option string) error {
 	return p.approvals.respond(scope, id, option)
 }
 
+// RespondDecision delivers the Owner's answer to the pending Decision form
+// id, under the same scope rule as RespondPermission. The answer must fit
+// the form the adapter asked.
+func (p *Pool) RespondDecision(scope, id string, answer DecisionAnswer) error {
+	if scope == "" || id == "" {
+		return ErrApprovalNotPending
+	}
+	return p.approvals.respond(scope, id, answer)
+}
+
 type Resolver interface {
 	Resolve(ctx context.Context, harness, cliPath string) (acpadapter.Launch, error)
 }
@@ -208,7 +218,7 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 	}()
 	session.conn = acp.NewClientSideConnection(session.client, stdin, stdout)
 	session.conn.SetLogger(connectionLogger())
-	init, err := session.conn.Initialize(ctx, acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber})
+	init, err := session.conn.Initialize(ctx, acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber, ClientCapabilities: clientCapabilities})
 	if err != nil {
 		return nil, acpadapter.NewError(name, acpadapter.KindProtocol, fmt.Errorf("ACP initialize: %w", err))
 	}

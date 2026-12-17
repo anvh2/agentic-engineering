@@ -30,6 +30,10 @@ export function RecordChatNote(arg1, arg2, arg3) {
   return window['go']['cmd']['HarnessConsole']['RecordChatNote'](arg1, arg2, arg3);
 }
 
+export function RespondDecision(arg1, arg2, arg3) {
+  return window['go']['cmd']['HarnessConsole']['RespondDecision'](arg1, arg2, arg3);
+}
+
 export function RespondPermission(arg1, arg2, arg3) {
   return window['go']['cmd']['HarnessConsole']['RespondPermission'](arg1, arg2, arg3);
 }

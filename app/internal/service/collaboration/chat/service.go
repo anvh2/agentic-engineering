@@ -33,6 +33,7 @@ const nativePromptLimit = 256 << 10
 type ACP interface {
 	Run(context.Context, acpclient.Prompt, func(acpclient.Update), func(acpclient.Start)) (acpclient.Result, error)
 	RespondPermission(scope, id, option string) error
+	RespondDecision(scope, id string, answer acpclient.DecisionAnswer) error
 	Close() error
 }
 
@@ -66,6 +67,7 @@ type Service interface {
 	RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, events api.ChatEvents) api.ChatResult
 	StopPrompt(harness models.Harness)
 	RespondPermission(ctx context.Context, key api.ChatKey, requestID, optionID string) error
+	RespondDecision(ctx context.Context, key api.ChatKey, requestID string, answer acpclient.DecisionAnswer) error
 	UseAgentAccess(access AgentAccess)
 	OpenTerminal(ctx context.Context, harness models.Harness, path, dir string) error
 	Conversation(ctx context.Context, key api.ChatKey) (api.ChatConversation, error)
@@ -212,10 +214,24 @@ func (h *service) RespondPermission(_ context.Context, key api.ChatKey, requestI
 	if !key.Valid() {
 		return erp.Invalidf("unknown conversation")
 	}
-	err := h.acp.RespondPermission(approvalScope(key), strings.TrimSpace(requestID), strings.TrimSpace(optionID))
+	return pendingError(h.acp.RespondPermission(approvalScope(key), strings.TrimSpace(requestID), strings.TrimSpace(optionID)))
+}
+
+// RespondDecision delivers the Owner's answer to a form the agent asked in
+// the conversation identified by key, under the same scope rule as a
+// permission decision.
+func (h *service) RespondDecision(_ context.Context, key api.ChatKey, requestID string, answer acpclient.DecisionAnswer) error {
+	if !key.Valid() {
+		return erp.Invalidf("unknown conversation")
+	}
+	return pendingError(h.acp.RespondDecision(approvalScope(key), strings.TrimSpace(requestID), answer))
+}
+
+// pendingError words a refused decision for the Owner.
+func pendingError(err error) error {
 	switch {
 	case errors.Is(err, acpclient.ErrApprovalNotPending):
-		return errors.New("this approval request is no longer waiting: it was already answered, expired or the turn ended")
+		return errors.New("this request is no longer waiting: it was already answered, expired or the turn ended")
 	case errors.Is(err, acpclient.ErrApprovalOption):
 		return errors.New("the agent did not offer this choice")
 	}
@@ -279,6 +295,7 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 		stream.text(update.Text)
 		stream.tool(update.ToolID, update.Label, update.Status, update.Output)
 		stream.permission(update.Permission, update.PermissionResolved)
+		stream.decision(update.Decision, update.DecisionResolved)
 		if update.Usage != nil && stream.emit != nil {
 			body, err := json.Marshal(update.Usage)
 			if err != nil {
@@ -349,11 +366,11 @@ func (h *service) turnError(ctx context.Context, harness string, outcome acpclie
 	if last != nil && (err != nil || outcome.StopReason == "cancelled") {
 		switch {
 		case last.Outcome == acpclient.ApprovalTimedOut:
-			return "No decision was made on the approval request in time, so " + label + " stopped this turn. Send the message again to retry."
+			return "No decision was made on the request in time, so " + label + " stopped this turn. Send the message again to retry."
 		case last.Outcome == acpclient.ApprovalDisconnected:
-			return label + " disconnected while waiting for your approval. Send the message again to retry."
+			return label + " disconnected while waiting for your decision. Send the message again to retry."
 		case last.Outcome == acpclient.ApprovalUnattended:
-			return "The adapter requested approval during this turn, but this conversation cannot answer approval requests. For repository edits, use a Working issue with the standard sandbox."
+			return "The adapter asked for approval or input during this turn, but this conversation cannot answer requests. For repository edits, use a Working issue with the standard sandbox."
 		case last.Rejected():
 			return "You declined the request, so " + label + " stopped this turn."
 		}

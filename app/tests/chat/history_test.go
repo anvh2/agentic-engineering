@@ -199,6 +199,10 @@ func (scriptedACP) RespondPermission(string, string, string) error {
 	return acpclient.ErrApprovalNotPending
 }
 
+func (scriptedACP) RespondDecision(string, string, acpclient.DecisionAnswer) error {
+	return acpclient.ErrApprovalNotPending
+}
+
 type recordingACP struct {
 	live        map[string]bool
 	sent        []string
@@ -234,6 +238,10 @@ func (a *recordingACP) Run(_ context.Context, prompt acpclient.Prompt, emit func
 }
 
 func (a *recordingACP) Close() error { return nil }
+
+func (a *recordingACP) RespondDecision(string, string, acpclient.DecisionAnswer) error {
+	return acpclient.ErrApprovalNotPending
+}
 
 func (a *recordingACP) RespondPermission(string, string, string) error {
 	return acpclient.ErrApprovalNotPending

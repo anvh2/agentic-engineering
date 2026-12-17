@@ -15,7 +15,7 @@ import {execution,initIssueRuntime,moveIssue,reopenIssue,commentIssue,startIssue
 import {updateChatStream} from "./components/chat-view";
 import {resizeChatPrompt} from "./components/chat-composer";
 import { saveIssue,statuses,priorities,issues,projectPrefix,setProjectPrefix } from "./services/work-board";
-import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole, respondPermission } from "./services/harness-console";
+import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole, respondPermission, respondDecision, editDecisionField } from "./services/harness-console";
 import { installAdapter, scanAgent, scanAgents } from "./services/agent-connection";
 import { adapterConsentModal } from "./components/dialog";
 import type { Agent, DeliveryPolicyValue } from "./types";
@@ -27,6 +27,7 @@ import { loadModels, forgetModels, effortError } from "./services/agent-models";
 import { renderLayout } from "./components/layout";
 import { syncKnowledge,listKnowledgeRefs,importKnowledgeJSON,readKnowledgeEntry,knowledgeApplicable } from "./services/knowledge-source";
 import { agentKey, consoleKey, saveRepository, saveSelectedProject } from "./services/chat-history";
+import { decisionAnswerable } from "./services/chat-decision";
 import { workspace, resetWorkspace, openDocument, closeDocument, markdown, filterRows, draftKey } from "./pages/knowledge-workspace";
 export function mountController(root: HTMLElement, ctx: ViewContext) {
   const {state,nav,getProject}=ctx;
@@ -361,6 +362,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const field=root.querySelector<HTMLTextAreaElement>("#agent-chat-prompt");
       if(field){field.value="/"+data.directCommand+" ";field.focus();field.dispatchEvent(new Event("input",{bubbles:true}));}return;
     }
+    if(data.decisionSubmit||data.decisionSkip){
+      const name=el.closest<HTMLElement>("[data-chat-live]")?.dataset.chatLive as Agent|undefined;
+      if(name==="CLAUDE"||name==="CODEX")void respondDecision(name,(data.decisionSubmit||data.decisionSkip)!,data.decisionSubmit?"accept":"decline",()=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks)});
+      return;
+    }
     if(data.permissionRequest&&data.permissionOption){
       const name=el.closest<HTMLElement>("[data-chat-live]")?.dataset.chatLive as Agent|undefined;
       if(name==="CLAUDE"||name==="CODEX")void respondPermission(name,data.permissionRequest,data.permissionOption,()=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks)});
@@ -419,6 +425,15 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   });
   document.addEventListener("pointerdown",event=>{const menu=root.querySelector<HTMLDetailsElement>(".project-switcher[open]");if(menu&&event.target instanceof Node&&!menu.contains(event.target))menu.open=false;});
   root.addEventListener("keydown",event=>{if((event.key==="Enter"||event.key===" ")&&event.target instanceof Element&&toggleKnowledgeGroup(event.target,ctx)){event.preventDefault();return;}if(event.key==="Escape"&&!event.defaultPrevented){const dialogClose=root.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"] [data-board-close]');if(dialogClose){event.preventDefault();dialogClose.click();return;}const menu=root.querySelector<HTMLDetailsElement>(".project-switcher[open]");if(menu){menu.open=false;menu.querySelector("summary")?.focus();}}});
+  root.addEventListener("input",event=>{
+    const field=event.target;
+    if(!(field instanceof HTMLInputElement)||!field.dataset.decisionField)return;
+    const card=field.closest<HTMLElement>("[data-decision-id]"),name=field.closest<HTMLElement>("[data-chat-live]")?.dataset.chatLive as Agent|undefined;
+    if(!card||(name!=="CLAUDE"&&name!=="CODEX"))return;
+    const block=editDecisionField(name,card.dataset.decisionId!,field.dataset.decisionField,field.dataset.decisionValue??field.value,field.checked||(field.type!=="checkbox"&&field.type!=="radio"));
+    const submit=card.querySelector<HTMLButtonElement>("[data-decision-submit]");
+    if(block&&submit)submit.disabled=!decisionAnswerable(block);
+  });
   root.addEventListener("input",event=>{if(event.target instanceof HTMLTextAreaElement&&event.target.closest(".chat-input-row"))resizeChatPrompt(event.target);});
   root.addEventListener("input",event=>{if(page==="Chat"&&detail.startsWith("agent:")&&event.target instanceof HTMLTextAreaElement&&event.target.id==="agent-chat-prompt"){const options=root.querySelector("#direct-command-options");if(options)options.innerHTML=renderDirectCommands(detail.slice(6),projectFilter,event.target.value);}});
   root.addEventListener("input",event=>{if(page==="Chat"&&detail.startsWith("issue:")&&event.target instanceof HTMLTextAreaElement&&event.target.id==="issue-chat-prompt"){const field=event.target;issueChatDrafts.set(detail.slice(6),field.value);const options=root.querySelector("#issue-mention-options");if(options)options.innerHTML=renderIssueMentions(detail.slice(6),field.value,field.selectionStart);}});

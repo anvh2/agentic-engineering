@@ -40,73 +40,122 @@ type desktopACPClient struct {
 	settled *sync.Cond
 }
 
-// RequestPermission forwards the adapter's request to the Owner and waits for
-// a decision without holding the client lock. It never approves on its own:
-// with no live turn or no way to ask, the request is answered as cancelled,
-// which ACP defines as "the user did not respond".
-func (c *desktopACPClient) RequestPermission(ctx context.Context, req acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
-	cancelled := acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}
+// exchange is one adapter request waiting for the Owner. Permission requests
+// and Decision forms share it, so scope, timeout, stop and disconnect rules
+// are defined once.
+type exchange struct {
+	id      string
+	pending *pendingApproval
+	turn    chan struct{}
+	timeout time.Duration
+}
+
+// open registers a request for the live turn and announces it to the Owner,
+// without holding the client lock afterwards. session is the adapter session
+// the request names, or empty when the protocol does not carry it, in which
+// case the live prompt's session is meant. It reports false when the turn
+// cannot ask the Owner (no live turn, no way to ask); a request of the live
+// session is then counted as unattended. It never answers on the Owner's
+// behalf.
+func (c *desktopACPClient) open(session acp.SessionId, check func(any) error, announce func(id string, expires time.Time) Update) (*exchange, bool) {
 	c.mu.Lock()
-	if c.promptSession == "" || c.promptSession != req.SessionId || c.updates == nil || c.approvals == nil || c.scope == "" {
-		if c.promptSession != "" && c.promptSession == req.SessionId {
+	defer c.mu.Unlock()
+	live := c.promptSession != "" && (session == "" || c.promptSession == session)
+	if !live || c.updates == nil || c.approvals == nil || c.scope == "" {
+		if live {
 			c.approval.Requested++
 			c.approval.Last = &PermissionResolution{Outcome: ApprovalUnattended}
 		}
-		c.mu.Unlock()
-		return cancelled, nil
+		return nil, false
 	}
 	id, err := newApprovalID()
 	if err != nil {
-		c.mu.Unlock()
-		return cancelled, nil
+		return nil, false
 	}
 	timeout := c.approvalTimeout
 	if timeout <= 0 {
 		timeout = DefaultApprovalTimeout
 	}
-	pending := c.approvals.register(id, c.scope, req.Options)
-	defer c.approvals.drop(id)
-	turn := c.turn
-	title, kind := permissionTitle(req.ToolCall)
+	ex := &exchange{id: id, pending: c.approvals.register(id, c.scope, check), turn: c.turn, timeout: timeout}
 	c.approval.Requested++
 	c.waiting++
-	c.updates(Update{Permission: &PermissionRequest{
-		ID:         id,
-		SessionID:  string(req.SessionId),
-		ToolCallID: string(req.ToolCall.ToolCallId),
-		Title:      title,
-		ToolKind:   kind,
-		Input:      clip(toolOutput(nil, req.ToolCall.RawInput), toolInputLimit),
-		Options:    permissionOptions(req.Options),
-		ExpiresAt:  time.Now().Add(timeout).UTC(),
-	}})
-	c.mu.Unlock()
+	c.updates(announce(id, time.Now().Add(timeout).UTC()))
+	return ex, true
+}
 
-	timer := time.NewTimer(timeout)
+// await blocks until the Owner answers or the request ends another way, and
+// always releases the registration.
+func (c *desktopACPClient) await(ctx context.Context, ex *exchange) (outcome string, answer any) {
+	defer c.approvals.drop(ex.id)
+	timer := time.NewTimer(ex.timeout)
 	defer timer.Stop()
-	resolution := PermissionResolution{ID: id}
 	select {
-	case option := <-pending.decided:
-		resolution.Outcome, resolution.OptionID, resolution.OptionKind = ApprovalSelected, option, pending.options[option]
-	case <-turn:
-		resolution.Outcome = ApprovalStopped
+	case answer = <-ex.pending.decided:
+		return ApprovalSelected, answer
+	case <-ex.turn:
+		return ApprovalStopped, nil
 	case <-ctx.Done():
-		resolution.Outcome = ApprovalDisconnected
+		return ApprovalDisconnected, nil
 	case <-timer.C:
-		resolution.Outcome = ApprovalTimedOut
+		return ApprovalTimedOut, nil
 	}
+}
+
+// settle records how the request ended and streams the resolution when its
+// turn is still the live one, then lets endPrompt proceed.
+func (c *desktopACPClient) settle(ex *exchange, last PermissionResolution, resolved Update) {
 	c.mu.Lock()
-	if c.turn == turn {
-		c.approval.Last = &resolution
+	defer c.mu.Unlock()
+	if c.turn == ex.turn {
+		c.approval.Last = &last
 		if c.updates != nil {
-			c.updates(Update{PermissionResolved: &resolution})
+			c.updates(resolved)
 		}
 	}
 	c.waiting--
 	if c.waiting == 0 && c.settled != nil {
 		c.settled.Broadcast()
 	}
-	c.mu.Unlock()
+}
+
+// RequestPermission forwards the adapter's request to the Owner and waits for
+// a decision. With no live turn or no way to ask, the request is answered as
+// cancelled, which ACP defines as "the user did not respond".
+func (c *desktopACPClient) RequestPermission(ctx context.Context, req acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+	cancelled := acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}
+	kinds := make(map[string]string, len(req.Options))
+	for _, option := range req.Options {
+		kinds[string(option.OptionId)] = string(option.Kind)
+	}
+	title, kind := permissionTitle(req.ToolCall)
+	ex, ok := c.open(req.SessionId, func(answer any) error {
+		if option, isOption := answer.(string); isOption {
+			if _, offered := kinds[option]; offered {
+				return nil
+			}
+		}
+		return ErrApprovalOption
+	}, func(id string, expires time.Time) Update {
+		return Update{Permission: &PermissionRequest{
+			ID:         id,
+			SessionID:  string(req.SessionId),
+			ToolCallID: string(req.ToolCall.ToolCallId),
+			Title:      title,
+			ToolKind:   kind,
+			Input:      clip(toolOutput(nil, req.ToolCall.RawInput), toolInputLimit),
+			Options:    permissionOptions(req.Options),
+			ExpiresAt:  expires,
+		}}
+	})
+	if !ok {
+		return cancelled, nil
+	}
+	outcome, answer := c.await(ctx, ex)
+	resolution := PermissionResolution{ID: ex.id, Outcome: outcome}
+	if option, isOption := answer.(string); outcome == ApprovalSelected && isOption {
+		resolution.OptionID, resolution.OptionKind = option, kinds[option]
+	}
+	c.settle(ex, resolution, Update{PermissionResolved: &resolution})
 	if resolution.Outcome != ApprovalSelected {
 		return cancelled, nil
 	}
@@ -198,6 +247,8 @@ type Update struct {
 	Usage              *acp.SessionUsageUpdate
 	Permission         *PermissionRequest
 	PermissionResolved *PermissionResolution
+	Decision           *DecisionRequest
+	DecisionResolved   *DecisionResolution
 }
 
 func (c *desktopACPClient) emitUsage() {

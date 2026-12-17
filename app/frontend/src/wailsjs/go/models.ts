@@ -140,6 +140,25 @@ export namespace acp {
 
 }
 
+export namespace acpclient {
+	
+	export class DecisionAnswer {
+	    action: string;
+	    values?: Record<string, Array<string>>;
+	
+	    static createFrom(source: any = {}) {
+	        return new DecisionAnswer(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.action = source["action"];
+	        this.values = source["values"];
+	    }
+	}
+
+}
+
 export namespace agent {
 	
 	export class NativeLaunch {
