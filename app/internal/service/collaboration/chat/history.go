@@ -9,7 +9,10 @@ import (
 	"strings"
 	"time"
 
+	acp "github.com/coder/acp-go-sdk"
+
 	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
@@ -307,7 +310,12 @@ func (t *transcript) add(kind, body string) {
 		t.blocks[len(t.blocks)-1].Text = t.text.String()
 		return
 	}
-	if kind != "tool" {
+	switch kind {
+	case "permission", "permission-resolved", "decision", "decision-resolved":
+		t.approval(kind, body)
+		return
+	case "tool":
+	default:
 		return
 	}
 	var tool models.MessageBlock
@@ -332,6 +340,108 @@ func (t *transcript) add(kind, body string) {
 		}
 	}
 	t.append(tool)
+}
+
+// approval records a permission or Decision card and its outcome, so the
+// stored conversation shows what the Owner allowed or answered. A card the
+// turn ended without resolving is recorded as unanswered.
+func (t *transcript) approval(kind, body string) {
+	switch kind {
+	case "permission":
+		var request acpclient.PermissionRequest
+		if json.Unmarshal([]byte(body), &request) != nil || request.ID == "" {
+			return
+		}
+		label := "Permission: " + request.Title
+		if request.ToolKind != "" {
+			label += " (" + request.ToolKind + ")"
+		}
+		t.append(models.MessageBlock{Kind: models.MessageBlockKindApproval, ID: "permission:" + request.ID,
+			Label: clip(label), Status: models.MessageBlockStatusPending, Output: "No answer was recorded."})
+	case "decision":
+		var request acpclient.DecisionRequest
+		if json.Unmarshal([]byte(body), &request) != nil || request.ID == "" {
+			return
+		}
+		title := request.Title
+		if title == "" {
+			title = request.Message
+		}
+		t.append(models.MessageBlock{Kind: models.MessageBlockKindApproval, ID: "decision:" + request.ID,
+			Label: clip("Decision: " + title), Status: models.MessageBlockStatusPending, Output: "No answer was recorded."})
+	case "permission-resolved":
+		var resolved acpclient.PermissionResolution
+		if json.Unmarshal([]byte(body), &resolved) != nil {
+			return
+		}
+		outcome := approvalOutcome(resolved.Outcome)
+		if resolved.Outcome == acpclient.ApprovalSelected {
+			outcome = permissionChoice(resolved.OptionKind)
+		}
+		t.resolve("permission:"+resolved.ID, resolved.Outcome == acpclient.ApprovalSelected && !resolved.Rejected(), outcome)
+	case "decision-resolved":
+		var resolved acpclient.DecisionResolution
+		if json.Unmarshal([]byte(body), &resolved) != nil {
+			return
+		}
+		outcome := approvalOutcome(resolved.Outcome)
+		accepted := resolved.Outcome == acpclient.ApprovalSelected && resolved.Action == acpclient.DecisionAccept
+		switch {
+		case accepted:
+			outcome = "The Owner answered the form."
+		case resolved.Outcome == acpclient.ApprovalSelected && resolved.Action == acpclient.DecisionDecline:
+			outcome = "The Owner declined the form."
+		}
+		t.resolve("decision:"+resolved.ID, accepted, outcome)
+	}
+}
+
+func (t *transcript) resolve(id string, accepted bool, outcome string) {
+	for i := range t.blocks {
+		if t.blocks[i].Kind == models.MessageBlockKindApproval && t.blocks[i].ID == id {
+			t.blocks[i].Status = models.MessageBlockStatusFailed
+			if accepted {
+				t.blocks[i].Status = models.MessageBlockStatusCompleted
+			}
+			t.blocks[i].Output = outcome
+			return
+		}
+	}
+}
+
+func permissionChoice(kind string) string {
+	switch kind {
+	case string(acp.PermissionOptionKindAllowOnce):
+		return "The Owner allowed it once."
+	case string(acp.PermissionOptionKindAllowAlways):
+		return "The Owner always allowed it."
+	case string(acp.PermissionOptionKindRejectOnce):
+		return "The Owner declined it."
+	case string(acp.PermissionOptionKindRejectAlways):
+		return "The Owner always declined it."
+	}
+	return "The Owner chose an option."
+}
+
+func approvalOutcome(outcome string) string {
+	switch outcome {
+	case acpclient.ApprovalStopped:
+		return "The turn was stopped before an answer."
+	case acpclient.ApprovalTimedOut:
+		return "No answer came in time."
+	case acpclient.ApprovalDisconnected:
+		return "The agent disconnected before an answer."
+	case acpclient.ApprovalUnattended:
+		return "Nobody was there to answer."
+	}
+	return "Ended: " + outcome + "."
+}
+
+func clip(text string) string {
+	if len(text) <= 300 {
+		return text
+	}
+	return strings.ToValidUTF8(text[:300], "") + "…"
 }
 
 func (t *transcript) append(block models.MessageBlock) {
