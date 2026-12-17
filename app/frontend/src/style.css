@@ -453,3 +453,16 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .group-chat .chat-welcome strong{color:var(--text,#e4e4e7)}
 #agent-session-monitor{margin-top:6px}
 .chat-input-row:has(textarea:placeholder-shown) button[aria-label="Send"]{opacity:.4}
+
+/* Chat-only sidebar hierarchy */
+@media(min-width:1000px){.desktop-shell>.section-sidebar.chat-context-sidebar{width:240px;flex-basis:240px}}
+.chat-context-sidebar .conversation-list{margin:2px 0 6px 8px;padding-left:4px}
+.chat-context-sidebar .conversation-row .conversation-title{padding:6px 7px;gap:7px}
+.chat-context-sidebar .conversation-primary,.chat-context-sidebar .conversation-secondary{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-context-sidebar .conversation-secondary,.chat-context-sidebar [data-issue-chat] small{font-size:11px;color:var(--subtle);margin-top:2px;display:block}
+.chat-context-sidebar .conversation-menu>summary{padding:2px 4px}
+.chat-context-sidebar .chat-archived-section .conversation-row .conversation-title,.chat-context-sidebar [data-issue-chat]{padding:7px 8px;gap:8px}
+.chat-context-sidebar .chat-archived-section{border-top:1px solid #80808022;margin-top:6px}
+#agent-session-monitor progress{accent-color:#c54b4b}
+.group-chat .group-body.markdown p{margin-bottom:9px}
+.group-chat .group-body.markdown li+li{margin-top:4px}
