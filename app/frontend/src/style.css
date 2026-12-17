@@ -445,3 +445,11 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .section-sidebar .conversation-row:hover .conversation-menu>summary,.section-sidebar .conversation-row:focus-within .conversation-menu>summary,.section-sidebar .conversation-row.active .conversation-menu>summary,.section-sidebar .conversation-menu[open]>summary{opacity:1}
 .section-sidebar .conversation-row:hover{background:#80808012}
 .section-sidebar .conversation-row.active{background:#34343a}
+
+.section-sidebar .conversation-icon{flex:0 0 14px;opacity:.65}
+.section-sidebar .conversation-label{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.section-sidebar [data-issue-chat]{display:flex;align-items:center;gap:8px;padding:8px 10px}
+.section-sidebar [data-issue-chat] .issue-chat-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.group-chat .chat-welcome strong{color:var(--text,#e4e4e7)}
+#agent-session-monitor{margin-top:6px}
+.chat-input-row:has(textarea:placeholder-shown) button[aria-label="Send"]{opacity:.4}
