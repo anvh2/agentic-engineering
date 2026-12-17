@@ -455,7 +455,7 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .chat-input-row:has(textarea:placeholder-shown) button[aria-label="Send"]{opacity:.4}
 
 /* Chat-only sidebar hierarchy */
-@media(min-width:1000px){.desktop-shell>.section-sidebar.chat-context-sidebar{width:240px;flex-basis:240px}}
+
 .chat-context-sidebar .conversation-list{margin:2px 0 6px 8px;padding-left:4px}
 .chat-context-sidebar .conversation-row .conversation-title{padding:6px 7px;gap:7px}
 .chat-context-sidebar .conversation-primary,.chat-context-sidebar .conversation-secondary{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -466,3 +466,12 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 #agent-session-monitor progress{accent-color:#c54b4b}
 .group-chat .group-body.markdown p{margin-bottom:9px}
 .group-chat .group-body.markdown li+li{margin-top:4px}
+
+/* Shared context sidebar resizing */
+.desktop-shell>.section-sidebar{width:var(--sidebar-user-width,184px);flex-basis:var(--sidebar-user-width,184px)}
+@media(max-width:850px){.desktop-shell>.section-sidebar{width:var(--sidebar-user-width,150px);flex-basis:var(--sidebar-user-width,150px)}}
+.desktop-shell{position:relative}
+.sidebar-resize-handle{position:absolute;top:0;bottom:0;width:7px;left:calc(var(--sidebar-user-width,184px) + 48px);z-index:5;cursor:col-resize;touch-action:none;outline:none}
+@media(max-width:850px){.sidebar-resize-handle{left:calc(var(--sidebar-user-width,150px) + 48px)}}
+.sidebar-resize-handle:hover,.sidebar-resize-handle:focus-visible,.sidebar-resize-handle:active{background:#80808044}
+.sidebar-collapsed .sidebar-resize-handle{display:none}
