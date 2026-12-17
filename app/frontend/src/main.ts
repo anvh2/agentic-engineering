@@ -10,42 +10,40 @@ import { mountController } from "./controller";
 import { loadBoard } from "./services/work-board";
 import { loadTeam } from "./services/team-registry";
 import { restoreKnowledgeSource } from "./services/knowledge-source";
+import { describeStartupFailure, openWithin, renderStartup } from "./bootstrap";
 const root = document.querySelector<HTMLElement>("#root");
 if (!root) throw new Error("Missing application root");
 import { syncWorkingProjects } from "./services/working-projects";
 const state: AppState = { projects: [], repos: [], roles: {}, knowledge: {}, settings: { budgetCents: 0 } };
 const navigation = createNavigation();
 async function openTeam() {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await loadHarnessPaths();
-      await syncDesktopSettings(state);
-      await syncRoles(state);
-      await syncGlobalKnowledge(state, "DOCUMENT");
-      await syncGlobalKnowledge(state, "DRAFT");
-      await loadTeam(state);
-      const knowledgeRoot = Object.values(state.agentProfiles ?? {}).map(profile => profile.knowledgeRoot).find(Boolean);
-      try { state.knowledgePack = await restoreKnowledgeSource(knowledgeRoot); }
-      catch (error) {
-        if (String(error).includes("desktop is not ready")) throw error;
-        console.error("Load persisted knowledge source", error);
-        state.knowledgePack = undefined;
-        window.alert("Could not restore the selected knowledge source. " + String(error));
-      }
-      await syncWorkingProjects(state, {});
-      await loadBoard();
-      const selected = await readSelectedProject();
-      if (selected === "all" || state.projects.some(project => project.id === selected)) navigation.projectFilter = selected;
-      return;
-    } catch (error) {
-      if (attempt >= 40 || !String(error).includes("desktop is not ready")) throw error;
-      await new Promise(resolve => setTimeout(resolve, 125));
-    }
+  await loadHarnessPaths();
+  await syncDesktopSettings(state);
+  await syncRoles(state);
+  await syncGlobalKnowledge(state, "DOCUMENT");
+  await syncGlobalKnowledge(state, "DRAFT");
+  await loadTeam(state);
+  const knowledgeRoot = Object.values(state.agentProfiles ?? {}).map(profile => profile.knowledgeRoot).find(Boolean);
+  try { state.knowledgePack = await restoreKnowledgeSource(knowledgeRoot); }
+  catch (error) {
+    if (String(error).includes("desktop is not ready")) throw error;
+    console.error("Load persisted knowledge source", error);
+    state.knowledgePack = undefined;
+    window.alert("Could not restore the selected knowledge source. " + String(error));
+  }
+  await syncWorkingProjects(state, {});
+  await loadBoard();
+  const selected = await readSelectedProject();
+  if (selected === "all" || state.projects.some(project => project.id === selected)) navigation.projectFilter = selected;
+}
+async function start() {
+  renderStartup(root!, { phase: "starting" });
+  try {
+    await openWithin(openTeam);
+    mountController(root!, createViewContext(state, navigation));
+  } catch (error) {
+    console.error("Open the Team registry", error);
+    renderStartup(root!, { phase: "failed", message: describeStartupFailure(error), retry: () => void start() });
   }
 }
-void openTeam().then(
-  () => mountController(root, createViewContext(state, navigation)),
-  error => {
-    root.textContent = "Could not open the Team registry. " + String(error);
-  },
-);
+void start();

@@ -53,6 +53,11 @@ func TestTheCLIServerFollowsTheApplicationLifecycle(t *testing.T) {
 		grants: cli.NewGrants(cli.SocketPath(data)),
 	}
 	app.startCLI()
+	if app.cliServer != nil {
+		t.Fatal("the CLI server started before the runtime was published")
+	}
+	app.issues = &issueRuntime{}
+	app.startCLI()
 	if app.cliServer == nil {
 		t.Fatal("the CLI server did not start")
 	}
@@ -65,11 +70,7 @@ func TestTheCLIServerFollowsTheApplicationLifecycle(t *testing.T) {
 	creds, revoke := app.CLIGrants().Issue(cli.Scope{AgentID: 1, ProjectID: 1}, time.Minute)
 	defer revoke()
 	client := cli.NewClient(creds.Socket, creds.Token)
-	_, err = client.ListIssues(context.Background(), cli.ListRequest{})
 	var public *cli.Error
-	if !errors.As(err, &public) || public.Code != cli.CodeNotReady {
-		t.Fatalf("a runtime that is not started = %v", err)
-	}
 	app.stopCLI(context.Background())
 	if _, err := os.Stat(creds.Socket); !os.IsNotExist(err) {
 		t.Fatalf("socket after stop = %v", err)

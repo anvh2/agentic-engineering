@@ -29,18 +29,24 @@ func runCLI(args []string) int {
 	return cli.Main(ctx, args, cli.IO{Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv})
 }
 
-// startCLI serves the agent CLI once the issue runtime is ready. A failure
+// startCLI serves the agent CLI once the issue runtime is published, so every
+// request it receives can be answered. It is called once, by start, after mu
+// is released; the shim and socket work happens outside the lock and a failure
 // leaves the desktop running without the CLI.
 func (a *application) startCLI() {
-	if a.grants == nil || a.cliReady() {
+	if a.grants == nil {
 		return
 	}
-	if dir, err := cli.InstallShim(a.cfg.DataDir); err != nil {
+	a.mu.RLock()
+	skip := a.stopped || a.issues == nil || a.cliServer != nil
+	a.mu.RUnlock()
+	if skip {
+		return
+	}
+	dir, err := cli.InstallShim(a.cfg.DataDir)
+	if err != nil {
 		a.log.Error(err, "install the antra command link")
-	} else {
-		a.mu.Lock()
-		a.cliBin = dir
-		a.mu.Unlock()
+		dir = ""
 	}
 	server, err := cli.Listen(cli.SocketPath(a.cfg.DataDir), a.grants, a.cliSources(), a.log)
 	if err != nil {
@@ -48,7 +54,13 @@ func (a *application) startCLI() {
 		return
 	}
 	a.mu.Lock()
+	if a.stopped {
+		a.mu.Unlock()
+		a.closeCLI(context.Background(), server)
+		return
+	}
 	a.cliServer = server
+	a.cliBin = dir
 	a.mu.Unlock()
 }
 
@@ -60,9 +72,12 @@ func (a *application) stopCLI(ctx context.Context) {
 	server := a.cliServer
 	a.cliServer = nil
 	a.mu.Unlock()
-	if server == nil {
-		return
+	if server != nil {
+		a.closeCLI(ctx, server)
 	}
+}
+
+func (a *application) closeCLI(ctx context.Context, server *cli.Server) {
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.ShutdownTimeout)
 	defer cancel()
 	if err := server.Close(shutdown); err != nil {

@@ -384,3 +384,6 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .chat-transcript .chat-permission-actions button{border:var(--border-default);border-radius:6px;padding:6px 10px;font-size:12px;line-height:1.4;min-height:0;height:auto;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .chat-transcript .chat-permission header small{margin-left:auto}
 .chat-transcript .chat-native-activity.waiting{display:none}
+.startup{max-width:520px;margin:18vh auto 0;padding:0 var(--space-24)}
+.startup h1{font-size:var(--type-title);font-weight:var(--weight-strong);margin:0 0 var(--space-10)}
+.startup p{margin:0 0 var(--space-16);color:#a9abb3;overflow-wrap:anywhere}

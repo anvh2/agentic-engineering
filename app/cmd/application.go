@@ -53,11 +53,21 @@ type application struct {
 	chat    chat.Service
 	team    *nativeTeam
 
-	adapters    *acpadapter.Manager
-	grants      *cli.Grants
+	adapters *acpadapter.Manager
+	grants   *cli.Grants
+
+	// open builds the issue runtime and release closes one; both are seams
+	// for tests.
+	open    func(context.Context) (*issueRuntime, error)
+	release func(context.Context, *issueRuntime)
+
+	// mu guards the fields below and is a leaf lock: nothing may be held
+	// while taking it, and it is never held across startup, shutdown, CLI or
+	// store work. Callers copy what they need and release it first.
 	mu          sync.RWMutex
 	issues      *issueRuntime
 	startFailed bool
+	stopped     bool
 	cliServer   *cli.Server
 	cliBin      string
 }
@@ -93,6 +103,12 @@ func Run() error {
 		adapters: adapters,
 		team:     &nativeTeam{},
 		grants:   cli.NewGrants(cli.SocketPath(cfg.DataDir)),
+	}
+	app.open = func(ctx context.Context) (*issueRuntime, error) {
+		return startIssues(ctx, app.cfg, app.log, app.team)
+	}
+	app.release = func(ctx context.Context, started *issueRuntime) {
+		started.close(ctx, app.cfg.ShutdownTimeout, app.log)
 	}
 	app.chat.UseAgentAccess(chat.AgentAccess{Ready: app.cliReady, Issue: app.agentAccess})
 	cache := filepath.Join(cfg.CacheDir, "knowledge")
@@ -142,163 +158,156 @@ func Run() error {
 	return wails.Run(settings)
 }
 
+// start opens the issue runtime without holding mu, so desktop calls made
+// meanwhile answer "not ready" instead of waiting for the store. The runtime,
+// the session and the CLI become available in that order, and the CLI only
+// after the services it reads are published.
 func (a *application) start(ctx context.Context) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	started, err := startIssues(ctx, a.cfg, a.log, a.team)
+	started, err := a.open(ctx)
 	if err != nil {
 		a.log.Error(err, "start issue runtime")
+		a.mu.Lock()
 		a.startFailed = true
+		a.mu.Unlock()
+		a.session.Fail(erp.IssueExecutionFailed)
+		return
+	}
+	a.chat.UseHistory(started.collaboration.store)
+	a.chat.UsePreferences(chat.RolePreferences(started.preferences))
+	a.mu.Lock()
+	if a.stopped {
+		a.mu.Unlock()
+		a.release(ctx, started)
 		return
 	}
 	a.issues = started
-	a.chat.UseHistory(started.collaboration.store)
-	a.chat.UsePreferences(chat.RolePreferences(started.preferences))
 	a.session.Set(ctx)
+	a.mu.Unlock()
 	a.startCLI()
 }
 
-func (a *application) readyIssues() (desktop.IssueService, error) {
+// current returns the started issue runtime, or why there is none.
+func (a *application) current() (*issueRuntime, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	if a.issues != nil {
-		return a.issues.service, nil
-	}
-	if a.startFailed {
+	switch {
+	case a.issues != nil:
+		return a.issues, nil
+	case a.startFailed:
 		return nil, erp.IssueExecutionFailed
 	}
 	return nil, erp.NotReady
+}
+
+func (a *application) readyIssues() (desktop.IssueService, error) {
+	started, err := a.current()
+	if err != nil {
+		return nil, err
+	}
+	return started.service, nil
 }
 
 func (a *application) readyRecords() (desktop.Records, error) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if a.issues != nil {
-		return a.issues.collaboration.store, nil
+	started, err := a.current()
+	if err != nil {
+		return nil, err
 	}
-	if a.startFailed {
-		return nil, erp.IssueExecutionFailed
-	}
-	return nil, erp.NotReady
+	return started.collaboration.store, nil
 }
 
 func (a *application) readyConversations() (collaboration.Service, error) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if a.issues != nil {
-		return a.issues.collaboration.mailbox, nil
+	started, err := a.current()
+	if err != nil {
+		return nil, err
 	}
-	if a.startFailed {
-		return nil, erp.IssueExecutionFailed
-	}
-	return nil, erp.NotReady
+	return started.collaboration.mailbox, nil
 }
 
 func (a *application) readyPreviews() (*runtime.Previews, error) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if a.issues != nil {
-		return a.issues.previews, nil
+	started, err := a.current()
+	if err != nil {
+		return nil, err
 	}
-	if a.startFailed {
-		return nil, erp.IssueExecutionFailed
-	}
-	return nil, erp.NotReady
+	return started.previews, nil
 }
 
 func (a *application) readyLauncher() (*runtime.Launcher, error) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if a.issues != nil {
-		return a.issues.launcher, nil
+	started, err := a.current()
+	if err != nil {
+		return nil, err
 	}
-	if a.startFailed {
-		return nil, erp.IssueExecutionFailed
-	}
-	return nil, erp.NotReady
+	return started.launcher, nil
 }
 
 func (a *application) readyProjects() (project.Service, error) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if a.issues != nil {
-		return a.issues.projects, nil
+	started, err := a.current()
+	if err != nil {
+		return nil, err
 	}
-	if a.startFailed {
-		return nil, erp.IssueExecutionFailed
-	}
-	return nil, erp.NotReady
+	return started.projects, nil
 }
 
 func (a *application) readyWork() (work.Service, error) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if a.issues != nil {
-		return a.issues.board, nil
+	started, err := a.current()
+	if err != nil {
+		return nil, err
 	}
-	if a.startFailed {
-		return nil, erp.IssueExecutionFailed
-	}
-	return nil, erp.NotReady
+	return started.board, nil
 }
 
 func (a *application) readyDeliveries() (desktop.DeliveryService, error) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if a.issues != nil {
-		return a.issues.deliveries, nil
+	started, err := a.current()
+	if err != nil {
+		return nil, err
 	}
-	if a.startFailed {
-		return nil, erp.IssueExecutionFailed
-	}
-	return nil, erp.NotReady
+	return started.deliveries, nil
 }
 
 func (a *application) readyTracer() (desktop.TraceService, error) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if a.issues == nil {
-		if a.startFailed {
-			return nil, erp.IssueExecutionFailed
-		}
-		return nil, erp.NotReady
+	started, err := a.current()
+	if err != nil {
+		return nil, err
 	}
 	var reader tracer.Reader
-	telemetry := a.issues.collaboration.observability
+	telemetry := started.collaboration.observability
 	if store := telemetry.reader(); store != nil {
 		reader = store
 	}
-	return tracer.New(reader, a.issues.service).WithHealth(telemetry.health, telemetry.pipeline), nil
+	return tracer.New(reader, started.service).WithHealth(telemetry.health, telemetry.pipeline), nil
 }
 
 func (a *application) readyTeam() (team.Service, error) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if a.issues == nil {
-		return nil, erp.NotReady
+	started, err := a.current()
+	if err != nil {
+		return nil, err
 	}
-	return a.issues.agents, nil
+	return started.agents, nil
 }
 
 func (a *application) readySettings() (configuration.Service, error) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if a.issues == nil {
-		return nil, erp.NotReady
+	started, err := a.current()
+	if err != nil {
+		return nil, err
 	}
-	return a.issues.settings, nil
+	return started.settings, nil
 }
 
 func (a *application) readyLibrary() (knowledge.Library, error) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if a.issues == nil {
-		return nil, erp.NotReady
+	started, err := a.current()
+	if err != nil {
+		return nil, err
 	}
-	return a.issues.library, nil
+	return started.library, nil
 }
 
+// stop shuts the application down in the reverse order of start: the CLI
+// first so no request reaches a closing runtime, then the session, then the
+// runtime itself. Marking the application stopped makes a start that is still
+// running discard what it built.
 func (a *application) stop(ctx context.Context) {
+	a.mu.Lock()
+	a.stopped = true
+	a.mu.Unlock()
 	a.stopCLI(ctx)
 	a.session.Clear()
 	a.adapters.Close()
@@ -310,15 +319,16 @@ func (a *application) stop(ctx context.Context) {
 	a.issues = nil
 	a.mu.Unlock()
 	if issueRuntime != nil {
-		issueRuntime.close(ctx, a.cfg.ShutdownTimeout, a.log)
+		a.release(ctx, issueRuntime)
 	}
 }
 
 func (a *application) environmentHealth() []doctorapi.Check {
 	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if a.issues == nil {
-		if a.startFailed {
+	started, failed := a.issues, a.startFailed
+	a.mu.RUnlock()
+	if started == nil {
+		if failed {
 			return []doctorapi.Check{{
 				Name:   "SQLite migrations",
 				State:  "NOT_VERIFIED",
@@ -333,7 +343,7 @@ func (a *application) environmentHealth() []doctorapi.Check {
 		State:  "Runtime ready",
 		Detail: "Application runtime opened its store; integrity check not performed",
 	}}
-	if a.issues.collaboration.observability.reader() != nil {
+	if started.collaboration.observability.reader() != nil {
 		checks = append(checks, doctorapi.Check{
 			Name:   "DuckDB",
 			State:  "Reader available",
