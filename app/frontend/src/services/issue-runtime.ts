@@ -92,7 +92,12 @@ export async function moveIssue(issueId:string,next:Issue["status"],state:AppSta
  if(next==="IN_REVIEW")return tell(issueId,"In Review is set by the runtime after implementation and independent review.");
  if(current?.phase==="IN_REVIEW")return tell(issueId,"This result waits for you: Accept it, @mention an agent to request changes, or Stop it.");
  notices.delete(issueId);
- if(next==="IN_PROGRESS"&&agentWork){void startIssue(issueId,state);return;}
+ if(next==="IN_PROGRESS"&&agentWork){
+  // A drag or a status pick is easy to make by accident, and this starts the
+  // assigned agents on the repository, which uses Claude or Codex budget.
+  if(typeof window==="undefined"||!window.confirm("Start execution of "+issue.issueKey+"? The assigned agents will work on its repository and use Claude or Codex usage."))return publish();
+  void startIssue(issueId,state);return;
+ }
  try{await saveIssue({...issue,status:next});publish();}catch(error){console.error("Send issue message",error);
   tell(issueId,error instanceof TypeError?"Unable to send message. Restart the app and retry.":String(error));}
 }

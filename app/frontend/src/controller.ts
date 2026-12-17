@@ -558,6 +558,6 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   });
 
   render();
-  initIssueRuntime(()=>{if((page==="Sessions"||page==="Usage & Cost"||page==="Overview"||(page==="Chat"&&detail.startsWith("issue:")))&&!modal)render();});
+  initIssueRuntime(()=>{if((page==="Usage & Cost"||page==="Overview"||(page==="Chat"&&detail.startsWith("issue:")))&&!modal)render();});
   void scanAgents().then(()=>{if((page==="Overview"||page==="Chat"||page==="Team"&&tab!=="Roles")&&!modal)render();});
 }
