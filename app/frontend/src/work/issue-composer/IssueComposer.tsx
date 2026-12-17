@@ -3,6 +3,7 @@ import "./issue-composer.css";
 import {type ReactNode,type ComponentType,useEffect,useRef,useState} from "react";
 import {Github,PanelRight,X} from "lucide-react";
 import {MarkdownEditor,type Agent,type MentionProps} from "./MarkdownEditor";
+import {confirmAction} from "../../services/dialogs";
 
 
 export function IssueComposer({projectName,properties,agents,MentionArea}:{projectName:string;properties:ReactNode;agents:Agent[];MentionArea:ComponentType<MentionProps>}){
@@ -15,7 +16,15 @@ export function IssueComposer({projectName,properties,agents,MentionArea}:{proje
  const dialog=useRef<HTMLElement>(null);
  useEffect(()=>{const previous=document.activeElement;dialog.current?.querySelector<HTMLInputElement>("#issue-title")?.focus();return()=>{if(previous instanceof HTMLElement&&previous.isConnected)previous.focus()}},[]);
  const close=useRef<HTMLButtonElement>(null);
- const allowClose=(event:React.MouseEvent<HTMLButtonElement>)=>{if(dirty&&!window.confirm("Discard unsaved issue draft?")){event.preventDefault();event.stopPropagation()}};
+ const discard=useRef(false);
+ // The question is asked through the native dialog (window.confirm is always
+ // false in the macOS WebView). The click waits; a yes clicks the button again.
+ const allowClose=(event:React.MouseEvent<HTMLButtonElement>)=>{
+  if(!dirty||discard.current)return;
+  event.preventDefault();event.stopPropagation();
+  const button=event.currentTarget;
+  void confirmAction("Discard unsaved issue draft?","Discard").then(yes=>{if(yes&&button.isConnected){discard.current=true;button.click();}});
+ };
  const save=useRef<HTMLButtonElement>(null);
  const valid=Boolean(title.trim());
  return <div className="wk-overlay"><section className="wk-modal wk-issue-composer" ref={dialog} role="dialog" aria-modal="true" aria-label="Create issue" onKeyDown={e=>{

@@ -10,12 +10,15 @@ const failures=[];
 const check=async(name,fn)=>{try{await fn();console.log("ok  ",name)}catch(e){failures.push(name);console.log("FAIL",name,"\n     ",e.message.split("\n")[0])}};
 let started=0;
 const issue={id:41,key:"ANT-41",project_id:1,title:"Fix import",description:"",status:"TODO",priority:"NO_PRIORITY",version:1,workspace_policy:"ISOLATED",commit_policy:"NO_COMMITS",assignee_id:7,reviewer_id:8};
+let confirmAnswer=false;
+const asked=[];
 const backend=defaultBackend({
  IssueRuntime:{ListWorkingIssues:async()=>[issue],StartIssue:async()=>{started++;return {issue_id:41,project_id:0,phase:"PREPARING",active:true,attempt:1,metadata:{},metrics:{current:{},historical:{}},assignee:{},reviewer:{},repositories:[],runs:[],commands:[]}},GetIssueExecution:async()=>({}),IssueConversation:async()=>({messages:[]})},
  HarnessConsole:{
   NewChatConversation:async()=>({id:1,title:"New conversation",archived:false,messages:0}),
   ChatConversations:async()=>[{id:1,title:"New conversation",archived:false,messages:0}],
   RunAgentContextChat:()=>new Promise(()=>{}),
+  Confirm:async(message,button)=>{asked.push({message,button});return confirmAnswer},
  },
 });
 try{
@@ -36,12 +39,13 @@ try{
  await app.click('.rail-item[data-page="Objectives"]');
  const column=[...app.doc.querySelectorAll(".wk-column")].find(c=>/In Progress/.test(c.textContent));
  const drop=new app.w.Event("drop",{bubbles:true});drop.preventDefault=()=>{};drop.dataTransfer={getData:()=>"41"};
- const asked=[];
- app.w.confirm=message=>{asked.push(message);return false};
+ // QA-01: window.confirm is always false in the macOS WebView, so the
+ // question must go through the native dialog binding.
+ confirmAnswer=false;
  column.dispatchEvent(drop);
  await settle(30);
- await check("U-10 a drop on In Progress asks before starting a paid execution",()=>{assert.equal(asked.length,1,"no confirmation was asked");assert.equal(started,0,"StartIssue was called "+started+" time(s) by a declined drag")});
- app.w.confirm=message=>{asked.push(message);return true};
+ await check("U-10 a drop on In Progress asks before starting a paid execution",()=>{assert.equal(asked.length,1,"no confirmation was asked through the native dialog");assert.equal(asked[0].button,"Start");assert.equal(started,0,"StartIssue was called "+started+" time(s) by a declined drag")});
+ confirmAnswer=true;
  const again=new app.w.Event("drop",{bubbles:true});again.preventDefault=()=>{};again.dataTransfer={getData:()=>"41"};
  [...app.doc.querySelectorAll(".wk-column")].find(c=>/In Progress/.test(c.textContent)).dispatchEvent(again);
  await settle(30);

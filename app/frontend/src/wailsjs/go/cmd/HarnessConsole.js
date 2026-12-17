@@ -22,6 +22,10 @@ export function ChatUsage() {
   return window['go']['cmd']['HarnessConsole']['ChatUsage']();
 }
 
+export function Confirm(arg1, arg2) {
+  return window['go']['cmd']['HarnessConsole']['Confirm'](arg1, arg2);
+}
+
 export function CurrentRepository() {
   return window['go']['cmd']['HarnessConsole']['CurrentRepository']();
 }
@@ -32,6 +36,10 @@ export function DetectProjectTools() {
 
 export function NewChatConversation(arg1) {
   return window['go']['cmd']['HarnessConsole']['NewChatConversation'](arg1);
+}
+
+export function Notify(arg1) {
+  return window['go']['cmd']['HarnessConsole']['Notify'](arg1);
 }
 
 export function OpenTerminal(arg1, arg2, arg3) {

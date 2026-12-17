@@ -24,11 +24,12 @@ import type { ViewContext } from "./view-context";
 import { syncWorkingProjects } from "./services/working-projects";
 import { loadTeam, saveTeam, setAgentActive, deleteAgent, inactiveAgents, loadAgentActivity } from "./services/team-registry";
 import { loadModels, forgetModels, effortError } from "./services/agent-models";
-import { renderLayout } from "./components/layout";
+import { renderLayout, syncOwnerAttention } from "./components/layout";
 import { syncKnowledge,listKnowledgeRefs,importKnowledgeJSON,readKnowledgeEntry,knowledgeApplicable } from "./services/knowledge-source";
 import { agentKey, consoleKey, saveRepository, saveSelectedProject } from "./services/chat-history";
 import { decisionAnswerable } from "./services/chat-decision";
 import { workspace, resetWorkspace, openDocument, closeDocument, markdown, filterRows, draftKey } from "./pages/knowledge-workspace";
+import { confirmAction, notify } from "./services/dialogs";
 export function mountController(root: HTMLElement, ctx: ViewContext) {
   const {state,nav,getProject}=ctx;
   let {page,projectFilter,detail,tab,modal,roleSelected}=nav;
@@ -92,8 +93,8 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(!selected?.issueId)return;
     page="Execution Tracer";detail=selected.issueId;tab=String(selected.attempt);render();
   });
-  const keepRepository=(key:Parameters<typeof saveRepository>[0],directory:string)=>void saveRepository(key,directory).catch(error=>window.alert("Could not save the repository choice. "+String(error)));
-  subscribeChat(name=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
+  const keepRepository=(key:Parameters<typeof saveRepository>[0],directory:string)=>void saveRepository(key,directory).catch(error=>notify("Could not save the repository choice. "+String(error)));
+  subscribeChat(name=>{if(page!=="Chat")syncOwnerAttention(root);if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
   window.addEventListener("ae:context-preview-updated",()=>{if(page==="Team"&&detail)render();});
   const persistProjects=async(rejected?:(reason:string)=>void)=>{
     try{
@@ -104,7 +105,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     }
     catch(error){
       if(rejected)rejected(String(error).replace(/^Error:\s*/,""));
-      else window.alert("Could not save project settings. "+String(error));
+      else notify("Could not save project settings. "+String(error));
       try{await syncWorkingProjects(state,{})}catch(refreshError){console.error("Reload projects",refreshError)}
       render();return false;
     }
@@ -116,7 +117,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       invalidateExecutionContextPreview();
       return assigned;
     }catch(error){
-      window.alert("Could not save Team configuration. "+String(error));
+      notify("Could not save Team configuration. "+String(error));
       try{await loadTeam(state)}catch(refreshError){console.error("Reload Team registry",refreshError)}
       render();
       return false;
@@ -155,9 +156,9 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(data.homeTeam){page="Team";tab="";detail=data.homeTeam==="new"?"new-agent":data.homeTeam;render();return;}
     if("homeRepositories" in data){page="Projects";detail=projectFilter;tab="Repositories";render();return;}
     if(data.projectSettings){page="Projects";detail=data.projectSettings;tab="General";render();return;}
-    if(data.projectSettingTab&&project){tab=data.projectSettingTab;render();if(tab==="Tools"){try{setMachineTools(await detectProjectTools());if(page==="Projects"&&tab==="Tools")render();}catch(e){window.alert(String(e));}}return;}
-    if(project&&("projectAddFolder" in data||data.projectRescan)){try{const path=data.projectRescan||await browseRepository();if(!path)return;const paths=await scanProjectFolder(path);if(!paths.length){window.alert("No Git repositories found.");return;}const ids=paths.map(path=>{let repo=state.repos.find(r=>r.path===path);if(!repo){repo={id:crypto.randomUUID(),name:path.split("/").pop()||path,path};state.repos.push(repo);}return repo.id;});project.sources??={};project.sources[path]=ids;project.repos=[...new Set([...project.repos,...ids])];if(await persistProjects())render();}catch(e){window.alert(String(e));}return;}
-    if(project&&"projectDetect" in data){try{setMachineTools(await detectProjectTools());render();}catch(e){window.alert(String(e));}return;}
+    if(data.projectSettingTab&&project){tab=data.projectSettingTab;render();if(tab==="Tools"){try{setMachineTools(await detectProjectTools());if(page==="Projects"&&tab==="Tools")render();}catch(e){notify(String(e));}}return;}
+    if(project&&("projectAddFolder" in data||data.projectRescan)){try{const path=data.projectRescan||await browseRepository();if(!path)return;const paths=await scanProjectFolder(path);if(!paths.length){notify("No Git repositories found.");return;}const ids=paths.map(path=>{let repo=state.repos.find(r=>r.path===path);if(!repo){repo={id:crypto.randomUUID(),name:path.split("/").pop()||path,path};state.repos.push(repo);}return repo.id;});project.sources??={};project.sources[path]=ids;project.repos=[...new Set([...project.repos,...ids])];if(await persistProjects())render();}catch(e){notify(String(e));}return;}
+    if(project&&"projectDetect" in data){try{setMachineTools(await detectProjectTools());render();}catch(e){notify(String(e));}return;}
     if(project&&data.projectToolConfig){const name=data.projectToolConfig;const notes=window.prompt("Tool usage instructions (no secrets)",project.tools?.[name]?.notes||"");if(notes!==null){project.tools??={};project.tools[name]={enabled:project.tools[name]?.enabled||false,notes};if(await persistProjects())render();}return;}
     if(project&&("projectEnvAdd" in data||data.projectEnv!==undefined)){const index=data.projectEnv===undefined?-1:Number(data.projectEnv);const old=project.environments?.[index];const name=window.prompt("Environment name",old?.name||"");if(!name?.trim())return;const access=window.prompt("Access: Disabled, Read-only, or Read / Write",old?.access||"Disabled");if(!access||!["Disabled","Read-only","Read / Write"].includes(access))return;const target=window.prompt("Target references (no credentials)",old?.target||"");if(target===null)return;const tools=window.prompt("Tool names, comma separated",old?.tools||"");if(tools===null)return;project.environments??=[];const env={name:name.trim(),access,target,tools};if(index<0)project.environments.push(env);else project.environments[index]=env;if(await persistProjects())render();return;}
     if("projectDiscard" in data&&project){render();return;}
@@ -169,12 +170,12 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const id=(data.agentDeactivate||data.agentActivate||data.agentDelete)!;
       const agent=profiles(state).find(a=>a.id===id)??inactiveAgents().find(a=>a.id===id);
       const label=agent?agent.name+" (@"+agent.username+")":"this agent";
-      if(data.agentDelete&&!window.confirm("Delete "+label+"? This cannot be undone. An agent with issues, runs or chats on record cannot be deleted; deactivate it instead."))return;
+      if(data.agentDelete&&!await confirmAction("Delete "+label+"? This cannot be undone. An agent with issues, runs or chats on record cannot be deleted; deactivate it instead.","Delete"))return;
       try{
         if(data.agentDelete)await deleteAgent(id);else await setAgentActive(id,data.agentActivate!==undefined);
         await loadTeam(state);invalidateExecutionContextPreview();
         if(detail===id)detail="";
-      }catch(error){window.alert("Could not update "+label+". "+String(error));}
+      }catch(error){notify("Could not update "+label+". "+String(error));}
       render();return;
     }
     if("agentCreate" in data){
@@ -213,7 +214,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(data.profileChat){
       const id=data.profileChat;
       const profile=profiles(state).find(a=>a.id===id);if(!profile)return;
-      if(consoles[profile.harness as Agent].running){window.alert("Harness already running");return;}
+      if(consoles[profile.harness as Agent].running){notify("Harness already running");return;}
       page="Chat";detail="agent:"+id;tab="";render();return;
     }
     if(data.knowledgeImportMode){
@@ -290,14 +291,14 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const name=data.globalSave,content=el.closest("[data-global-document]")?.querySelector("textarea")?.value;
       if(content===undefined)return;
       try { await syncGlobalKnowledge(state,"DOCUMENT",{[name]:content}); }
-      catch(error) { window.alert(String(error)); return; }
+      catch(error) { notify(String(error)); return; }
       workspace.globalEdits.delete(name);invalidateExecutionContextPreview();render();return;
     }
     if(data.globalRemove){workspace.removing=data.globalRemove;render();return;}
     if("globalKeep" in data){workspace.removing="";render();return;}
     if(data.globalDelete){
       try { await deleteGlobalDocument(state,data.globalDelete); }
-      catch(error) { window.alert(String(error)); return; }
+      catch(error) { notify(String(error)); return; }
       workspace.globalEdits.delete(data.globalDelete);workspace.removing="";invalidateExecutionContextPreview();render();return;
     }
     if("knowledgeSave" in data){
@@ -305,13 +306,13 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(!pack||!pack.entries.some(e=>e.id===id)||content===undefined)return;
       const key=draftKey(pack,id);
       try { await syncGlobalKnowledge(state,"DRAFT",{[key]:content}); }
-      catch(error) { window.alert(String(error)); return; }
+      catch(error) { notify(String(error)); return; }
       state.knowledgeDrafts??={};
       state.knowledgeDrafts[key]=content;
       workspace.edits.delete(id);
       render();return;
     }
-    if("boardPrefix" in data){const p=getProject(projectFilter);if(p){const v=window.prompt("Issue prefix (new issues only)",projectPrefix(p.id,p.name,p.issuePrefix));if(v!==null){try{p.issuePrefix=setProjectPrefix(v);if(await persistProjects())render()}catch(e){window.alert(String(e))}}}return;}
+    if("boardPrefix" in data){const p=getProject(projectFilter);if(p){const v=window.prompt("Issue prefix (new issues only)",projectPrefix(p.id,p.name,p.issuePrefix));if(v!==null){try{p.issuePrefix=setProjectPrefix(v);if(await persistProjects())render()}catch(e){notify(String(e))}}}return;}
     if(data.boardView){page="Objectives";tab=data.boardView;detail="";render();return;}
     if("boardNew" in data){detail="new-issue:"+(statuses.find(s=>s===data.boardNew)||"TODO");render();return;}
     if(data.boardId){detail=data.boardId;render();return;}
@@ -319,14 +320,14 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if("boardSave" in data){const title=value("issue-title"),status=statuses.find(s=>s===value("issue-status"));if(!title||!status||!getProject(projectFilter))return;const existing=issues().find(x=>x.id===detail&&x.project===projectFilter);const id=existing?.id||crypto.randomUUID();
       const idle=status==="IN_PROGRESS"||status==="IN_REVIEW"||status==="DONE"?"TODO":status;
       const selectedProject=getProject(projectFilter)!;
-      if(reviewerIsAssignee(value("issue-assignee"),value("issue-reviewer"))){window.alert("Choose a reviewer other than the assignee: review must be independent.");return;}
-      try{const saved=await saveIssue({id,revision:existing?.revision??0,issueKey:existing?.issueKey||projectPrefix(projectFilter,selectedProject.name,selectedProject.issuePrefix),project:projectFilter,createdAt:existing?.createdAt||new Date().toISOString(),comments:existing?.comments||[],title,description:value("issue-description"),status:idle,assignee:value("issue-assignee"),reviewer:value("issue-reviewer"),repository:existing?.repository||"",priority:priorities.find(p=>p===value("issue-priority"))||"NO_PRIORITY",workspacePolicy:value("issue-workspace-policy")==="CURRENT"?"CURRENT":"ISOLATED",commitPolicy:"NO_COMMITS"});detail="";render();if(idle!==status)moveIssue(saved.id,status,state);}catch(e){window.alert(String(e))}return;}
+      if(reviewerIsAssignee(value("issue-assignee"),value("issue-reviewer"))){notify("Choose a reviewer other than the assignee: review must be independent.");return;}
+      try{const saved=await saveIssue({id,revision:existing?.revision??0,issueKey:existing?.issueKey||projectPrefix(projectFilter,selectedProject.name,selectedProject.issuePrefix),project:projectFilter,createdAt:existing?.createdAt||new Date().toISOString(),comments:existing?.comments||[],title,description:value("issue-description"),status:idle,assignee:value("issue-assignee"),reviewer:value("issue-reviewer"),repository:existing?.repository||"",priority:priorities.find(p=>p===value("issue-priority"))||"NO_PRIORITY",workspacePolicy:value("issue-workspace-policy")==="CURRENT"?"CURRENT":"ISOLATED",commitPolicy:"NO_COMMITS"});detail="";render();if(idle!==status)moveIssue(saved.id,status,state);}catch(e){notify(String(e))}return;}
     if(data.switchProject){projectFilter=data.switchProject;detail="";tab="";render();return;}
     if("clearRepo" in data){const name=detail==="CLAUDE"?"CLAUDE":"CODEX";consoles[name].dir="";keepRepository(consoleKey(name),"");render();return;}
     if("browseRepo" in data){const name=detail==="CLAUDE"?"CLAUDE":"CODEX";void browseRepository().then(dir=>{if(dir){consoles[name].dir=dir;keepRepository(consoleKey(name),dir);if(page==="Chat")render();}}).catch(e=>{consoles[name].error=String(e);render()});return;}
-    if("currentRepo" in data){const name=detail==="CLAUDE"?"CLAUDE":"CODEX";void currentRepository().then(dir=>{if(!dir){window.alert("No Git repository found in the app working directory. Enter the local path.");return;}consoles[name].dir=dir;keepRepository(consoleKey(name),dir);if(page==="Chat")render();}).catch(e=>window.alert(String(e)));return;}
-    if("reviewPrompt" in data){const c=consoles[detail==="CLAUDE"?"CLAUDE":"CODEX"];if(!c.dir.trim()){window.alert("Select a real repository directory before reviewing code.");return;}c.prompt="Review this repository without modifying files. Inspect the current branch, architecture, correctness, security, maintainability and tests. Report prioritized findings with file references and distinguish verified evidence from assumptions.";render();return;}
-    if(data.reopenIssue){const issue=issues().find(i=>i.id===data.reopenIssue&&i.project===projectFilter);if(!issue)return;if(!await reopenIssue(issue.id))window.alert("Unable to reopen issue. Refresh and try again.");render();return;}
+    if("currentRepo" in data){const name=detail==="CLAUDE"?"CLAUDE":"CODEX";void currentRepository().then(dir=>{if(!dir){notify("No Git repository found in the app working directory. Enter the local path.");return;}consoles[name].dir=dir;keepRepository(consoleKey(name),dir);if(page==="Chat")render();}).catch(e=>notify(String(e)));return;}
+    if("reviewPrompt" in data){const c=consoles[detail==="CLAUDE"?"CLAUDE":"CODEX"];if(!c.dir.trim()){notify("Select a real repository directory before reviewing code.");return;}c.prompt="Review this repository without modifying files. Inspect the current branch, architecture, correctness, security, maintainability and tests. Report prioritized findings with file references and distinguish verified evidence from assumptions.";render();return;}
+    if(data.reopenIssue){const issue=issues().find(i=>i.id===data.reopenIssue&&i.project===projectFilter);if(!issue)return;if(!await reopenIssue(issue.id))notify("Unable to reopen issue. Refresh and try again.");render();return;}
     if(data.issueCommand&&page==="Chat"&&detail.startsWith("issue:")){
       const field=root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt");
       if(field){const query=issueSlashQuery(field.value,field.selectionStart);if(!query)return;const replacement=query[1]?"@"+query[1]+" /"+data.issueCommand+" ":"/"+data.issueCommand+" @";field.setRangeText(replacement,0,field.selectionEnd,"end");field.focus();field.dispatchEvent(new Event("input",{bubbles:true}));}return;
@@ -340,7 +341,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if("issueSend" in data&&page==="Chat"&&detail.startsWith("issue:")){
       const id=detail.slice(6),issue=issues().find(i=>i.id===id&&(projectFilter==="all"||i.project===projectFilter)),run=execution(id),body=value("issue-chat-prompt").trim();
       if(!issue||issue.status==="DONE"||!run||run.phase==="ACCEPTED"||run.phase==="ACCEPTING"||!body||issueChatSending.has(id))return;
-      if(tab&&tab!=="all"&&tab!==String(run.attempt)){window.alert("Select the current attempt before sending.");return;}
+      if(tab&&tab!=="all"&&tab!==String(run.attempt)){notify("Select the current attempt before sending.");return;}
       const addressedCommand=/^@([a-z][a-z0-9_-]*)\s+(\/.*)$/i.exec(body);
       if(body.startsWith("/")||addressedCommand){
         issueCommandResults.set(id,inspectIssueCommand(run,addressedCommand?addressedCommand[2]+" @"+addressedCommand[1]:body));issueChatDrafts.delete(id);render();return;
@@ -407,7 +408,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(data.runPrompt||data.stopPrompt||data.terminal){
       const name=(data.runPrompt||data.stopPrompt||data.terminal) as Agent;
       const c=consoles[name];c.dir=value("console-dir");if(!c.running)c.prompt=value("console-prompt");
-      if(data.terminal&&!c.dir){window.alert("Choose a working directory first.");return;}
+      if(data.terminal&&!c.dir){notify("Choose a working directory first.");return;}
       const pending=data.runPrompt?runPrompt(name):data.stopPrompt?stopPrompt(name):openTerminal(name);
       render();void pending.catch(e=>{c.error=String(e)}).finally(()=>{if(page==="Chat"&&(detail||"CODEX")===name&&!modal)render()});return;
     }
@@ -432,12 +433,12 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     else if("cancel" in data)modal="";
     else if("create" in data){
       const name=value("new-name"),id=crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      if(modal!=="repo"&&!name){window.alert("Name is required.");return;}
-      if(modal==="repo"&&!value("new-repo")&&!name){window.alert("Select a repository or enter a path.");return;}
+      if(modal!=="repo"&&!name){notify("Name is required.");return;}
+      if(modal==="repo"&&!value("new-repo")&&!name){notify("Select a repository or enter a path.");return;}
       if(modal==="project"){state.projects.push({id,name,description:value("new-description"),repos:[],knowledge:{}});page="Projects";projectFilter=id;detail=id;}
       else if(modal==="repo"&&project){let repoID=value("new-repo");if(!repoID&&name){let repo=state.repos.find((r)=>r.path===name);if(!repo){repo={id,name:name.split("/").filter(Boolean).pop()||name,path:name};state.repos.push(repo)}repoID=repo.id;}if(repoID&&!project.repos.includes(repoID))project.repos.push(repoID);}
-      else if(modal==="role"){const taken=roleNamed(state.roles,name);if(taken){window.alert(taken===name?"Role already exists.":"Role already exists as "+taken+".");return;}
-      if(["__proto__","constructor","prototype"].includes(name)){window.alert("Invalid role name.");return;}try { const instructions=value("new-description"); await syncRoles(state,{[name]:instructions}); state.roles[name]=instructions; roleSelected=name; detail="role-detail"; } catch(error) { window.alert(String(error)); return; }}
+      else if(modal==="role"){const taken=roleNamed(state.roles,name);if(taken){notify(taken===name?"Role already exists.":"Role already exists as "+taken+".");return;}
+      if(["__proto__","constructor","prototype"].includes(name)){notify("Invalid role name.");return;}try { const instructions=value("new-description"); await syncRoles(state,{[name]:instructions}); state.roles[name]=instructions; roleSelected=name; detail="role-detail"; } catch(error) { notify(String(error)); return; }}
       if((modal==="project"||modal==="repo")&&!await persistProjects()){
         if(modal==="project") state.projects = state.projects.filter(project => project.id !== id);
         return;
@@ -445,10 +446,10 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       modal="";
     }
     else if(data.unlink&&project){project.repos=project.repos.filter((id)=>id!==data.unlink);for(const path of Object.keys(project.sources??{})){project.sources![path]=project.sources![path].filter(id=>id!==data.unlink);}if(!await persistProjects())return;}
-    else if("saveRole" in data){if(roleReadOnly(state,roleSelected))return;try{const instructions=value("role-knowledge");await syncRoles(state,{[roleSelected]:instructions});state.roles[roleSelected]=instructions;}catch(error){window.alert(String(error));return;}}
-    else if("saveBudget" in data){try{await syncDesktopSettings(state,{budgetCents:budgetCentsFrom(value("budget")),budgetEnforcement:value("budget-enforcement")==="HARD"?"HARD":"WARN",nativeProfile:state.settings.nativeProfile??"NATIVE",knowledgeLoading:state.settings.knowledgeLoading??"MANIFEST_FIRST"},true);}catch(error){const field=document.getElementById("budget"),note=document.getElementById("budget-error");if(!field||!note){window.alert(String(error));return;}field.setAttribute("aria-invalid","true");note.textContent="Not saved. "+String(error).replace(/^Error:\s*/,"");note.hidden=false;field.focus();return;}}
-    else if("saveRuntime" in data){try{await syncDesktopSettings(state,{...state.settings,knowledgeLoading:value("knowledge-loading")==="FULL_BOOTSTRAP"?"FULL_BOOTSTRAP":"MANIFEST_FIRST"},true);}catch(error){window.alert(String(error));return;}}
-    else if("saveProfile" in data){try{await syncDesktopSettings(state,{...state.settings,nativeProfile:value("native-profile")==="LEAN"?"LEAN":"NATIVE"},true);}catch(error){window.alert(String(error));return;}}
+    else if("saveRole" in data){if(roleReadOnly(state,roleSelected))return;try{const instructions=value("role-knowledge");await syncRoles(state,{[roleSelected]:instructions});state.roles[roleSelected]=instructions;}catch(error){notify(String(error));return;}}
+    else if("saveBudget" in data){try{await syncDesktopSettings(state,{budgetCents:budgetCentsFrom(value("budget")),budgetEnforcement:value("budget-enforcement")==="HARD"?"HARD":"WARN",nativeProfile:state.settings.nativeProfile??"NATIVE",knowledgeLoading:state.settings.knowledgeLoading??"MANIFEST_FIRST"},true);}catch(error){const field=document.getElementById("budget"),note=document.getElementById("budget-error");if(!field||!note){notify(String(error));return;}field.setAttribute("aria-invalid","true");note.textContent="Not saved. "+String(error).replace(/^Error:\s*/,"");note.hidden=false;field.focus();return;}}
+    else if("saveRuntime" in data){try{await syncDesktopSettings(state,{...state.settings,knowledgeLoading:value("knowledge-loading")==="FULL_BOOTSTRAP"?"FULL_BOOTSTRAP":"MANIFEST_FIRST"},true);}catch(error){notify(String(error));return;}}
+    else if("saveProfile" in data){try{await syncDesktopSettings(state,{...state.settings,nativeProfile:value("native-profile")==="LEAN"?"LEAN":"NATIVE"},true);}catch(error){notify(String(error));return;}}
     else return;
     render();
   });

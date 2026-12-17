@@ -37,10 +37,11 @@ export function defaultBackend(over={}){
  };
  const KnowledgeSource={LoadLocal:async(r)=>({schemaVersion:1,id:"pack",version:"1",status:"",language:"",entries:[],root:r,ref:""}),...over.KnowledgeSource};
  const AgentConnection={ScanAgent:async(name)=>({name,path:"/bin/"+name.toLowerCase(),version:"1",authentication:"SIGNED_IN",state:"CONNECTED",diagnostic:"",runtime:{ready:true,adapter:{state:"INSTALLED",diagnostic:"",kind:"",retryable:false,version:"",done:0,total:0,action:"",notice:""},protocol:{state:"COMPATIBLE",diagnostic:"",kind:"",retryable:false,version:"",done:0,total:0,action:"",notice:""},execution:{state:"READY",diagnostic:"",kind:"",retryable:false,version:"",done:0,total:0,action:"",notice:""}}}),...over.AgentConnection};
- const HarnessConsole={ChatConversations:async()=>[],ChatHistory:async()=>({messages:[]}),...over.HarnessConsole};
+ const alerts=[];
+ const HarnessConsole={ChatConversations:async()=>[],ChatHistory:async()=>({messages:[]}),Confirm:async()=>true,Notify:async(m)=>{alerts.push(String(m));},...over.HarnessConsole};
  const ExecutionTracer={ListAttemptSummaries:async()=>[],GetExecutionTrace:async()=>({available:false,reason:"NO_TELEMETRY",attempts:[],issue:{}}),...over.ExecutionTracer};
  const wrap=(name,obj)=>new Proxy(obj,{get(t,k){if(typeof k!=="string")return t[k];return async(...a)=>{count(name+"."+k);if(k in t)return t[k](...a);return null;};},has(t,k){return true;}});
- return {calls,go:{cmd:{IssueRuntime:wrap("IssueRuntime",IssueRuntime),KnowledgeSource:wrap("KnowledgeSource",KnowledgeSource),AgentConnection:wrap("AgentConnection",AgentConnection),HarnessConsole:wrap("HarnessConsole",HarnessConsole),ExecutionTracer:wrap("ExecutionTracer",ExecutionTracer),DeliveryRuntime:wrap("DeliveryRuntime",{})}}};
+ return {calls,alerts,go:{cmd:{IssueRuntime:wrap("IssueRuntime",IssueRuntime),KnowledgeSource:wrap("KnowledgeSource",KnowledgeSource),AgentConnection:wrap("AgentConnection",AgentConnection),HarnessConsole:wrap("HarnessConsole",HarnessConsole),ExecutionTracer:wrap("ExecutionTracer",ExecutionTracer),DeliveryRuntime:wrap("DeliveryRuntime",{})}}};
 }
 
 let bundled;
@@ -60,8 +61,10 @@ export async function boot(backend=defaultBackend()){
  const listeners={};
  w.go=backend.go;
  w.runtime={EventsOnMultiple:(name,cb)=>{(listeners[name]??=[]).push(cb);return()=>{}},EventsOn:(name,cb)=>{(listeners[name]??=[]).push(cb);return()=>{}},EventsOff(){},EventsEmit(){},BrowserOpenURL(){},LogError(){},LogInfo(){}};
- w.alert=(m)=>{(backend.alerts??=[]).push(String(m));};
- w.confirm=()=>true;
+ // The macOS WebView answers window.confirm with false and shows no alert;
+ // the app must use the native dialog bindings (HarnessConsole.Confirm/Notify).
+ w.alert=()=>{};
+ w.confirm=()=>false;
  for(const k of Object.getOwnPropertyNames(w)){if(!(k in globalThis)){try{globalThis[k]=w[k];}catch{}}}
  Object.defineProperty(globalThis,"navigator",{value:w.navigator,configurable:true,writable:true});
  Object.assign(globalThis,{window:w,document:w.document,HTMLElement:w.HTMLElement,Element:w.Element,Node:w.Node,HTMLInputElement:w.HTMLInputElement,HTMLTextAreaElement:w.HTMLTextAreaElement,HTMLSelectElement:w.HTMLSelectElement,HTMLButtonElement:w.HTMLButtonElement,HTMLDetailsElement:w.HTMLDetailsElement,HTMLAnchorElement:w.HTMLAnchorElement,Event:w.Event,CustomEvent:w.CustomEvent,KeyboardEvent:w.KeyboardEvent,MouseEvent:w.MouseEvent,getComputedStyle:w.getComputedStyle.bind(w),requestAnimationFrame:(cb)=>setTimeout(cb,0),cancelAnimationFrame:clearTimeout});

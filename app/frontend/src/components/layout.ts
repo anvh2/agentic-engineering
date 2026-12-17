@@ -66,6 +66,18 @@ function sidebarHeading(title:string,first=false){
 }
 let sidebarCollapsed = false;
 let sidebarWidth: number | undefined;
+// A chat turn that waits on the Owner's permission or answer times out if
+// nobody sees it, so it shows outside the open conversation too.
+export const waitsForOwner=(harness?:string)=>(["CLAUDE","CODEX"] as const).some(n=>(!harness||harness===n)&&consoles[n].running&&consoles[n].blocks.some(b=>(b.kind==="permission"||b.kind==="decision")&&b.status==="pending"));
+// A card that arrives while the Owner is on another page shows on the Chat
+// rail item at once, without re-rendering the page they are working in.
+export function syncOwnerAttention(root:ParentNode){
+ const item=root.querySelector<HTMLElement>('.rail-item[aria-label="Chat"]');
+ if(!item)return;
+ const badge=item.querySelector(".rail-waiting"),waiting=waitsForOwner();
+ if(waiting&&!badge)item.insertAdjacentHTML("beforeend",'<span class="rail-waiting" role="status">Needs your approval</span>');
+ else if(!waiting&&badge)badge.remove();
+}
 export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const {nav,state,getProject}=ctx;
  const project=nav.projectFilter==="all"?undefined:getProject(nav.projectFilter);
@@ -91,9 +103,6 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const agentProfiles=profiles(state);
  // One conversation of an agent. An archived one names its agent, since the
  // single Archived list holds every agent's and the issues that are Done.
- // A chat turn that waits on the Owner's permission or answer times out if
- // nobody sees it, so it shows outside the open conversation too.
- const waitsForOwner=(harness?:string)=>(["CLAUDE","CODEX"] as const).some(n=>(!harness||harness===n)&&consoles[n].running&&consoles[n].blocks.some(b=>(b.kind==="permission"||b.kind==="decision")&&b.status==="pending"));
  const directRow=(agentId:string,c:ConversationSummary,named:boolean)=>{
   const t=thread(agentId,nav.projectFilter),running=conversationOf(agentId,nav.projectFilter,c.id).running,renaming=t.renaming===c.id&&!c.archived;
   const waiting=running&&waitsForOwner(agentProfiles.find(p=>p.id===agentId)?.harness);
