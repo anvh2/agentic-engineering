@@ -1,7 +1,7 @@
 export interface PermissionChoice {id:string;name:string;kind:string}
 /** A live permission request raised by the agent during this turn. status is
  * "pending" until the Owner answers, then the outcome reported by the runtime. */
-export interface PermissionBlock {kind:"permission";id:string;title:string;toolKind?:string;input?:string;options:PermissionChoice[];expiresAt?:string;status:string;optionId?:string;optionKind?:string;error?:string}
+export interface PermissionBlock {kind:"permission";id:string;toolCallId?:string;title:string;toolKind?:string;input?:string;options:PermissionChoice[];expiresAt?:string;status:string;optionId?:string;optionKind?:string;error?:string}
 export interface DecisionOption {value:string;label:string;description?:string}
 export interface DecisionField {key:string;title?:string;description?:string;kind:"single"|"multi"|"text"|"boolean"|"number";options?:DecisionOption[];required?:boolean;custom?:{key:string;title?:string;description?:string};default?:string[];min?:number;max?:number;integer?:boolean}
 /** A live form the agent asked the Owner during this turn. values holds the

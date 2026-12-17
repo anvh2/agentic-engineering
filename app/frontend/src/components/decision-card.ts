@@ -49,8 +49,13 @@ export function decisionOutcome(b:DecisionBlock){
 // buttons carry only the form id, and the Owner's draft stays in the block.
 export function renderDecision(b:DecisionBlock){
  const pending=b.status==="pending"||b.status==="answering",locked=b.status==="answering";
- const actions=pending?'<div class="chat-permission-actions"><button type="button" class="primary" data-decision-submit="'+escapeHTML(b.id)+'"'+(locked||!decisionAnswerable(b)?" disabled":"")+'>Send answer</button><button type="button" class="secondary" data-decision-skip="'+escapeHTML(b.id)+'"'+(locked?" disabled":"")+'>Skip</button></div>':"";
- const body=pending?b.fields.map(f=>renderField(b,f,locked)).join(""):(b.status==="selected"&&b.action!=="decline"?answerSummary(b).map(l=>'<p class="chat-decision-answer">'+escapeHTML(l)+'</p>').join(""):"");
- const outcome=decisionOutcome(b);
- return '<section class="chat-permission chat-decision'+(b.status==="pending"?" waiting":"")+'" data-decision-id="'+escapeHTML(b.id)+'" role="group" aria-label="Decision request"><header><span aria-hidden="true">◇</span> <strong>'+(pending?"Decision needed":"Decision")+'</strong>'+(b.title?'<small>'+escapeHTML(b.title)+'</small>':"")+'</header>'+(b.message?'<p>'+escapeHTML(b.message)+'</p>':"")+body+actions+(outcome?'<small class="chat-permission-outcome" role="status">'+escapeHTML(outcome)+'</small>':"")+'</section>';
+ const id=escapeHTML(b.id),outcome=decisionOutcome(b);
+ if(!pending){
+  // A settled form folds into one line; its answers open on demand.
+  const answers=b.status==="selected"&&b.action!=="decline"?answerSummary(b):[];
+  const brief=answers.length?answers.join(" · "):outcome;
+  return '<details class="chat-permission chat-decision done" data-decision-id="'+id+'" aria-label="Decision request"><summary><span aria-hidden="true">◇</span> <strong>'+(answers.length?"Answered":"Decision")+'</strong> <small title="'+escapeHTML(brief)+'">'+escapeHTML(brief)+'</small></summary>'+(b.message?'<p>'+escapeHTML(b.message)+'</p>':"")+answers.map(l=>'<p class="chat-decision-answer">'+escapeHTML(l)+'</p>').join("")+(answers.length&&outcome!=="Answered"?'<small class="chat-permission-outcome">'+escapeHTML(outcome)+'</small>':"")+'</details>';
+ }
+ const actions='<div class="chat-permission-actions"><button type="button" class="primary" data-decision-submit="'+id+'"'+(locked||!decisionAnswerable(b)?" disabled":"")+'>Send answer</button><button type="button" class="secondary" data-decision-skip="'+id+'"'+(locked?" disabled":"")+'>Skip</button></div>';
+ return '<section class="chat-permission chat-decision'+(b.status==="pending"?" waiting":"")+'" data-decision-id="'+id+'" role="group" aria-label="Decision request"><header><span aria-hidden="true">◇</span> <strong>Decision needed</strong>'+(b.title?'<small>'+escapeHTML(b.title)+'</small>':"")+'</header>'+(b.message?'<p>'+escapeHTML(b.message)+'</p>':"")+b.fields.map(f=>renderField(b,f,locked)).join("")+actions+(outcome?'<small class="chat-permission-outcome" role="status">'+escapeHTML(outcome)+'</small>':"")+'</section>';
 }

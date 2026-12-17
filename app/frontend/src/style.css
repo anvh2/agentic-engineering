@@ -411,3 +411,26 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .chat-transcript .chat-decision .decision-custom{display:grid;gap:4px;font-size:12px}
 .chat-transcript .chat-decision .decision-custom input{width:100%;min-width:0;box-sizing:border-box}
 .chat-transcript .chat-decision [data-decision-submit]{margin-top:8px;min-height:30px}
+.section-sidebar .conversation-row{display:flex;align-items:center;gap:2px;margin:1px 0;border-radius:6px;min-width:0}
+.section-sidebar .conversation-row.active{background:#34343a}
+.section-sidebar .conversation-row .conversation-title{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-color:transparent;background:transparent;padding:6px 10px;display:flex;align-items:center;gap:6px}
+.section-sidebar .conversation-row .conversation-rename{flex:1;min-width:0;margin:2px 4px;padding:4px 6px;font:inherit;font-size:12px;box-sizing:border-box}
+.section-sidebar .conversation-menu-items{position:absolute;right:0;top:100%;z-index:20;background:#2a2a30;border:var(--border-default);border-radius:6px}
+.section-sidebar .conversation-menu>summary{opacity:.6}
+.section-sidebar .conversation-row:hover .conversation-menu>summary,.section-sidebar .conversation-menu[open]>summary{opacity:1}
+.section-sidebar .conversation-menu-items button:disabled{opacity:.5;cursor:not-allowed}
+.section-sidebar .conversation-list{margin:2px 0 6px 18px;padding-left:6px;border-left:1px solid #ffffff1f}
+.section-sidebar .conversation-empty{display:block;margin:4px 8px;opacity:.6}
+.chat-transcript .chat-decision{padding:6px 10px;margin:4px 0;gap:4px}
+.chat-transcript .chat-decision header{margin:0}
+.chat-transcript .chat-decision>p{margin:2px 0;font-size:12px}
+.chat-transcript .chat-decision fieldset{padding:2px 0;gap:3px}
+.chat-transcript .chat-decision-field legend{font-size:12px}
+.chat-transcript .chat-decision .chat-permission-actions{margin-top:4px;gap:6px}
+.chat-transcript .chat-decision.done>summary{display:flex;align-items:center;gap:6px;cursor:pointer;list-style:none;min-width:0}
+.chat-transcript .chat-decision.done>summary::-webkit-details-marker{display:none}
+.chat-transcript .chat-decision.done>summary small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.75}
+.chat-transcript .chat-decision.done[open]>summary{margin-bottom:4px}
+.group-chat .chat-transcript:has(>.conversation-state[data-state="empty"]:only-child){display:flex;align-items:center;justify-content:center}
+.group-chat .conversation-state[data-state="empty"]{text-align:center;max-width:420px}
+.group-chat .conversation-state[data-state="empty"] p{margin:6px 0 0;opacity:.7}

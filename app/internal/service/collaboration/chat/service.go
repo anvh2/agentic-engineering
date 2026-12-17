@@ -71,6 +71,11 @@ type Service interface {
 	UseAgentAccess(access AgentAccess)
 	OpenTerminal(ctx context.Context, harness models.Harness, path, dir string) error
 	Conversation(ctx context.Context, key api.ChatKey) (api.ChatConversation, error)
+	Conversations(ctx context.Context, key api.ChatKey) ([]api.ConversationSummary, error)
+	NewConversation(ctx context.Context, key api.ChatKey) (api.ConversationSummary, error)
+	RenameConversation(ctx context.Context, key api.ChatKey, title string) error
+	ArchiveConversation(ctx context.Context, key api.ChatKey) error
+	RestoreConversation(ctx context.Context, key api.ChatKey) error
 	Note(ctx context.Context, key api.ChatKey, prompt, reply string) error
 	ChooseRepository(ctx context.Context, key api.ChatKey, directory string) error
 	Usage(ctx context.Context) (api.ChatUsageSummary, error)
@@ -79,6 +84,9 @@ type Service interface {
 
 type Store interface {
 	Conversation(ctx context.Context, kind models.ConversationType, refID string, projectID *int64) (models.Conversation, error)
+	ConversationByID(ctx context.Context, id int64) (models.Conversation, error)
+	CreateConversation(ctx context.Context, conversation models.Conversation) (models.Conversation, error)
+	AgentConversations(ctx context.Context, agentID int64, projectID *int64) ([]api.ConversationRow, error)
 	EnsureConversation(ctx context.Context, conversation models.Conversation) (models.Conversation, error)
 	SaveConversationMetadata(ctx context.Context, id int64, metadata models.ConversationMetadata) error
 	ChatMessages(ctx context.Context, conversationID int64, limit int) ([]models.Message, error)
@@ -101,6 +109,7 @@ type service struct {
 	preferences RolePreferences
 	access      AgentAccess
 	active      map[models.Harness]context.CancelCauseFunc
+	busy        map[int64]bool
 	closed      bool
 	runs        sync.WaitGroup
 }
@@ -207,7 +216,7 @@ type runParams struct {
 // approvalScope names the conversation allowed to answer a turn's permission
 // requests. Decisions from any other conversation are refused.
 func approvalScope(key api.ChatKey) string {
-	return fmt.Sprintf("chat:%d:%s:%d", key.AgentID, key.Harness, key.ProjectID)
+	return fmt.Sprintf("chat:%d:%s:%d:%d", key.AgentID, key.Harness, key.ProjectID, key.ConversationID)
 }
 
 func (h *service) RespondPermission(_ context.Context, key api.ChatKey, requestID, optionID string) error {
@@ -478,17 +487,20 @@ func (h *service) RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, e
 	if strings.TrimSpace(req.Text) == "" || len(req.Text) > nativePromptLimit {
 		return api.ChatResult{Error: "prompt is empty or too long"}
 	}
-	key := api.ChatKey{AgentID: req.AgentID, ProjectID: req.ProjectID}
+	key := api.ChatKey{AgentID: req.AgentID, ProjectID: req.ProjectID, ConversationID: req.ConversationID}
 	scope := "all"
 	if req.ProjectID != 0 {
 		scope = strconv.FormatInt(req.ProjectID, 10)
 	}
 	req.Knowledge.AgentID = strconv.FormatInt(req.AgentID, 10)
-	identity, err := json.Marshal([]string{scope, req.Knowledge.AgentID})
-	if err != nil {
-		return h.failure(err, "identify the conversation")
-	}
 	return h.recorded(ctx, key, req.Author, req.Text, events, func(events api.ChatEvents, earlier api.ChatConversation) runResult {
+		// The stored conversation is part of the identity: its own session,
+		// working directory and decisions, never another conversation's.
+		req.ConversationID = earlier.ConversationID
+		identity, err := json.Marshal([]string{scope, req.Knowledge.AgentID, strconv.FormatInt(earlier.ConversationID, 10)})
+		if err != nil {
+			return runResult{ChatResult: h.failure(err, "identify the conversation")}
+		}
 		return h.runAgentPrompt(ctx, req, string(identity), earlier, events)
 	})
 }
@@ -624,7 +636,7 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 		conversation:  conversationKey,
 		followUp:      followUp.String(),
 		resume:        resume,
-		approvalScope: approvalScope(api.ChatKey{AgentID: req.AgentID, ProjectID: req.ProjectID}),
+		approvalScope: approvalScope(api.ChatKey{AgentID: req.AgentID, ProjectID: req.ProjectID, ConversationID: req.ConversationID}),
 		environment:   environment,
 	}
 	result := h.runPrompt(ctx, params, events.Chat)

@@ -45,7 +45,11 @@ export function renderPermission(b:PermissionBlock){
 function renderBlocks(body:string,blocks:ChatBlock[]=[],markdown=false,review=markdown){
  const verdict=review&&!blocks.length?parseReviewMessage(body):undefined;
  if(verdict)return renderReview(verdict);
- return blocks.length?blocks.map(b=>{
+ // A tool call that waits on a card, or is the form itself, is shown once: by the card.
+ const waiting=new Set(blocks.flatMap(b=>b.kind==="permission"&&b.toolCallId&&(b.status==="pending"||b.status==="answering")?[b.toolCallId]:[]));
+ const asked=blocks.some(b=>b.kind==="decision");
+ const shown=blocks.filter(b=>!(b.kind==="tool"&&(waiting.has(b.id)||(asked&&/^(ask ?user ?question|request_user_input)\b/i.test(b.label.trim())))));
+ return shown.length?shown.map(b=>{
   if(b.kind==="text")return '<div class="group-body'+(markdown?' markdown':'')+'">'+(markdown?renderMarkdown(b.text):escapeHTML(b.text))+'</div>';
   if(b.kind==="permission")return renderPermission(b);
   if(b.kind==="decision")return renderDecision(b);
@@ -53,7 +57,7 @@ function renderBlocks(body:string,blocks:ChatBlock[]=[],markdown=false,review=ma
   const label=command.length>72?command.slice(0,69)+"…":command;
   const status=b.status==="completed"?"Done":b.status==="failed"?"Failed":"Running";
   return '<details data-tool-id="'+escapeHTML(b.id)+'" class="chat-tool"><summary title="'+escapeHTML(command)+'">'+(b.status==="completed"?"✓":b.status==="failed"?"×":"◌")+' '+escapeHTML(label)+' · '+status+'</summary><div class="chat-tool-detail"><small>Command / action</small><pre>'+escapeHTML(command)+'</pre><small>Output</small><pre>'+escapeHTML(b.output||"Output unavailable — no output was reported.")+'</pre></div></details>';
- }).join(""):'<div class="group-body'+(markdown?' markdown':'')+'">'+(markdown?renderMarkdown(body):escapeHTML(body))+'</div>';
+ }).join(""):blocks.length?"":'<div class="group-body'+(markdown?' markdown':'')+'">'+(markdown?renderMarkdown(body):escapeHTML(body))+'</div>';
 }
 export function renderChatAvatar(avatar:ChatAvatar,placement:"group-avatar"|"chat-avatar"|"team-avatar"|"group-header-avatar"|"home-avatar"):string{
  const personal=avatar.color!==undefined&&/^#[a-f0-9]{6}$/.test(avatar.color);

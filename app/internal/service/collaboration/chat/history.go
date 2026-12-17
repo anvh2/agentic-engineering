@@ -67,8 +67,10 @@ func (h *service) Conversation(ctx context.Context, key api.ChatKey) (api.ChatCo
 	if err != nil {
 		return none, err
 	}
-	wanted := conversationOf(key)
-	found, err := history.Conversation(ctx, wanted.Type, wanted.RefID, wanted.ProjectID)
+	found, err := h.resolve(ctx, history, key, false)
+	if errors.Is(err, store.ErrMissing) && key.ConversationID > 0 {
+		return none, erp.Invalidf("unknown conversation")
+	}
 	if errors.Is(err, store.ErrMissing) {
 		return none, nil
 	}
@@ -76,14 +78,25 @@ func (h *service) Conversation(ctx context.Context, key api.ChatKey) (api.ChatCo
 		logger.Error(err, "Store.Conversation")
 		return none, erp.Internal
 	}
+	return h.load(ctx, history, key, found)
+}
+
+// load reads a resolved conversation with its stored messages.
+func (h *service) load(ctx context.Context, history Store, key api.ChatKey, found models.Conversation) (api.ChatConversation, error) {
+	logger := h.log.WithName("Chat.load")
+	loaded := api.ChatConversation{ChatKey: key, Messages: []models.Message{}}
+	if key.AgentID != 0 {
+		loaded.ConversationID = found.ID
+	}
+	loaded.Title, loaded.Archived = found.Metadata.Title, found.Metadata.ArchivedAt != nil
+	loaded.RepositoryDir, loaded.LatestSession = found.Metadata.RepositoryDir, found.Metadata.LatestSession
 	messages, err := history.ChatMessages(ctx, found.ID, maxHistory)
 	if err != nil {
 		logger.Error(err, "Store.ChatMessages", "conversation_id", found.ID)
-		return none, erp.Internal
+		return loaded, erp.Internal
 	}
-	none.RepositoryDir, none.LatestSession = found.Metadata.RepositoryDir, found.Metadata.LatestSession
-	none.Messages = append(none.Messages, messages...)
-	return none, nil
+	loaded.Messages = append(loaded.Messages, messages...)
+	return loaded, nil
 }
 
 func (h *service) Note(ctx context.Context, key api.ChatKey, prompt, reply string) error {
@@ -95,10 +108,16 @@ func (h *service) Note(ctx context.Context, key api.ChatKey, prompt, reply strin
 	if strings.TrimSpace(prompt) == "" || len(prompt) > nativePromptLimit || len(reply) > maxStoredBytes {
 		return erp.InvalidArgument
 	}
-	conversation, err := history.EnsureConversation(ctx, conversationOf(key))
+	conversation, err := h.resolve(ctx, history, key, true)
+	if errors.Is(err, store.ErrMissing) {
+		return erp.Invalidf("unknown conversation")
+	}
 	if err != nil {
 		logger.Error(err, "Store.EnsureConversation")
 		return erp.Internal
+	}
+	if conversation.Metadata.ArchivedAt != nil {
+		return errArchived
 	}
 	answer := api.ChatEntry{Message: models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeSystem, Sender: models.UsernameSystem, Content: reply}}
 	if err := history.AppendChatMessages(ctx, conversation.ID, []api.ChatEntry{question(prompt), answer}); err != nil {
@@ -115,9 +134,12 @@ func question(prompt string) api.ChatEntry {
 func (h *service) updateMetadata(ctx context.Context, history Store, key api.ChatKey, change func(*models.ConversationMetadata)) error {
 	h.metadataMu.Lock()
 	defer h.metadataMu.Unlock()
-	conversation, err := history.EnsureConversation(ctx, conversationOf(key))
+	conversation, err := h.resolve(ctx, history, key, true)
 	if err != nil {
 		return err
+	}
+	if conversation.Metadata.ArchivedAt != nil {
+		return errArchived
 	}
 	change(&conversation.Metadata)
 	return history.SaveConversationMetadata(ctx, conversation.ID, conversation.Metadata)
@@ -133,6 +155,9 @@ func (h *service) ChooseRepository(ctx context.Context, key api.ChatKey, directo
 		return erp.InvalidArgument
 	}
 	err = h.updateMetadata(ctx, history, key, func(metadata *models.ConversationMetadata) { metadata.RepositoryDir = directory })
+	if errors.Is(err, errArchived) || errors.Is(err, store.ErrMissing) {
+		return err
+	}
 	if err != nil {
 		logger.Error(err, "Store.SaveConversationMetadata")
 		return erp.Internal
@@ -150,22 +175,52 @@ func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt 
 	writeCtx := func() (context.Context, context.CancelFunc) {
 		return context.WithTimeout(context.WithoutCancel(ctx), historyTimeout)
 	}
+	saveCtx, cancelSave := writeCtx()
+	defer cancelSave()
+	conversation, err := h.resolve(saveCtx, history, key, true)
+	if errors.Is(err, store.ErrMissing) {
+		return api.ChatResult{Error: "This conversation no longer exists. Start a new one."}
+	}
+	if err != nil {
+		logger.Error(err, "resolve the conversation")
+		return api.ChatResult{Error: "The message could not be saved, so it was not sent"}
+	}
+	if key.AgentID != 0 {
+		key.ConversationID = conversation.ID
+		// A turn holds its conversation: it cannot be archived while it runs,
+		// and an archived one is read again now that it is held.
+		if !h.markBusy(conversation.ID) {
+			return api.ChatResult{Error: "A turn is already running in this conversation"}
+		}
+		defer h.releaseBusy(conversation.ID)
+		if conversation, err = h.resolve(saveCtx, history, key, false); err != nil {
+			logger.Error(err, "resolve the held conversation")
+			return api.ChatResult{Error: "The message could not be saved, so it was not sent"}
+		}
+		if conversation.Metadata.ArchivedAt != nil {
+			return api.ChatResult{Error: errArchived.Error()}
+		}
+	}
 	var earlier api.ChatConversation
 	if key.AgentID != 0 {
-		earlier, err = h.Conversation(ctx, key)
-		if err != nil {
+		if earlier, err = h.load(ctx, history, key, conversation); err != nil {
 			logger.Info("the earlier conversation is not recapped", "error", err.Error())
 		}
 	}
-	saveCtx, cancelSave := writeCtx()
-	defer cancelSave()
-	conversation, err := history.EnsureConversation(saveCtx, conversationOf(key))
-	if err == nil {
-		err = history.AppendChatMessages(saveCtx, conversation.ID, []api.ChatEntry{question(prompt)})
-	}
+	err = history.AppendChatMessages(saveCtx, conversation.ID, []api.ChatEntry{question(prompt)})
 	if err != nil {
 		logger.Error(err, "Store.AppendChatMessages")
 		return api.ChatResult{Error: "The message could not be saved, so it was not sent"}
+	}
+	if key.AgentID != 0 && conversation.Metadata.Title == "" && !strings.HasPrefix(strings.TrimSpace(prompt), "/") {
+		err = h.updateMetadata(saveCtx, history, key, func(metadata *models.ConversationMetadata) {
+			if metadata.Title == "" {
+				metadata.Title, metadata.TitleSource = titleOf(prompt), models.TitleSourceAuto
+			}
+		})
+		if err != nil {
+			logger.Info("the conversation is not titled", "error", err.Error())
+		}
 	}
 
 	transcript := &transcript{}

@@ -106,7 +106,7 @@ func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
 	return erp.TerminalFailed
 }
 
-func (h *HarnessConsole) RunAgentContextChat(name, path, model string, agentID, projectID int64, author string, request knowledgeapi.KnowledgeContextRequest, prompt string) collaborationapi.ChatResult {
+func (h *HarnessConsole) RunAgentContextChat(name, path, model string, agentID, projectID, conversationID int64, author string, request knowledgeapi.KnowledgeContextRequest, prompt string) collaborationapi.ChatResult {
 	ctx, err := h.session.get()
 	if err != nil {
 		return collaborationapi.ChatResult{Error: err.Error()}
@@ -118,8 +118,10 @@ func (h *HarnessConsole) RunAgentContextChat(name, path, model string, agentID, 
 		AgentID:    agentID,
 		ProjectID:  projectID,
 		Author:     author,
-		Knowledge:  request,
-		Text:       prompt,
+
+		ConversationID: conversationID,
+		Knowledge:      request,
+		Text:           prompt,
 	}
 	return h.service.RunAgentPrompt(ctx, input, chatEvents(ctx))
 }
@@ -130,6 +132,49 @@ func (h *HarnessConsole) ChatHistory(key collaborationapi.ChatKey) (collaboratio
 		return collaborationapi.ChatConversation{}, err
 	}
 	return h.service.Conversation(ctx, key)
+}
+
+// ChatConversations lists an agent's direct conversations in a project scope.
+func (h *HarnessConsole) ChatConversations(key collaborationapi.ChatKey) ([]collaborationapi.ConversationSummary, error) {
+	ctx, err := h.session.get()
+	if err != nil {
+		return nil, err
+	}
+	return h.service.Conversations(ctx, key)
+}
+
+// NewChatConversation starts a direct conversation, or returns the active one
+// that has no message yet.
+func (h *HarnessConsole) NewChatConversation(key collaborationapi.ChatKey) (collaborationapi.ConversationSummary, error) {
+	ctx, err := h.session.get()
+	if err != nil {
+		return collaborationapi.ConversationSummary{}, err
+	}
+	return h.service.NewConversation(ctx, key)
+}
+
+func (h *HarnessConsole) RenameChatConversation(key collaborationapi.ChatKey, title string) error {
+	ctx, err := h.session.get()
+	if err != nil {
+		return err
+	}
+	return h.service.RenameConversation(ctx, key, title)
+}
+
+func (h *HarnessConsole) ArchiveChatConversation(key collaborationapi.ChatKey) error {
+	ctx, err := h.session.get()
+	if err != nil {
+		return err
+	}
+	return h.service.ArchiveConversation(ctx, key)
+}
+
+func (h *HarnessConsole) RestoreChatConversation(key collaborationapi.ChatKey) error {
+	ctx, err := h.session.get()
+	if err != nil {
+		return err
+	}
+	return h.service.RestoreConversation(ctx, key)
 }
 
 func (h *HarnessConsole) ChatUsage() (collaborationapi.ChatUsageSummary, error) {

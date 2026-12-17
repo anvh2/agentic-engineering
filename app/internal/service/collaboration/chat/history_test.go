@@ -21,6 +21,7 @@ type memoryHistory struct {
 	usage     []*models.Usage
 	reads     int
 	metadata  models.ConversationMetadata
+	created   models.Conversation
 	failAfter int
 }
 
@@ -30,6 +31,21 @@ func (m *memoryHistory) Conversation(context.Context, models.ConversationType, s
 
 func (m *memoryHistory) EnsureConversation(context.Context, models.Conversation) (models.Conversation, error) {
 	return models.Conversation{ID: 1, Metadata: m.metadata}, nil
+}
+
+func (m *memoryHistory) ConversationByID(context.Context, int64) (models.Conversation, error) {
+	found := m.created
+	found.ID, found.Metadata = 1, m.metadata
+	return found, nil
+}
+
+func (m *memoryHistory) CreateConversation(_ context.Context, conversation models.Conversation) (models.Conversation, error) {
+	m.created = conversation
+	return m.ConversationByID(context.Background(), 1)
+}
+
+func (m *memoryHistory) AgentConversations(context.Context, int64, *int64) ([]api.ConversationRow, error) {
+	return nil, nil
 }
 
 func (m *memoryHistory) SaveConversationMetadata(_ context.Context, _ int64, metadata models.ConversationMetadata) error {

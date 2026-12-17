@@ -202,6 +202,9 @@ export namespace collaboration {
 	    agent_id: number;
 	    harness: string;
 	    project_id: number;
+	    conversation_id?: number;
+	    title?: string;
+	    archived?: boolean;
 	    repository_dir: string;
 	    latest_session?: models.LatestSession;
 	    messages: models.Message[];
@@ -215,6 +218,9 @@ export namespace collaboration {
 	        this.agent_id = source["agent_id"];
 	        this.harness = source["harness"];
 	        this.project_id = source["project_id"];
+	        this.conversation_id = source["conversation_id"];
+	        this.title = source["title"];
+	        this.archived = source["archived"];
 	        this.repository_dir = source["repository_dir"];
 	        this.latest_session = this.convertValues(source["latest_session"], models.LatestSession);
 	        this.messages = this.convertValues(source["messages"], models.Message);
@@ -242,6 +248,7 @@ export namespace collaboration {
 	    agent_id: number;
 	    harness: string;
 	    project_id: number;
+	    conversation_id?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ChatKey(source);
@@ -252,6 +259,7 @@ export namespace collaboration {
 	        this.agent_id = source["agent_id"];
 	        this.harness = source["harness"];
 	        this.project_id = source["project_id"];
+	        this.conversation_id = source["conversation_id"];
 	    }
 	}
 	export class ChatResult {
@@ -450,6 +458,52 @@ export namespace collaboration {
 	        this.attempts = this.convertValues(source["attempts"], Attempt);
 	        this.messages = this.convertValues(source["messages"], Message);
 	        this.has_more = source["has_more"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ConversationSummary {
+	    id: number;
+	    agent_id: number;
+	    project_id: number;
+	    title: string;
+	    archived: boolean;
+	    messages: number;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new ConversationSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.agent_id = source["agent_id"];
+	        this.project_id = source["project_id"];
+	        this.title = source["title"];
+	        this.archived = source["archived"];
+	        this.messages = source["messages"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

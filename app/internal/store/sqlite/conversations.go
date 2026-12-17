@@ -62,6 +62,48 @@ func (s *Store) EnsureConversation(ctx context.Context, conversation models.Conv
 	return ensured, err
 }
 
+// ConversationByID returns one conversation by its ID.
+func (s *Store) ConversationByID(ctx context.Context, id int64) (models.Conversation, error) {
+	var conversation models.Conversation
+	return conversation, missing(models.NewConversationQuerySet(ctx, s.orm).IDEq(id).One(&conversation))
+}
+
+// CreateConversation stores a new conversation even when one already exists
+// for the same target: a direct agent has as many as the Owner starts.
+func (s *Store) CreateConversation(ctx context.Context, conversation models.Conversation) (models.Conversation, error) {
+	var created models.Conversation
+	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
+		if err := requireConversationTargets(ctx, db, conversation); err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		conversation.ID, conversation.CreatedAt, conversation.UpdatedAt = 0, now, now
+		created = conversation
+		return created.Create(db.WithContext(ctx))
+	})
+	return created, err
+}
+
+// AgentConversations lists the direct conversations of an agent in one
+// project scope (nil for all projects), most recently active first.
+func (s *Store) AgentConversations(ctx context.Context, agentID int64, projectID *int64) ([]api.ConversationRow, error) {
+	query := `SELECT c.id, c.project_id, c.ref_id, c.type, c.metadata, c.created_at, c.updated_at,
+		(SELECT count(*) FROM messages m WHERE m.conversation_id = c.id) AS messages,
+		coalesce((SELECT m.content FROM messages m WHERE m.conversation_id = c.id AND m.sender_type = 'HUMAN' ORDER BY m.id LIMIT 1), '') AS first_prompt
+		FROM conversations c WHERE c.type = 'AGENT' AND c.ref_id = ? AND `
+	arguments := []any{strconv.FormatInt(agentID, 10)}
+	if projectID == nil {
+		query += `c.project_id IS NULL`
+	} else {
+		query += `c.project_id = ?`
+		arguments = append(arguments, *projectID)
+	}
+	var rows []api.ConversationRow
+	err := s.orm.WithContext(ctx).Raw(query+` ORDER BY c.updated_at DESC, c.id DESC`, arguments...).Scan(&rows).Error
+	return rows, err
+}
+
 func requireConversationTargets(ctx context.Context, db *gorm.DB, conversation models.Conversation) error {
 	if conversation.ProjectID != nil {
 		count, err := models.NewProjectQuerySet(ctx, db).IDEq(*conversation.ProjectID).Count()
