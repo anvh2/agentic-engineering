@@ -42,14 +42,19 @@ func (s *service) Save(ctx context.Context, input api.Project) (api.Project, err
 	for _, repository := range current.Repositories {
 		linked[repository.LocalPath] = true
 	}
-	for _, repository := range input.Repositories {
+	for i, repository := range input.Repositories {
 		if linked[repository.LocalPath] {
 			continue
 		}
-		if _, err := workspace.Resolve(ctx, repository.LocalPath); err != nil {
+		resolved, err := workspace.Resolve(ctx, repository.LocalPath)
+		if err != nil {
 			return api.Project{}, fmt.Errorf("%w: project %q: %w", erp.RepositoryPathInvalid, input.Name, err)
 		}
+		// Store the path that was checked, so "~/src/api" or a symlinked
+		// spelling is kept as the absolute repository root the runtime uses.
+		input.Repositories[i].LocalPath = resolved
 	}
+	input.Repositories = dedupe(input.Repositories)
 
 	id, err := s.store.SaveProject(ctx, input)
 	if errors.Is(err, store.ErrStale) {
@@ -88,16 +93,22 @@ func normalize(input api.Project) api.Project {
 	if input.DeliveryPolicy == "" {
 		input.DeliveryPolicy = models.DeliveryPolicyKeepIsolated
 	}
-	seen := make(map[string]bool, len(input.Repositories))
-	repositories := make([]models.Repository, 0, len(input.Repositories))
-	for _, repository := range input.Repositories {
-		repository.LocalPath = filepath.Clean(strings.TrimSpace(repository.LocalPath))
+	for i := range input.Repositories {
+		input.Repositories[i].LocalPath = filepath.Clean(strings.TrimSpace(input.Repositories[i].LocalPath))
+	}
+	input.Repositories = dedupe(input.Repositories)
+	return input
+}
+
+func dedupe(input []models.Repository) []models.Repository {
+	seen := make(map[string]bool, len(input))
+	repositories := make([]models.Repository, 0, len(input))
+	for _, repository := range input {
 		if seen[repository.LocalPath] {
 			continue
 		}
 		seen[repository.LocalPath] = true
 		repositories = append(repositories, repository)
 	}
-	input.Repositories = repositories
-	return input
+	return repositories
 }
