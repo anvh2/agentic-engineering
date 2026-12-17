@@ -20,10 +20,6 @@ decision the buttons disappear and the card shows the outcome: *Approved*,
 *Declined*, *No decision in time*, *Stopped · nothing was approved*, or *The
 agent disconnected before a decision*.
 
-The dashed card labelled **UI preview · not a live request** under every chat
-is the earlier design preview. It is kept on purpose for now, carries no
-request id and never sends a decision.
-
 ## Rules the runtime enforces
 
 | Case | Behaviour |
@@ -78,7 +74,7 @@ logged at debug level instead of as errors.
 - `go test -race ./internal/service/collaboration/chat` covers decision
   routing and every stop message.
 - `npm test` in `app/frontend` (`tests/chat-permission.test.mjs`) covers the
-  card, its outcomes, escaping, and that the preview never carries a
+  card, its outcomes, escaping, and that a chat with no request carries no
   dispatchable choice.
 
 Not covered by automated tests: a real Claude or Codex adapter on macOS.

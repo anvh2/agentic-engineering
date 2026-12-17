@@ -38,8 +38,8 @@ try{
  assert.equal(turn.blocks.length,1);
 
  const page=renderChatView({messages:[],composer:""});
- assert.match(page,/UI preview · not a live request/);
- assert.ok(!/data-permission-option/.test(page),"the preview never carries a dispatchable choice");
+ assert.ok(!/UI preview|chat-permission-preview/.test(page),"no preview card is rendered");
+ assert.ok(!/data-permission-option/.test(page),"an empty chat carries no dispatchable choice");
  const working=renderMessage({author:"Codex",body:""},{agent:"CODEX",activity:"Reading files",blocks:[]});
  assert.equal((working.match(/class="wing wing-/g)||[]).length,4,"the activity mark has four wings");
  assert.match(working,/Exploring…/);
