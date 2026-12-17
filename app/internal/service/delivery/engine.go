@@ -311,7 +311,7 @@ func (s *service) commit(ctx context.Context, d api.Delivery, r models.DeliveryR
 	intent := models.DeliveryOperationData{
 		Branch:  r.DeliveryBranch,
 		At:      s.now().UTC().Truncate(time.Second),
-		Message: fmt.Sprintf("%s\n\nDelivered by Agentic Engineering from the reviewed snapshot %s.\n", d.Subject, r.SnapshotCommit),
+		Message: fmt.Sprintf("%s\n\nDelivered by Antra from the reviewed snapshot %s.\n", d.Subject, r.SnapshotCommit),
 	}
 	operation, err := s.begin(ctx, r, models.DeliveryOperationKindCommit, intent)
 	if err != nil {
@@ -393,7 +393,7 @@ func (s *service) openPullRequest(ctx context.Context, d api.Delivery, r models.
 			Base:       r.TargetBranch,
 			Head:       r.DeliveryBranch,
 			Title:      d.Subject,
-			Body:       "Delivered by Agentic Engineering from the reviewed snapshot " + r.SnapshotCommit + ".\n\nThis is a draft. Review, checks and merge happen on GitHub.",
+			Body:       "Delivered by Antra from the reviewed snapshot " + r.SnapshotCommit + ".\n\nThis is a draft. Review, checks and merge happen on GitHub.",
 		})
 		if err != nil {
 			logger.Error(err, "Provider.CreateDraft")

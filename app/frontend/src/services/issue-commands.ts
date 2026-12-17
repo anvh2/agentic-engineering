@@ -61,7 +61,7 @@ export function inspectIssueCommand(run:Execution|undefined,body:string):Command
  const scope=p.name+" · attempt "+run.attempt;
  const live=Boolean(run.active&&last?.state==="running");
  const notes=[
-  "Recorded by Agentic Engineering from this attempt's turns. The provider's own "+command+" was not run, so provider-side values that the application does not record are shown as unavailable.",
+  "Recorded by Antra from this attempt's turns. The provider's own "+command+" was not run, so provider-side values that the application does not record are shown as unavailable.",
   ...(live?["A turn is in progress. Figures cover the turns recorded so far."]:[])
  ];
  const common=[recorded("Participant",p.name+" · "+p.duty+" · "+p.harness),recorded("Attempt",String(run.attempt)+" · "+run.phase)];

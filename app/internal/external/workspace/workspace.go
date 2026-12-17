@@ -335,8 +335,8 @@ func (c Checkout) Capture(ctx context.Context, message string) (Snapshot, error)
 		return snapshot, nil
 	}
 	identity := map[string]string{
-		"GIT_AUTHOR_NAME": "Agentic Engineering", "GIT_AUTHOR_EMAIL": "runtime@localhost",
-		"GIT_COMMITTER_NAME": "Agentic Engineering", "GIT_COMMITTER_EMAIL": "runtime@localhost",
+		"GIT_AUTHOR_NAME": "Antra", "GIT_AUTHOR_EMAIL": "runtime@localhost",
+		"GIT_COMMITTER_NAME": "Antra", "GIT_COMMITTER_EMAIL": "runtime@localhost",
 	}
 	commit, err := c.git(ctx, identity, "commit-tree", "--no-gpg-sign", tree, "-p", c.Base, "-m", message)
 	if err != nil {

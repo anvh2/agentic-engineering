@@ -142,7 +142,7 @@ func Run() error {
 		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),
 	}
 	settings := &options.App{
-		Title:            "Agentic Engineering",
+		Title:            "Antra",
 		ErrorFormatter:   func(err error) any { return erp.Public(err).Error() },
 		Bind:             wailsBindings(handlers),
 		OnStartup:        app.start,
