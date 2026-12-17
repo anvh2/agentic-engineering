@@ -26,7 +26,7 @@ Every command accepts `--json` (structured result or error on stdout) and
 | `antra issue get <id\|key>` | | `Records.Issues`, `Records.Agents` |
 | `antra issue create` | `--title` (required), `--description`, `--project <id\|key>`, `--priority` | `work.Service.Save` |
 | `antra issue update <id\|key>` | `--title`, `--description`, `--status`, `--priority`, `--version <n>` | `work.Service.Save` |
-| `antra issue assign <id\|key>` | `--assignee <agent id\|username\|name\|none>`, `--version <n>` | `work.Service.Save` |
+| `antra issue assign <id\|key>` | `--assignee <agent id\|username\|name\|none>`, `--reviewer <agent id\|username\|name\|none>` (at least one; an empty one is unchanged), `--version <n>` | `work.Service.Save` |
 | `antra issue comment <id\|key>` | `--body` (required, at most 16 KiB), `--key <uuid>` | `workflow.Service.Comment` |
 | `antra project list` | | `Records.Projects` (only the grant's project for a project grant) |
 | `antra project get <id\|key>` | | `Records.Projects` |
@@ -217,7 +217,7 @@ issue executions (they keep using the embedded MCP with turn-bound tokens).
 | Issues | `ListWorkingIssues` (one issue) / `Records.Issues` | `antra issue get` | none | implemented |
 | Issues | `SaveWorkingIssue` (new) / `work.Service.Save` | `antra issue create` | new issue, CREATED activity (RUNTIME), desktop notify | implemented |
 | Issues | `SaveWorkingIssue` (edit) / `work.Service.Save` | `antra issue update` | issue version bump, STATUS_CHANGED activity (RUNTIME), notify | implemented |
-| Issues | `SaveWorkingIssue` (assignee) / `work.Service.Save` | `antra issue assign` | assignee change, notify; no execution start | implemented |
+| Issues | `SaveWorkingIssue` (assignee, reviewer) / `work.Service.Save` | `antra issue assign` | assignee and reviewer change, notify; no execution start | implemented |
 | Issues | `CommentOnIssue` / `workflow.Service.Comment` | `antra issue comment` | comment + COMMENTED activity (RUNTIME), notify | implemented |
 | Issues | `CompleteIssueManually` / `work.Service.CompleteManually` | `antra issue complete` | forces DONE with a Director reason | not exposed: a Director override |
 | Executions | `StartIssue` / `workflow.Service.Start` | `antra issue start` | launches native turns, spends budget | not exposed: paid inference and governance stay with the Director |

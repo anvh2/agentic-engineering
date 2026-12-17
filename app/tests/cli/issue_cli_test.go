@@ -160,3 +160,64 @@ func code(err error) string {
 	}
 	return ""
 }
+
+// TestALeadAssignsAnAssigneeAndAReviewer checks that an issue filed through
+// the CLI can be made startable through the CLI: an execution needs an
+// assignee and a different reviewer.
+func TestALeadAssignsAnAssigneeAndAReviewer(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{})
+	dir, err := os.MkdirTemp("", "acli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, cli.SocketName)
+	grants := cli.NewGrants(socket)
+	server, err := cli.Listen(socket, grants, cli.Sources{
+		Records:  func() (cli.Records, error) { return f.DB, nil },
+		Work:     func() (cli.Work, error) { return f.Work, nil },
+		Comments: func() (cli.Comments, error) { return f.Service, nil },
+		Notify:   (&notifications{}).notify,
+	}, testr.New(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := server.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	creds, revoke := grants.Issue(cli.Scope{AgentID: f.Assignee.ID, AgentName: f.Assignee.Username, ProjectID: f.Project, Label: "lead"}, time.Hour)
+	defer revoke()
+	client := cli.NewClient(creds.Socket, creds.Token)
+	ctx := context.Background()
+
+	created, err := client.CreateIssue(ctx, cli.CreateRequest{Title: "Fix the flaky import test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assigned, err := client.AssignIssue(ctx, created.Issue.Key, cli.AssignRequest{Assignee: f.Assignee.Username, Reviewer: f.Reviewer.Username})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if assigned.Issue.Assignee == nil || assigned.Issue.Assignee.ID != f.Assignee.ID || assigned.Issue.Reviewer == nil || assigned.Issue.Reviewer.ID != f.Reviewer.ID {
+		t.Fatalf("assigned = %+v / %+v", assigned.Issue.Assignee, assigned.Issue.Reviewer)
+	}
+	if _, err := client.AssignIssue(ctx, created.Issue.Key, cli.AssignRequest{Reviewer: f.Assignee.Username}); err == nil {
+		t.Fatal("the assignee was accepted as its own reviewer")
+	}
+	kept, err := client.AssignIssue(ctx, created.Issue.Key, cli.AssignRequest{Reviewer: "none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.Issue.Assignee == nil || kept.Issue.Assignee.ID != f.Assignee.ID || kept.Issue.Reviewer != nil {
+		t.Fatalf("after removing the reviewer: %+v / %+v", kept.Issue.Assignee, kept.Issue.Reviewer)
+	}
+	stored, err := f.DB.Issue(ctx, created.Issue.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.AssigneeID == nil || *stored.AssigneeID != f.Assignee.ID || stored.ReviewerID != nil {
+		t.Fatalf("stored = %+v", stored.Issue)
+	}
+}
