@@ -1,0 +1,8 @@
+import {escapeHTML} from "./primitives";
+
+export type ConversationMenuAction = "rename" | "archive" | "restore";
+
+export function renderConversationMenu(id:string,archived:boolean,enabled:boolean):string {
+ const actions:ConversationMenuAction[]=archived?["restore"]:["rename","archive"];
+ return '<details class="conversation-menu"><summary aria-label="Conversation actions" title="Conversation actions">…</summary><div class="conversation-menu-items">'+actions.map(action=>'<button type="button" data-conversation-action="'+action+'" data-conversation-id="'+escapeHTML(id)+'"'+(enabled?"":" disabled")+'>'+action[0].toUpperCase()+action.slice(1)+'</button>').join("")+'</div></details>';
+}

@@ -10,10 +10,10 @@ function renderField(b:DecisionBlock,f:DecisionField,locked:boolean){
  let control="";
  if(f.kind==="single"||f.kind==="multi"){
   const type=f.kind==="single"?"radio":"checkbox";
-  control='<div class="chat-decision-options">'+(f.options??[]).map(o=>'<label class="chat-decision-option"><input type="'+type+'" name="'+name+'" data-decision-field="'+key+'" data-decision-value="'+escapeHTML(o.value)+'"'+(has(b,f.key,o.value)?" checked":"")+off+'><span>'+escapeHTML(o.label)+(o.description&&o.description!==o.label?'<small>'+escapeHTML(o.description)+'</small>':"")+'</span></label>').join("")+'</div>';
+  control='<div class="chat-decision-options">'+(f.options??[]).map(o=>'<label class="chat-decision-option decision-option"><input type="'+type+'" name="'+name+'" data-decision-field="'+key+'" data-decision-value="'+escapeHTML(o.value)+'"'+(has(b,f.key,o.value)?" checked":"")+off+'><span>'+escapeHTML(o.label)+(o.description&&o.description!==o.label?'<small>'+escapeHTML(o.description)+'</small>':"")+'</span></label>').join("")+'</div>';
   if(f.custom)control+='<input type="text" class="chat-decision-text" data-decision-field="'+escapeHTML(f.custom.key)+'" aria-label="'+escapeHTML(f.custom.title||"Other")+'" placeholder="'+escapeHTML(f.custom.description||f.custom.title||"Other")+'" value="'+escapeHTML(b.values[f.custom.key]?.[0]??"")+'"'+off+'>';
  }else if(f.kind==="boolean"){
-  control='<label class="chat-decision-option"><input type="checkbox" data-decision-field="'+key+'"'+(has(b,f.key,"true")?" checked":"")+off+'><span>'+escapeHTML(f.title||f.key)+'</span></label>';
+  control='<label class="chat-decision-option decision-option"><input type="checkbox" data-decision-field="'+key+'"'+(has(b,f.key,"true")?" checked":"")+off+'><span>'+escapeHTML(f.title||f.key)+'</span></label>';
  }else{
   const number=f.kind==="number";
   control='<input type="'+(number?"number":"text")+'" class="chat-decision-text" data-decision-field="'+key+'" aria-label="'+escapeHTML(label||f.key)+'"'+(number?(f.integer?' step="1"':' step="any"')+(f.min!==undefined?' min="'+f.min+'"':"")+(f.max!==undefined?' max="'+f.max+'"':""):(f.max!==undefined?' maxlength="'+f.max+'"':""))+' value="'+escapeHTML(b.values[f.key]?.[0]??"")+'"'+off+'>';

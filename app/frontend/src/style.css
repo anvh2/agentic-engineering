@@ -397,3 +397,17 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .chat-transcript .chat-decision-text:focus-visible,.chat-transcript .chat-decision-option input:focus-visible{outline:2px solid #c99a56;outline-offset:2px}
 .chat-transcript .chat-decision .chat-permission-actions button.primary:disabled{opacity:.5;cursor:not-allowed}
 .chat-transcript .chat-decision-answer{color:#a9abb3}
+
+/* Chat conversation lifecycle controls and native decision requests. */
+.section-sidebar .conversation-menu{position:relative;flex:none;font-size:12px}
+.section-sidebar .conversation-menu>summary{list-style:none;cursor:pointer;padding:2px 8px;border-radius:5px}
+.section-sidebar .conversation-menu>summary::-webkit-details-marker{display:none}
+.section-sidebar .conversation-menu-items{display:grid;gap:3px;padding:4px;min-width:100px}
+.section-sidebar .conversation-menu-items button{text-align:left;min-height:28px;padding:4px 8px}
+.chat-transcript .chat-decision fieldset{min-width:0;border:0;padding:8px 0;margin:0;display:grid;gap:6px}
+.chat-transcript .chat-decision legend{font-weight:600;font-size:13px;padding:0}
+.chat-transcript .chat-decision .decision-option{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}
+.chat-transcript .chat-decision .decision-option input{width:auto;flex:none;margin:0}
+.chat-transcript .chat-decision .decision-custom{display:grid;gap:4px;font-size:12px}
+.chat-transcript .chat-decision .decision-custom input{width:100%;min-width:0;box-sizing:border-box}
+.chat-transcript .chat-decision [data-decision-submit]{margin-top:8px;min-height:30px}

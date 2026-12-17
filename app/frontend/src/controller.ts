@@ -127,6 +127,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     const el=event.target.closest<HTMLElement>("button,[data-project]");
     if(!el)return;
     const data=el.dataset, project=getProject(detail);
+    if(data.copySessionId!==undefined){
+      try{await navigator.clipboard.writeText(data.copySessionId);el.title="Copied";el.setAttribute("aria-label","Session ID copied");}
+      catch{el.title="Copy failed — select the session ID from its tooltip";el.setAttribute("aria-label","Copy failed");}
+      return;
+    }
     if(data.refreshContextPreview){refreshExecutionContextPreview(data.refreshContextPreview,projectFilter==="all"?"":projectFilter);return;}
     if(project&&("projectTagAdd" in data||data.projectTagRemove!==undefined)){
       const group=el.closest<HTMLElement>("[data-project-tags]");const input=group?.querySelector<HTMLInputElement>('input[type="hidden"]');if(!group||!input)return;
