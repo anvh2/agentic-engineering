@@ -413,19 +413,33 @@ func lineCount(field string) int {
 	return n
 }
 
+// cappedBuffer holds a command's output up to limit. The buffer is a named
+// field, not embedded: an embedded bytes.Buffer promotes ReadFrom, and
+// io.Copy (used by os/exec) would then bypass Write and the limit.
+// A truncating buffer keeps the first limit bytes and drops the rest without
+// failing the command; a strict one refuses the write and marks the overflow.
 type cappedBuffer struct {
-	bytes.Buffer
+	buf      bytes.Buffer
 	limit    int
+	truncate bool
 	overflow bool
 }
 
 func (b *cappedBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > b.limit {
-		b.overflow = true
+	if b.buf.Len()+len(p) <= b.limit {
+		return b.buf.Write(p)
+	}
+	b.overflow = true
+	if !b.truncate {
 		return 0, ErrPatchTooLarge
 	}
-	return b.Buffer.Write(p)
+	if room := b.limit - b.buf.Len(); room > 0 {
+		b.buf.Write(p[:room])
+	}
+	return len(p), nil
 }
+
+func (b *cappedBuffer) String() string { return b.buf.String() }
 
 func run(ctx context.Context, env map[string]string, args ...string) (string, error) {
 	stdout := &cappedBuffer{limit: MaxPatchBytes}
@@ -449,7 +463,7 @@ func runTo(ctx context.Context, env map[string]string, stdout io.Writer, args ..
 		extra[key] = value
 	}
 	cmd.Env = agent.CleanEnv(extra)
-	stderr := &cappedBuffer{limit: maxStderrBytes}
+	stderr := &cappedBuffer{limit: maxStderrBytes, truncate: true}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {

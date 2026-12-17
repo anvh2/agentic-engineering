@@ -2,6 +2,8 @@ package workspace
 
 import (
 	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -214,5 +216,22 @@ func TestCreateLeavesTheLocalExcludeAloneWhenWorktreesAreAlreadyIgnored(t *testi
 	exclude, err := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude"))
 	if err == nil && strings.Contains(string(exclude), worktreesExclude) {
 		t.Fatalf("local exclude %q repeats what .gitignore already says", exclude)
+	}
+}
+
+func TestCappedBufferLimitHoldsThroughIOCopy(t *testing.T) {
+	strict := &cappedBuffer{limit: 10}
+	if _, err := io.Copy(strict, strings.NewReader(strings.Repeat("x", 20))); !errors.Is(err, ErrPatchTooLarge) {
+		t.Fatalf("io.Copy into a strict buffer = %v; want ErrPatchTooLarge", err)
+	}
+	if !strict.overflow || len(strict.String()) > 10 {
+		t.Fatalf("strict buffer kept %d bytes, overflow %v", len(strict.String()), strict.overflow)
+	}
+	tail := &cappedBuffer{limit: 10, truncate: true}
+	if _, err := io.Copy(tail, strings.NewReader(strings.Repeat("y", 20))); err != nil {
+		t.Fatalf("io.Copy into a truncating buffer = %v", err)
+	}
+	if tail.String() != strings.Repeat("y", 10) {
+		t.Fatalf("truncating buffer kept %q", tail.String())
 	}
 }
