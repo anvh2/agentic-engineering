@@ -92,6 +92,8 @@ const (
 	IssueEscalationNeedsDecision
 	IssueProviderLimited
 	DeliveryStatusUnavailable
+	AppNewerDatabase
+	AppAlreadyRunning
 	end
 )
 
@@ -109,7 +111,7 @@ var messages = [end]string{
 	IssueAwaitingDirector:        "issue is in review and waits for the Director",
 	IssueNotInReview:             "only an independently reviewed issue can be accepted",
 	IssueStale:                   "the worktree changed during or after its review, so that review no longer applies; the execution log names the files: retry to continue from the changed worktree",
-	IssueExecutionFailed:         "issue execution failed; see application diagnostics",
+	IssueExecutionFailed:         "issue execution failed; the cause is in the Antra log (Application Support/agentic-engineering/v2/antra.log)",
 	KnowledgeFailed:              "unable to complete the requested knowledge operation",
 	TerminalFailed:               "unable to open the native harness in Terminal",
 	IssueAssignmentRequired:      "select a configured assignee and a different configured reviewer",
@@ -180,6 +182,8 @@ var messages = [end]string{
 	IssueEscalationNeedsDecision: "the agents escalated a decision to you; write your decision as a comment to the assignee or the reviewer, then retry, or choose Start fresh",
 	TurnBudgetReached:            "the turn used what was left of the Director's budget and its harness stopped it; the partial work and the reported usage are kept: raise the budget or switch it to warn only, then retry",
 	DeliveryStatusUnavailable:    "GitHub could not be read for this pull request; check that the gh CLI is signed in and online, then check again",
+	AppNewerDatabase:             "this Antra data was written by a newer version of Antra; install that version or a newer one to open it (the data is unchanged)",
+	AppAlreadyRunning:            "Antra is already running, or an agent turn from an earlier run still holds its data; quit the other Antra and open it again",
 }
 
 func (code Code) Error() string {
