@@ -1,27 +1,59 @@
 package collaboration
 
 import (
+	"time"
+
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
+// ChatKey identifies a conversation. A direct agent conversation is one of
+// several for the same agent and project: ConversationID names it, and zero
+// means the agent's latest active conversation.
 type ChatKey struct {
-	AgentID   int64          `json:"agent_id"`
-	Harness   models.Harness `json:"harness"`
-	ProjectID int64          `json:"project_id"`
+	AgentID        int64          `json:"agent_id"`
+	Harness        models.Harness `json:"harness"`
+	ProjectID      int64          `json:"project_id"`
+	ConversationID int64          `json:"conversation_id,omitempty"`
 }
+
+// DecisionAnswer is the Owner's reply to a form the agent asked: accept with
+// the values filled in, or decline.
+type DecisionAnswer = acpclient.DecisionAnswer
 
 func (k ChatKey) Valid() bool {
 	console := k.Harness == models.HarnessClaude || k.Harness == models.HarnessCodex
-	return k.ProjectID >= 0 && ((k.AgentID > 0 && k.Harness == "") || (k.AgentID == 0 && console))
+	return k.ProjectID >= 0 && k.ConversationID >= 0 && ((k.AgentID > 0 && k.Harness == "") || (k.AgentID == 0 && console && k.ConversationID == 0))
 }
 
 type ChatConversation struct {
 	ChatKey
+	Title         string                `json:"title,omitempty"`
+	Archived      bool                  `json:"archived,omitempty"`
 	RepositoryDir string                `json:"repository_dir"`
 	LatestSession *models.LatestSession `json:"latest_session,omitempty"`
 	Messages      []models.Message      `json:"messages"`
+}
+
+// ConversationSummary is one direct conversation in the agent's list.
+type ConversationSummary struct {
+	ID        int64     `json:"id"`
+	AgentID   int64     `json:"agent_id"`
+	ProjectID int64     `json:"project_id"`
+	Title     string    `json:"title"`
+	Archived  bool      `json:"archived"`
+	Messages  int64     `json:"messages"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ConversationRow is the stored form of a direct conversation with what the
+// list needs: its message count and the first thing the Owner said.
+type ConversationRow struct {
+	models.Conversation
+	Messages    int64
+	FirstPrompt string
 }
 
 type ChatUsageSummary struct {
@@ -61,7 +93,10 @@ type ChatAgentPrompt struct {
 	Model      string
 	AgentID    int64
 	ProjectID  int64
-	Author     string
-	Knowledge  knowledgeapi.KnowledgeContextRequest
-	Text       string
+	// ConversationID names the direct conversation the prompt belongs to; zero
+	// means the agent's latest active conversation, created when there is none.
+	ConversationID int64
+	Author         string
+	Knowledge      knowledgeapi.KnowledgeContextRequest
+	Text           string
 }

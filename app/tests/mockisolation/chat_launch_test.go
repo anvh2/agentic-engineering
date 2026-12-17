@@ -59,6 +59,10 @@ func (p *recordingPool) Run(_ context.Context, req acpclient.Prompt, _ func(acpc
 
 func (*recordingPool) Close() error { return nil }
 
+func (*recordingPool) RespondPermission(string, string, string) error {
+	return acpclient.ErrApprovalNotPending
+}
+
 func TestChatLaunchMatchesWorkingForTheRole(t *testing.T) {
 	pack := launchKnowledgePack(t)
 	preferences := map[string][]string{}

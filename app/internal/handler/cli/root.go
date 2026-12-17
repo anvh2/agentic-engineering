@@ -1,0 +1,238 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
+)
+
+// DefaultTimeout bounds one CLI command unless --timeout says otherwise.
+const DefaultTimeout = 15 * time.Second
+
+// Commands are the top-level words that make the Antra binary act as the
+// CLI instead of starting the desktop application.
+var Commands = []string{"issue", "project", "agent", "role", "version"}
+
+// IO is the process environment of one CLI invocation.
+type IO struct {
+	Stdout, Stderr io.Writer
+	Getenv         func(string) string
+}
+
+// action runs a parsed command. It returns the JSON result and a function
+// that prints the same result for a human.
+type action func(ctx context.Context, client *Client, args []string) (any, func(io.Writer), error)
+
+type command struct {
+	name, summary, usage string
+	args                 int
+	setup                func(fs *flag.FlagSet) action
+}
+
+// group is a top-level noun such as "issue" with its commands.
+type group struct {
+	name, summary, note string
+	commands            []command
+}
+
+var (
+	issueCommands = []command{listCommand, getCommand, createCommand, updateCommand, assignCommand, commentCommand}
+	groups        = []group{
+		{name: "issue", summary: "List, read, create, update, assign and comment on issues", commands: issueCommands,
+			note: "Issues are named by their numeric id or their key, such as AEP-12."},
+		{name: "project", summary: "List and read projects (read-only)", commands: projectCommands,
+			note: "Projects are named by their numeric id or their key, such as AEP."},
+		{name: "agent", summary: "List and read team agents (read-only)", commands: agentCommands,
+			note: "Agents are named by their numeric id or their username."},
+		{name: "role", summary: "List and read team roles (read-only)", commands: roleCommands,
+			note: "Roles are named by their numeric id or their name."},
+	}
+)
+
+const rootUsage = `Antra CLI: the agent interface to the running Antra application.
+
+Usage:
+  antra <command> [arguments] [flags]
+
+Commands:
+  issue     List, read, create, update, assign and comment on issues
+  project   List and read projects (read-only)
+  agent     List and read team agents (read-only)
+  version   Print the Antra build
+
+Every command talks to the running Antra desktop application through
+ANTRA_CLI_SOCKET with the token in ANTRA_CLI_TOKEN. Antra sets both for the
+agent sessions it starts.
+
+Exit codes: 0 ok, 1 failure, 2 usage, 3 Antra not running or not ready,
+4 unauthorized, 5 not found, 6 conflict.
+
+Run "antra <command> --help" for the commands of a group.
+`
+
+// Main runs one CLI invocation and returns the process exit code.
+func Main(ctx context.Context, args []string, env IO) int {
+	if len(args) == 0 || isHelp(args[0]) {
+		fmt.Fprint(env.Stdout, rootUsage)
+		if len(args) == 0 {
+			return ExitUsage
+		}
+		return ExitOK
+	}
+	if args[0] == "version" {
+		return runVersion(args[1:], env)
+	}
+	for _, g := range groups {
+		if g.name == args[0] {
+			return runGroup(ctx, g, args[1:], env)
+		}
+	}
+	fmt.Fprintf(env.Stderr, "antra: unknown command %q\n\n%s", args[0], rootUsage)
+	return ExitUsage
+}
+
+func isHelp(arg string) bool { return arg == "help" || arg == "--help" || arg == "-h" }
+
+func (g group) usage() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Usage:\n  antra %s <command> [arguments] [flags]\n\nCommands:\n", g.name)
+	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+	for _, cmd := range g.commands {
+		fmt.Fprintf(w, "  %s\t%s\n", cmd.name, cmd.summary)
+	}
+	_ = w.Flush()
+	fmt.Fprintf(&b, "\n%s\nRun \"antra %s <command> --help\" for the flags of a command.\n", g.note, g.name)
+	return b.String()
+}
+
+func runGroup(ctx context.Context, g group, args []string, env IO) int {
+	if len(args) == 0 || isHelp(args[0]) {
+		fmt.Fprint(env.Stdout, g.usage())
+		if len(args) == 0 {
+			return ExitUsage
+		}
+		return ExitOK
+	}
+	for _, cmd := range g.commands {
+		if cmd.name == args[0] {
+			return run(ctx, g.name, cmd, args[1:], env)
+		}
+	}
+	fmt.Fprintf(env.Stderr, "antra: unknown %s command %q\n\n%s", g.name, args[0], g.usage())
+	return ExitUsage
+}
+
+func run(ctx context.Context, noun string, cmd command, args []string, env IO) int {
+	fs := flag.NewFlagSet("antra "+noun+" "+cmd.name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	jsonOut := fs.Bool("json", false, "print the result, or the error, as JSON on stdout")
+	timeout := fs.Duration("timeout", DefaultTimeout, "give up after this long")
+	act := cmd.setup(fs)
+	positional, err := parse(fs, args)
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintf(env.Stdout, "%s\n\nUsage:\n  %s\n\nFlags:\n", cmd.summary, cmd.usage)
+		fs.SetOutput(env.Stdout)
+		fs.PrintDefaults()
+		return ExitOK
+	}
+	report := func(e *Error) int {
+		if *jsonOut {
+			writeResult(env.Stdout, errorEnvelope{Error: e})
+		} else {
+			fmt.Fprintf(env.Stderr, "antra: %s\n", e.Message)
+		}
+		return ExitCode(e.Code)
+	}
+	if err != nil {
+		return report(failure(CodeUsage, err.Error()+"; usage: "+cmd.usage))
+	}
+	if len(positional) != cmd.args {
+		return report(failure(CodeUsage, "usage: "+cmd.usage))
+	}
+	if *timeout <= 0 {
+		return report(failure(CodeUsage, "--timeout must be positive"))
+	}
+	client, failed := clientFrom(env)
+	if failed != nil {
+		return report(failed)
+	}
+	ctx, cancel := context.WithTimeout(ctx, *timeout)
+	defer cancel()
+	result, human, err := act(ctx, client, positional)
+	if err != nil {
+		var public *Error
+		if !errors.As(err, &public) {
+			public = failure(CodeInternal, err.Error())
+		}
+		return report(public)
+	}
+	if *jsonOut {
+		writeResult(env.Stdout, result)
+	} else {
+		human(env.Stdout)
+	}
+	return ExitOK
+}
+
+// parse accepts flags before and after positional arguments.
+func parse(fs *flag.FlagSet, args []string) ([]string, error) {
+	var positional []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		args = fs.Args()
+		if len(args) == 0 {
+			return positional, nil
+		}
+		positional = append(positional, args[0])
+		args = args[1:]
+	}
+}
+
+func clientFrom(env IO) (*Client, *Error) {
+	socket := strings.TrimSpace(env.Getenv(envSocket))
+	if socket == "" {
+		return nil, failure(CodeNotRunning, "Antra is not running for this session: "+envSocket+" is not set")
+	}
+	token := strings.TrimSpace(env.Getenv(envToken))
+	if token == "" {
+		return nil, failure(CodeUnauthorized, envToken+" is not set")
+	}
+	return NewClient(socket, token), nil
+}
+
+func writeResult(w io.Writer, v any) {
+	encoder := json.NewEncoder(w)
+	encoder.SetIndent("", "  ")
+	_ = encoder.Encode(v)
+}
+
+func runVersion(args []string, env IO) int {
+	fs := flag.NewFlagSet("antra version", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	jsonOut := fs.Bool("json", false, "print the build as JSON")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(env.Stdout, "Print the Antra build.\n\nUsage:\n  antra version [--json]\n")
+			return ExitOK
+		}
+		fmt.Fprintf(env.Stderr, "antra: %s; usage: antra version [--json]\n", err)
+		return ExitUsage
+	}
+	build := buildinfo.Current()
+	if *jsonOut {
+		writeResult(env.Stdout, build)
+		return ExitOK
+	}
+	fmt.Fprintf(env.Stdout, "antra %s (%s)\n", build.Label(), build.GoVersion)
+	return ExitOK
+}

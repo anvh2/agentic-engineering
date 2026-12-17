@@ -81,7 +81,8 @@ func (s *service) comment(ctx context.Context, issueID int64, key, body string, 
 	if e != nil && (e.row.Phase == models.ExecutionPhaseAccepting || e.row.Phase == models.ExecutionPhaseAccepted) {
 		return none, erp.Invalid(erp.CommentNotAccepted)
 	}
-	saved, err := s.store.AddIssueComment(ctx, issueID, models.IssueComment{Key: &key, Actor: models.ActorHuman, Content: body})
+	actor := models.ActorFrom(ctx)
+	saved, err := s.store.AddIssueComment(ctx, issueID, models.IssueComment{Key: &key, Actor: actor, Content: body})
 	if errors.Is(err, store.ErrStale) {
 		return none, erp.Conflict
 	}
@@ -90,7 +91,10 @@ func (s *service) comment(ctx context.Context, issueID int64, key, body string, 
 		return none, erp.IssueExecutionFailed
 	}
 	result := executionapi.CommentResult{Disposition: dispositionRecorded, Recipients: []string{}}
-	if e == nil || e.row.Phase == models.ExecutionPhaseCancelled {
+	// Only the Director's comments are delivered to the execution's agents and
+	// can relaunch a reviewed execution. A comment from an agent is recorded on
+	// the issue and never speaks with the Director's authority.
+	if actor != models.ActorHuman || e == nil || e.row.Phase == models.ExecutionPhaseCancelled {
 		return result, nil
 	}
 	for _, m := range targets {

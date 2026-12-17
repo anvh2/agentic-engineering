@@ -1,3 +1,4 @@
+import { WorkAvatar } from "./avatar";
 import React,{useCallback,useState} from "react";
 import {ChevronRight, Activity, RotateCw, Play, Check, Square, GitBranch, Terminal, FileText, AlertTriangle, LoaderCircle, CircleCheck, ArrowLeftRight} from "lucide-react";
 import {commentIssue,acceptIssue,acceptIssueWithDelivery,nativeRuntime,budgetStatus,cacheShare,cumulativeNote,money,nonCacheReadTokens,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
@@ -168,7 +169,7 @@ export function Evidence({run,onReviewChanges}:{run?:Execution;onReviewChanges?:
 
 import {parseReviewMessage,verdictLabel,stateKey,type ParsedReview} from "./reviewMessage";
 import {turnLabel} from "../services/activity-status";
-type Item={at:string;key:string;actor:string;text:string;block:boolean;review?:ParsedReview};
+type Item={at:string;key:string;actor:string;text:string;block:boolean;review?:ParsedReview;agentId?:string;harness?:string;avatarName?:string};
 
 export function Timeline({issue,run,tab}:{issue:Issue;run?:Execution;tab:string}){
  const names:Record<string,string>={human:"You"};
@@ -177,7 +178,10 @@ export function Timeline({issue,run,tab}:{issue:Issue;run?:Execution;tab:string}
  const created:Item={at:issue.createdAt??"",key:"created",actor:"You",text:"created this issue",block:false};
  const comments:Item[]=(issue.comments??[]).map((c,i)=>({at:c.at,key:"c"+i,actor:"You",text:c.body,block:true}));
  const activity:Item[]=(run?.messages??[]).filter(m=>m.from==="system").map(m=>({at:m.at,key:"a"+m.seq,actor:"System",text:m.body,block:false}));
- const message=(m:Execution["messages"][number]):Item=>({at:m.at,key:"m"+m.seq,actor:`${name(m.from)} → ${m.to?name(m.to):"everyone"}`,text:m.body,block:true,review:parseReviewMessage(m.body)});
+ const message=(m:Execution["messages"][number]):Item=>{
+  const sender=[run?.assignee,run?.reviewer].find(agent=>agent?.username===m.from);
+  return {agentId:sender?.id||m.from,harness:m.fromHarness||sender?.harness,avatarName:name(m.from),at:m.at,key:"m"+m.seq,actor:`${name(m.from)} → ${m.to?name(m.to):"everyone"}`,text:m.body,block:true,review:parseReviewMessage(m.body)};
+ };
  const messages=(run?.messages??[]).filter(m=>m.from!=="system");
  const history:Item[]=(issue.history??[]).map((change,i)=>({at:change.at,key:"status"+i,...historyLine(change),block:false}));
  activity.push(...history);
@@ -189,8 +193,8 @@ export function Timeline({issue,run,tab}:{issue:Issue;run?:Execution;tab:string}
  items.sort((a,b)=>(Date.parse(a.at)||0)-(Date.parse(b.at)||0));
  if(!items.length)return <p className="wk-unavailable">{tab==="Collaboration"?"No agent messages yet.":"No comments yet."}</p>;
  return <div className="wk-timeline">{items.map(item=>item.block?
-  <div className="wk-message" key={item.key}><span className="wk-avatar">{item.actor[0]}</span><div><small>{item.actor} · {time(item.at)}</small>{item.review?<ReviewEvidence review={item.review}/>:<p>{item.text}</p>}</div></div>:
-  <div className="wk-activity" key={item.key}><span className="wk-avatar">{item.actor[0]}</span><span><b>{item.actor}</b> {item.text}</span><time>{time(item.at)}</time></div>)}</div>;
+  <div className="wk-message" key={item.key}><WorkAvatar name={item.avatarName??item.actor} id={item.agentId} harness={item.harness}/><div><small>{item.actor} · {time(item.at)}</small>{item.review?<ReviewEvidence review={item.review}/>:<p>{item.text}</p>}</div></div>:
+  <div className="wk-activity" key={item.key}><WorkAvatar name={item.avatarName??item.actor} id={item.agentId} harness={item.harness}/><span><b>{item.actor}</b> {item.text}</span><time>{time(item.at)}</time></div>)}</div>;
 }
 
 function ReviewEvidence({review}:{review:ParsedReview}){

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
@@ -30,8 +32,28 @@ const nativePromptLimit = 256 << 10
 
 type ACP interface {
 	Run(context.Context, acpclient.Prompt, func(acpclient.Update), func(acpclient.Start)) (acpclient.Result, error)
+	RespondPermission(scope, id, option string) error
+	RespondDecision(scope, id string, answer acpclient.DecisionAnswer) error
 	Close() error
 }
+
+// AgentAccess issues the credentials a native session uses to reach the
+// Antra CLI for one agent and project. Ready reports whether credentials can
+// be issued now; Issue returns the environment added to the adapter process,
+// and release runs when that process ends.
+type AgentAccess struct {
+	Ready func() bool
+	Issue func(agentID, projectID int64, label string) (env map[string]string, release func())
+}
+
+var (
+	errStopped   = errors.New("stopped by the Owner")
+	errTimeLimit = errors.New("chat time limit reached")
+)
+
+// antraInstruction is added once to a new native session when the Antra CLI
+// is available. The CLI documents itself; its reference is never injected.
+const antraInstruction = "You are operating inside Antra. Use the antra CLI to discover and interact with authorized workspace resources. Run antra --help to discover available capabilities.\n"
 
 type Config struct {
 	Timeout  time.Duration
@@ -44,8 +66,16 @@ type Service interface {
 	RunPrompt(ctx context.Context, req api.ChatPrompt, events api.ChatEvents) api.ChatResult
 	RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, events api.ChatEvents) api.ChatResult
 	StopPrompt(harness models.Harness)
+	RespondPermission(ctx context.Context, key api.ChatKey, requestID, optionID string) error
+	RespondDecision(ctx context.Context, key api.ChatKey, requestID string, answer acpclient.DecisionAnswer) error
+	UseAgentAccess(access AgentAccess)
 	OpenTerminal(ctx context.Context, harness models.Harness, path, dir string) error
 	Conversation(ctx context.Context, key api.ChatKey) (api.ChatConversation, error)
+	Conversations(ctx context.Context, key api.ChatKey) ([]api.ConversationSummary, error)
+	NewConversation(ctx context.Context, key api.ChatKey) (api.ConversationSummary, error)
+	RenameConversation(ctx context.Context, key api.ChatKey, title string) error
+	ArchiveConversation(ctx context.Context, key api.ChatKey) error
+	RestoreConversation(ctx context.Context, key api.ChatKey) error
 	Note(ctx context.Context, key api.ChatKey, prompt, reply string) error
 	ChooseRepository(ctx context.Context, key api.ChatKey, directory string) error
 	Usage(ctx context.Context) (api.ChatUsageSummary, error)
@@ -54,6 +84,9 @@ type Service interface {
 
 type Store interface {
 	Conversation(ctx context.Context, kind models.ConversationType, refID string, projectID *int64) (models.Conversation, error)
+	ConversationByID(ctx context.Context, id int64) (models.Conversation, error)
+	CreateConversation(ctx context.Context, conversation models.Conversation) (models.Conversation, error)
+	AgentConversations(ctx context.Context, agentID int64, projectID *int64) ([]api.ConversationRow, error)
 	EnsureConversation(ctx context.Context, conversation models.Conversation) (models.Conversation, error)
 	SaveConversationMetadata(ctx context.Context, id int64, metadata models.ConversationMetadata) error
 	ChatMessages(ctx context.Context, conversationID int64, limit int) ([]models.Message, error)
@@ -74,7 +107,9 @@ type service struct {
 	mu          sync.Mutex
 	history     Store
 	preferences RolePreferences
-	active      map[models.Harness]context.CancelFunc
+	access      AgentAccess
+	active      map[models.Harness]context.CancelCauseFunc
+	busy        map[int64]bool
 	closed      bool
 	runs        sync.WaitGroup
 }
@@ -85,7 +120,7 @@ func New(cfg Config, logger logr.Logger, pool ACP, load knowledgeapi.Loader) Ser
 		cfg:       cfg,
 		acp:       pool,
 		knowledge: load,
-		active:    map[models.Harness]context.CancelFunc{},
+		active:    map[models.Harness]context.CancelCauseFunc{},
 	}
 }
 
@@ -134,24 +169,29 @@ func (h *service) RunPrompt(ctx context.Context, req api.ChatPrompt, events api.
 	}
 	key := api.ChatKey{Harness: req.Harness}
 	return h.recorded(ctx, key, agent.Kind(req.Harness).Label(), req.Text, events, func(events api.ChatEvents, _ api.ChatConversation) runResult {
-		params := runParams{ChatPrompt: req, conversation: "console"}
+		params := runParams{ChatPrompt: req, conversation: "console", approvalScope: approvalScope(key)}
 		return h.runPrompt(ctx, params, events.Chat)
 	})
 }
 
 func (h *service) beginRun(ctx context.Context, name models.Harness) (context.Context, func(), error) {
-	ctx, cancel := context.WithTimeout(ctx, h.cfg.Timeout)
+	ctx, cancelTimeout := context.WithTimeoutCause(ctx, h.cfg.Timeout, errTimeLimit)
+	ctx, cancelCause := context.WithCancelCause(ctx)
+	cancel := func(cause error) {
+		cancelCause(cause)
+		cancelTimeout()
+	}
 	h.mu.Lock()
 	if h.closed || h.active[name] != nil {
 		h.mu.Unlock()
-		cancel()
+		cancel(nil)
 		return nil, nil, errors.New("chat is closed or harness already running")
 	}
 	h.active[name] = cancel
 	h.runs.Add(1)
 	h.mu.Unlock()
 	end := func() {
-		cancel()
+		cancel(nil)
 		h.mu.Lock()
 		delete(h.active, name)
 		h.mu.Unlock()
@@ -162,13 +202,55 @@ func (h *service) beginRun(ctx context.Context, name models.Harness) (context.Co
 
 type runParams struct {
 	api.ChatPrompt
-	launch       agent.LaunchConfig
-	model        string
-	knowledgeDir string
-	conversation string
-	followUp     string
-	resume       string
-	onStart      func(acpclient.Start)
+	launch        agent.LaunchConfig
+	model         string
+	knowledgeDir  string
+	conversation  string
+	followUp      string
+	resume        string
+	onStart       func(acpclient.Start)
+	approvalScope string
+	environment   func() (map[string]string, func())
+}
+
+// approvalScope names the conversation allowed to answer a turn's permission
+// requests. Decisions from any other conversation are refused.
+func approvalScope(key api.ChatKey) string {
+	return fmt.Sprintf("chat:%d:%s:%d:%d", key.AgentID, key.Harness, key.ProjectID, key.ConversationID)
+}
+
+func (h *service) RespondPermission(_ context.Context, key api.ChatKey, requestID, optionID string) error {
+	if !key.Valid() {
+		return erp.Invalidf("unknown conversation")
+	}
+	return pendingError(h.acp.RespondPermission(approvalScope(key), strings.TrimSpace(requestID), strings.TrimSpace(optionID)))
+}
+
+// RespondDecision delivers the Owner's answer to a form the agent asked in
+// the conversation identified by key, under the same scope rule as a
+// permission decision.
+func (h *service) RespondDecision(_ context.Context, key api.ChatKey, requestID string, answer acpclient.DecisionAnswer) error {
+	if !key.Valid() {
+		return erp.Invalidf("unknown conversation")
+	}
+	return pendingError(h.acp.RespondDecision(approvalScope(key), strings.TrimSpace(requestID), answer))
+}
+
+// pendingError words a refused decision for the Owner.
+func pendingError(err error) error {
+	switch {
+	case errors.Is(err, acpclient.ErrApprovalNotPending):
+		return errors.New("this request is no longer waiting: it was already answered, expired or the turn ended")
+	case errors.Is(err, acpclient.ErrApprovalOption):
+		return errors.New("the agent did not offer this choice")
+	}
+	return err
+}
+
+func (h *service) UseAgentAccess(access AgentAccess) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.access = access
 }
 
 func (h *service) runPrompt(ctx context.Context, req runParams, emit func(string, string, string)) runResult {
@@ -210,6 +292,8 @@ func (h *service) runHarness(ctx context.Context, req runParams, emit func(strin
 		ResumeSessionID: req.resume,
 		Model:           chosenModel,
 		Launch:          req.launch,
+		ApprovalScope:   req.approvalScope,
+		Environment:     req.environment,
 	}
 	return h.runACP(ctx, acpPrompt, stream, req.onStart)
 }
@@ -218,7 +302,9 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 	stream.activity("Connecting to " + req.Harness + " ACP…")
 	updates := func(update acpclient.Update) {
 		stream.text(update.Text)
-		stream.tool(update.ToolID, update.Label, update.Status, "")
+		stream.tool(update.ToolID, update.Label, update.Status, update.Output)
+		stream.permission(update.Permission, update.PermissionResolved)
+		stream.decision(update.Decision, update.DecisionResolved)
 		if update.Usage != nil && stream.emit != nil {
 			body, err := json.Marshal(update.Usage)
 			if err != nil {
@@ -253,23 +339,92 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 		ACPUsage:       outcome.Usage,
 		ACPContext:     outcome.Context,
 	}
-	if ctx.Err() != nil {
-		result.Error = "ACP prompt cancelled or timed out"
-	} else if errors.Is(err, acpclient.ErrCommandUnavailable) {
-		result.Error = "Command unavailable in current ACP session"
-	} else if modelErr := (*acpclient.ModelError)(nil); errors.As(err, &modelErr) {
-		h.log.Error(errors.New("ACP model selection failed"), "select ACP model", "harness", req.Harness, "reason", modelErr.Err.Error())
-		result.Error = "Model selection failed: " + modelErr.Error() + ". Choose another model or Default in the agent settings."
-	} else if adapterErr, ok := acpadapter.As(err); ok {
-		h.log.Error(errors.New("ACP adapter unavailable"), "run ACP prompt", "harness", req.Harness, "kind", adapterErr.Kind)
-		result.Error = adapterErr.Public() + ". " + adapterErr.Advice()
-	} else if err != nil {
-		h.log.Error(errors.New("ACP request failed"), "run ACP prompt", "harness", req.Harness, "error_type", fmt.Sprintf("%T", err))
-		result.Error = "ACP request failed; verify the native login and adapter installation"
-	} else if outcome.StopReason != "end_turn" {
-		result.Error = "ACP stopped: " + outcome.StopReason
-	}
+	result.Error = h.turnError(ctx, req.Harness, outcome, err)
 	return result
+}
+
+// turnError explains why a turn did not end normally. It keeps the first
+// cause (the Owner's stop, the time limit, an approval outcome, an adapter or
+// protocol failure) instead of reporting one generic message.
+func (h *service) turnError(ctx context.Context, harness string, outcome acpclient.Result, err error) string {
+	label := agent.Kind(harness).Label()
+	last := outcome.Approval.Last
+	if ctx.Err() != nil {
+		switch cause := context.Cause(ctx); {
+		case errors.Is(cause, errStopped) && last != nil && last.Outcome == acpclient.ApprovalStopped:
+			return "Stopped while waiting for your approval. Nothing was approved."
+		case errors.Is(cause, errStopped):
+			return "Stopped. The turn was cancelled at your request."
+		case errors.Is(cause, errTimeLimit):
+			return fmt.Sprintf("The turn reached the chat time limit (%s) and was stopped.", h.cfg.Timeout)
+		default:
+			return "ACP prompt cancelled or timed out"
+		}
+	}
+	if errors.Is(err, acpclient.ErrCommandUnavailable) {
+		return "Command unavailable in current ACP session"
+	}
+	if modelErr := (*acpclient.ModelError)(nil); errors.As(err, &modelErr) {
+		h.log.Error(errors.New("ACP model selection failed"), "select ACP model", "harness", harness, "reason", modelErr.Err.Error())
+		return "Model selection failed: " + modelErr.Error() + ". Choose another model or Default in the agent settings."
+	}
+	if adapterErr, ok := acpadapter.As(err); ok {
+		h.log.Error(errors.New("ACP adapter unavailable"), "run ACP prompt", "harness", harness, "kind", adapterErr.Kind)
+		return adapterErr.Public() + ". " + adapterErr.Advice()
+	}
+	if last != nil && (err != nil || outcome.StopReason == "cancelled") {
+		switch {
+		case last.Outcome == acpclient.ApprovalTimedOut:
+			return "No decision was made on the request in time, so " + label + " stopped this turn. Send the message again to retry."
+		case last.Outcome == acpclient.ApprovalDisconnected:
+			return label + " disconnected while waiting for your decision. Send the message again to retry."
+		case last.Outcome == acpclient.ApprovalUnattended:
+			return "The adapter asked for approval or input during this turn, but this conversation cannot answer requests. For repository edits, use a Working issue with the standard sandbox."
+		case last.Rejected():
+			return "You declined the request, so " + label + " stopped this turn."
+		}
+	}
+	if err != nil {
+		code, message, adapterError := acpclient.AdapterError(err)
+		switch {
+		case adapterError && code == acpclient.CodeAuthRequired:
+			return label + " needs you to sign in again. Run the " + label + " CLI in a terminal, sign in, then retry."
+		case adapterError:
+			h.log.Error(errors.New("ACP request failed"), "run ACP prompt", "harness", harness, "code", code)
+			return fmt.Sprintf("%s reported an error (code %d): %s", label, code, clipMessage(message))
+		case errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) || strings.Contains(err.Error(), "peer connection closed"):
+			h.log.Error(errors.New("ACP adapter exited"), "run ACP prompt", "harness", harness, "error_type", fmt.Sprintf("%T", err))
+			return "The " + label + " adapter exited unexpectedly during the turn. Send the message again to start a fresh session."
+		default:
+			h.log.Error(errors.New("ACP request failed"), "run ACP prompt", "harness", harness, "error_type", fmt.Sprintf("%T", err))
+			return "ACP request failed; verify the native login and adapter installation"
+		}
+	}
+	switch outcome.StopReason {
+	case "end_turn":
+		return ""
+	case "cancelled":
+		return "ACP stopped: cancelled. The adapter did not report why. Check the harness diagnostics before retrying."
+	case "max_tokens":
+		return label + " stopped: the response reached its token limit."
+	case "max_turn_requests":
+		return label + " stopped: the turn reached its request limit."
+	case "refusal":
+		return label + " refused to continue this request."
+	}
+	return "ACP stopped: " + outcome.StopReason
+}
+
+func clipMessage(message string) string {
+	message = strings.TrimSpace(message)
+	if len(message) > 240 {
+		cut := 240
+		for cut > 0 && !utf8.RuneStart(message[cut]) {
+			cut--
+		}
+		message = message[:cut] + "…"
+	}
+	return message
 }
 
 func (h *service) failure(err error, operation string) api.ChatResult {
@@ -284,7 +439,7 @@ func (h *service) StopPrompt(name models.Harness) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if cancel := h.active[name]; cancel != nil {
-		cancel()
+		cancel(errStopped)
 	}
 }
 
@@ -292,7 +447,7 @@ func (h *service) Close() error {
 	h.mu.Lock()
 	h.closed = true
 	for _, cancel := range h.active {
-		cancel()
+		cancel(errors.New("Antra is closing"))
 	}
 	h.mu.Unlock()
 	err := h.acp.Close()
@@ -332,17 +487,20 @@ func (h *service) RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, e
 	if strings.TrimSpace(req.Text) == "" || len(req.Text) > nativePromptLimit {
 		return api.ChatResult{Error: "prompt is empty or too long"}
 	}
-	key := api.ChatKey{AgentID: req.AgentID, ProjectID: req.ProjectID}
+	key := api.ChatKey{AgentID: req.AgentID, ProjectID: req.ProjectID, ConversationID: req.ConversationID}
 	scope := "all"
 	if req.ProjectID != 0 {
 		scope = strconv.FormatInt(req.ProjectID, 10)
 	}
 	req.Knowledge.AgentID = strconv.FormatInt(req.AgentID, 10)
-	identity, err := json.Marshal([]string{scope, req.Knowledge.AgentID})
-	if err != nil {
-		return h.failure(err, "identify the conversation")
-	}
 	return h.recorded(ctx, key, req.Author, req.Text, events, func(events api.ChatEvents, earlier api.ChatConversation) runResult {
+		// The stored conversation is part of the identity: its own session,
+		// working directory and decisions, never another conversation's.
+		req.ConversationID = earlier.ConversationID
+		identity, err := json.Marshal([]string{scope, req.Knowledge.AgentID, strconv.FormatInt(earlier.ConversationID, 10)})
+		if err != nil {
+			return runResult{ChatResult: h.failure(err, "identify the conversation")}
+		}
 		return h.runAgentPrompt(ctx, req, string(identity), earlier, events)
 	})
 }
@@ -386,13 +544,25 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 		record(event)
 	}
 
+	h.mu.Lock()
+	access := h.access
+	h.mu.Unlock()
+	var environment func() (map[string]string, func())
+	if access.Issue != nil && access.Ready != nil && access.Ready() {
+		environment = func() (map[string]string, func()) {
+			return access.Issue(req.AgentID, req.ProjectID, "chat")
+		}
+	}
 	var contextText strings.Builder
+	if environment != nil {
+		contextText.WriteString(antraInstruction)
+	}
 	fmt.Fprintf(&contextText, "Knowledge pack: %s; version: %s; pack status: %s; source revision: %s\n", selected.PackID, selected.Version, selected.Status, selected.Revision)
 	contextText.WriteString("Role: " + request.Role + "\n")
 	contextText.WriteString("Document status 'draft' means provisional guidance, not owner-approved or runtime authorization.\n")
 	contextText.WriteString("The following bootstrap context applies to this execution:\n")
 	contextText.WriteString(selected.Bootstrap)
-	if selected.Directory != "" {
+	if selected.Directory != "" && strings.TrimSpace(selected.Index) != "" {
 		contextText.WriteString("\nOn-demand directory: " + selected.Directory + "\n")
 		contextText.WriteString("Available document IDs, titles, kinds, descriptions and paths:\n" + selected.Index)
 		contextText.WriteString("Read these local files only when relevant; their contents were not injected into the prompt.\n")
@@ -403,13 +573,6 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 	}
 	contextText.WriteString("\n--- User request ---\n" + prompt)
 
-	if selected.Directory == "" {
-		selected.Directory, err = os.MkdirTemp("", "ae-knowledge-run-*")
-		if err != nil {
-			return runResult{ChatResult: h.failure(err, "create a temporary knowledge directory")}
-		}
-		defer h.removeTemporaryDirectory(selected.Directory)
-	}
 	if conversationKey != "" && strings.TrimSpace(request.RepositoryDir) == "" {
 		digest := sha256.Sum256([]byte(name + "\x00" + conversationKey))
 		request.RepositoryDir = filepath.Join(h.cfg.CacheDir, "acp-chat", fmt.Sprintf("%x", digest[:12]))
@@ -418,10 +581,11 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 		}
 	}
 	var followUp strings.Builder
-	if selected.Directory != "" {
+	if selected.Directory != "" && strings.TrimSpace(selected.Index) != "" {
 		fmt.Fprintf(&followUp, "Current on-demand directory: %s\nAvailable document IDs and paths:\n%s\nPrevious temporary paths may have expired.\n", selected.Directory, selected.Index)
+		followUp.WriteString("--- User request ---\n")
 	}
-	followUp.WriteString("--- User request ---\n" + prompt)
+	followUp.WriteString(prompt)
 	if strings.HasPrefix(strings.TrimSpace(prompt), "/") {
 		followUp.Reset()
 		followUp.WriteString(strings.TrimSpace(prompt))
@@ -465,13 +629,15 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 			Directory:  request.RepositoryDir,
 			Text:       contextText.String(),
 		},
-		launch:       launch,
-		model:        modelName,
-		knowledgeDir: selected.Directory,
-		onStart:      started,
-		conversation: conversationKey,
-		followUp:     followUp.String(),
-		resume:       resume,
+		launch:        launch,
+		model:         modelName,
+		knowledgeDir:  selected.Directory,
+		onStart:       started,
+		conversation:  conversationKey,
+		followUp:      followUp.String(),
+		resume:        resume,
+		approvalScope: approvalScope(api.ChatKey{AgentID: req.AgentID, ProjectID: req.ProjectID, ConversationID: req.ConversationID}),
+		environment:   environment,
 	}
 	result := h.runPrompt(ctx, params, events.Chat)
 	result.scope = scope

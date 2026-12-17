@@ -7,7 +7,7 @@ import { detectProjectTools, scanProjectFolder } from "./services/harness-consol
 import { setMachineTools, setProjectSaveError } from "./pages/projects";
 import { loadChatUsage } from "./services/chat-usage";
 import { toggleKnowledgeGroup, invalidateExecutionContextPreview, refreshExecutionContextPreview, syncModelFields, missingModelHarnesses } from "./pages/team";
-import {profiles,conversation,loadConversation,sendAgentChat,stopAgentChat} from "./services/agent-chat";
+import {profiles,conversation,thread,loadThreadList,agentChatDrafts,agentDraftKey,loadThreads,selectConversation,newConversation,renameThread,archiveThread,restoreThread,ensureConversation,sendAgentChat,stopAgentChat} from "./services/agent-chat";
 import {BrowserOpenURL} from "./wailsjs/runtime/runtime";
 import {inspectIssueCommand} from "./services/issue-commands";
 import {ensureIssueConversation,retryIssueConversation,loadEarlierMessages} from "./services/issue-conversation";
@@ -15,7 +15,7 @@ import {execution,initIssueRuntime,moveIssue,reopenIssue,commentIssue,startIssue
 import {updateChatStream} from "./components/chat-view";
 import {resizeChatPrompt} from "./components/chat-composer";
 import { saveIssue,statuses,priorities,issues,projectPrefix,setProjectPrefix } from "./services/work-board";
-import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole } from "./services/harness-console";
+import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole, respondPermission, respondDecision, editDecisionField } from "./services/harness-console";
 import { installAdapter, scanAgent, scanAgents } from "./services/agent-connection";
 import { adapterConsentModal } from "./components/dialog";
 import type { Agent, DeliveryPolicyValue } from "./types";
@@ -27,6 +27,7 @@ import { loadModels, forgetModels, effortError } from "./services/agent-models";
 import { renderLayout } from "./components/layout";
 import { syncKnowledge,listKnowledgeRefs,importKnowledgeJSON,readKnowledgeEntry,knowledgeApplicable } from "./services/knowledge-source";
 import { agentKey, consoleKey, saveRepository, saveSelectedProject } from "./services/chat-history";
+import { decisionAnswerable } from "./services/chat-decision";
 import { workspace, resetWorkspace, openDocument, closeDocument, markdown, filterRows, draftKey } from "./pages/knowledge-workspace";
 export function mountController(root: HTMLElement, ctx: ViewContext) {
   const {state,nav,getProject}=ctx;
@@ -35,23 +36,28 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   const keepSelection=()=>{if(projectFilter===savedProject)return;savedProject=projectFilter;void saveSelectedProject(projectFilter).catch(error=>console.error("Save selected project",error));};
   const loadHistory=()=>{
     if(page!=="Chat")return;
-    if(detail.startsWith("agent:"))void loadConversation(detail.slice(6),projectFilter,()=>{if(page==="Chat"&&!modal)render()});
+    // The single Archived list holds every agent's archived conversations.
+    for(const agent of profiles(state))if(!detail.startsWith("agent:")||agent.id!==detail.slice(6))void loadThreadList(agent.id,projectFilter,()=>{if(page==="Chat"&&!modal)render()});
+    if(detail.startsWith("agent:"))void loadThreads(detail.slice(6),projectFilter,()=>{if(page==="Chat"&&!modal)render()});
     else if(detail.startsWith("issue:")){
       const id=detail.slice(6),issue=issues().find(i=>i.id===id);
       if(issue&&execution(id))ensureIssueConversation(issue.project,id,tab===""||tab==="all"?0:Number(tab),()=>{if(page==="Chat"&&!modal)render()});
     }
     else if(!detail.startsWith("issue:"))void loadConsole(detail==="CLAUDE"?"CLAUDE":"CODEX",()=>{if(page==="Chat"&&!modal)render()});
   };
+  let shownConversation="";
   const render=()=>{
     const sameProfile=page==="Team"&&nav.page===page&&nav.detail===detail&&nav.projectFilter===projectFilter&&!!root.querySelector(".team-split");
     const selectors=["main",".page-content",".team-view",".team-profile",".team-properties"];
     const positions=sameProfile?selectors.map(selector=>{const el=root.querySelector<HTMLElement>(selector);return {selector,top:el?.scrollTop??0,left:el?.scrollLeft??0};}):[];
-    const sameChat=page==="Chat"&&nav.page===page&&nav.detail===detail&&nav.projectFilter===projectFilter&&nav.tab===tab;
+    const shown=page==="Chat"&&detail.startsWith("agent:")?thread(detail.slice(6),projectFilter).selected:"";
+    const sameChat=page==="Chat"&&nav.page===page&&nav.detail===detail&&nav.projectFilter===projectFilter&&nav.tab===tab&&shown===shownConversation;
+    shownConversation=shown;
     const sameIssueChat=sameChat&&detail.startsWith("issue:");
     const oldTranscript=sameChat?root.querySelector<HTMLElement>(".chat-transcript"):null;
     const scroll=oldTranscript?.scrollTop??0;
     const follow=!oldTranscript||oldTranscript.scrollHeight-scroll-oldTranscript.clientHeight<80;
-    const oldPrompt=sameIssueChat?root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt"):null;
+    const oldPrompt=sameChat?root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt,#agent-chat-prompt"):null;
     const selection=oldPrompt&&document.activeElement===oldPrompt?[oldPrompt.selectionStart,oldPrompt.selectionEnd]:null;
     const openPanels=sameIssueChat?Array.from(root.querySelectorAll<HTMLDetailsElement>(".chat-bottom details")).map(p=>p.open):[];
     Object.assign(nav,{page,projectFilter,detail,tab,modal,roleSelected});
@@ -61,6 +67,10 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(page==="Chat"){
       const transcript=root.querySelector<HTMLElement>(".chat-transcript");
       if(transcript)transcript.scrollTop=follow?transcript.scrollHeight:scroll;
+    }
+    if(page==="Chat"&&detail.startsWith("agent:")&&selection){
+      const prompt=root.querySelector<HTMLTextAreaElement>("#agent-chat-prompt");
+      if(prompt&&!prompt.disabled){prompt.focus({preventScroll:true});prompt.setSelectionRange(selection[0],selection[1]);}
     }
     if(page==="Chat"&&detail.startsWith("issue:")){
       root.querySelectorAll<HTMLDetailsElement>(".chat-bottom details").forEach((p,i)=>{if(openPanels[i]!==undefined)p.open=openPanels[i];});
@@ -126,6 +136,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     const el=event.target.closest<HTMLElement>("button,[data-project]");
     if(!el)return;
     const data=el.dataset, project=getProject(detail);
+    if(data.copySessionId!==undefined){
+      try{await navigator.clipboard.writeText(data.copySessionId);el.title="Copied";el.setAttribute("aria-label","Session ID copied");}
+      catch{el.title="Copy failed — select the session ID from its tooltip";el.setAttribute("aria-label","Copy failed");}
+      return;
+    }
     if(data.refreshContextPreview){refreshExecutionContextPreview(data.refreshContextPreview,projectFilter==="all"?"":projectFilter);return;}
     if(project&&("projectTagAdd" in data||data.projectTagRemove!==undefined)){
       const group=el.closest<HTMLElement>("[data-project-tags]");const input=group?.querySelector<HTMLInputElement>('input[type="hidden"]');if(!group||!input)return;
@@ -355,11 +370,36 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     }
     if(data.issueChat){const issue=issues().find(i=>i.id===data.issueChat&&(projectFilter==="all"||i.project===projectFilter));if(!issue||!execution(issue.id))return;page="Chat";detail="issue:"+issue.id;tab="";render();return;}
     if(data.agentChat){if(!profiles(state).some(a=>a.id===data.agentChat))return;page="Chat";detail="agent:"+data.agentChat;tab="";render();return;}
-    if("agentBrowseRepo" in data){const id=detail.slice(6),c=conversation(id,projectFilter),key=agentKey(id,projectFilter);if(c.running)return;void browseRepository().then(dir=>{if(dir){c.repositoryDir=dir;keepRepository(key,dir);render()}}).catch(e=>{c.error=String(e);render()});return;}
-    if("agentClearRepo" in data){const id=detail.slice(6),c=conversation(id,projectFilter);if(!c.running){c.repositoryDir=undefined;keepRepository(agentKey(id,projectFilter),"");render()}return;}
+    if("agentBrowseRepo" in data){const id=detail.slice(6),project=projectFilter;if(conversation(id,project).running)return;void browseRepository().then(async dir=>{if(!dir)return;const conversationId=await ensureConversation(id,project),c=conversation(id,project);c.repositoryDir=dir;keepRepository(agentKey(id,project,conversationId),dir);render()}).catch(e=>{conversation(id,project).error=String(e);render()});return;}
+    if("agentClearRepo" in data){const id=detail.slice(6),project=projectFilter,c=conversation(id,project);if(!c.running){c.repositoryDir=undefined;void ensureConversation(id,project).then(conversationId=>{keepRepository(agentKey(id,project,conversationId),"");render()}).catch(e=>{c.error=String(e);render()})}return;}
+    if(data.conversationSelect&&page==="Chat"){
+      const agent=data.conversationAgent||(detail.startsWith("agent:")?detail.slice(6):"");
+      if(!agent||!profiles(state).some(a=>a.id===agent))return;
+      if(detail!=="agent:"+agent){detail="agent:"+agent;tab="";}
+      selectConversation(agent,projectFilter,data.conversationSelect,()=>{if(page==="Chat"&&!modal)render()});return;
+    }
+    if("newConversation" in data&&page==="Chat"&&detail.startsWith("agent:")){const id=detail.slice(6);void newConversation(id,projectFilter,()=>{if(page==="Chat"&&detail==="agent:"+id&&!modal)render()});return;}
+    if(data.conversationAction&&data.conversationId&&page==="Chat"){
+      const id=data.conversationAgent||(detail.startsWith("agent:")?detail.slice(6):""),project=projectFilter,again=()=>{if(page==="Chat"&&!modal)render()};
+      if(!id)return;
+      if(data.conversationAction==="rename"){thread(id,project).renaming=data.conversationId;render();root.querySelector<HTMLInputElement>("[data-conversation-rename]")?.focus();return;}
+      if(data.conversationAction==="archive"){void archiveThread(id,project,data.conversationId,again);return;}
+      if(data.conversationAction==="restore"){void restoreThread(id,project,data.conversationId,again);return;}
+      return;
+    }
     if(data.directCommand&&page==="Chat"&&detail.startsWith("agent:")){
       const field=root.querySelector<HTMLTextAreaElement>("#agent-chat-prompt");
       if(field){field.value="/"+data.directCommand+" ";field.focus();field.dispatchEvent(new Event("input",{bubbles:true}));}return;
+    }
+    if(data.decisionSubmit||data.decisionSkip){
+      const name=el.closest<HTMLElement>("[data-chat-live]")?.dataset.chatLive as Agent|undefined;
+      if(name==="CLAUDE"||name==="CODEX")void respondDecision(name,(data.decisionSubmit||data.decisionSkip)!,data.decisionSubmit?"accept":"decline",()=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks)});
+      return;
+    }
+    if(data.permissionRequest&&data.permissionOption){
+      const name=el.closest<HTMLElement>("[data-chat-live]")?.dataset.chatLive as Agent|undefined;
+      if(name==="CLAUDE"||name==="CODEX")void respondPermission(name,data.permissionRequest,data.permissionOption,()=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks)});
+      return;
     }
     if("agentSend" in data){const id=detail.slice(6);void sendAgentChat(state,id,value("agent-chat-prompt"),()=>{if(page==="Chat"&&detail==="agent:"+id)render()},projectFilter);return;}
     if("agentStop" in data){void stopAgentChat(detail.slice(6),projectFilter);return;}
@@ -414,9 +454,25 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   });
   document.addEventListener("pointerdown",event=>{const menu=root.querySelector<HTMLDetailsElement>(".project-switcher[open]");if(menu&&event.target instanceof Node&&!menu.contains(event.target))menu.open=false;});
   root.addEventListener("keydown",event=>{if((event.key==="Enter"||event.key===" ")&&event.target instanceof Element&&toggleKnowledgeGroup(event.target,ctx)){event.preventDefault();return;}if(event.key==="Escape"&&!event.defaultPrevented){const dialogClose=root.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"] [data-board-close]');if(dialogClose){event.preventDefault();dialogClose.click();return;}const menu=root.querySelector<HTMLDetailsElement>(".project-switcher[open]");if(menu){menu.open=false;menu.querySelector("summary")?.focus();}}});
+  root.addEventListener("input",event=>{
+    const field=event.target;
+    if(!(field instanceof HTMLInputElement)||!field.dataset.decisionField)return;
+    const card=field.closest<HTMLElement>("[data-decision-id]"),name=field.closest<HTMLElement>("[data-chat-live]")?.dataset.chatLive as Agent|undefined;
+    if(!card||(name!=="CLAUDE"&&name!=="CODEX"))return;
+    const block=editDecisionField(name,card.dataset.decisionId!,field.dataset.decisionField,field.dataset.decisionValue??field.value,field.checked||(field.type!=="checkbox"&&field.type!=="radio"));
+    const submit=card.querySelector<HTMLButtonElement>("[data-decision-submit]");
+    if(block&&submit)submit.disabled=!decisionAnswerable(block);
+  });
   root.addEventListener("input",event=>{if(event.target instanceof HTMLTextAreaElement&&event.target.closest(".chat-input-row"))resizeChatPrompt(event.target);});
-  root.addEventListener("input",event=>{if(page==="Chat"&&detail.startsWith("agent:")&&event.target instanceof HTMLTextAreaElement&&event.target.id==="agent-chat-prompt"){const options=root.querySelector("#direct-command-options");if(options)options.innerHTML=renderDirectCommands(detail.slice(6),projectFilter,event.target.value);}});
+  root.addEventListener("input",event=>{if(page==="Chat"&&detail.startsWith("agent:")&&event.target instanceof HTMLTextAreaElement&&event.target.id==="agent-chat-prompt"){agentChatDrafts.set(agentDraftKey(detail.slice(6),projectFilter),event.target.value);const options=root.querySelector("#direct-command-options");if(options)options.innerHTML=renderDirectCommands(detail.slice(6),projectFilter,event.target.value);}});
   root.addEventListener("input",event=>{if(page==="Chat"&&detail.startsWith("issue:")&&event.target instanceof HTMLTextAreaElement&&event.target.id==="issue-chat-prompt"){const field=event.target;issueChatDrafts.set(detail.slice(6),field.value);const options=root.querySelector("#issue-mention-options");if(options)options.innerHTML=renderIssueMentions(detail.slice(6),field.value,field.selectionStart);}});
+  root.addEventListener("keydown",event=>{
+    const field=event.target;
+    if(!(field instanceof HTMLInputElement)||!field.hasAttribute("data-conversation-rename")||event.isComposing||page!=="Chat"||!detail.startsWith("agent:"))return;
+    const id=detail.slice(6),project=projectFilter,again=()=>{if(page==="Chat"&&detail==="agent:"+id&&!modal)render()};
+    if(event.key==="Escape"){event.preventDefault();thread(id,project).renaming=undefined;render();return;}
+    if(event.key==="Enter"){event.preventDefault();void renameThread(id,project,field.dataset.conversationRename!,field.value,again);}
+  });
   root.addEventListener("keydown",event=>{
     if(event.isComposing||event.shiftKey||!(event.target instanceof HTMLTextAreaElement))return;
     const field=event.target;

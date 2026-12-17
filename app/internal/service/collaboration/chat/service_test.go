@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/coder/acp-go-sdk"
 	"github.com/go-logr/logr"
 )
 
@@ -68,13 +70,43 @@ func TestChatRefusesUnenforceableExclusions(t *testing.T) {
 }
 
 type scriptedACP struct {
-	got acpclient.Prompt
-	err error
+	got     acpclient.Prompt
+	err     error
+	result  acpclient.Result
+	answers []string
+	replies []acpclient.DecisionAnswer
+}
+
+func (s *scriptedACP) RespondDecision(scope, id string, answer acpclient.DecisionAnswer) error {
+	if id != "pending" {
+		return acpclient.ErrApprovalNotPending
+	}
+	if answer.Action != acpclient.DecisionAccept && answer.Action != acpclient.DecisionDecline {
+		return acpclient.ErrDecisionAnswer
+	}
+	s.answers = append(s.answers, scope+"/"+id+"/"+answer.Action)
+	s.replies = append(s.replies, answer)
+	return nil
+}
+
+func (s *scriptedACP) RespondPermission(scope, id, option string) error {
+	if id != "pending" {
+		return acpclient.ErrApprovalNotPending
+	}
+	if option != "allow" {
+		return acpclient.ErrApprovalOption
+	}
+	s.answers = append(s.answers, scope+"/"+id+"/"+option)
+	return nil
 }
 
 func (s *scriptedACP) Run(_ context.Context, req acpclient.Prompt, _ func(acpclient.Update), _ func(acpclient.Start)) (acpclient.Result, error) {
 	s.got = req
-	return acpclient.Result{StopReason: "end_turn"}, s.err
+	result := s.result
+	if result.StopReason == "" {
+		result.StopReason = "end_turn"
+	}
+	return result, s.err
 }
 
 func (s *scriptedACP) Close() error { return nil }
@@ -85,6 +117,76 @@ func TestRunACPPassesTheConfiguredModel(t *testing.T) {
 	result := service.runACP(context.Background(), acpclient.Prompt{Harness: "CODEX", Model: "gpt-5-codex"}, &chatStream{name: "CODEX"}, nil)
 	if result.Error != "" || pool.got.Model != "gpt-5-codex" {
 		t.Fatalf("model %q, error %q", pool.got.Model, result.Error)
+	}
+}
+
+func TestRunACPExplainsWhyATurnStopped(t *testing.T) {
+	prompt := acpclient.Prompt{Harness: "CODEX"}
+	pool := &scriptedACP{}
+	svc := New(Config{Timeout: time.Minute}, logr.Discard(), pool, knowledge.BuildKnowledgeContext).(*service)
+	run := func(ctx context.Context, result acpclient.Result, err error) string {
+		pool.result, pool.err = result, err
+		return svc.runACP(ctx, prompt, &chatStream{name: "CODEX"}, nil).Error
+	}
+	cancelled := func(outcome string, option acp.PermissionOptionKind) acpclient.Result {
+		return acpclient.Result{StopReason: "cancelled", Approval: acpclient.ApprovalSummary{Requested: 1, Last: &acpclient.PermissionResolution{Outcome: outcome, OptionKind: string(option)}}}
+	}
+	stopped := func(cause error) context.Context {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		cancel(cause)
+		return ctx
+	}
+	cases := []struct {
+		name   string
+		ctx    context.Context
+		result acpclient.Result
+		err    error
+		want   string
+		reject string
+	}{
+		{"completed", t.Context(), acpclient.Result{StopReason: "end_turn"}, nil, "", ""},
+		{"unexplained cancellation", t.Context(), acpclient.Result{StopReason: "cancelled"}, nil, "did not report why", "approval"},
+		{"declined", t.Context(), cancelled(acpclient.ApprovalSelected, acp.PermissionOptionKindRejectOnce), nil, "You declined", "did not report"},
+		{"allowed then cancelled", t.Context(), cancelled(acpclient.ApprovalSelected, acp.PermissionOptionKindAllowOnce), nil, "did not report why", "declined"},
+		{"timed out", t.Context(), cancelled(acpclient.ApprovalTimedOut, ""), nil, "No decision", ""},
+		{"disconnected", t.Context(), cancelled(acpclient.ApprovalDisconnected, ""), nil, "disconnected", ""},
+		{"unattended", t.Context(), cancelled(acpclient.ApprovalUnattended, ""), nil, "Working issue", ""},
+		{"stopped while waiting", stopped(errStopped), cancelled(acpclient.ApprovalStopped, ""), nil, "Stopped while waiting", ""},
+		{"stopped", stopped(errStopped), acpclient.Result{StopReason: "cancelled"}, nil, "at your request", "approval"},
+		{"time limit", stopped(errTimeLimit), acpclient.Result{}, context.DeadlineExceeded, "time limit (1m0s)", ""},
+		{"caller cancelled", stopped(context.Canceled), acpclient.Result{}, context.Canceled, "cancelled or timed out", "approval"},
+		{"sign in", t.Context(), acpclient.Result{}, &acp.RequestError{Code: -32000, Message: "Authentication required"}, "sign in again", ""},
+		{"adapter error", t.Context(), acpclient.Result{}, &acp.RequestError{Code: -32603, Message: "tool crashed"}, "code -32603): tool crashed", ""},
+		{"adapter exit", t.Context(), acpclient.Result{}, io.ErrClosedPipe, "exited unexpectedly", ""},
+		{"opaque", t.Context(), acpclient.Result{}, errors.New("secret detail"), "verify the native login", "secret"},
+		{"max tokens", t.Context(), acpclient.Result{StopReason: "max_tokens"}, nil, "token limit", ""},
+	}
+	for _, tc := range cases {
+		got := run(tc.ctx, tc.result, tc.err)
+		if tc.want == "" && got != "" || tc.want != "" && !strings.Contains(got, tc.want) || tc.reject != "" && strings.Contains(got, tc.reject) {
+			t.Errorf("%s: %q", tc.name, got)
+		}
+	}
+}
+
+func TestRespondPermissionRoutesToTheConversationScope(t *testing.T) {
+	pool := &scriptedACP{}
+	svc := New(Config{}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
+	key := api.ChatKey{AgentID: 7, ProjectID: 3}
+	if err := svc.RespondPermission(t.Context(), key, "pending", "allow"); err != nil {
+		t.Fatal(err)
+	}
+	if len(pool.answers) != 1 || pool.answers[0] != approvalScope(key)+"/pending/allow" {
+		t.Fatalf("answers %v", pool.answers)
+	}
+	if err := svc.RespondPermission(t.Context(), key, "gone", "allow"); err == nil || !strings.Contains(err.Error(), "no longer") {
+		t.Fatalf("stale request: %v", err)
+	}
+	if err := svc.RespondPermission(t.Context(), key, "pending", "invented"); err == nil {
+		t.Fatal("an option the adapter never offered was accepted")
+	}
+	if err := svc.RespondPermission(t.Context(), api.ChatKey{}, "pending", "allow"); err == nil {
+		t.Fatal("a request without a conversation was accepted")
 	}
 }
 

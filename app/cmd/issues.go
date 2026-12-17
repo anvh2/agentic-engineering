@@ -36,6 +36,7 @@ type issueRuntime struct {
 	previews      *runtime.Previews
 	launcher      *runtime.Launcher
 	collaboration *collaborationRuntime
+	notify        func(int64)
 	stopEvents    func()
 }
 
@@ -131,6 +132,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		collaboration: engine,
 		previews:      runtime.NewPreviews(engine.store, builder, log),
 		launcher:      launcher,
+		notify:        notify,
 		stopEvents:    stopEvents,
 	}, nil
 }

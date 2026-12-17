@@ -39,6 +39,10 @@ func (refusedChat) Run(context.Context, acpclient.Prompt, func(acpclient.Update)
 	return acpclient.Result{}, agent.ErrMockBuild
 }
 
+func (refusedChat) RespondPermission(string, string, string) error {
+	return acpclient.ErrApprovalNotPending
+}
+
 func (refusedChat) Close() error { return nil }
 
 func harnessResolver(*nativeTeam) workflow.HarnessResolver {

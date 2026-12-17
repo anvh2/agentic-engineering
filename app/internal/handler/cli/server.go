@@ -1,0 +1,292 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/go-logr/logr"
+
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
+	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
+	workapi "github.com/anvh2/agentic-engineering/app/api/work"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+)
+
+const (
+	// SocketName is the file name of the CLI socket inside the data directory.
+	SocketName = "antra-cli.sock"
+	// MaxRequestBytes bounds a request body; an issue's text is at most 128 KiB.
+	MaxRequestBytes       = 256 << 10
+	defaultRequestTimeout = 30 * time.Second
+	maxConcurrentRequests = 32
+	// Unix socket paths are limited to 104 bytes on macOS, including the NUL.
+	maxSocketPath = 103
+)
+
+// Records reads the application records the desktop also reads.
+type Records interface {
+	Projects(context.Context) ([]projectapi.Project, error)
+	Issues(context.Context) ([]workapi.Issue, error)
+	Agents(context.Context, models.AgentStatus) ([]teamapi.Agent, error)
+	Roles(context.Context) ([]models.Role, error)
+}
+
+// Work saves issues through the same service as the desktop board.
+type Work interface {
+	Save(context.Context, models.Issue) (workapi.Issue, error)
+}
+
+// Comments records issue comments through the issue workflow service.
+type Comments interface {
+	Comment(context.Context, int64, string, string) (executionapi.CommentResult, error)
+}
+
+// Sources resolve the application services when a request arrives, so the
+// server answers "not ready" until the issue runtime has started. Notify is
+// the desktop's issue change notification.
+type Sources struct {
+	Records  func() (Records, error)
+	Work     func() (Work, error)
+	Comments func() (Comments, error)
+	Notify   func(issueID int64)
+}
+
+// SocketPath returns the CLI socket path inside the data directory.
+func SocketPath(dataDir string) string { return filepath.Join(dataDir, SocketName) }
+
+// Server serves the CLI protocol, JSON over HTTP, on a private unix socket.
+type Server struct {
+	socket   string
+	listener net.Listener
+	http     *http.Server
+	grants   *Grants
+	sources  Sources
+	log      logr.Logger
+	timeout  atomic.Int64 // nanoseconds
+	slots    chan struct{}
+	served   chan struct{}
+	close    sync.Once
+	closeErr error
+}
+
+type handlerFunc func(ctx context.Context, call *call) (any, *Error)
+
+type call struct {
+	scope   Scope
+	request *http.Request
+}
+
+// Listen removes a stale socket, binds the socket with mode 0600 inside a
+// 0700 directory and starts serving.
+func Listen(socket string, grants *Grants, sources Sources, log logr.Logger) (*Server, error) {
+	if grants == nil || sources.Records == nil || sources.Work == nil || sources.Comments == nil {
+		return nil, errors.New("the CLI server needs grants and application sources")
+	}
+	if len(socket) > maxSocketPath {
+		return nil, fmt.Errorf("CLI socket path is longer than %d bytes", maxSocketPath)
+	}
+	if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
+		return nil, fmt.Errorf("create CLI socket directory: %w", err)
+	}
+	if err := removeStale(socket); err != nil {
+		return nil, err
+	}
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		return nil, fmt.Errorf("listen on CLI socket: %w", err)
+	}
+	if err := os.Chmod(socket, 0o600); err != nil {
+		return nil, errors.Join(fmt.Errorf("restrict CLI socket: %w", err), listener.Close())
+	}
+	s := &Server{
+		socket:   socket,
+		listener: listener,
+		grants:   grants,
+		sources:  sources,
+		log:      log.WithName("cli"),
+		slots:    make(chan struct{}, maxConcurrentRequests),
+		served:   make(chan struct{}),
+	}
+	s.timeout.Store(int64(defaultRequestTimeout))
+	s.http = &http.Server{
+		Handler:           s.routes(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       defaultRequestTimeout,
+		WriteTimeout:      defaultRequestTimeout + 5*time.Second,
+		IdleTimeout:       time.Minute,
+		MaxHeaderBytes:    16 << 10,
+	}
+	go func() {
+		defer close(s.served)
+		if err := s.http.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			s.log.Error(err, "serve CLI socket")
+		}
+	}()
+	return s, nil
+}
+
+// removeStale deletes a socket left by an earlier run. It refuses to remove
+// a regular file or a socket another process still serves.
+func removeStale(socket string) error {
+	info, err := os.Lstat(socket)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect CLI socket: %w", err)
+	}
+	if info.Mode().Type() != os.ModeSocket {
+		return fmt.Errorf("%s exists and is not a socket", socket)
+	}
+	if conn, err := net.DialTimeout("unix", socket, time.Second); err == nil {
+		_ = conn.Close()
+		return errors.New("another Antra instance serves the CLI socket")
+	}
+	if err := os.Remove(socket); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove stale CLI socket: %w", err)
+	}
+	return nil
+}
+
+// Socket is the path the server listens on.
+func (s *Server) Socket() string { return s.socket }
+
+// Close stops accepting requests, waits for running requests until ctx ends,
+// then removes the socket. It is safe to call more than once.
+func (s *Server) Close(ctx context.Context) error {
+	s.close.Do(func() {
+		err := s.http.Shutdown(ctx)
+		if err != nil {
+			err = errors.Join(err, s.http.Close())
+		}
+		<-s.served
+		if removeErr := os.Remove(s.socket); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, removeErr)
+		}
+		s.closeErr = err
+	})
+	return s.closeErr
+}
+
+func (s *Server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /v1/issues", s.handle("issue.list", s.listIssues))
+	mux.Handle("GET /v1/issues/{ref}", s.handle("issue.get", s.getIssue))
+	mux.Handle("POST /v1/issues", s.handle("issue.create", s.createIssue))
+	mux.Handle("PATCH /v1/issues/{ref}", s.handle("issue.update", s.updateIssue))
+	mux.Handle("PUT /v1/issues/{ref}/assignee", s.handle("issue.assign", s.assignIssue))
+	mux.Handle("POST /v1/issues/{ref}/comments", s.handle("issue.comment", s.commentIssue))
+	mux.Handle("GET /v1/projects", s.handle("project.list", s.listProjects))
+	mux.Handle("GET /v1/projects/{ref}", s.handle("project.get", s.getProject))
+	mux.Handle("GET /v1/agents", s.handle("agent.list", s.listAgents))
+	mux.Handle("GET /v1/agents/{ref}", s.handle("agent.get", s.getAgent))
+	mux.Handle("GET /v1/roles", s.handle("role.list", s.listRoles))
+	mux.Handle("GET /v1/roles/{ref}", s.handle("role.get", s.getRole))
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, failure(CodeNotFound, "unknown CLI operation"))
+	})
+	return mux
+}
+
+// handle authenticates the bearer token, bounds the request and attributes
+// every write it makes to the runtime actor, never to the human Owner.
+func (s *Server) handle(operation string, next handlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
+		defer func() {
+			if recover() != nil {
+				s.log.Error(errors.New("panic"), "recovered CLI request panic", "operation", operation, "stack", string(debug.Stack()))
+				writeError(w, failure(CodeInternal, "internal error"))
+			}
+		}()
+		scope, err := s.authenticate(r)
+		if err != nil {
+			s.log.Info("refused CLI request", "operation", operation, "reason", "unauthorized")
+			writeError(w, failure(CodeUnauthorized, "the CLI token is missing, unknown, revoked or expired"))
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), time.Duration(s.timeout.Load()))
+		defer cancel()
+		select {
+		case s.slots <- struct{}{}:
+			defer func() { <-s.slots }()
+		case <-ctx.Done():
+			writeError(w, failure(CodeTimeout, "the Antra CLI server is busy"))
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, MaxRequestBytes)
+		ctx = models.WithActor(ctx, models.ActorRuntime)
+		result, failed := next(ctx, &call{scope: scope, request: r.WithContext(ctx)})
+		if ctx.Err() != nil && (failed == nil || failed.Code == CodeInternal) {
+			failed = failure(CodeTimeout, "the request did not finish in time")
+		}
+		outcome := "ok"
+		if failed != nil {
+			outcome = failed.Code
+		}
+		s.log.Info("CLI request", "operation", operation, "agent_id", scope.AgentID, "agent", scope.AgentName,
+			"label", scope.Label, "grant_project_id", scope.ProjectID, "outcome", outcome, "elapsed", time.Since(started))
+		if failed != nil {
+			writeError(w, failed)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	})
+}
+
+func (s *Server) authenticate(r *http.Request) (Scope, error) {
+	values := r.Header.Values("Authorization")
+	if len(values) != 1 {
+		return Scope{}, errUnauthorized
+	}
+	token, ok := strings.CutPrefix(values[0], "Bearer ")
+	if !ok {
+		return Scope{}, errUnauthorized
+	}
+	return s.grants.Resolve(strings.TrimSpace(token))
+}
+
+func (s *Server) records() (Records, *Error) {
+	records, err := s.sources.Records()
+	if err != nil || records == nil {
+		return nil, notReady()
+	}
+	return records, nil
+}
+
+func (s *Server) work() (Work, *Error) {
+	work, err := s.sources.Work()
+	if err != nil || work == nil {
+		return nil, notReady()
+	}
+	return work, nil
+}
+
+func (s *Server) comments() (Comments, *Error) {
+	comments, err := s.sources.Comments()
+	if err != nil || comments == nil {
+		return nil, notReady()
+	}
+	return comments, nil
+}
+
+func (s *Server) notify(issueID int64) {
+	if s.sources.Notify != nil {
+		s.sources.Notify(issueID)
+	}
+}
+
+func notReady() *Error {
+	return failure(CodeNotReady, "the Antra runtime is not ready yet; retry shortly")
+}

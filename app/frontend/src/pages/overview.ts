@@ -1,3 +1,5 @@
+import { renderChatAvatar } from "../components/chat-view";
+import { agentChatAvatar } from "../services/chat-conversation";
 import type { ViewContext } from "../view-context";
 import { escapeHTML as e, emptyState } from "../components/primitives";
 import { issues, enumLabel, type Issue } from "../services/work-board";
@@ -61,7 +63,7 @@ export function renderOverview(ctx: ViewContext): string {
     `<button class="home-row home-click" data-home-issue="${e(issue.id)}"><span class="home-status ${issue.status}"></span><small>${e(issue.issueKey || issue.id)}</small><span class="home-grow">${e(issue.title)}</span><small>${e(enumLabel(issue.status))}</small></button>`
   ).join("")}</div>` : empty(records.length ? "No current work" : "No issues yet", records.length ? "Open Working to manage your issues." : "Create your first issue to get started.", records.length ? button("Open Working", 'data-page="Objectives"') : newIssue);
   const team = agents.length ? `<div class="home-list">${agents.map(([id, agent]) =>
-    `<button class="home-row home-click" data-home-team="${e(id)}"><span class="home-avatar">${e((agent.name || id).slice(0, 1).toUpperCase())}</span><span class="home-grow">${e(agent.name || id)}<small>${e(agent.role)}</small></span><small>${activeNames.has(agent.name || id) ? "Working" : "Idle"}</small></button>`
+    `<button class="home-row home-click" data-home-team="${e(id)}">${renderChatAvatar(agentChatAvatar(agent.name||id,agent.harness,undefined,id),"home-avatar")}<span class="home-grow">${e(agent.name || id)}<small>${e(agent.role)}</small></span><small>${activeNames.has(agent.name || id) ? "Working" : "Idle"}</small></button>`
   ).join("")}</div>` : empty("No agents yet", "Set up your engineering team.", teamAction);
   const recent = runs.filter(({ run }) => run.startedAt).sort((a, b) => String(b.run.startedAt).localeCompare(String(a.run.startedAt))).slice(0, 5);
   const activity = recent.length ? `<div class="home-list">${recent.map(({ execution, run }) =>

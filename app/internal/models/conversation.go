@@ -60,7 +60,18 @@ func (Conversation) TableName() string { return "conversations" }
 type ConversationMetadata struct {
 	RepositoryDir string         `json:"repository_dir,omitempty"`
 	LatestSession *LatestSession `json:"latest_session,omitempty"`
+	// Title names a direct conversation. TitleSource says whether the Owner
+	// chose it (manual) or the first prompt supplied it (auto); an automatic
+	// title never replaces a manual one.
+	Title       string     `json:"title,omitempty"`
+	TitleSource string     `json:"title_source,omitempty"`
+	ArchivedAt  *time.Time `json:"archived_at,omitempty"`
 }
+
+const (
+	TitleSourceAuto   = "auto"
+	TitleSourceManual = "manual"
+)
 
 type LatestSession struct {
 	SessionID   string `json:"session_id"`

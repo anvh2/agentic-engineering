@@ -1,7 +1,9 @@
 import {mountTracer,mountExecutions,unmountTracer} from "../observability/mount";
 import {issues,enumLabel} from "../services/work-board";
 import {execution} from "../services/issue-runtime";
-import {profiles} from "../services/agent-chat";
+import {profiles,thread,conversationOf} from "../services/agent-chat";
+import type {ConversationSummary} from "../services/chat-history";
+import {renderConversationMenu} from "./conversation-actions";
 import { mountWork, unmountWork } from "../work/mount";
 import { agentLabel, harnessLabel, harnessReady } from "../services/agent-connection";
 import type { ViewContext } from "../view-context";
@@ -10,6 +12,8 @@ import { renderPage } from "../pages";
 import { renderDialog } from "./dialog";
 import { workspace } from "../pages/knowledge-workspace";
 import { knowledgeDisplayName } from "../services/knowledge-source";
+import { agentChatAvatar } from "../services/chat-conversation";
+import { renderChatAvatar } from "./chat-view";
 const groups = [
  {name:"Home", pages:["Overview","Projects"]},
  {name:"Work", pages:["Objectives"]},
@@ -24,6 +28,7 @@ const pageLabels:Record<string,string> = {
  "Engineering DNA":"Engineering DNA & skills", Sessions:"Executions", "Execution Tracer":"Tracer"
 };
 function pageLabel(name:string){return pageLabels[name]||name;}
+const settingsPath='<path d="M12 2h1l1 3 2 1 3-1 2 3-2 2v3l2 2-2 3-3-1-2 1-1 3h-3l-1-3-2-1-3 1-2-3 2-2v-3L2 8l2-3 3 1 2-1 1-3z"/><circle cx="12" cy="12" r="3"/>';
 const paths:Record<string,string> = {
  Harnesses:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/>',
  Roles:'<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11zM9 12l2 2 4-4"/>',
@@ -35,7 +40,7 @@ const paths:Record<string,string> = {
  Work:'<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M8 5V3h8v2M3 11h18"/>',
  Team:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m3 9v-2a5 5 0 0 0-3-5"/>',
  Chat:'<path d="M21 11a8 8 0 0 1-8 8H8l-5 3 1-6a8 8 0 0 1 7-13h2a8 8 0 0 1 8 8Z"/>',
- Settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3"/>',
+ Settings:settingsPath,
  Overview:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
  Objectives:'<path d="m3 6 2 2 4-4M11 6h10M3 13l2 2 4-4M11 13h10M3 20l2 2 4-4M11 20h10"/>',
  Projects:'<path d="M3 5h7l2 3h9v12H3Z"/>',
@@ -52,7 +57,7 @@ const railPaths:Record<string,string> = {
  Chat:'<path d="M14 9a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10l4-4h6a2 2 0 0 0 2-2z"/><path d="M8 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10l-4-4h-4"/>',
  Knowledge:'<rect x="3" y="4" width="4" height="16" rx="1"/><rect x="7" y="4" width="4" height="16" rx="1"/><path d="m14 5 4-1 4 15-4 1zM3 8h8"/>',
  Insights:'<path d="M3 3v18h18M7 14l4-4 4 4 6-7M17 7h4v4"/>',
- Settings:'<path d="M12 2h1l1 3 2 1 3-1 2 3-2 2v3l2 2-2 3-3-1-2 1-1 3h-3l-1-3-2-1-3 1-2-3 2-2v-3L2 8l2-3 3 1 2-1 1-3z"/><circle cx="12" cy="12" r="3"/>'
+ Settings:settingsPath
 };
 function railIcon(name:string){if(name==="Home")return icon("Home");return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+railPaths[name]+'</svg>'}
 function sidebarHeading(title:string,first=false){
@@ -79,7 +84,21 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const knowledgeBreadcrumb=doc?knowledgeDisplayName(doc):category?.title||knowledgeTab;
  const conversations=issues().filter(i=>(nav.projectFilter==="all"||i.project===nav.projectFilter)&&execution(i.id));
  const issueLink=(i:typeof conversations[number])=>'<button class="nav chat-person '+(nav.detail==="issue:"+i.id?"active":"")+'" data-issue-chat="'+escapeHTML(i.id)+'"><span style="min-width:0;flex:1;text-align:left;overflow:hidden"><small><span class="issue-chat-dot" data-status="'+escapeHTML(i.status)+'"></span>'+escapeHTML(i.issueKey||i.id)+' · '+escapeHTML(enumLabel(i.status))+'</small><span class="issue-chat-title">'+escapeHTML(i.title)+'</span></span></button>';
- const issueSidebar=sidebarHeading("Working conversations")+(conversations.filter(i=>i.status!=="DONE").map(issueLink).join("")||'<small style="margin:8px 10px">No active conversations</small>')+sidebarHeading("Archived")+(conversations.filter(i=>i.status==="DONE").map(issueLink).join("")||'<small style="margin:8px 10px">No archived conversations</small>');
+ const archivedOpen=Boolean(root.querySelector("details.chat-archived-section[open]"));
+ const directAgent=nav.page==="Chat"&&nav.detail.startsWith("agent:")?nav.detail.slice(6):"";
+ const agentProfiles=profiles(state);
+ // One conversation of an agent. An archived one names its agent, since the
+ // single Archived list holds every agent's and the issues that are Done.
+ const directRow=(agentId:string,c:ConversationSummary,named:boolean)=>{
+  const t=thread(agentId,nav.projectFilter),running=conversationOf(agentId,nav.projectFilter,c.id).running,renaming=t.renaming===c.id&&!c.archived;
+  const agent=named?agentProfiles.find(p=>p.id===agentId)?.name:"";
+  const label=renaming?'<input class="conversation-rename" data-conversation-rename="'+escapeHTML(c.id)+'" value="'+escapeHTML(c.title)+'" maxlength="80" aria-label="Conversation title">':'<button type="button" class="conversation-title" data-conversation-select="'+escapeHTML(c.id)+'" data-conversation-agent="'+escapeHTML(agentId)+'" title="'+escapeHTML((agent?agent+" · ":"")+c.title)+'">'+(running?'<span class="issue-chat-dot" data-status="IN_PROGRESS"></span>':"")+escapeHTML((agent?agent+" · ":"")+c.title)+'</button>';
+  return '<div class="conversation-row'+(directAgent===agentId&&t.selected===c.id?" active":"")+'">'+label+renderConversationMenu(c.id,c.archived,!running,agentId)+'</div>';
+ };
+ const nested=(agentId:string)=>'<div class="conversation-list">'+(thread(agentId,nav.projectFilter).list.filter(c=>!c.archived).map(c=>directRow(agentId,c,false)).join("")||'<small class="conversation-empty">No conversations yet</small>')+'</div>';
+ const archivedDirect=agentProfiles.flatMap(p=>thread(p.id,nav.projectFilter).list.filter(c=>c.archived).map(c=>directRow(p.id,c,true)));
+ const archivedIssues=conversations.filter(i=>i.status==="DONE").map(issueLink);
+ const issueSidebar=sidebarHeading("Working conversations")+(conversations.filter(i=>i.status!=="DONE").map(issueLink).join("")||'<small style="margin:8px 10px">No active conversations</small>')+'<details class="chat-archived-section"'+(archivedOpen?" open":"")+'><summary style="cursor:pointer;padding:8px 10px;font-size:12px">Archived'+(archivedDirect.length+archivedIssues.length?" · "+(archivedDirect.length+archivedIssues.length):"")+'</summary>'+(archivedDirect.concat(archivedIssues).join("")||'<small style="margin:8px 10px">No archived conversations</small>')+'</details>';
  const previousMembers=root.querySelector<HTMLElement>("[data-member-scope]");
  const previousScope=previousMembers?.dataset.memberScope;
  const monitorOpen=Boolean(previousMembers&&!previousMembers.hidden);
@@ -97,10 +116,9 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  unmountWork();
  unmountTracer();
  const nativeDesktop = Boolean((window as unknown as {go?: {cmd?: {IssueRuntime?: unknown}}}).go?.cmd?.IssueRuntime);
- root.innerHTML='<div class="native-dragbar" aria-hidden="true"></div><div class="layout desktop-shell"><nav class="app-rail" aria-label="Primary navigation">'+projectAvatar+''+groups.map(g=>'<button class="rail-item '+(g===group?'active':'')+'" data-page="'+g.pages[0]+'" aria-label="'+g.name+'" title="'+g.name+'" aria-current="'+(g===group?"page":"false")+'">'+railIcon(g.name)+'</button>').join('')+'</nav><aside id="context-sidebar" class="section-sidebar"><div class="section-heading">'+escapeHTML(selectedProject?"Project settings":group.name)+'</div>'+(selectedProject?projectSidebar:group.name==='Chat'?sidebarHeading("Direct messages",true)+profiles(state).map(a=>'<button class="nav chat-person '+(nav.page==="Chat"&&nav.detail==="agent:"+a.id?"active":"")+'" data-agent-chat="'+a.id+'"><span class="chat-avatar">'+escapeHTML(a.name[0])+'</span>'+escapeHTML(a.name)+'</button>').join('')+issueSidebar:group.name==='Team'?teamSidebar:group.name==='Knowledge'?knowledgeSidebar:group.name==='Work'?'<button class="nav '+(nav.page==='Objectives'&&nav.tab!=='Backlog'?'active':'')+'" data-page="Objectives"><span class="nav-icon">'+icon('Objectives')+'</span> Working</button><button class="nav '+(nav.page==='Objectives'&&nav.tab==='Backlog'?'active':'')+'" data-board-view="Backlog"><span class="nav-icon">'+icon('Backlog')+'</span> Backlog</button>'+'':group.pages.map(link).join(''))+'<div class="sidebar-foot"><small>Native harnesses</small>'+(["CLAUDE","CODEX"] as const).map(n=>{const label=harnessLabel(n);return '<div class="harness-indicator" title="'+escapeHTML(label)+'" aria-label="'+agentLabel(n)+': '+escapeHTML(label)+'"><i aria-hidden="true" class="'+(harnessReady(n)?"online":label==="Checking"?"checking":"unavailable")+'"></i>'+agentLabel(n)+'</div>';}).join('')+'</div></aside><main class="'+(nav.page==='Chat'?'chat-page':nav.page==='Objectives'?'issues-page':(nav.page==='Execution Tracer'||nav.page==='Sessions')?'tracer-page':'')+'"><div class="app-breadcrumb"'+(nav.page==='Chat'?' hidden style="display:none"':'')+'>'+escapeHTML(group.name)+'<span>/</span>'+escapeHTML(nav.page==='Chat'?(nav.detail==='agent:group'?'Group':profiles(state).find(a=>'agent:'+a.id===nav.detail)?.name||'Chat'):group.name==='Team'?teamTab:group.name==='Knowledge'?knowledgeBreadcrumb:pageLabel(nav.page))+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?'':'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+(nav.page==="Objectives"?'<div id="work-root"></div>':(nav.page==="Execution Tracer"||nav.page==="Sessions")?'<div id="trace-root"></div>':renderPage(ctx))+'</div>'+'</main></div>'+(nav.modal?renderDialog(ctx):'');
+ root.innerHTML='<div class="native-dragbar" aria-hidden="true"></div><div class="layout desktop-shell"><nav class="app-rail" aria-label="Primary navigation">'+projectAvatar+''+groups.map(g=>'<button class="rail-item '+(g===group?'active':'')+'" data-page="'+g.pages[0]+'" aria-label="'+g.name+'" title="'+g.name+'" aria-current="'+(g===group?"page":"false")+'">'+railIcon(g.name)+'</button>').join('')+'</nav><aside id="context-sidebar" class="section-sidebar"><div class="section-heading">'+escapeHTML(selectedProject?"Project settings":group.name)+'</div>'+(selectedProject?projectSidebar:group.name==='Chat'?sidebarHeading("Direct messages",true)+agentProfiles.map(a=>'<button class="nav chat-person '+(nav.page==="Chat"&&nav.detail==="agent:"+a.id?"active":"")+'" data-agent-chat="'+a.id+'">'+renderChatAvatar(agentChatAvatar(a.name,a.harness,undefined,a.id),"chat-avatar")+escapeHTML(a.name)+'</button>'+(directAgent===a.id?nested(a.id):"")).join('')+issueSidebar:group.name==='Team'?teamSidebar:group.name==='Knowledge'?knowledgeSidebar:group.name==='Work'?'<button class="nav '+(nav.page==='Objectives'&&nav.tab!=='Backlog'?'active':'')+'" data-page="Objectives"><span class="nav-icon">'+icon('Objectives')+'</span> Working</button><button class="nav '+(nav.page==='Objectives'&&nav.tab==='Backlog'?'active':'')+'" data-board-view="Backlog"><span class="nav-icon">'+icon('Backlog')+'</span> Backlog</button>'+'':group.pages.map(link).join(''))+'<div class="sidebar-foot"><small>Native harnesses</small>'+(["CLAUDE","CODEX"] as const).map(n=>{const label=harnessLabel(n);return '<div class="harness-indicator" title="'+escapeHTML(label)+'" aria-label="'+agentLabel(n)+': '+escapeHTML(label)+'"><i aria-hidden="true" class="'+(harnessReady(n)?"online":label==="Checking"?"checking":"unavailable")+'"></i>'+agentLabel(n)+'</div>';}).join('')+'</div></aside><main class="'+(nav.page==='Chat'?'chat-page':nav.page==='Objectives'?'issues-page':(nav.page==='Execution Tracer'||nav.page==='Sessions')?'tracer-page':'')+'"><div class="app-breadcrumb">'+escapeHTML(group.name)+'<span>/</span>'+escapeHTML(nav.page==='Chat'?(nav.detail==='agent:group'?'Group':profiles(state).find(a=>'agent:'+a.id===nav.detail)?.name||'Chat'):group.name==='Team'?teamTab:group.name==='Knowledge'?knowledgeBreadcrumb:pageLabel(nav.page))+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?'':'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+(nav.page==="Objectives"?'<div id="work-root"></div>':(nav.page==="Execution Tracer"||nav.page==="Sessions")?'<div id="trace-root"></div>':renderPage(ctx))+'</div>'+'</main></div>'+(nav.modal?renderDialog(ctx):'');
  const shell=root.querySelector<HTMLElement>(".desktop-shell")!;
- const titlebar=root.querySelector<HTMLElement>(".native-dragbar")!;
- titlebar.removeAttribute("aria-hidden");
+
  const sidebar=shell.querySelector<HTMLElement>(".section-sidebar")!;
  sidebar.id="context-sidebar";
  const toggle=document.createElement("button");
@@ -108,16 +126,25 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  toggle.className="sidebar-toggle";
  toggle.setAttribute("aria-controls",sidebar.id);
  toggle.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>';
- titlebar.append(toggle);
- const applySidebar=()=>{shell.classList.toggle("sidebar-collapsed",sidebarCollapsed);sidebar.hidden=sidebarCollapsed;toggle.setAttribute("aria-expanded",String(!sidebarCollapsed));toggle.title=sidebarCollapsed?"Expand sidebar":"Collapse sidebar";toggle.setAttribute("aria-label",toggle.title);};
+ const heading=sidebar.querySelector<HTMLElement>(".section-heading")!;
+ const main=shell.querySelector<HTMLElement>("main")!;
+ heading.style.cssText="display:flex;align-items:center;justify-content:space-between";
+ const applySidebar=()=>{shell.classList.toggle("sidebar-collapsed",sidebarCollapsed);sidebar.hidden=sidebarCollapsed;if(sidebarCollapsed){main.prepend(toggle);}else{heading.append(toggle);}toggle.setAttribute("aria-expanded",String(!sidebarCollapsed));toggle.title=sidebarCollapsed?"Expand sidebar":"Collapse sidebar";toggle.setAttribute("aria-label",toggle.title);};
  toggle.addEventListener("click",()=>{sidebarCollapsed=!sidebarCollapsed;applySidebar();});
  applySidebar();
  const memberPanel=root.querySelector<HTMLElement>("[data-member-scope]");
  const memberToggle=root.querySelector<HTMLButtonElement>("[data-toggle-chat-members]");
  if(memberPanel&&memberToggle){
-  const setOpen=(open:boolean)=>{memberPanel.hidden=!open;memberToggle.setAttribute("aria-expanded",String(open));};
+  const toggleHome=memberToggle.parentElement!;
+  const panelHeader=document.createElement("div");
+  panelHeader.className="chat-members-heading";
+  panelHeader.textContent="Members";
+  const existingHeading=memberPanel.querySelector("h3");
+  if(existingHeading){panelHeader.textContent=existingHeading.textContent;existingHeading.remove();}
+  memberPanel.prepend(panelHeader);
+  const setOpen=(open:boolean)=>{memberPanel.hidden=!open;memberToggle.setAttribute("aria-expanded",String(open));memberToggle.title=open?"Collapse members":"Expand members";memberToggle.setAttribute("aria-label",memberToggle.title);if(open){panelHeader.prepend(memberToggle);}else{toggleHome.append(memberToggle);}};
   const sameScope=previousScope===memberPanel.dataset.memberScope;
-  setOpen(sameScope&&monitorOpen);
+  setOpen(sameScope?monitorOpen:true);
   if(sameScope){memberPanel.querySelectorAll<HTMLDetailsElement>("details[data-member-key]").forEach(d=>{d.open=openMembers.has(d.dataset.memberKey)});memberPanel.querySelectorAll<HTMLDetailsElement>("details[data-member-turn]").forEach(d=>{d.open=openTurns.has(d.dataset.memberTurn)});}
   memberToggle.addEventListener("click",()=>setOpen(memberPanel.hidden));
  }

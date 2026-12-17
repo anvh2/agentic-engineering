@@ -195,6 +195,14 @@ func (a scriptedACP) Run(ctx context.Context, prompt acpclient.Prompt, emit func
 
 func (scriptedACP) Close() error { return nil }
 
+func (scriptedACP) RespondPermission(string, string, string) error {
+	return acpclient.ErrApprovalNotPending
+}
+
+func (scriptedACP) RespondDecision(string, string, acpclient.DecisionAnswer) error {
+	return acpclient.ErrApprovalNotPending
+}
+
 type recordingACP struct {
 	live        map[string]bool
 	sent        []string
@@ -230,6 +238,14 @@ func (a *recordingACP) Run(_ context.Context, prompt acpclient.Prompt, emit func
 }
 
 func (a *recordingACP) Close() error { return nil }
+
+func (a *recordingACP) RespondDecision(string, string, acpclient.DecisionAnswer) error {
+	return acpclient.ErrApprovalNotPending
+}
+
+func (a *recordingACP) RespondPermission(string, string, string) error {
+	return acpclient.ErrApprovalNotPending
+}
 
 func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

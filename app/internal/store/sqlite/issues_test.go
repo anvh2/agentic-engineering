@@ -248,3 +248,41 @@ func TestIssueCommentsReplayByKeyAndRejectAChangedBody(t *testing.T) {
 		t.Fatalf("comments = %d, commented activities = %d, want 2 and 2", len(issue.Comments), commented)
 	}
 }
+
+func TestIssueActivitiesFollowTheContextActor(t *testing.T) {
+	ctx := models.WithActor(context.Background(), models.ActorRuntime)
+	db := openProjectStore(t)
+	project := seedProject(t, db, "ONE")
+	id, err := db.CreateIssue(ctx, newIssue(project, "agent work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := db.Issue(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := created.Issue
+	edit.Status = models.IssueStatusBacklog
+	if err := db.UpdateIssue(ctx, edit); err != nil {
+		t.Fatal(err)
+	}
+	moved, err := db.Issue(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(moved.Activities) != 2 {
+		t.Fatalf("activities = %+v", moved.Activities)
+	}
+	for _, activity := range moved.Activities {
+		if activity.Actor != models.ActorRuntime {
+			t.Fatalf("activity %s actor = %q, want RUNTIME", activity.Kind, activity.Actor)
+		}
+	}
+	human, err := db.CreateIssue(context.Background(), newIssue(project, "director work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issue, err := db.Issue(ctx, human); err != nil || issue.Activities[0].Actor != models.ActorHuman {
+		t.Fatalf("desktop issue = %+v, %v", issue.Activities, err)
+	}
+}

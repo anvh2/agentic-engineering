@@ -11,8 +11,8 @@ func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 		"*cmd.AgentConnection": {"CheckEnvironment", "DiscoverUserMCP", "DiscoverUserPlugins", "DiscoverUserSkills", "InstallAdapter", "ListAgentModels", "ScanAgent"},
 		"*cmd.KnowledgeSource": {"ImportJSON", "ListGitRefs", "LoadLocal", "ReadEntry", "SyncRepository"},
 		"*cmd.HarnessConsole": {
-			"BrowseRepository", "ChatHistory", "ChatUsage", "CurrentRepository", "DetectProjectTools", "OpenTerminal", "RecordChatNote",
-			"RunAgentContextChat", "RunPrompt", "SaveChatRepository", "ScanProjectFolder", "StopPrompt",
+			"ArchiveChatConversation", "BrowseRepository", "ChatConversations", "ChatHistory", "ChatUsage", "CurrentRepository", "DetectProjectTools", "NewChatConversation", "OpenTerminal", "RecordChatNote",
+			"RenameChatConversation", "RespondDecision", "RespondPermission", "RestoreChatConversation", "RunAgentContextChat", "RunPrompt", "SaveChatRepository", "ScanProjectFolder", "StopPrompt",
 		},
 		"*cmd.DeliveryRuntime": {
 			"IssueDelivery", "IssueDeliveryHistory", "ProjectDeliveries", "PullRequestStatus", "RetryDelivery",

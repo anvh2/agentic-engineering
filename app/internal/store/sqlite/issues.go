@@ -99,7 +99,7 @@ func (s *Store) CreateIssue(ctx context.Context, issue models.Issue) (int64, err
 			return err
 		}
 		created = issue.ID
-		return insertActivity(ctx, db, created, models.ActorHuman, models.IssueActivityKindCreated, models.IssueActivityMetadata{})
+		return insertActivity(ctx, db, created, models.ActorFrom(ctx), models.IssueActivityKindCreated, models.IssueActivityMetadata{})
 	})
 	return created, err
 }
@@ -122,7 +122,7 @@ func (s *Store) UpdateIssue(ctx context.Context, issue models.Issue) error {
 			if pending {
 				return store.ErrStale
 			}
-			return updateIssueLifecycle(ctx, db, current.ID, current.Status, models.IssueStatusTodo, models.ActorHuman, false, "")
+			return updateIssueLifecycle(ctx, db, current.ID, current.Status, models.IssueStatusTodo, models.ActorFrom(ctx), false, "")
 		}
 		if current.Status != issue.Status && (leavesRuntimeOwnership(current.Status) || leavesRuntimeOwnership(issue.Status)) {
 			return store.ErrStale
@@ -151,7 +151,7 @@ func (s *Store) UpdateIssue(ctx context.Context, issue models.Issue) error {
 			return nil
 		}
 		metadata := models.IssueActivityMetadata{From: previous, To: current.Status}
-		return insertActivity(ctx, db, current.ID, models.ActorHuman, models.IssueActivityKindStatusChanged, metadata)
+		return insertActivity(ctx, db, current.ID, models.ActorFrom(ctx), models.IssueActivityKindStatusChanged, metadata)
 	})
 }
 

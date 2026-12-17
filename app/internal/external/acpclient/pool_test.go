@@ -156,6 +156,21 @@ func (a *fakeAdapter) Initialize(context.Context, acp.InitializeRequest) (acp.In
 }
 
 func (a *fakeAdapter) Prompt(ctx context.Context, request acp.PromptRequest) (acp.PromptResponse, error) {
+	if request.Prompt[0].Text.Text == "ask for permission" {
+		permission := acp.RequestPermissionRequest{
+			SessionId: request.SessionId,
+			ToolCall:  acp.ToolCallUpdate{ToolCallId: "write"},
+			Options: []acp.PermissionOption{{
+				OptionId: "allow",
+				Name:     "Allow once",
+				Kind:     acp.PermissionOptionKindAllowOnce,
+			}},
+		}
+		if response, err := a.conn.RequestPermission(ctx, permission); err == nil && response.Outcome.Cancelled == nil {
+			return acp.PromptResponse{}, errors.New("permission must not be granted")
+		}
+		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
+	}
 	echo := string(request.SessionId) + "|" + request.Prompt[0].Text.Text
 	if a.model != "" {
 		echo += "|model=" + a.model
@@ -363,5 +378,46 @@ func TestACPLaunchRefusesUnenforceableOverrides(t *testing.T) {
 	defer pool.mu.Unlock()
 	if len(pool.owned) != 0 {
 		t.Fatal("an adapter started for a refused launch")
+	}
+}
+
+func TestACPPermissionDenialIsScopedToThePrompt(t *testing.T) {
+	toAdapter, clientOutput := io.Pipe()
+	toClient, adapterOutput := io.Pipe()
+	adapter := &fakeAdapter{}
+	adapter.conn = acp.NewAgentSideConnection(adapter, adapterOutput, toAdapter)
+	client := &desktopACPClient{}
+	session := &acpChatSession{
+		id:       "session",
+		client:   client,
+		conn:     acp.NewClientSideConnection(client, clientOutput, toClient),
+		shutdown: func() error { return errors.Join(clientOutput.Close(), adapterOutput.Close()) },
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	pool := New(time.Minute, logr.Discard())
+	prompt := Prompt{
+		Harness:      "CODEX",
+		NativePath:   "/mock/codex",
+		Directory:    t.TempDir(),
+		Conversation: "chat",
+		Text:         "ask for permission",
+	}
+	key := acpPoolKey(prompt.Harness, prompt.NativePath, prompt.Directory, prompt.Conversation, prompt.Model)
+	key += "\x00launch:" + prompt.Launch.Fingerprint()
+	pool.sessions = map[string]*acpChatSession{key: session}
+	t.Cleanup(func() {
+		if err := pool.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	blocked, err := pool.Run(ctx, prompt, nil, nil)
+	if err != nil || blocked.Approval.Requested != 1 || blocked.Approval.Last == nil || blocked.Approval.Last.Outcome != ApprovalUnattended || blocked.StopReason != "cancelled" {
+		t.Fatalf("expected a blocked permission, got %+v, %v", blocked, err)
+	}
+	prompt.FollowUp = "read only"
+	next, err := pool.Run(ctx, prompt, nil, nil)
+	if err != nil || !next.SessionReused || next.Approval.Requested != 0 || next.StopReason != "end_turn" {
+		t.Fatalf("blocked permission carried over to the next turn: %+v, %v", next, err)
 	}
 }

@@ -1,26 +1,29 @@
-import {ChatHistory,RecordChatNote,SaveChatRepository} from "../wailsjs/go/cmd/HarnessConsole";
+import {ArchiveChatConversation,ChatConversations,ChatHistory,NewChatConversation,RecordChatNote,RenameChatConversation,RestoreChatConversation,SaveChatRepository} from "../wailsjs/go/cmd/HarnessConsole";
 import {collaboration} from "../wailsjs/go/models";
 import {SelectProject,Settings} from "../wailsjs/go/cmd/IssueRuntime";
-import type {ChatBlock,ChatMessage} from "./chat-conversation";
+import {systemChatMessage,type ChatBlock,type ChatMessage} from "./chat-conversation";
 import type {NativeResult} from "./native-result";
 import {dbId,viewId} from "./views";
 
-export interface ChatKey {agentId:string;harness:string;projectId:string}
-export interface StoredConversation {repositoryDir?:string;messages:ChatMessage[];lastResult?:NativeResult}
+export interface ChatKey {agentId:string;harness:string;projectId:string;conversationId?:string}
+export interface ConversationSummary {id:string;title:string;archived:boolean;messages:number;updatedAt:string}
+export interface StoredConversation {conversationId?:string;title?:string;archived?:boolean;repositoryDir?:string;messages:ChatMessage[];lastResult?:NativeResult}
 
 const available=()=>Boolean((window as unknown as {go?:{cmd?:{HarnessConsole?:unknown}}}).go?.cmd?.HarnessConsole);
-export const agentKey=(agentId:string,projectId:string):ChatKey=>({agentId,harness:"",projectId:projectId==="all"?"":projectId});
+export const agentKey=(agentId:string,projectId:string,conversationId=""):ChatKey=>({agentId,harness:"",projectId:projectId==="all"?"":projectId,conversationId});
 export const consoleKey=(harness:string):ChatKey=>({agentId:"",harness,projectId:""});
-const model=(key:ChatKey)=>collaboration.ChatKey.createFrom({agent_id:dbId(key.agentId),harness:key.harness,project_id:dbId(key.projectId)});
+const model=(key:ChatKey)=>collaboration.ChatKey.createFrom({agent_id:dbId(key.agentId),harness:key.harness,project_id:dbId(key.projectId),conversation_id:dbId(key.conversationId??"")});
 
 export async function readConversation(key:ChatKey):Promise<StoredConversation>{
  if(!available())return {messages:[]};
  const stored=await ChatHistory(model(key));
  const session=stored.latest_session;
  return {
+  conversationId:stored.conversation_id?viewId(stored.conversation_id):undefined,title:stored.title||undefined,archived:Boolean(stored.archived),
   repositoryDir:stored.repository_dir||undefined,
   messages:(stored.messages??[]).map(m=>({
-   author:m.sender_type==="HUMAN"?"You":m.sender,body:m.content,at:m.created_at,error:m.metadata?.error,
+   ...(m.sender_type==="SYSTEM"?{...systemChatMessage(m.content,m.created_at),markdown:false}:{author:m.sender_type==="HUMAN"?"You":m.sender,body:m.content,at:m.created_at}),
+   error:m.metadata?.error,
    blocks:(m.metadata?.blocks??[]).map(b=>b.kind==="TOOL"
     ?{kind:"tool",id:b.id,label:b.label??"",status:(b.status??"").toLowerCase(),output:b.output??""}
     :{kind:"text",text:b.text??""}) as ChatBlock[],
@@ -39,3 +42,10 @@ export async function saveRepository(key:ChatKey,directory:string):Promise<void>
 const desktop=()=>Boolean((window as unknown as {go?:{cmd?:{IssueRuntime?:unknown}}}).go?.cmd?.IssueRuntime);
 export async function readSelectedProject():Promise<string>{return desktop()?viewId((await Settings()).project_id)||"all":""}
 export async function saveSelectedProject(projectId:string):Promise<void>{if(desktop())await SelectProject(dbId(projectId))}
+
+const summary=(c:collaboration.ConversationSummary):ConversationSummary=>({id:viewId(c.id),title:c.title,archived:Boolean(c.archived),messages:c.messages??0,updatedAt:String(c.updated_at??"")});
+export async function listConversations(key:ChatKey):Promise<ConversationSummary[]>{return available()?((await ChatConversations(model(key)))??[]).map(summary):[]}
+export async function startConversation(key:ChatKey):Promise<ConversationSummary>{return summary(await NewChatConversation(model(key)))}
+export const renameConversation=(key:ChatKey,title:string)=>RenameChatConversation(model(key),title);
+export const archiveConversation=(key:ChatKey)=>ArchiveChatConversation(model(key));
+export const restoreConversation=(key:ChatKey)=>RestoreChatConversation(model(key));

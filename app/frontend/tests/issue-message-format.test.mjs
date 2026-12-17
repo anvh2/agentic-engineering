@@ -15,7 +15,8 @@ const load=async (name,folder="services")=>{
 try{
  const {renderMarkdown,safeLink}=await load("markdown");
  const {messageTime,messageTimeTitle}=await load("message-time");
- const {renderMessage}=await load("chat-view","components");
+ const {renderChatAvatar,renderChatView,renderMessage}=await load("chat-view","components");
+ const {agentChatAvatar,harnessAvatar,roleAvatar,systemChatMessage}=await load("chat-conversation");
 
  const verdict='Review verdict: APPROVED\n\nFindings:\nAll criteria hold.\n\nVerification:\n'+JSON.stringify([{id:"AC-1",status:"PASSED",evidence:"<img src=x onerror=alert(1)>",command:"go test ./..."}]);
  const reviewed=renderMessage({author:"Rev",body:verdict,markdown:true});
@@ -100,10 +101,32 @@ try{
  assert.match(renderMessage({author:"Codex",body:"hi"}),/class="group-message codex"/);
  const issue=renderMessage({author:"Dev",body:"**x** <b>",markdown:true,at:"2026-12-06T08:05:00Z",avatar:{initial:"D",tone:"claude",title:"Dev · ASSIGNEE · CLAUDE"}});
  assert.match(issue,/class="group-message claude"/);
- assert.match(issue,/<span class="group-avatar" title="Dev · ASSIGNEE · CLAUDE">D<\/span>/);
+ assert.match(issue,/<span class="group-avatar claude" title="Dev · ASSIGNEE · CLAUDE">D<\/span>/);
  assert.match(issue,/<div class="group-body markdown"><p><strong>x<\/strong> &lt;b&gt;<\/p><\/div>/);
  assert.match(issue,/<time class="message-time" datetime="2026-12-06T08:05:00Z" title="[^"]+">[^<]+<\/time>/);
  assert.ok(!/<b>/.test(issue));
+
+ const andrew=agentChatAvatar("Andrew","CLAUDE",undefined,"1");
+ const alex=agentChatAvatar("Alex","CLAUDE",undefined,"2");
+ const matthew=agentChatAvatar("Matthew","CODEX",undefined,"3");
+ assert.notEqual(andrew.color,alex.color);
+ assert.equal(andrew.color,agentChatAvatar("Renamed","CODEX","Reviewer","1").color);
+ assert.equal(systemChatMessage("notice").avatar.color,undefined);
+ assert.match(renderChatAvatar(andrew,"chat-avatar"),/chat-avatar claude personal-avatar[^>]*>A<\/span>/);
+ assert.match(renderChatAvatar(matthew,"group-avatar"),/group-avatar codex personal-avatar[^>]*>M<\/span>/);
+ assert.match(renderChatAvatar(andrew,"team-avatar"),new RegExp("--avatar-fill:"+andrew.color+'">A<'));
+ assert.match(renderChatView({title:"Andrew",headerAvatar:andrew,messages:[],composer:""}),new RegExp("group-header-avatar claude personal-avatar[^>]*--avatar-fill:"+andrew.color+'">A<'));
+ assert.notEqual(roleAvatar("Lead").color,roleAvatar("Reviewer").color);
+ assert.equal(harnessAvatar("Claude","Claude Code").tone,"claude");
+ assert.equal(harnessAvatar("Codex","Codex CLI").tone,"codex");
+ assert.notEqual(harnessAvatar("Claude","Claude Code").color,harnessAvatar("Codex","Codex CLI").color);
+ assert.equal(agentChatAvatar("Alex",undefined).tone,"agent");
+ assert.equal(agentChatAvatar("  émilie","claude").initial,"É");
+ const system=renderMessage(systemChatMessage("Execution summary, attempt 3. **Completed**.", "2026-12-06T08:05:00Z"));
+ assert.match(system,/class="group-message system"/);
+ assert.match(system,/<span class="group-avatar system" title="System-generated message">S<\/span>/);
+ assert.match(system,/<header>System <time/);
+ assert.match(system,/Execution summary, attempt 3\. <strong>Completed<\/strong>/);
 
  console.log("issue-message-format: all checks passed");
 }finally{
