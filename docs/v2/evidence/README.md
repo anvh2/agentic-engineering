@@ -22,6 +22,7 @@ Dated audits, acceptance reports, build records and approved designs. Each descr
 | [efficiency-m0-audit.md](efficiency-m0-audit.md) | M0 baseline of turns, tokens and time (#139) |
 | [m0.1-usage-reliability.md](m0.1-usage-reliability.md) | Usage measurement reliability (#125) |
 | [efficiency-reliability-observability.md](efficiency-reliability-observability.md), [m1-context-efficiency-and-tracer.md](m1-context-efficiency-and-tracer.md) | Context efficiency and the Execution Tracer |
+| [context-efficiency-audit.md](context-efficiency-audit.md) | Antra's share of an agent chat's initial context, before and after knowledge on demand (static; native runs pending, 2026-12-17) |
 | [runtime-optimization-plan.md](runtime-optimization-plan.md), [m1-runtime-efficiency.md](m1-runtime-efficiency.md), [performance-engineering.md](performance-engineering.md) | Runtime optimization plan, results and performance report |
 | [aep-28-usage-accounting-2026-12-12.md](aep-28-usage-accounting-2026-12-12.md) | AEP-28 token totals reconciled with native evidence; per-request Claude output and Codex request evidence |
 | [m2-readiness-audit-2026-12-12.md](m2-readiness-audit-2026-12-12.md) | Runtime stability and M2 (#192 to #197) extensibility readiness matrix |
