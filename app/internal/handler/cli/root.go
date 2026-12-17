@@ -239,6 +239,10 @@ func runVersion(args []string, env IO) int {
 		writeResult(env.Stdout, build)
 		return ExitOK
 	}
+	if build.Version != "" {
+		fmt.Fprintf(env.Stdout, "antra %s %s (%s)\n", build.Version, build.Label(), build.GoVersion)
+		return ExitOK
+	}
 	fmt.Fprintf(env.Stdout, "antra %s (%s)\n", build.Label(), build.GoVersion)
 	return ExitOK
 }

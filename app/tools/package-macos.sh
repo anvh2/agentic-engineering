@@ -39,6 +39,12 @@ plist_value() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist"; }
 # Replace the old generic Wails identifier (which contains a space) in the
 # distributed bundle before sealing it. The runtime resolves its data directory separately.
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier io.github.anvh2.antra' "$plist"
+# Tell builds apart in Finder and to macOS: the release label in Get Info,
+# and the CI run number (a monotonic integer) as the bundle build number.
+/usr/libexec/PlistBuddy -c "Set :CFBundleGetInfoString Antra $version" "$plist"
+if [[ "${GITHUB_RUN_NUMBER:-}" =~ ^[0-9]+$ ]]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" "$plist"
+fi
 # Ship `antra`, the agent CLI, as a relative link to the app executable so agent
 # sessions can prepend Contents/Resources/bin to PATH. The link is created
 # before sealing, so the bundle signature covers it.

@@ -81,7 +81,7 @@ func Run() error {
 	}
 	log := logr.FromSlogHandler(slog.NewTextHandler(os.Stderr, nil))
 	build := buildinfo.Current()
-	log.Info("starting", "revision", build.Label(), "vcsStamped", build.Known, "go", build.GoVersion)
+	log.Info("starting", "version", build.Version, "revision", build.Label(), "vcsStamped", build.Known, "go", build.GoVersion)
 	cfg, err := config.Load()
 	if err != nil {
 		return err
