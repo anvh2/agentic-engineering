@@ -39,9 +39,11 @@ export function renderPermission(b:PermissionBlock){
  const outcome=permissionOutcome(b);
  return '<section class="chat-permission'+(pending?" waiting":"")+'" data-permission-id="'+escapeHTML(b.id)+'" role="group" aria-label="Permission request"><header><span aria-hidden="true">◇</span> <strong>'+(pending?"Permission required":"Permission request")+'</strong>'+(b.toolKind?'<small>'+escapeHTML(b.toolKind)+'</small>':"")+'</header><p>'+escapeHTML(b.title)+'</p>'+(b.input?'<details><summary>Requested action</summary><pre>'+escapeHTML(b.input)+'</pre></details>':"")+actions+(outcome?'<small class="chat-permission-outcome" role="status">'+escapeHTML(outcome)+'</small>':"")+'</section>';
 }
-function renderBlocks(body:string,blocks:ChatBlock[]=[],markdown=false){
- const review=markdown&&!blocks.length?parseReviewMessage(body):undefined;
- if(review)return renderReview(review);
+// review is separate from markdown: only messages marked as Markdown by their
+// source may render as reviewer evidence, never plain agent chat text.
+function renderBlocks(body:string,blocks:ChatBlock[]=[],markdown=false,review=markdown){
+ const verdict=review&&!blocks.length?parseReviewMessage(body):undefined;
+ if(verdict)return renderReview(verdict);
  return blocks.length?blocks.map(b=>{
   if(b.kind==="text")return '<div class="group-body'+(markdown?' markdown':'')+'">'+(markdown?renderMarkdown(b.text):escapeHTML(b.text))+'</div>';
   if(b.kind==="permission")return renderPermission(b);
@@ -60,7 +62,7 @@ export function renderMessage(m:ChatMessage,live?:{agent:Agent;activity:string;b
  const cls=m.avatar?.tone??(m.author==="You"?"human":m.author==="Claude"?"claude":"codex");
  const time=messageTime(m.at);
  const avatar=m.avatar?renderChatAvatar(m.avatar,"group-avatar"):'<span class="group-avatar">'+escapeHTML(m.author[0]||"?")+'</span>';
- return '<article class="group-message '+cls+'">'+avatar+'<div class="group-message-content"><header>'+escapeHTML(m.author)+(time?' <time class="message-time" datetime="'+escapeHTML(m.at||"")+'" title="'+escapeHTML(messageTimeTitle(m.at))+'">'+escapeHTML(time)+'</time>':'')+'</header><div '+(live?'data-chat-live="'+live.agent+'"':'')+'>'+renderBlocks(m.body,live?.blocks??m.blocks,m.markdown??m.author!=="You")+'</div>'+(m.error?'<div class="chat-error" role="alert">'+escapeHTML(m.error)+'</div>':'')+(m.footer?'<div class="message-status">'+m.footer+'</div>':'')+(live?'<small data-chat-activity="'+live.agent+'" role="status" class="chat-native-activity'+(/approval/i.test(live.activity)?" waiting":"")+'">'+activityMark+'<span data-activity-label>'+escapeHTML(activityLabel(live.agent,live.activity))+'</span></small>':'')+'</div></article>';
+ return '<article class="group-message '+cls+'">'+avatar+'<div class="group-message-content"><header>'+escapeHTML(m.author)+(time?' <time class="message-time" datetime="'+escapeHTML(m.at||"")+'" title="'+escapeHTML(messageTimeTitle(m.at))+'">'+escapeHTML(time)+'</time>':'')+'</header><div '+(live?'data-chat-live="'+live.agent+'"':'')+'>'+renderBlocks(m.body,live?.blocks??m.blocks,m.markdown??m.author!=="You",m.markdown===true)+'</div>'+(m.error?'<div class="chat-error" role="alert">'+escapeHTML(m.error)+'</div>':'')+(m.footer?'<div class="message-status">'+m.footer+'</div>':'')+(live?'<small data-chat-activity="'+live.agent+'" role="status" class="chat-native-activity'+(/approval/i.test(live.activity)?" waiting":"")+'">'+activityMark+'<span data-activity-label>'+escapeHTML(activityLabel(live.agent,live.activity))+'</span></small>':'')+'</div></article>';
 }
 export function renderChatView(o:{title?:string;subtitle?:string;headerAvatar?:ChatAvatar;headerActions?:string;messages:ChatMessage[];transcript?:string;live?:{agent:Agent;author?:string;body:string;activity:string;blocks?:ChatBlock[];avatar?:ChatAvatar}[];error?:string;errorActions?:string;welcome?:string;composer:string}){
  return `<section class="direct-chat group-chat">${o.title?`<div class="group-header" style="display:flex;align-items:center;gap:12px;padding:12px 20px">${o.headerAvatar?renderChatAvatar(o.headerAvatar,"group-header-avatar"):`<span class="group-header-avatar">${escapeHTML(o.title[0]||"?")}</span>`}<div style="display:flex;flex-direction:column;gap:3px"><strong>${escapeHTML(o.title)}</strong><small>${escapeHTML(o.subtitle||"")}</small></div>${o.headerActions?`<div class="chat-header-actions">${o.headerActions}</div>`:""}</div>`:""}<div class="chat-transcript" aria-live="polite">${o.transcript??(o.messages.length?o.messages.map(m=>renderMessage(m)).join(""):o.welcome||"")}${(o.live||[]).map(l=>renderMessage({author:l.author??agentLabel(l.agent),body:l.body,avatar:l.avatar??agentChatAvatar(l.author??agentLabel(l.agent),l.agent)},l)).join("")}${o.error?`<div class="chat-error" role="alert">${escapeHTML(o.error)}${o.errorActions||""}</div>`:""}</div>${o.composer}</section>`;
@@ -69,7 +71,7 @@ export function updateChatStream(root:HTMLElement,agent:Agent,body:string,activi
  const t=root.querySelector<HTMLElement>('[data-chat-live="'+agent+'"]'),a=root.querySelector('[data-chat-activity="'+agent+'"]');
  const transcript=t?.closest(".chat-transcript");
  const follow=transcript?transcript.scrollHeight-transcript.scrollTop-transcript.clientHeight<80:false;
- if(t){const open=new Set(Array.from(t.querySelectorAll<HTMLDetailsElement>("details[open]")).map(d=>d.dataset.toolId));t.innerHTML=renderBlocks(body,blocks,true);t.querySelectorAll<HTMLDetailsElement>("details").forEach(d=>{d.open=open.has(d.dataset.toolId);});}
+ if(t){const open=new Set(Array.from(t.querySelectorAll<HTMLDetailsElement>("details[open]")).map(d=>d.dataset.toolId));t.innerHTML=renderBlocks(body,blocks,true,false);t.querySelectorAll<HTMLDetailsElement>("details").forEach(d=>{d.open=open.has(d.dataset.toolId);});}
  if(a){const label=a.querySelector("[data-activity-label]");if(label)label.textContent=activityLabel(agent,activity);a.classList.toggle("waiting",/approval/i.test(activity));}
  if(transcript&&follow)transcript.scrollTop=transcript.scrollHeight;
 }
