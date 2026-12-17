@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	maxRecapBytes        = 4000
+	maxRecapBytes        = 3000
 	maxRecapMessageBytes = 1000
 	maxRecapOpeningBytes = 400
 )
