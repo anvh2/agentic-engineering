@@ -83,7 +83,8 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const category=pack?.groups?.find(g=>knowledgeTab==="Group:"+g.id);
  const knowledgeBreadcrumb=doc?knowledgeDisplayName(doc):category?.title||knowledgeTab;
  const conversations=issues().filter(i=>(nav.projectFilter==="all"||i.project===nav.projectFilter)&&execution(i.id));
- const issueLink=(i:typeof conversations[number])=>'<button class="nav chat-person '+(nav.detail==="issue:"+i.id?"active":"")+'" data-issue-chat="'+escapeHTML(i.id)+'"><span style="min-width:0;flex:1;text-align:left;overflow:hidden"><small><span class="issue-chat-dot" data-status="'+escapeHTML(i.status)+'"></span>'+escapeHTML(i.issueKey||i.id)+' · '+escapeHTML(enumLabel(i.status))+'</small><span class="issue-chat-title">'+escapeHTML(i.title)+'</span></span></button>';
+ const conversationIcon='<svg class="conversation-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H4l2-4a7.5 7.5 0 1 1 14-3.5Z"/></svg>';
+ const issueLink=(i:typeof conversations[number])=>'<button class="nav chat-person '+(nav.detail==="issue:"+i.id?"active":"")+'" data-issue-chat="'+escapeHTML(i.id)+'" title="'+escapeHTML(i.title)+'">'+conversationIcon+'<span style="min-width:0;flex:1;text-align:left;overflow:hidden"><small><span class="issue-chat-dot" data-status="'+escapeHTML(i.status)+'"></span>'+escapeHTML(i.issueKey||i.id)+' · '+escapeHTML(enumLabel(i.status))+'</small><span class="issue-chat-title">'+escapeHTML(i.title)+'</span></span></button>';
  const archivedOpen=Boolean(root.querySelector("details.chat-archived-section[open]"));
  const directAgent=nav.page==="Chat"&&nav.detail.startsWith("agent:")?nav.detail.slice(6):"";
  const agentProfiles=profiles(state);
@@ -92,7 +93,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const directRow=(agentId:string,c:ConversationSummary,named:boolean)=>{
   const t=thread(agentId,nav.projectFilter),running=conversationOf(agentId,nav.projectFilter,c.id).running,renaming=t.renaming===c.id&&!c.archived;
   const agent=named?agentProfiles.find(p=>p.id===agentId)?.name:"";
-  const label=renaming?'<input class="conversation-rename" data-conversation-rename="'+escapeHTML(c.id)+'" value="'+escapeHTML(c.title)+'" maxlength="80" aria-label="Conversation title">':'<button type="button" class="conversation-title" data-conversation-select="'+escapeHTML(c.id)+'" data-conversation-agent="'+escapeHTML(agentId)+'" title="'+escapeHTML((agent?agent+" · ":"")+c.title)+'">'+(running?'<span class="issue-chat-dot" data-status="IN_PROGRESS"></span>':"")+escapeHTML((agent?agent+" · ":"")+c.title)+'</button>';
+  const label=renaming?'<input class="conversation-rename" data-conversation-rename="'+escapeHTML(c.id)+'" value="'+escapeHTML(c.title)+'" maxlength="80" aria-label="Conversation title">':'<button type="button" class="conversation-title" data-conversation-select="'+escapeHTML(c.id)+'" data-conversation-agent="'+escapeHTML(agentId)+'" title="'+escapeHTML((agent?agent+" · ":"")+c.title)+'">'+conversationIcon+(running?'<span class="issue-chat-dot" data-status="IN_PROGRESS"></span>':"")+'<span class="conversation-label">'+escapeHTML((agent?agent+" · ":"")+c.title)+'</span></button>';
   return '<div class="conversation-row'+(directAgent===agentId&&t.selected===c.id?" active":"")+'">'+label+renderConversationMenu(c.id,c.archived,!running,agentId)+'</div>';
  };
  const nested=(agentId:string)=>'<div class="conversation-list">'+(thread(agentId,nav.projectFilter).list.filter(c=>!c.archived).map(c=>directRow(agentId,c,false)).join("")||'<small class="conversation-empty">No conversations yet</small>')+'</div>';
