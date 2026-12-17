@@ -54,5 +54,5 @@ export function budgetGuidance(budgetCents:number,enforcement:string):BudgetGuid
   return {configured:true,text:"A budget of $"+dollars+" per issue is set ("+(enforcement==="HARD"?"stop before the next turn":"warn only")+")."};
  }
  return {configured:false,text:"No cost budget is set. A suggestion: $"+SUGGESTED_BUDGET_USD+" per issue with Stop before the next turn. "+
-  "Stopping happens between turns; a turn that is already running is not interrupted. Nothing changes until you save it in Settings."};
+  "Stopping happens between turns; a turn that is already running is not interrupted. Codex reports no cost, so Stop before the next turn refuses Codex turns; choose Warn only if Codex agents work on issues. Nothing changes until you save it in Settings."};
 }
