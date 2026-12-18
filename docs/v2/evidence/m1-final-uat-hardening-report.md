@@ -125,26 +125,27 @@ go test -tags qarepro -count=1 -v -run '<TestName>' ./tests/qa/
 
 A fix makes the test pass; the fix then removes the `qarepro` tag so the test becomes a regression.
 
-| ID | Sev | State at `b2621f3` | Summary |
-|---|---|---|---|
-| QA-001 | P2 (was P1) | Partly fixed | Scope fixed (verified). A sub-project inside a scoped repository still fails preflight hard. |
-| QA-002 | P1 | Open | Valid Node constraints fail preflight |
-| QA-003 | P2 (was P1) | Narrowed | Without an explicit base branch, delivery still targets whatever is checked out at delivery time |
-| QA-004 | P2 | Fixed, verified | One broken checkout hid every repository |
-| QA-005 | P3 | Open | Nested and symlinked repositories not discovered |
-| QA-006 | P1 | Fixed, verified | Unlink stranded reviewed work |
-| QA-007 | P2 | Open | Uncommitted canonical changes left out without notice |
-| QA-008 | P1 | Owner decision D-1 | No warning or approval path for network, private modules, remote Buf plugins |
-| QA-009 | P1 | Open | Sibling-repository references break inside issue worktrees |
-| QA-010 | P2 (was P1) | Mostly done | Only the #214/#215 docs consolidation remains |
-| QA-011 | P2 | Open | Pre-057 database set aside with no in-app notice |
-| QA-012 | P3 | Open | CLI and binary polish |
-| QA-013 | P1 | Fixed, verified | Exact-head CI red: Git-init test depended on a global Git identity |
-| QA-014 | P2 (was P1) | Passed once, watch | Package job produced no DMG from #217 to `be0315b`; passed at `b2621f3` |
-| QA-015 | P2 | Open, new, by code reading | Each native session gets an empty Go build cache that is never removed |
-| QA-016 | P1 | Open, new | More valid Node constraints fail preflight: partial upper bounds (`<=24`, `>=18 <=24`, `<=24.x`) and `~24` |
-| QA-017 | P2 | Open, new | First commit of a newly initialized folder records `.env` and private keys without naming them; a failed first commit cannot be retried in the app |
-| QA-018 | P1 (JS/TS repositories) | Open, new, may need the Owner | Issue worktrees stay in `<repository>/.worktrees` forever; Jest and Vitest in the Owner's checkout run them |
+| ID | Sev | State at `b2621f3` | State at `ce58240` | Summary |
+|---|---|---|---|---|
+| QA-001 | P2 (was P1) | Partly fixed | Fixed, verified (`e7cde18`: nested sub-projects warn) | Scope fixed (verified). A sub-project inside a scoped repository still fails preflight hard. |
+| QA-002 | P1 | Open | Fixed, verified | Valid Node constraints fail preflight |
+| QA-003 | P2 (was P1) | Narrowed | Fixed, verified (`67a6c76`, guard `54989aa`) | Without an explicit base branch, delivery still targets whatever is checked out at delivery time |
+| QA-004 | P2 | Fixed, verified | Fixed, verified | One broken checkout hid every repository |
+| QA-005 | P3 | Open | Fixed, verified (`9bb4886`) | Nested and symlinked repositories not discovered |
+| QA-006 | P1 | Fixed, verified | Fixed, verified | Unlink stranded reviewed work |
+| QA-007 | P2 | Open | Fixed, verified (`5547969`) | Uncommitted canonical changes left out without notice |
+| QA-008 | P1 | Owner decision D-1 | Warnings in, verified; approval path needs D-1 | No warning or approval path for network, private modules, remote Buf plugins |
+| QA-009 | P1 | Open | Fixed when both repositories are in scope; open (P2) with one | Sibling-repository references break inside issue worktrees |
+| QA-010 | P2 (was P1) | Mostly done | Mostly done; #214/#215 remain | Only the #214/#215 docs consolidation remains |
+| QA-011 | P2 | Open | Fixed, verified (`bc71cc9`) | Pre-057 database set aside with no in-app notice |
+| QA-012 | P3 | Open | Fixed, verified (`8fc5967`, `f4df5aa`) | CLI and binary polish |
+| QA-013 | P1 | Fixed, verified | Fixed, verified | Exact-head CI red: Git-init test depended on a global Git identity |
+| QA-014 | P2 (was P1) | Passed once, watch | Fix `5465fb8`; not yet proven on an exact-head macOS run | Package job produced no DMG from #217 to `be0315b`; passed at `b2621f3` |
+| QA-015 | P2 | Open, new, by code reading | Fixed, verified (`65b7050`) | Each native session gets an empty Go build cache that is never removed |
+| QA-016 | P1 | Open, new | Fixed, verified | More valid Node constraints fail preflight: partial upper bounds (`<=24`, `>=18 <=24`, `<=24.x`) and `~24` |
+| QA-017 | P2 | Open, new | Fixed (`e8fdab5`, `17083c0`); desktop retry not run here | First commit of a newly initialized folder records `.env` and private keys without naming them; a failed first commit cannot be retried in the app |
+| QA-018 | P1 (JS/TS repositories) | Open, new, may need the Owner | Fixed after delivery (`e8fdab5`); open (P2) while running and after plain Accept | Issue worktrees stay in `<repository>/.worktrees` forever; Jest and Vitest in the Owner's checkout run them |
+| QA-019 | P2 | n/a | Open, new (P2, regression from `a6ff715`) | The issue `go.work` breaks Go repositories that vendor their modules |
 
 ### QA-001 (P2) Sub-projects still fail preflight hard
 
