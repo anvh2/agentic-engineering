@@ -152,3 +152,50 @@ func TestFirstCommitPendingReportsAndTheCommitLeavesSecretsOut(t *testing.T) {
 		t.Fatalf("after the commit pending = %v, %v", pending, err)
 	}
 }
+
+// QA-017 P3: a project .npmrc that only sets a registry belongs in the first
+// commit; one with a token does not. Without a .gitignore, dependency and
+// build output folders stay out too, and the count leaves them out.
+func TestTheFirstCommitKeepsPlainConfigsAndLeavesOutGeneratedFolders(t *testing.T) {
+	withGitIdentity(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		".npmrc":                         "registry=https://registry.example.com/\nengine-strict=true\n",
+		"tools/.npmrc":                   "//registry.example.com/:_authToken=abc\n",
+		".pypirc":                        "[distutils]\nindex-servers = pypi\n",
+		"node_modules/left/index.js":     "module.exports = 1\n",
+		"node_modules/left/package.json": "{}\n",
+		"dist/app.js":                    "x\n",
+		"src/dist/keep.txt":              "kept: only top-level folders count\n",
+		"index.js":                       "x\n",
+	} {
+		writeFile(t, dir, name, content)
+	}
+	if _, err := run(ctx, nil, "-C", dir, "init", "--quiet"); err != nil {
+		t.Fatal(err)
+	}
+	files, out, pending, err := FirstCommitPending(ctx, dir)
+	slices.Sort(out)
+	if err != nil || !pending || !slices.Equal(out, []string{"dist/", "node_modules/", "tools/.npmrc"}) || files != 4 {
+		t.Fatalf("FirstCommitPending = %d, %q, %v, %v; want 4 files and dist/, node_modules/, tools/.npmrc left out", files, out, pending, err)
+	}
+	commit, err := CommitInitial(ctx, dir, "Initial commit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := run(ctx, nil, "-C", dir, "ls-tree", "-r", "--name-only", commit)
+	if err != nil || listed != ".npmrc\n.pypirc\nindex.js\nsrc/dist/keep.txt\n" {
+		t.Fatalf("first commit holds %q, %v", listed, err)
+	}
+
+	ignored := t.TempDir()
+	writeFile(t, ignored, ".gitignore", "*.log\n")
+	writeFile(t, ignored, "dist/app.js", "x\n")
+	if _, err := run(ctx, nil, "-C", ignored, "init", "--quiet"); err != nil {
+		t.Fatal(err)
+	}
+	if _, out, _, err := FirstCommitPending(ctx, ignored); err != nil || len(out) != 0 {
+		t.Fatalf("with a .gitignore the Owner decides about dist/: left out %q, %v", out, err)
+	}
+}

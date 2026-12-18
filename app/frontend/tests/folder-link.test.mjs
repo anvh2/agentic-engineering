@@ -14,7 +14,7 @@ try{
  const deps=(scan,answers=[])=>{
   const calls=[];
   return {calls,messages:[],scan:async()=>scan,confirm:async function(message,label){calls.push(label);this.messages.push(message);return answers.shift()??false},
-   initialize:async path=>{calls.push("init:"+path);return {root:path,files:3,excluded:path==="/keys"?[".env","id_rsa"]:[]}},commit:async root=>{calls.push("commit:"+root);return "abc"}};
+   initialize:async path=>{calls.push("init:"+path);return {root:path,files:3,excluded:path==="/keys"?[".env","id_rsa","node_modules/"]:[]}},commit:async root=>{calls.push("commit:"+root);return "abc"}};
  };
 
  let d=deps({repositories:["/src/api","/src/web"],enclosing:"",skipped:["/src/locked"],truncated:false});
@@ -68,6 +68,7 @@ try{
  d=deps({repositories:[],enclosing:"",skipped:[],truncated:false},[true,false]);
  await folderRepositories("/keys",d);
  assert.match(d.messages[1],/Left out because they look like secrets .*: \.env, id_rsa\./,"the first-commit question names the secret-looking files it leaves out");
+ assert.match(d.messages[1],/Left out as dependency or build output .*: node_modules\/\./,"generated folders are named apart from secrets");
  assert.doesNotMatch(deps({}).messages.join(""),/secrets/);
 
  assert.deepEqual(vanished(["/src/a","/src/b"],["/src/b","/src/c"]),["/src/a"]);

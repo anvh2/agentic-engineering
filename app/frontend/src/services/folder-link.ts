@@ -48,8 +48,10 @@ export async function folderRepositories(path:string,deps:FolderLinkDeps):Promis
 function firstCommitQuestion(pending:FirstCommit):string{
  const files=pending.files===1?"the 1 file":`the ${pending.files} files`;
  const excluded=pending.excluded??[];
- const secrets=excluded.length?` Left out because ${excluded.length===1?"it looks":"they look"} like secrets (kept on disk, listed in .git/info/exclude): ${listed(excluded)}.`:"";
- return `Record ${files} in ${pending.root} in a first commit? Git leaves out what .gitignore lists, so add a .gitignore first if this includes build output.${secrets} Agents start their worktrees from this commit. Nothing is pushed.`;
+ const folders=excluded.filter(name=>name.endsWith("/")),names=excluded.filter(name=>!name.endsWith("/"));
+ const secrets=names.length?` Left out because ${names.length===1?"it looks":"they look"} like secrets (kept on disk, listed in .git/info/exclude): ${listed(names)}.`:"";
+ const generated=folders.length?` Left out as dependency or build output (kept on disk, listed in .git/info/exclude): ${listed(folders)}.`:"";
+ return `Record ${files} in ${pending.root} in a first commit? Git leaves out what .gitignore lists, so add a .gitignore first if this includes build output.${secrets}${generated} Agents start their worktrees from this commit. Nothing is pushed.`;
 }
 
 /** Repositories a rescan of a source folder no longer finds. */
