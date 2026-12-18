@@ -1,6 +1,10 @@
 name: CI
 on:
   pull_request:
+  # A merge result is tested again on master, so a tag never ships a commit
+  # that no test ran on.
+  push:
+    branches: [master]
   workflow_dispatch:
 permissions:
   contents: read
@@ -127,7 +131,9 @@ jobs:
           go vet ./...
           go vet -tags integration ./tests/collaboration
           go vet -tags nativeacceptance ./tests/...
+          go vet -tags agentmock . ./cmd/... ./tests/mockisolation
           go build ./...
+          go build -tags agentmock ./...
 
   # The only two macOS jobs. Everything here needs macOS itself: the process
   # table, the DuckDB and cgo libraries the desktop app ships with, the darwin
@@ -147,6 +153,13 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -race -count=1 ./internal/external/agent ./internal/external/acpclient
+      - name: Dependency seeding on APFS
+        working-directory: app
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go test -race -count=1 -run 'TestSeedDependencies' ./internal/external/workspace
+          go test -race -count=1 -run 'TestIsolatedWorktreeSeeds' ./tests/execution
       - name: AgentMock checks
         working-directory: app
         env:

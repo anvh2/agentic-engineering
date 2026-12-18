@@ -4,6 +4,9 @@ import {listTraceSummaries,productionSource,tokenCoverage,tokenCoverageLabel,usa
 import {cumulative,formatFigure,inputExcludingCacheReads,nonCacheRead,output,requestCumulative,requestInput,requestOutput,rowUsage,type Figure} from "./usage-view";
 import {cumulativeNote} from "../services/usage-totals";
 import "./tracer.css";
+import {EventsOn} from "../wailsjs/runtime/runtime";
+
+const executionRefreshDelay=1500;
 
 const number=(n:Count)=>n===null?"—":n.toLocaleString();
 const money=(micro:Count)=>micro===null?"—":"$"+(micro/1e6).toFixed(4);
@@ -262,11 +265,20 @@ export function Executions({projectId}:{projectId:string}){
  const [data,setData]=useState<Awaited<ReturnType<typeof listTraceSummaries>>|null>(null);
  const [error,setError]=useState(""),[reload,setReload]=useState(0);
  const [query,setQuery]=useState(""),[status,setStatus]=useState("All statuses"),[sort,setSort]=useState("Latest");
+ useEffect(()=>{setData(null)},[projectId]);
  useEffect(()=>{
-  let active=true;setData(null);setError("");
+  let active=true;setError("");
   listTraceSummaries(projectId).then(r=>{if(active)setData(r)}).catch(e=>{if(active)setError(String(e))});
   return()=>{active=false};
  },[projectId,reload]);
+ // A running issue emits many execution events. Refresh the list once they
+ // settle, in place, so the Owner's search, filter and sort stay as they are.
+ useEffect(()=>{
+  if(!(window as any).runtime?.EventsOnMultiple)return;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  const off=EventsOn("issue-execution",()=>{clearTimeout(timer);timer=setTimeout(()=>setReload(n=>n+1),executionRefreshDelay)});
+  return()=>{clearTimeout(timer);off()};
+ },[]);
  const rows=(data?.rows??[]).filter(r=>(status==="All statuses"||r.status===status)&&(r.issueKey+" "+r.title).toLowerCase().includes(query.toLowerCase())).sort((a,b)=>sort==="Duration"?(b.durationMs??-1)-(a.durationMs??-1):sort==="Known cost"?(b.totals.costMicroUsd??-1)-(a.totals.costMicroUsd??-1):Date.parse(b.startedAt)-Date.parse(a.startedAt));
  const tokens=(t:Totals)=>fig(nonCacheRead(t));
  const open=(r:ExplorerRow)=>window.dispatchEvent(new CustomEvent("ae:open-trace",{detail:{issueId:r.issueId,attempt:r.attempt}}));

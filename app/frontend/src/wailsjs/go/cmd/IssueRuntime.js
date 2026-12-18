@@ -138,6 +138,10 @@ export function StopIssue(arg1) {
   return window['go']['cmd']['IssueRuntime']['StopIssue'](arg1);
 }
 
+export function SyncIssue(arg1) {
+  return window['go']['cmd']['IssueRuntime']['SyncIssue'](arg1);
+}
+
 export function SyncKnowledgeSource(arg1) {
   return window['go']['cmd']['IssueRuntime']['SyncKnowledgeSource'](arg1);
 }

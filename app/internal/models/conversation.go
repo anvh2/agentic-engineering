@@ -31,6 +31,9 @@ type MessageBlockKind string
 const (
 	MessageBlockKindText MessageBlockKind = "TEXT"
 	MessageBlockKindTool MessageBlockKind = "TOOL"
+	// MessageBlockKindApproval records a permission or Decision card and what
+	// the Owner chose. Field values of a Decision are never stored.
+	MessageBlockKindApproval MessageBlockKind = "APPROVAL"
 )
 
 type MessageBlockStatus string

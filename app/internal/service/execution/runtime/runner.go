@@ -309,7 +309,7 @@ func (r *Runner) RunTurn(ctx context.Context, req exemodels.TurnRequest) (exemod
 		report.Status = models.TurnStatusInterrupted
 		report.Error = "turn interrupted"
 	} else if err != nil {
-		report.Error = "native turn failed; see application diagnostics"
+		report.Error = "native turn failed; the cause is in the Antra log (Application Support/agentic-engineering/v2/antra.log)"
 	} else if result.ExitCode == 0 && result.NativeError == "" {
 		report.Status = models.TurnStatusSucceeded
 	} else {

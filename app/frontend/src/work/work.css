@@ -168,3 +168,4 @@ details[open]>summary>.wk-disclosure{transform:rotate(90deg)}
 .wk-shell .wk-detail-tabs button{flex:1 1 0;min-width:0;padding-inline:3px}
 @media(max-width:380px){.wk-run-status .wk-run-actions{grid-template-columns:minmax(0,1fr)}.wk-run-status .wk-run-actions>button:first-child:nth-last-child(3){grid-column:auto}}
 .wk-delivery-pr-check{display:grid;gap:4px;margin:2px 0 6px}.wk-delivery-pr-check>button{justify-self:start}.wk-delivery-pr-check ul{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.wk-scope{align-items:start}.wk-scope-list{display:flex;flex-wrap:wrap;gap:4px 12px;padding:6px 2px;color:#c4c4ca}.wk-scope-list label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}.wk-shell input.wk-base-branch{width:100%;padding:5px 2px;background:transparent;border:0;border-bottom:1px solid transparent;color:#c4c4ca;font:inherit}.wk-shell input.wk-base-branch:focus{outline:none;border-bottom-color:#3a3a42}

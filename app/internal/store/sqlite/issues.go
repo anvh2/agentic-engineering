@@ -24,7 +24,7 @@ var issueTransitions = map[models.IssueStatus][]models.IssueStatus{
 	models.IssueStatusDone:       {models.IssueStatusTodo},
 }
 
-var issueColumns = []string{"project_id", "assignee_id", "reviewer_id", "title", "description", "priority", "status", "workspace_policy", "commit_policy", "version", "updated_at"}
+var issueColumns = []string{"project_id", "assignee_id", "reviewer_id", "title", "description", "priority", "status", "workspace_policy", "commit_policy", "scope", "version", "updated_at"}
 
 func (s *Store) Issue(ctx context.Context, id int64) (api.Issue, error) {
 	issues, err := s.issues(ctx, models.NewIssueQuerySet(ctx, s.orm).IDEq(id))
@@ -75,14 +75,55 @@ func (s *Store) issues(ctx context.Context, query models.IssueQuerySet) ([]api.I
 }
 
 func (s *Store) CreateIssue(ctx context.Context, issue models.Issue) (int64, error) {
+	return s.createIssue(ctx, issue, models.IssueActivityMetadata{})
+}
+
+func (s *Store) LinkedIssue(ctx context.Context, projectID int64, identity string) (int64, error) {
+	return linkedIssue(ctx, s.db, projectID, identity)
+}
+
+func linkedIssue(ctx context.Context, q queries, projectID int64, identity string) (int64, error) {
+	var id int64
+	err := q.QueryRowContext(ctx, `SELECT i.id FROM issues i JOIN issue_activities a ON i.id = a.issue_id
+		WHERE i.project_id = ? AND a.kind = 'CREATED' AND json_extract(a.metadata, '$.source_id') = ? LIMIT 1`, projectID, identity).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return id, err
+}
+
+func (s *Store) ImportIssue(ctx context.Context, issue models.Issue, identity, ref string) (int64, error) {
+	if identity == "" || ref == "" {
+		return 0, store.ErrStale
+	}
+	return s.createIssue(ctx, issue, models.IssueActivityMetadata{
+		SourceID:  identity,
+		SourceRef: ref,
+	})
+}
+
+func (s *Store) createIssue(ctx context.Context, issue models.Issue, source models.IssueActivityMetadata) (int64, error) {
 	var created int64
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		db := bind(tx)
+		if source.SourceID != "" {
+			existing, err := linkedIssue(ctx, tx, issue.ProjectID, source.SourceID)
+			if err != nil {
+				return err
+			}
+			if existing != 0 {
+				created = existing
+				return nil
+			}
+		}
 		var project models.Project
 		if err := models.NewProjectQuerySet(ctx, db).IDEq(issue.ProjectID).One(&project); err != nil {
 			return missing(err)
 		}
 		if err := requireAgents(ctx, db, issue.AssigneeID, issue.ReviewerID); err != nil {
+			return err
+		}
+		if err := requireScope(ctx, db, issue.ProjectID, issue.Scope); err != nil {
 			return err
 		}
 		var number int64
@@ -99,7 +140,7 @@ func (s *Store) CreateIssue(ctx context.Context, issue models.Issue) (int64, err
 			return err
 		}
 		created = issue.ID
-		return insertActivity(ctx, db, created, models.ActorFrom(ctx), models.IssueActivityKindCreated, models.IssueActivityMetadata{})
+		return insertActivity(ctx, db, created, models.ActorFrom(ctx), models.IssueActivityKindCreated, source)
 	})
 	return created, err
 }
@@ -131,6 +172,14 @@ func (s *Store) UpdateIssue(ctx context.Context, issue models.Issue) error {
 			return err
 		}
 		if issue.ProjectID != current.ProjectID {
+			var linked bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM issue_activities
+				WHERE issue_id = ? AND kind = 'CREATED' AND json_extract(metadata, '$.source_id') IS NOT NULL)`, issue.ID).Scan(&linked); err != nil {
+				return err
+			}
+			if linked {
+				return store.ErrStale
+			}
 			count, err := models.NewProjectQuerySet(ctx, db).IDEq(issue.ProjectID).Count()
 			if err != nil {
 				return err
@@ -141,7 +190,10 @@ func (s *Store) UpdateIssue(ctx context.Context, issue models.Issue) error {
 		}
 		current.ProjectID, current.AssigneeID, current.ReviewerID = issue.ProjectID, issue.AssigneeID, issue.ReviewerID
 		current.Title, current.Description, current.Priority = issue.Title, issue.Description, issue.Priority
-		current.WorkspacePolicy, current.CommitPolicy = issue.WorkspacePolicy, issue.CommitPolicy
+		if err := requireScope(ctx, db, issue.ProjectID, issue.Scope); err != nil {
+			return err
+		}
+		current.WorkspacePolicy, current.CommitPolicy, current.Scope = issue.WorkspacePolicy, issue.CommitPolicy, issue.Scope
 		previous := current.Status
 		current.Status, current.Version, current.UpdatedAt = issue.Status, current.Version+1, time.Now().UTC()
 		if err := writeIssue(ctx, db, current, issue.Version); err != nil {
@@ -230,6 +282,23 @@ func writeIssue(ctx context.Context, db *gorm.DB, issue models.Issue, version in
 func insertActivity(ctx context.Context, db *gorm.DB, issueID int64, actor models.Actor, kind models.IssueActivityKind, metadata models.IssueActivityMetadata) error {
 	activity := models.IssueActivity{IssueID: issueID, Kind: kind, Actor: actor, Metadata: metadata, CreatedAt: time.Now().UTC()}
 	return activity.Create(db.WithContext(ctx))
+}
+
+// requireScope refuses an issue scope that names a repository its project
+// does not link, so an execution never starts on a repository chosen for
+// another project.
+func requireScope(ctx context.Context, db *gorm.DB, projectID int64, scope models.IssueScope) error {
+	if len(scope.RepositoryIDs) == 0 {
+		return nil
+	}
+	count, err := models.NewProjectRepositoryQuerySet(ctx, db).ProjectIDEq(projectID).RepositoryIDIn(scope.RepositoryIDs...).Count()
+	if err != nil {
+		return err
+	}
+	if count != int64(len(slices.Compact(slices.Sorted(slices.Values(scope.RepositoryIDs))))) {
+		return store.ErrScopeRepository
+	}
+	return nil
 }
 
 func requireAgents(ctx context.Context, db *gorm.DB, ids ...*int64) error {

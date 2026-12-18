@@ -1,0 +1,12 @@
+import {readFileSync, writeFileSync} from "node:fs";
+import {fileURLToPath} from "node:url";
+const read = path => readFileSync(new URL(path,import.meta.url),"utf8");
+const shell=read("../src/components/layout.ts");
+const icons=Object.fromEntries([...shell.matchAll(/(?:^|\n) (\w+):'([^']+)'/g)].map(m=>[m[1],m[2]]));
+icons.Settings=shell.match(/const settingsPath='([^']+)'/)[1];
+const styles=["../src/style.css","../src/work/work.css","../src/work/issue-composer/issue-composer.css","../src/work/review-changes.css","../src/work/tracker.css","../src/work/handoff.css","./sandbox.css"].map(read).join("\n");
+const logic=["../src/work/sync-policy.mjs","../src/work/decision.mjs","./sandbox.mjs"].map(path=>read(path).replace(/^export /gm,"")).join("\n");
+const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'"><title>Antra · Engineering playground</title><style>${styles}</style></head><body><div id="root"></div><script type="module">const icons=${JSON.stringify(icons)};\n${logic}</script></body></html>`;
+const filename=process.argv[2] || fileURLToPath(new URL("./Antra-Playground.html",import.meta.url));
+writeFileSync(filename,html);
+console.log(filename);

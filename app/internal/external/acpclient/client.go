@@ -95,6 +95,11 @@ func (c *desktopACPClient) await(ctx context.Context, ex *exchange) (outcome str
 	case <-ex.turn:
 		return ApprovalStopped, nil
 	case <-ctx.Done():
+		select {
+		case <-ex.turn:
+			return ApprovalStopped, nil
+		default:
+		}
 		return ApprovalDisconnected, nil
 	case <-timer.C:
 		return ApprovalTimedOut, nil

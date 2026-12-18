@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -203,6 +204,16 @@ func TurnEnv(spec TurnSpec, extra map[string]string) []string {
 	values := map[string]string{TokenEnv: spec.Token}
 	for key, value := range extra {
 		values[key] = value
+	}
+	// A harness installed by a Node version manager starts with
+	// "#!/usr/bin/env node", and node sits only beside it. Discovery already
+	// probes with this directory first, so the turn must find node there too.
+	if filepath.IsAbs(spec.Binary.Path) && !spec.Binary.Simulated() {
+		base := values["PATH"]
+		if base == "" {
+			base = ResolvedPATH()
+		}
+		values["PATH"] = filepath.Dir(spec.Binary.Path) + string(os.PathListSeparator) + base
 	}
 	if spec.CacheDirectory != "" {
 		values["GOCACHE"] = spec.CacheDirectory

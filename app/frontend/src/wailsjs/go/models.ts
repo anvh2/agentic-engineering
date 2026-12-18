@@ -948,6 +948,38 @@ export namespace delivery {
 
 export namespace desktop {
 	
+	export class FolderScan {
+	    repositories: string[];
+	    enclosing: string;
+	    skipped: string[];
+	    truncated: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new FolderScan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repositories = source["repositories"];
+	        this.enclosing = source["enclosing"];
+	        this.skipped = source["skipped"];
+	        this.truncated = source["truncated"];
+	    }
+	}
+	export class GitInit {
+	    root: string;
+	    files: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitInit(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.root = source["root"];
+	        this.files = source["files"];
+	    }
+	}
 	export class GitRef {
 	    name: string;
 	    kind: string;
@@ -2042,6 +2074,20 @@ export namespace models {
 		    return a;
 		}
 	}
+	export class IssueScope {
+	    repository_ids?: number[];
+	    base_branch?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new IssueScope(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repository_ids = source["repository_ids"];
+	        this.base_branch = source["base_branch"];
+	    }
+	}
 	export class Issue {
 	    id: number;
 	    key: string;
@@ -2054,6 +2100,7 @@ export namespace models {
 	    status: string;
 	    workspace_policy: string;
 	    commit_policy: string;
+	    scope: IssueScope;
 	    version: number;
 	    // Go type: time
 	    created_at: any;
@@ -2077,6 +2124,7 @@ export namespace models {
 	        this.status = source["status"];
 	        this.workspace_policy = source["workspace_policy"];
 	        this.commit_policy = source["commit_policy"];
+	        this.scope = this.convertValues(source["scope"], IssueScope);
 	        this.version = source["version"];
 	        this.created_at = this.convertValues(source["created_at"], null);
 	        this.updated_at = this.convertValues(source["updated_at"], null);
@@ -2101,6 +2149,8 @@ export namespace models {
 		}
 	}
 	export class IssueActivityMetadata {
+	    source_id?: string;
+	    source_ref?: string;
 	    from?: string;
 	    to?: string;
 	    override?: boolean;
@@ -2112,7 +2162,9 @@ export namespace models {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.from = source["from"];
+	        this.source_id = source["source_id"];
+	    this.source_ref = source["source_ref"];
+	    this.from = source["from"];
 	        this.to = source["to"];
 	        this.override = source["override"];
 	        this.reason = source["reason"];
@@ -3548,6 +3600,7 @@ export namespace work {
 	    status: string;
 	    workspace_policy: string;
 	    commit_policy: string;
+	    scope: models.IssueScope;
 	    version: number;
 	    // Go type: time
 	    created_at: any;
@@ -3573,6 +3626,7 @@ export namespace work {
 	        this.status = source["status"];
 	        this.workspace_policy = source["workspace_policy"];
 	        this.commit_policy = source["commit_policy"];
+	        this.scope = this.convertValues(source["scope"], models.IssueScope);
 	        this.version = source["version"];
 	        this.created_at = this.convertValues(source["created_at"], null);
 	        this.updated_at = this.convertValues(source["updated_at"], null);
@@ -3597,6 +3651,103 @@ export namespace work {
 		    }
 		    return a;
 		}
+	}
+
+	export class Transition {
+	    id: string;
+	    name: string;
+	    target: string;
+	    category: string;
+
+	    static createFrom(source: any = {}) {
+	        return new Transition(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.target = source["target"];
+	        this.category = source["category"];
+	    }
+	}
+	export class RemoteIssue {
+	    identity: string;
+	    reference: string;
+	    revision: string;
+	    title: string;
+	    description: string;
+	    status: string;
+	    category: string;
+	    priority: string;
+	    richText: boolean;
+	    transitions: Transition[];
+	    issueId: number;
+
+	    static createFrom(source: any = {}) {
+	        return new RemoteIssue(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.identity = source["identity"];
+	        this.reference = source["reference"];
+	        this.revision = source["revision"];
+	        this.title = source["title"];
+	        this.description = source["description"];
+	        this.status = source["status"];
+	        this.category = source["category"];
+	        this.priority = source["priority"];
+	        this.richText = source["richText"];
+	        this.transitions = this.convertValues(source["transitions"], Transition);
+	        this.issueId = source["issueId"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class SyncRequest {
+	    action: string;
+	    provider: string;
+	    reference: string;
+	    projectId: number;
+	    issueId: number;
+	    version: number;
+	    revision: string;
+	    transition: string;
+	    backlog: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new SyncRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.action = source["action"];
+	        this.provider = source["provider"];
+	        this.reference = source["reference"];
+	        this.projectId = source["projectId"];
+	        this.issueId = source["issueId"];
+	        this.version = source["version"];
+	        this.revision = source["revision"];
+	        this.transition = source["transition"];
+	        this.backlog = source["backlog"];
+	    }
 	}
 
 }

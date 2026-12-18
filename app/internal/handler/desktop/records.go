@@ -132,6 +132,18 @@ func (r *IssueRuntime) ListWorkingIssues() ([]workapi.Issue, error) {
 	return issues, nil
 }
 
+func (r *IssueRuntime) SyncIssue(req workapi.SyncRequest) (workapi.RemoteIssue, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return workapi.RemoteIssue{}, err
+	}
+	service, err := r.sources.Work()
+	if err != nil {
+		return workapi.RemoteIssue{}, err
+	}
+	return service.SyncIssue(ctx, req)
+}
+
 func (r *IssueRuntime) SaveWorkingIssue(issue models.Issue) (workapi.Issue, error) {
 	ctx, err := r.session.get()
 	if err != nil {

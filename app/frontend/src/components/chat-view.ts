@@ -55,8 +55,12 @@ function renderBlocks(body:string,blocks:ChatBlock[]=[],markdown=false,review=ma
   if(b.kind==="decision")return renderDecision(b);
   const command=b.label||"Tool call";
   const label=command.length>72?command.slice(0,69)+"…":command;
-  const status=b.status==="completed"?"Done":b.status==="failed"?"Failed":"Running";
-  return '<details data-tool-id="'+escapeHTML(b.id)+'" class="chat-tool"><summary title="'+escapeHTML(command)+'">'+(b.status==="completed"?"✓":b.status==="failed"?"×":"◌")+' '+escapeHTML(label)+' · '+status+'</summary><div class="chat-tool-detail"><small>Command / action</small><pre>'+escapeHTML(command)+'</pre><small>Output</small><pre>'+escapeHTML(b.output||"Output unavailable — no output was reported.")+'</pre></div></details>';
+  // A stored permission or Decision card (id "permission:…" or "decision:…")
+  // says what the Owner chose, not Failed or Running.
+  const approval=/^(permission|decision):/.test(b.id);
+  const status=approval?(b.output||"No answer was recorded.").replace(/\.$/,""):b.status==="completed"?"Done":b.status==="failed"?"Failed":"Running";
+  const mark=b.status==="completed"?"✓":approval?"–":b.status==="failed"?"×":"◌";
+  return '<details data-tool-id="'+escapeHTML(b.id)+'" class="chat-tool"><summary title="'+escapeHTML(command)+'">'+mark+' '+escapeHTML(label)+' · '+escapeHTML(status)+'</summary><div class="chat-tool-detail"><small>Command / action</small><pre>'+escapeHTML(command)+'</pre><small>Output</small><pre>'+escapeHTML(b.output||"Output unavailable — no output was reported.")+'</pre></div></details>';
  }).join(""):blocks.length?"":'<div class="group-body'+(markdown?' markdown':'')+'">'+(markdown?renderMarkdown(body):escapeHTML(body))+'</div>';
 }
 export function renderChatAvatar(avatar:ChatAvatar,placement:"group-avatar"|"chat-avatar"|"team-avatar"|"group-header-avatar"|"home-avatar"):string{

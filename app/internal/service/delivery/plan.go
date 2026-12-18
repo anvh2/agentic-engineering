@@ -119,7 +119,10 @@ func (s *service) build(ctx context.Context, handoff exemodels.DeliveryHandoff) 
 	}
 	built := plan{Policy: handoff.Policy, Subject: subject(handoff)}
 	for _, changed := range handoff.Repositories {
-		target, err := s.git.TargetBranch(ctx, changed.Path)
+		target, err := handoff.BaseBranch, error(nil)
+		if target == "" {
+			target, err = s.git.TargetBranch(ctx, changed.Path)
+		}
 		if err != nil {
 			logger.V(1).Info("the target branch is unknown", "repository", changed.Name, "reason", err.Error())
 		}

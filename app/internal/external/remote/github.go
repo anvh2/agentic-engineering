@@ -40,7 +40,11 @@ func ghRunner(timeout time.Duration) Runner {
 	return func(ctx context.Context, args ...string) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "gh", args...)
+		gh, err := agent.LookPath("gh")
+		if err != nil {
+			return nil, fmt.Errorf("GitHub CLI is not installed: %w", err)
+		}
+		cmd := exec.CommandContext(ctx, gh, args...)
 		cmd.Env = agent.CleanEnv(map[string]string{"GH_PROMPT_DISABLED": "1", "NO_COLOR": "1", "GH_NO_UPDATE_NOTIFIER": "1"})
 		stdout, stderr := &limited{limit: maxOutputBytes}, &limited{limit: maxStderrBytes}
 		cmd.Stdout, cmd.Stderr = stdout, stderr

@@ -523,10 +523,13 @@ func (p *Pool) acquireCommandSession(key, command string) (*acpChatSession, erro
 const cancelGrace = 2 * time.Second
 
 func (s *acpChatSession) prompt(ctx context.Context, text string) (acp.PromptResponse, error) {
+	promptCtx, cancelPrompt := context.WithCancelCause(context.WithoutCancel(ctx))
+	defer cancelPrompt(nil)
 	returned := make(chan struct{})
 	defer close(returned)
 	stop := context.AfterFunc(ctx, func() {
 		s.client.stopTurn()
+		cancelPrompt(context.Cause(ctx))
 		select {
 		case <-returned:
 		case <-time.After(cancelGrace):
@@ -534,10 +537,16 @@ func (s *acpChatSession) prompt(ctx context.Context, text string) (acp.PromptRes
 		}
 	})
 	defer stop()
-	return s.conn.Prompt(ctx, acp.PromptRequest{
+	response, err := s.conn.Prompt(promptCtx, acp.PromptRequest{
 		SessionId: s.id,
 		Prompt:    []acp.ContentBlock{acp.TextBlock(text)},
 	})
+	// The adapter may answer a cancelled prompt with stopReason "cancelled"
+	// instead of an error. A stopped turn still ends with the stop's cause.
+	if err == nil && ctx.Err() != nil {
+		err = context.Cause(ctx)
+	}
+	return response, err
 }
 
 func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart func(Start)) (Result, error) {

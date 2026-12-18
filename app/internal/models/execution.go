@@ -133,6 +133,7 @@ type ExecutionRequest struct {
 	ReviewerID      int64           `json:"reviewer_id"`
 	WorkspacePolicy WorkspacePolicy `json:"workspace_policy"`
 	CommitPolicy    CommitPolicy    `json:"commit_policy"`
+	BaseBranch      string          `json:"base_branch,omitempty"`
 	Comments        []string        `json:"comments,omitempty"`
 }
 

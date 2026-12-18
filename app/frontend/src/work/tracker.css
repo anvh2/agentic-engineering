@@ -1,0 +1,20 @@
+.wk-sync{padding:24px;overflow:auto;display:grid;align-content:start;gap:var(--space-14);min-width:0;overflow-wrap:anywhere}
+.wk-sync h2,.wk-sync p,.wk-sync pre{margin:0}
+.wk-sync h2{font-size:var(--type-title);font-weight:var(--weight-strong)}
+.wk-sync p,.wk-sync small,.wk-sync summary{color:#acacb5}
+.wk-sync-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-6)}
+.wk-sync label,.wk-sync-preview{display:grid;gap:var(--space-8);min-width:0}
+.wk-sync-preview,.wk-shell .wk-sync input:not([type=hidden]),.wk-sync select{border:var(--border-default);border-radius:var(--radius-control);padding:10px;background:var(--raised);max-width:100%}
+.wk-sync pre{white-space:pre-wrap;overflow:auto;max-height:160px;font:inherit}
+.wk-sync [role=alert]{color:#ff989e}
+.wk-sync [role=status]{color:#84d8ae}
+.wk-sync-linked{padding:6px 0;gap:var(--space-6)}
+.wk-sync summary{cursor:pointer}
+.wk-sync-linked .wk-sync-actions button{background:#2b2b30;font-size:var(--type-control);overflow-wrap:anywhere}
+.wk-sync-linked .wk-sync-actions button:disabled{opacity:.45}
+.antra-input{color:inherit;background:#202023;border:var(--border-default);border-radius:var(--radius-panel);padding:20px;width:min(400px,90vw)}
+.antra-input::backdrop{background:#0009}
+.antra-input form{text-align:right}
+.antra-input label{display:block;text-align:left}
+.antra-input input{width:100%;padding:8px;margin:10px 0 16px;border:var(--border-default);border-radius:var(--radius-control);background:var(--raised)}
+.antra-input button{margin-left:8px}

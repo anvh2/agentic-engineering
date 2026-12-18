@@ -19,7 +19,7 @@ const DefaultTimeout = 15 * time.Second
 
 // Commands are the top-level words that make the Antra binary act as the
 // CLI instead of starting the desktop application.
-var Commands = []string{"issue", "project", "agent", "role", "version"}
+var Commands = []string{"issue", "project", "agent", "role", "knowledge", "version", "workspace", "repo"}
 
 // IO is the process environment of one CLI invocation.
 type IO struct {
@@ -46,6 +46,18 @@ type group struct {
 var (
 	issueCommands = []command{listCommand, getCommand, createCommand, updateCommand, assignCommand, commentCommand}
 	groups        = []group{
+		{
+			name:     "workspace",
+			summary:  "Map linked checkouts",
+			note:     "Show current revisions and tracked manifests without reading source text.",
+			commands: []command{inspectionCommand("map", 1, "antra workspace map <project> [--json]")},
+		},
+		{
+			name:     "repo",
+			summary:  "Inspect a linked checkout",
+			note:     "Use repo list to find a repository id. Search and refs are lexical, symbols are heuristic.",
+			commands: repoCommands(),
+		},
 		{name: "issue", summary: "List, read, create, update, assign and comment on issues", commands: issueCommands,
 			note: "Issues are named by their numeric id or their key, such as AEP-12."},
 		{name: "project", summary: "List and read projects (read-only)", commands: projectCommands,
@@ -66,11 +78,16 @@ Commands:
   issue     List, read, create, update, assign and comment on issues
   project   List and read projects (read-only)
   agent     List and read team agents (read-only)
+  role      List and read team roles (read-only)
+  knowledge List and read the engineering knowledge for your role
+  workspace Map linked checkouts and manifests
+  repo      Inspect a linked repository
   version   Print the Antra build
 
-Every command talks to the running Antra desktop application through
-ANTRA_CLI_SOCKET with the token in ANTRA_CLI_TOKEN. Antra sets both for the
-agent sessions it starts.
+Issue, project, agent and role commands talk to the running Antra desktop
+application through ANTRA_CLI_SOCKET with the token in ANTRA_CLI_TOKEN.
+Knowledge commands read ANTRA_KNOWLEDGE_DIR. Antra sets these for the agent
+sessions it starts.
 
 Exit codes: 0 ok, 1 failure, 2 usage, 3 Antra not running or not ready,
 4 unauthorized, 5 not found, 6 conflict.
@@ -89,6 +106,9 @@ func Main(ctx context.Context, args []string, env IO) int {
 	}
 	if args[0] == "version" {
 		return runVersion(args[1:], env)
+	}
+	if args[0] == "knowledge" {
+		return runKnowledge(args[1:], env)
 	}
 	for _, g := range groups {
 		if g.name == args[0] {
@@ -231,6 +251,10 @@ func runVersion(args []string, env IO) int {
 	build := buildinfo.Current()
 	if *jsonOut {
 		writeResult(env.Stdout, build)
+		return ExitOK
+	}
+	if build.Version != "" {
+		fmt.Fprintf(env.Stdout, "antra %s %s (%s)\n", build.Version, build.Label(), build.GoVersion)
 		return ExitOK
 	}
 	fmt.Fprintf(env.Stdout, "antra %s (%s)\n", build.Label(), build.GoVersion)

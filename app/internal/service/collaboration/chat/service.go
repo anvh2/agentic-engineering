@@ -51,9 +51,15 @@ var (
 	errTimeLimit = errors.New("chat time limit reached")
 )
 
-// antraInstruction is added once to a new native session when the Antra CLI
-// is available. The CLI documents itself; its reference is never injected.
-const antraInstruction = "You are operating inside Antra. Use the antra CLI to discover and interact with authorized workspace resources. Run antra --help to discover available capabilities.\n"
+// The opening of a new native session names the role and where knowledge is.
+// Nothing else is injected: the Antra CLI documents itself, and engineering
+// knowledge is read on demand through it.
+const (
+	antraWithCLI = "You are operating inside Antra as the %s. Use the antra CLI to discover authorized projects, team, issues and engineering knowledge; run antra --help.\n" +
+		"Before engineering work (design, code, review or tests), run `antra knowledge show --required` and follow those documents; list the others with `antra knowledge list`. Draft documents are provisional guidance, not approval.\n"
+	antraWithoutCLI = "You are operating inside Antra as the %s. Engineering knowledge for this role is in %s.\n" +
+		"Before engineering work (design, code, review or tests), read the documents its index.json marks required and follow them; read the others only when relevant. Draft documents are provisional guidance, not approval.\n"
+)
 
 type Config struct {
 	Timeout  time.Duration
@@ -518,12 +524,16 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 	} else if err != nil {
 		return runResult{ChatResult: h.failure(err, "resolve the role's launch configuration")}
 	}
+	// Knowledge is written to one directory per conversation, so a live
+	// native session keeps reading the same paths and no turn re-sends them.
+	request.OnDemand = true
+	request.MaterializeDir = h.knowledgeDirectory(name, conversationKey)
+	if err := os.RemoveAll(request.MaterializeDir); err != nil {
+		return runResult{ChatResult: h.failure(err, "refresh the knowledge directory")}
+	}
 	selected, err := h.knowledge(ctx, request)
 	if err != nil {
 		return runResult{ChatResult: h.failure(err, "load engineering knowledge")}
-	}
-	if selected.Directory != "" {
-		defer h.removeTemporaryDirectory(selected.Directory)
 	}
 	runID := fmt.Sprintf("%d", time.Now().UnixNano())
 	record := func(event knowledgeapi.KnowledgeTraceEvent) {
@@ -547,25 +557,30 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 	h.mu.Lock()
 	access := h.access
 	h.mu.Unlock()
-	var environment func() (map[string]string, func())
-	if access.Issue != nil && access.Ready != nil && access.Ready() {
-		environment = func() (map[string]string, func()) {
-			return access.Issue(req.AgentID, req.ProjectID, "chat")
+	cli := access.Issue != nil && access.Ready != nil && access.Ready()
+	environment := func() (map[string]string, func()) {
+		env, release := map[string]string{}, func() {}
+		if cli {
+			issued, done := access.Issue(req.AgentID, req.ProjectID, "chat")
+			for key, value := range issued {
+				env[key] = value
+			}
+			if done != nil {
+				release = done
+			}
 		}
+		env["ANTRA_KNOWLEDGE_DIR"] = selected.Directory
+		return env, release
+	}
+	role := strings.TrimSpace(request.Role)
+	if role == "" {
+		role = "agent"
 	}
 	var contextText strings.Builder
-	if environment != nil {
-		contextText.WriteString(antraInstruction)
-	}
-	fmt.Fprintf(&contextText, "Knowledge pack: %s; version: %s; pack status: %s; source revision: %s\n", selected.PackID, selected.Version, selected.Status, selected.Revision)
-	contextText.WriteString("Role: " + request.Role + "\n")
-	contextText.WriteString("Document status 'draft' means provisional guidance, not owner-approved or runtime authorization.\n")
-	contextText.WriteString("The following bootstrap context applies to this execution:\n")
-	contextText.WriteString(selected.Bootstrap)
-	if selected.Directory != "" && strings.TrimSpace(selected.Index) != "" {
-		contextText.WriteString("\nOn-demand directory: " + selected.Directory + "\n")
-		contextText.WriteString("Available document IDs, titles, kinds, descriptions and paths:\n" + selected.Index)
-		contextText.WriteString("Read these local files only when relevant; their contents were not injected into the prompt.\n")
+	if cli {
+		fmt.Fprintf(&contextText, antraWithCLI, role)
+	} else {
+		fmt.Fprintf(&contextText, antraWithoutCLI, role, selected.Directory)
 	}
 	memory, remembered := recap(earlier.Messages, req.Author)
 	if memory != "" {
@@ -580,15 +595,10 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 			return runResult{ChatResult: h.failure(mkdirErr, "create a conversation directory")}
 		}
 	}
-	var followUp strings.Builder
-	if selected.Directory != "" && strings.TrimSpace(selected.Index) != "" {
-		fmt.Fprintf(&followUp, "Current on-demand directory: %s\nAvailable document IDs and paths:\n%s\nPrevious temporary paths may have expired.\n", selected.Directory, selected.Index)
-		followUp.WriteString("--- User request ---\n")
-	}
-	followUp.WriteString(prompt)
+	// A turn in a live or resumed native session carries the request alone.
+	followUp := prompt
 	if strings.HasPrefix(strings.TrimSpace(prompt), "/") {
-		followUp.Reset()
-		followUp.WriteString(strings.TrimSpace(prompt))
+		followUp = strings.TrimSpace(prompt)
 	}
 	if conversationKey != "" {
 		languages := append([]string(nil), request.Languages...)
@@ -634,7 +644,7 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 		knowledgeDir:  selected.Directory,
 		onStart:       started,
 		conversation:  conversationKey,
-		followUp:      followUp.String(),
+		followUp:      followUp,
 		resume:        resume,
 		approvalScope: approvalScope(api.ChatKey{AgentID: req.AgentID, ProjectID: req.ProjectID, ConversationID: req.ConversationID}),
 		environment:   environment,
@@ -644,7 +654,7 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 	result.RunID = runID
 	estimate := contextText.Len()
 	if result.SessionReused || result.SessionResumed {
-		estimate = followUp.Len()
+		estimate = len(followUp)
 	}
 	result.EstimatedContextTokens = int64((estimate + 3) / 4)
 	outcome := "execution.completed"
@@ -654,6 +664,17 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 	record(knowledgeapi.KnowledgeTraceEvent{Kind: outcome})
 	result.KnowledgeEvents = selected.Events
 	return result
+}
+
+// knowledgeDirectory is where one conversation's knowledge is written. It
+// stays the same for the life of the conversation's native session.
+func (h *service) knowledgeDirectory(harness, conversationKey string) string {
+	base := h.cfg.CacheDir
+	if base == "" {
+		base = os.TempDir()
+	}
+	digest := sha256.Sum256([]byte(harness + "\x00" + conversationKey))
+	return filepath.Join(base, "acp-knowledge", fmt.Sprintf("%x", digest[:12]))
 }
 
 func (h *service) launch(ctx context.Context, harness models.Harness, role string) (agent.LaunchConfig, error) {

@@ -30,12 +30,16 @@ var (
 	ErrNotRepository = errors.New("path is not the root of a Git checkout")
 	ErrDirty         = errors.New("worktree has changes; preserve or resolve them before continuing")
 	ErrPatchTooLarge = errors.New("change set exceeds the 8 MiB evidence limit")
+	ErrBaseMissing   = errors.New("the base branch is missing")
 )
 
 type Repository struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 	Path string `json:"path"`
+	// BaseBranch, when set, is the branch an isolated worktree starts from
+	// instead of the checkout's current HEAD.
+	BaseBranch string `json:"-"`
 }
 
 type Checkout struct {
@@ -97,11 +101,11 @@ func Resolve(ctx context.Context, path string) (string, error) {
 
 func Create(ctx context.Context, repository Repository, label string) (Checkout, error) {
 	checkout := Checkout{Repository: repository}
-	head, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--verify", "HEAD^{commit}")
+	base, err := startCommit(ctx, repository)
 	if err != nil {
-		return checkout, fmt.Errorf("repository %s has no commit to start from: %w", repository.Name, err)
+		return checkout, err
 	}
-	checkout.Base = strings.TrimSpace(head)
+	checkout.Base = base
 	common, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return checkout, fmt.Errorf("locate canonical repository metadata: %w", err)
@@ -141,6 +145,34 @@ func Create(ctx context.Context, repository Repository, label string) (Checkout,
 	}
 	checkout.GitDir = strings.TrimSpace(gitDir)
 	return checkout, nil
+}
+
+// ValidBranch reports whether name is a branch name Antra accepts as an
+// issue's base branch.
+func ValidBranch(name string) bool { return checkName(name) == nil }
+
+// startCommit is the commit an isolated worktree starts from: the repository's
+// base branch when one is set, looked up locally and then as origin's
+// remote-tracking branch, or else its current HEAD.
+func startCommit(ctx context.Context, repository Repository) (string, error) {
+	if repository.BaseBranch == "" {
+		head, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--verify", "HEAD^{commit}")
+		if err != nil {
+			return "", fmt.Errorf("repository %s has no commit to start from: %w", repository.Name, err)
+		}
+		return strings.TrimSpace(head), nil
+	}
+	if err := checkName(repository.BaseBranch); err != nil {
+		return "", err
+	}
+	for _, ref := range []string{"refs/heads/" + repository.BaseBranch, "refs/remotes/origin/" + repository.BaseBranch} {
+		commit, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+		if err == nil && strings.TrimSpace(commit) != "" {
+			return strings.TrimSpace(commit), nil
+		}
+	}
+	return "", fmt.Errorf("%w: repository %s has no branch %s or origin/%s; fetch it or choose another base branch",
+		ErrBaseMissing, repository.Name, repository.BaseBranch, repository.BaseBranch)
 }
 
 const worktreesExclude = "/.worktrees/"
@@ -335,8 +367,8 @@ func (c Checkout) Capture(ctx context.Context, message string) (Snapshot, error)
 		return snapshot, nil
 	}
 	identity := map[string]string{
-		"GIT_AUTHOR_NAME": "Agentic Engineering", "GIT_AUTHOR_EMAIL": "runtime@localhost",
-		"GIT_COMMITTER_NAME": "Agentic Engineering", "GIT_COMMITTER_EMAIL": "runtime@localhost",
+		"GIT_AUTHOR_NAME": "Antra", "GIT_AUTHOR_EMAIL": "runtime@localhost",
+		"GIT_COMMITTER_NAME": "Antra", "GIT_COMMITTER_EMAIL": "runtime@localhost",
 	}
 	commit, err := c.git(ctx, identity, "commit-tree", "--no-gpg-sign", tree, "-p", c.Base, "-m", message)
 	if err != nil {
@@ -413,19 +445,33 @@ func lineCount(field string) int {
 	return n
 }
 
+// cappedBuffer holds a command's output up to limit. The buffer is a named
+// field, not embedded: an embedded bytes.Buffer promotes ReadFrom, and
+// io.Copy (used by os/exec) would then bypass Write and the limit.
+// A truncating buffer keeps the first limit bytes and drops the rest without
+// failing the command; a strict one refuses the write and marks the overflow.
 type cappedBuffer struct {
-	bytes.Buffer
+	buf      bytes.Buffer
 	limit    int
+	truncate bool
 	overflow bool
 }
 
 func (b *cappedBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > b.limit {
-		b.overflow = true
+	if b.buf.Len()+len(p) <= b.limit {
+		return b.buf.Write(p)
+	}
+	b.overflow = true
+	if !b.truncate {
 		return 0, ErrPatchTooLarge
 	}
-	return b.Buffer.Write(p)
+	if room := b.limit - b.buf.Len(); room > 0 {
+		b.buf.Write(p[:room])
+	}
+	return len(p), nil
 }
+
+func (b *cappedBuffer) String() string { return b.buf.String() }
 
 func run(ctx context.Context, env map[string]string, args ...string) (string, error) {
 	stdout := &cappedBuffer{limit: MaxPatchBytes}
@@ -449,7 +495,7 @@ func runTo(ctx context.Context, env map[string]string, stdout io.Writer, args ..
 		extra[key] = value
 	}
 	cmd.Env = agent.CleanEnv(extra)
-	stderr := &cappedBuffer{limit: maxStderrBytes}
+	stderr := &cappedBuffer{limit: maxStderrBytes, truncate: true}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {

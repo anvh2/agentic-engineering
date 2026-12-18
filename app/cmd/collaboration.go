@@ -33,6 +33,10 @@ type collaborationRuntime struct {
 	observability *observabilityRuntime
 }
 
+// errRuntimeOwned is returned when another Antra, or a native turn left by an
+// earlier run, holds the runtime lease.
+var errRuntimeOwned = errors.New("another instance or an earlier native turn owns the runtime")
+
 func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger) (_ *collaborationRuntime, err error) {
 	if err := privateDirectory(cfg.DataDir); err != nil {
 		return nil, err
@@ -51,7 +55,7 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	}
 	lease, err := agent.OpenLease(filepath.Join(cfg.DataDir, "runtime.lock"))
 	if err != nil {
-		return nil, fmt.Errorf("another instance or an earlier native turn owns the runtime: %w", err)
+		return nil, fmt.Errorf("%w: %w", errRuntimeOwned, err)
 	}
 	defer func() {
 		if err != nil {
