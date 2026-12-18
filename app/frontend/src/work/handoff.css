@@ -1,0 +1,8 @@
+.wk-handoff{border-top:var(--border-default);padding:10px 0}
+.wk-handoff summary{cursor:pointer;color:#d2d2da}
+.wk-handoff>div,.wk-handoff label{display:grid;gap:var(--space-8);min-width:0;margin-top:8px}
+.wk-handoff p,.wk-handoff small{margin:0;color:#aaaab5}
+.wk-handoff select,.wk-shell .wk-handoff textarea,.wk-handoff pre{min-width:0;width:100%;background:var(--raised);border:var(--border-default);border-radius:var(--radius-control);padding:8px}
+.wk-handoff pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}
+.wk-shell .wk-handoff button{background:#323236;justify-content:center}
+.wk-shell .wk-handoff button:disabled{opacity:.55}

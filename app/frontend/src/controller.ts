@@ -91,6 +91,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(page!=="Team")return;
     for(const harness of missingModelHarnesses(root))void loadModels(harness).then(()=>{if(page==="Team")syncModelFields(root,false)});
   };
+  root.addEventListener("antra:lead-draft",event=>{
+    const draft=(event as CustomEvent<{lead:string;project:string}>).detail;
+    if(!draft||draft.project!==projectFilter||!profiles(state).some(a=>a.id===draft.lead))return;
+    page="Chat";detail="agent:"+draft.lead;tab="";render();
+  });
   window.addEventListener("ae:open-trace",event=>{
     const selected=(event as CustomEvent<{issueId:string;attempt:number}>).detail;
     if(!selected?.issueId)return;
