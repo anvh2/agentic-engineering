@@ -125,6 +125,14 @@ func TestScanFolderNamesTheRepositoryAroundAChosenSubfolder(t *testing.T) {
 }
 
 func TestFolderGitInitializesAndCommitsThroughTheWorkspace(t *testing.T) {
+	// Git runs with a clean environment, so give it an identity the way a
+	// user's ~/.gitconfig would, not through GIT_* variables.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = Fixture\n\temail = test@localhost\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	session := &Session{}
 	session.Set(context.Background())
 	console := NewHarnessConsole(session, nil, FolderGit{
@@ -144,11 +152,6 @@ func TestFolderGitInitializesAndCommitsThroughTheWorkspace(t *testing.T) {
 	want, _ := filepath.EvalSymlinks(dir)
 	if got.Root != want || got.Files != 1 {
 		t.Fatalf("InitializeRepository = %+v; want root %s with 1 file", got, want)
-	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = Antra Test\n\temail = test@example.com\n"), 0o600); err != nil {
-		t.Fatal(err)
 	}
 	commit, err := console.CommitInitialFiles(got.Root)
 	if err != nil || commit == "" {
