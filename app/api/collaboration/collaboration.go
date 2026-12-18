@@ -1,6 +1,10 @@
 package collaboration
 
-import "github.com/anvh2/agentic-engineering/app/internal/models"
+import (
+	"time"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+)
 
 const (
 	HandoffKeyPrefix = "handoff-"
@@ -86,4 +90,26 @@ type ChatUsageRow struct {
 	Output       int64          `json:"output"`
 	CostReplies  int64          `json:"cost_replies"`
 	CostMicroUSD int64          `json:"cost_micro_usd"`
+}
+
+// ChatTraceRow summarizes one direct conversation for the trace explorer.
+// Times come from the stored messages; usage sums only replies that recorded
+// usage, and Recorded says how many did.
+type ChatTraceRow struct {
+	ConversationID int64                       `json:"conversation_id"`
+	ProjectID      *int64                      `json:"project_id"`
+	AgentID        int64                       `json:"agent_id"`
+	Metadata       models.ConversationMetadata `json:"metadata" gorm:"serializer:json"`
+	StartedAt      time.Time                   `json:"started_at"`
+	EndedAt        time.Time                   `json:"ended_at"`
+	Prompts        int64                       `json:"prompts"`
+	Replies        int64                       `json:"replies"`
+	Recorded       int64                       `json:"recorded"`
+	Input          *int64                      `json:"input"`
+	CacheRead      *int64                      `json:"cache_read"`
+	CacheWrite     *int64                      `json:"cache_write"`
+	Output         *int64                      `json:"output"`
+	Reasoning      *int64                      `json:"reasoning"`
+	CostReplies    int64                       `json:"cost_replies"`
+	CostMicroUSD   *int64                      `json:"cost_micro_usd"`
 }

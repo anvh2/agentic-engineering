@@ -14,11 +14,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
+	tracerapi "github.com/anvh2/agentic-engineering/app/api/tracer"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
@@ -90,6 +92,8 @@ type Service interface {
 	Note(ctx context.Context, key api.ChatKey, prompt, reply string) error
 	ChooseRepository(ctx context.Context, key api.ChatKey, directory string) error
 	Usage(ctx context.Context) (api.ChatUsageSummary, error)
+	Trace(ctx context.Context, key api.ChatKey) (tracerapi.View, error)
+	Traces(ctx context.Context, projectID int64) ([]tracerapi.ChatTraceSummary, error)
 	Close() error
 }
 
@@ -104,6 +108,8 @@ type Store interface {
 	AppendChatMessages(ctx context.Context, conversationID int64, entries []api.ChatEntry) error
 	ChatUsage(ctx context.Context) ([]api.ChatUsageRow, int64, error)
 	LastSessionCost(ctx context.Context, conversationID int64) (int64, error)
+	ConversationUsage(ctx context.Context, conversationID int64) ([]models.Usage, error)
+	ChatTraceRows(ctx context.Context, projectID *int64, limit int) ([]api.ChatTraceRow, error)
 }
 
 type RolePreferences func(ctx context.Context, role string, harness models.Harness) ([]string, error)
@@ -315,8 +321,12 @@ func (h *service) runHarness(ctx context.Context, req runParams, emit func(strin
 func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chatStream, onStart func(acpclient.Start)) api.ChatResult {
 	stream.activity("Connecting to " + req.Harness + " ACP…")
 	dog := watchdogFrom(ctx)
+	var peak atomic.Int64
 	updates := func(update acpclient.Update) {
 		dog.observe(update)
+		if update.Usage != nil {
+			raise(&peak, int64(update.Usage.Used))
+		}
 		stream.text(update.Text)
 		stream.tool(update.ToolID, update.Label, update.Status, update.Output)
 		stream.permission(update.Permission, update.PermissionResolved)
@@ -359,8 +369,21 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 		ACPUsage:       outcome.Usage,
 		ACPContext:     outcome.Context,
 	}
+	if outcome.Context != nil {
+		raise(&peak, int64(outcome.Context.Used))
+	}
+	result.PeakContextTokens = peak.Load()
 	result.Error = h.turnError(ctx, req.Harness, outcome, err)
 	return result
+}
+
+func raise(peak *atomic.Int64, value int64) {
+	for {
+		current := peak.Load()
+		if value <= current || peak.CompareAndSwap(current, value) {
+			return
+		}
+	}
 }
 
 // resumeHint says how the Owner picks a stopped turn back up. The session's

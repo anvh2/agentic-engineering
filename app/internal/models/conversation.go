@@ -110,6 +110,23 @@ type MessageMetadata struct {
 	Deliveries []MessageDelivery `json:"deliveries,omitempty"`
 	Blocks     []MessageBlock    `json:"blocks,omitempty"`
 	Error      string            `json:"error,omitempty"`
+	// Run records how a direct-chat reply was produced, for its trace.
+	Run *MessageRun `json:"run,omitempty"`
+}
+
+// MessageRun is what Antra observed while one direct-chat turn ran. Figures
+// the agent did not report stay zero and are read as unknown.
+type MessageRun struct {
+	Harness        Harness `json:"harness"`
+	SessionID      string  `json:"session_id,omitempty"`
+	SessionReused  bool    `json:"session_reused,omitempty"`
+	SessionResumed bool    `json:"session_resumed,omitempty"`
+	Stopped        bool    `json:"stopped,omitempty"`
+	// ContextUsed and ContextSize are the agent's last context report;
+	// PeakContext is the largest context it reported during the turn.
+	ContextUsed int64 `json:"context_used,omitempty"`
+	ContextSize int64 `json:"context_size,omitempty"`
+	PeakContext int64 `json:"peak_context,omitempty"`
 }
 
 type MessageReview struct {

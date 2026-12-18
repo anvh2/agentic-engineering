@@ -274,6 +274,7 @@ export namespace collaboration {
 	    commands: acp.AvailableCommand[];
 	    acp_usage?: acp.Usage;
 	    acp_context?: acp.SessionUsageUpdate;
+	    peak_context_tokens?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ChatResult(source);
@@ -292,6 +293,7 @@ export namespace collaboration {
 	        this.commands = this.convertValues(source["commands"], acp.AvailableCommand);
 	        this.acp_usage = this.convertValues(source["acp_usage"], acp.Usage);
 	        this.acp_context = this.convertValues(source["acp_context"], acp.SessionUsageUpdate);
+	        this.peak_context_tokens = source["peak_context_tokens"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -3176,6 +3178,28 @@ export namespace team {
 
 export namespace tracer {
 	
+	export class ChatInfo {
+	    projectId: number;
+	    agentId: number;
+	    conversationId: number;
+	    agent: string;
+	    harness: string;
+	    title: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ChatInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectId = source["projectId"];
+	        this.agentId = source["agentId"];
+	        this.conversationId = source["conversationId"];
+	        this.agent = source["agent"];
+	        this.harness = source["harness"];
+	        this.title = source["title"];
+	    }
+	}
 	export class Completeness {
 	    status: string;
 	    reasons: string[];
@@ -3495,6 +3519,38 @@ export namespace tracer {
 	
 	
 	
+	export class ChatTraceSummary {
+	    chat: ChatInfo;
+	    summary: AttemptSummary;
+	
+	    static createFrom(source: any = {}) {
+	        return new ChatTraceSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.chat = this.convertValues(source["chat"], ChatInfo);
+	        this.summary = this.convertValues(source["summary"], AttemptSummary);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class IssueInfo {
 	    id: number;
 	    key: string;
@@ -3563,6 +3619,8 @@ export namespace tracer {
 	
 	export class View {
 	    schemaVersion: number;
+	    origin: string;
+	    chat?: ChatInfo;
 	    available: boolean;
 	    reason: string;
 	    issue: IssueInfo;
@@ -3577,6 +3635,8 @@ export namespace tracer {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.schemaVersion = source["schemaVersion"];
+	        this.origin = source["origin"];
+	        this.chat = this.convertValues(source["chat"], ChatInfo);
 	        this.available = source["available"];
 	        this.reason = source["reason"];
 	        this.issue = this.convertValues(source["issue"], IssueInfo);

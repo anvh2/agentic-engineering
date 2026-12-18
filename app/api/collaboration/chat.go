@@ -73,6 +73,9 @@ type ChatResult struct {
 	Commands               []acpclient.Command                `json:"commands"`
 	ACPUsage               *acpclient.Usage                   `json:"acp_usage,omitempty"`
 	ACPContext             *acpclient.ContextUsage            `json:"acp_context,omitempty"`
+	// PeakContextTokens is the largest context the agent reported during the
+	// turn; zero when it reported none.
+	PeakContextTokens int64 `json:"peak_context_tokens,omitempty"`
 }
 
 type ChatEvents struct {

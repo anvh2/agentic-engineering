@@ -325,3 +325,28 @@ func TestTheSessionIDReachesTheMonitorBeforeTheTurnEnds(t *testing.T) {
 		t.Fatalf("events %q", kinds)
 	}
 }
+
+type peakingACP struct{ scriptedACP }
+
+func (p *peakingACP) Run(ctx context.Context, req acpclient.Prompt, emit func(acpclient.Update), onStart func(acpclient.Start)) (acpclient.Result, error) {
+	onStart(acpclient.Start{SessionID: "session-9"})
+	emit(acpclient.Update{Usage: &acp.SessionUsageUpdate{Used: 1200, Size: 200000}})
+	emit(acpclient.Update{Usage: &acp.SessionUsageUpdate{Used: 9800, Size: 200000}})
+	emit(acpclient.Update{Usage: &acp.SessionUsageUpdate{Used: 3000, Size: 200000}})
+	return acpclient.Result{SessionID: "session-9", StopReason: "end_turn", Context: &acpclient.ContextUsage{Used: 3100, Size: 200000}}, nil
+}
+
+func TestThePeakContextIsTheLargestReportedDuringTheTurn(t *testing.T) {
+	svc := New(Config{Timeout: time.Minute}, logr.Discard(), &peakingACP{}, knowledge.BuildKnowledgeContext).(*service)
+	result := svc.runACP(t.Context(), acpclient.Prompt{Harness: "CLAUDE"}, &chatStream{name: "CLAUDE"}, nil)
+	if result.PeakContextTokens != 9800 {
+		t.Fatalf("peak = %d", result.PeakContextTokens)
+	}
+	run := messageRun(runResult{ChatResult: result, harness: models.HarnessClaude}, false)
+	if run == nil || run.PeakContext != 9800 || run.ContextUsed != 3100 || run.ContextSize != 200000 || run.SessionID != "session-9" {
+		t.Fatalf("run = %+v", run)
+	}
+	if usage, _ := reportedUsage(runResult{harness: models.HarnessClaude, ChatResult: api.ChatResult{PeakContextTokens: 9800}}); usage != nil {
+		t.Fatalf("a peak alone is not reported usage: %+v", usage)
+	}
+}

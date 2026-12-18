@@ -243,7 +243,7 @@ func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt 
 			SenderType: models.SenderTypeAgent,
 			Sender:     author,
 			Content:    bounded(result.Output),
-			Metadata:   models.MessageMetadata{Blocks: transcript.blocks, Error: result.Error},
+			Metadata:   models.MessageMetadata{Blocks: transcript.blocks, Error: result.Error, Run: messageRun(result, stopped)},
 		},
 		Usage: h.replyUsage(replyCtx, history, conversation.ID, result),
 	}
@@ -260,6 +260,26 @@ func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt 
 		result.Error = errors.Join(errors.New("the reply could not be saved"), errorOf(result.Error)).Error()
 	}
 	return result.ChatResult
+}
+
+// messageRun keeps what Antra observed about a turn with its reply. A turn
+// that never reached an agent records nothing.
+func messageRun(result runResult, stopped bool) *models.MessageRun {
+	if result.harness == "" {
+		return nil
+	}
+	run := &models.MessageRun{
+		Harness:        result.harness,
+		SessionID:      result.SessionID,
+		SessionReused:  result.SessionReused,
+		SessionResumed: result.SessionResumed,
+		Stopped:        stopped,
+		PeakContext:    result.PeakContextTokens,
+	}
+	if result.ACPContext != nil {
+		run.ContextUsed, run.ContextSize = int64(result.ACPContext.Used), int64(result.ACPContext.Size)
+	}
+	return run
 }
 
 func latestSession(result runResult) *models.LatestSession {
@@ -521,6 +541,9 @@ func reportedUsage(result runResult) (*models.Usage, *int64) {
 	}
 	if !reported {
 		return nil, nil
+	}
+	if peak := result.PeakContextTokens; peak > 0 {
+		usage.PeakContext = &peak
 	}
 	return usage, cumulative
 }

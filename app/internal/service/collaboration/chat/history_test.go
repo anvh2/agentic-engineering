@@ -77,6 +77,23 @@ func (m *memoryHistory) ChatUsage(context.Context) ([]api.ChatUsageRow, int64, e
 	return nil, 0, nil
 }
 
+func (m *memoryHistory) ConversationUsage(context.Context, int64) ([]models.Usage, error) {
+	var rows []models.Usage
+	for i, usage := range m.usage {
+		if usage != nil {
+			row := *usage
+			id := m.messages[i].ID
+			row.MessageID = &id
+			rows = append(rows, row)
+		}
+	}
+	return rows, nil
+}
+
+func (m *memoryHistory) ChatTraceRows(context.Context, *int64, int) ([]api.ChatTraceRow, error) {
+	return nil, nil
+}
+
 func (m *memoryHistory) LastSessionCost(context.Context, int64) (int64, error) {
 	return 0, store.ErrMissing
 }

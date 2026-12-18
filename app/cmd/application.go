@@ -162,7 +162,7 @@ func Run() error {
 		}),
 		Issues:     desktop.NewIssueRuntime(app.session, issueSources, log),
 		Deliveries: desktop.NewDeliveryRuntime(app.session, app.readyDeliveries),
-		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),
+		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer, app.chat),
 	}
 	settings := &options.App{
 		Title:            "Antra",
