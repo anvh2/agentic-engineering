@@ -161,3 +161,41 @@ func TestFolderGitInitializesAndCommitsThroughTheWorkspace(t *testing.T) {
 		t.Fatalf("ScanProjectFolder after init = %+v, %v", scan, err)
 	}
 }
+
+// QA-005: a repository kept inside another (not a submodule) and one reached
+// through a symlink are found; a submodule stays part of its repository.
+func TestScanFolderFindsARepositoryInsideAnotherAndOneBehindASymlink(t *testing.T) {
+	ctx := context.Background()
+	base := t.TempDir()
+	platform := gitInit(t, filepath.Join(base, "platform"))
+	billing := gitInit(t, filepath.Join(base, "platform", "services", "billing"))
+	gitInit(t, filepath.Join(base, "platform", "a", "b", "c", "too-deep"))
+	submodule := filepath.Join(base, "platform", "third_party", "lib")
+	if err := os.MkdirAll(submodule, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(submodule, ".git"), []byte("gitdir: ../../.git/modules/lib\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	shared := gitInit(t, filepath.Join(t.TempDir(), "shared"))
+	if err := os.Symlink(shared, filepath.Join(base, "shared")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(shared, filepath.Join(base, "shared-again")); err != nil {
+		t.Fatal(err)
+	}
+
+	scan, err := scanFolder(ctx, base, workspace.Resolve, scanEntryLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{billing, platform, shared}
+	slices.Sort(want)
+	slices.Sort(scan.Repositories)
+	if !slices.Equal(scan.Repositories, want) {
+		t.Fatalf("repositories = %v, want %v", scan.Repositories, want)
+	}
+	if len(scan.Skipped) != 0 || scan.Truncated {
+		t.Fatalf("scan = %+v", scan)
+	}
+}

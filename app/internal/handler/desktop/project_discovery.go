@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -55,7 +57,10 @@ var errNoEnclosingRepository = errors.New("the folder is not inside a Git reposi
 
 const (
 	scanEntryLimit = 100000
-	scanTimeLimit  = 30 * time.Second
+	// nestedDepth is how many folder levels below a repository's root the
+	// scan looks for another repository kept inside it.
+	nestedDepth   = 3
+	scanTimeLimit = 30 * time.Second
 )
 
 func (h *HarnessConsole) ScanProjectFolder(path string) (FolderScan, error) {
@@ -109,6 +114,27 @@ func scanFolder(ctx context.Context, path string, resolve func(context.Context, 
 		return scan, fmt.Errorf("select a directory")
 	}
 	visited := 0
+	// found holds the walk paths of the repositories found so far. The walk
+	// goes on inside each one, a few levels deep, for a separate repository
+	// kept inside it, such as one its .gitignore leaves out.
+	var found []string
+	enclosing := func(dir string) string {
+		for i := len(found) - 1; i >= 0; i-- {
+			if strings.HasPrefix(dir, found[i]+string(filepath.Separator)) {
+				return found[i]
+			}
+		}
+		return ""
+	}
+	add := func(dir string) {
+		resolved, err := resolve(ctx, dir)
+		switch {
+		case err != nil:
+			scan.Skipped = append(scan.Skipped, dir)
+		case !slices.Contains(scan.Repositories, resolved):
+			scan.Repositories = append(scan.Repositories, resolved)
+		}
+	}
 	err = filepath.WalkDir(root, func(dir string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if dir == root {
@@ -126,12 +152,26 @@ func scanFolder(ctx context.Context, path string, resolve func(context.Context, 
 			scan.Truncated = true
 			return filepath.SkipAll
 		}
-		visited++
+		parent := enclosing(dir)
+		// Files inside a repository are not counted: its folders are what
+		// the walk looks through there.
+		if parent == "" || entry.IsDir() {
+			visited++
+		}
 		if visited > limit {
 			scan.Truncated = true
 			return filepath.SkipAll
 		}
 		if !entry.IsDir() {
+			// A symlink outside any repository may point at one kept
+			// elsewhere; the walk does not follow it any further.
+			if parent == "" && entry.Type()&fs.ModeSymlink != 0 {
+				if info, err := os.Stat(dir); err == nil && info.IsDir() {
+					if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+						add(dir)
+					}
+				}
+			}
 			return nil
 		}
 		if dir != root {
@@ -140,15 +180,19 @@ func scanFolder(ctx context.Context, path string, resolve func(context.Context, 
 				return filepath.SkipDir
 			}
 		}
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			resolved, err := resolve(ctx, dir)
-			if err != nil {
-				scan.Skipped = append(scan.Skipped, dir)
-			} else {
-				scan.Repositories = append(scan.Repositories, resolved)
-			}
+		if parent != "" && strings.Count(dir[len(parent):], string(filepath.Separator)) > nestedDepth {
 			return filepath.SkipDir
 		}
+		git, err := os.Lstat(filepath.Join(dir, ".git"))
+		if err != nil {
+			return nil
+		}
+		if parent != "" && !git.IsDir() {
+			// A submodule belongs to the repository around it.
+			return filepath.SkipDir
+		}
+		add(dir)
+		found = append(found, dir)
 		return nil
 	})
 	if err != nil {
