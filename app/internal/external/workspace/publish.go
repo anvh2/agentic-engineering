@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -223,6 +224,30 @@ func TargetBranch(ctx context.Context, repositoryDir string) (string, error) {
 		return "", errors.New("the target branch is unknown: the checkout is detached and the remote has no default branch")
 	}
 	return strings.TrimPrefix(strings.TrimSpace(output), "origin/"), nil
+}
+
+// Contains reports whether branch, local or on origin, already holds
+// commit. A branch that exists in neither place counts as containing it,
+// so the remote checks decide.
+func Contains(ctx context.Context, repositoryDir, commit, branch string) (bool, error) {
+	if err := checkObject(commit); err != nil {
+		return false, err
+	}
+	if err := checkName(branch); err != nil {
+		return false, err
+	}
+	for _, ref := range []string{"refs/heads/" + branch, "refs/remotes/origin/" + branch} {
+		if _, err := run(ctx, nil, "-C", repositoryDir, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err != nil {
+			continue
+		}
+		_, err := run(ctx, nil, "-C", repositoryDir, "merge-base", "--is-ancestor", commit, ref)
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	return true, nil
 }
 
 func Push(ctx context.Context, repositoryDir string, remote Remote, commit, branch string) error {

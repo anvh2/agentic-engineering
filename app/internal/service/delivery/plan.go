@@ -138,6 +138,9 @@ func (s *service) build(ctx context.Context, handoff exemodels.DeliveryHandoff) 
 			continue
 		}
 		blockers = append(blockers, s.integrityBlockers(ctx, changed)...)
+		if remotePolicy(handoff.Policy) && handoff.BaseBranch == "" && target != "" {
+			blockers = append(blockers, s.baseBlockers(ctx, changed, target)...)
+		}
 		if remotePolicy(handoff.Policy) && target != "" {
 			blockers = append(blockers, s.remoteBlockers(ctx, changed, target)...)
 		}
@@ -162,6 +165,23 @@ func (s *service) integrityBlockers(ctx context.Context, changed exemodels.Deliv
 		return []string{changed.Name + ": the reviewed snapshot could not be verified."}
 	}
 	return nil
+}
+
+// baseBlockers stops a pull request whose target is not the branch the issue
+// started from: the canonical checkout may have switched branch while the
+// issue ran, and a pull request would then carry every commit of the other
+// branch.
+func (s *service) baseBlockers(ctx context.Context, changed exemodels.DeliveryHandoffRepository, target string) []string {
+	contains, err := s.git.Contains(ctx, changed.Path, changed.BaseCommit, target)
+	if err != nil {
+		s.log.WithName("Delivery.baseBlockers").Error(err, "Git.Contains", "repository", changed.Name)
+		return []string{changed.Name + ": could not check that " + target + " holds the commit the issue started from."}
+	}
+	if contains {
+		return nil
+	}
+	return []string{changed.Name + ": the checkout is now on " + target + ", which does not hold the commit the issue started from. " +
+		"Switch the checkout back to the branch the issue started from, or deliver as Local commits or Export patches."}
 }
 
 func (s *service) remoteBlockers(ctx context.Context, changed exemodels.DeliveryHandoffRepository, target string) []string {

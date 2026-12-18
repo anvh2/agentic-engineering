@@ -67,6 +67,7 @@ type Git interface {
 	CommitBranch(ctx context.Context, dir string, reviewed workspace.Reviewed, branch, message string, at time.Time) (string, error)
 	ResolveRemote(ctx context.Context, dir, targetBranch string) (workspace.Remote, error)
 	TargetBranch(ctx context.Context, dir string) (string, error)
+	Contains(ctx context.Context, dir, commit, branch string) (bool, error)
 	Push(ctx context.Context, dir string, remote workspace.Remote, commit, branch string) error
 	RemoteRef(ctx context.Context, dir string, remote workspace.Remote, ref string) (string, error)
 }
