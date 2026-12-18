@@ -500,10 +500,15 @@ type Result struct {
 	SessionReused  bool
 	SessionResumed bool
 	Commands       []acp.AvailableCommand
-	Usage          *acp.Usage
-	Context        *acp.SessionUsageUpdate
-	StopReason     string
-	Approval       ApprovalSummary
+	// Usage is the prompt response's token count for this turn.
+	Usage *acp.Usage
+	// Context is the session's latest context report; CostCurrent tells
+	// whether its cumulative cost was reported during this turn, so a cost
+	// left from an earlier turn is not taken as this turn's.
+	Context     *acp.SessionUsageUpdate
+	CostCurrent bool
+	StopReason  string
+	Approval    ApprovalSummary
 }
 
 var ErrCommandUnavailable = errors.New("command unavailable in current ACP session")
@@ -615,20 +620,22 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 	session.client.beginPrompt(session.id, emit, req.ApprovalScope)
 	response, err := session.prompt(ctx, prompt)
 	approval := session.client.endPrompt()
-	commands, usage := session.client.metadata()
+	commands, usage, costCurrent := session.client.metadata()
 	result := Result{
 		SessionID:      string(session.id),
 		SessionReused:  reused,
 		SessionResumed: resumed,
 		Commands:       commands,
 		Context:        usage,
+		CostCurrent:    costCurrent,
 		Approval:       approval,
+		// A stopped turn can still answer with what it spent.
+		Usage:      response.Usage,
+		StopReason: string(response.StopReason),
 	}
 	if err != nil {
 		return result, fmt.Errorf("ACP prompt: %w", err)
 	}
 	healthy = ctx.Err() == nil
-	result.Usage = response.Usage
-	result.StopReason = string(response.StopReason)
 	return result, nil
 }

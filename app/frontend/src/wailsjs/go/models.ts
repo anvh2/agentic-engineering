@@ -357,6 +357,7 @@ export namespace collaboration {
 	export class ChatUsageRow {
 	    harness: string;
 	    replies: number;
+	    token_replies: number;
 	    input: number;
 	    cache_read: number;
 	    cache_write: number;
@@ -372,6 +373,7 @@ export namespace collaboration {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.harness = source["harness"];
 	        this.replies = source["replies"];
+	        this.token_replies = source["token_replies"];
 	        this.input = source["input"];
 	        this.cache_read = source["cache_read"];
 	        this.cache_write = source["cache_write"];

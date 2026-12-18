@@ -44,6 +44,9 @@ func (Usage) TableName() string { return "usage" }
 
 type UsageMetadata struct {
 	Cumulative *UsageCounters `json:"cumulative,omitempty"`
+	// SessionID is the native session a chat reply's cumulative counters
+	// belong to, so the next reply of the same session subtracts them.
+	SessionID string `json:"session_id,omitempty"`
 }
 
 type UsageCounters struct {

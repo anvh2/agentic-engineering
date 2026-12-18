@@ -78,12 +78,15 @@ type SubmitReviewInput struct {
 }
 
 type ChatUsageRow struct {
-	Harness      models.Harness `json:"harness"`
-	Replies      int64          `json:"replies"`
-	Input        int64          `json:"input"`
-	CacheRead    int64          `json:"cache_read"`
-	CacheWrite   int64          `json:"cache_write"`
-	Output       int64          `json:"output"`
-	CostReplies  int64          `json:"cost_replies"`
-	CostMicroUSD int64          `json:"cost_micro_usd"`
+	Harness models.Harness `json:"harness"`
+	Replies int64          `json:"replies"`
+	// TokenReplies counts the replies that reported token counts; the token
+	// sums cover only those replies.
+	TokenReplies int64 `json:"token_replies"`
+	Input        int64 `json:"input"`
+	CacheRead    int64 `json:"cache_read"`
+	CacheWrite   int64 `json:"cache_write"`
+	Output       int64 `json:"output"`
+	CostReplies  int64 `json:"cost_replies"`
+	CostMicroUSD int64 `json:"cost_micro_usd"`
 }
