@@ -62,7 +62,12 @@ const (
 )
 
 type Config struct {
-	Timeout  time.Duration
+	// Timeout bounds one chat turn from start to end.
+	Timeout time.Duration
+	// Silence stops a turn when the agent sends nothing for this long. Time
+	// spent waiting for the Owner's approval does not count. Zero turns it
+	// off.
+	Silence  time.Duration
 	CacheDir string
 }
 
@@ -183,7 +188,10 @@ func (h *service) RunPrompt(ctx context.Context, req api.ChatPrompt, events api.
 func (h *service) beginRun(ctx context.Context, name models.Harness) (context.Context, func(), error) {
 	ctx, cancelTimeout := context.WithTimeoutCause(ctx, h.cfg.Timeout, errTimeLimit)
 	ctx, cancelCause := context.WithCancelCause(ctx)
+	dog := startWatchdog(h.cfg.Silence, cancelCause)
+	ctx = context.WithValue(ctx, watchdogKey{}, dog)
 	cancel := func(cause error) {
+		dog.stop()
 		cancelCause(cause)
 		cancelTimeout()
 	}
@@ -306,7 +314,9 @@ func (h *service) runHarness(ctx context.Context, req runParams, emit func(strin
 
 func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chatStream, onStart func(acpclient.Start)) api.ChatResult {
 	stream.activity("Connecting to " + req.Harness + " ACP…")
+	dog := watchdogFrom(ctx)
 	updates := func(update acpclient.Update) {
+		dog.observe(update)
 		stream.text(update.Text)
 		stream.tool(update.ToolID, update.Label, update.Status, update.Output)
 		stream.permission(update.Permission, update.PermissionResolved)
@@ -321,6 +331,7 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 		}
 	}
 	started := func(state acpclient.Start) {
+		dog.touch()
 		switch {
 		case state.Reused:
 			stream.activity("ACP session reused")
@@ -349,6 +360,15 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 	return result
 }
 
+// resumeHint says how the Owner picks a stopped turn back up. The session's
+// ID is kept with the conversation, so the next message resumes it.
+func resumeHint(outcome acpclient.Result) string {
+	if outcome.SessionID == "" {
+		return " Send the message again to retry."
+	}
+	return " Send a message to continue in the same session."
+}
+
 // turnError explains why a turn did not end normally. It keeps the first
 // cause (the Owner's stop, the time limit, an approval outcome, an adapter or
 // protocol failure) instead of reporting one generic message.
@@ -361,8 +381,14 @@ func (h *service) turnError(ctx context.Context, harness string, outcome acpclie
 			return "Stopped while waiting for your approval. Nothing was approved."
 		case errors.Is(cause, errStopped):
 			return "Stopped. The turn was cancelled at your request."
+		case errors.Is(cause, errTimeLimit) && watchdogFrom(ctx).waiting():
+			return fmt.Sprintf("The turn reached the chat time limit (%s) while waiting for your approval and was stopped. Nothing was approved.", h.cfg.Timeout) + resumeHint(outcome)
 		case errors.Is(cause, errTimeLimit):
-			return fmt.Sprintf("The turn reached the chat time limit (%s) and was stopped.", h.cfg.Timeout)
+			return fmt.Sprintf("The turn reached the chat time limit (%s) and was stopped.", h.cfg.Timeout) + resumeHint(outcome)
+		case errors.Is(cause, errSilent):
+			return fmt.Sprintf("%s sent nothing for %s, so the turn was stopped.", label, h.cfg.Silence) + resumeHint(outcome)
+		case errors.Is(cause, errClosing):
+			return "Antra closed while this turn was running." + resumeHint(outcome)
 		default:
 			return "ACP prompt cancelled or timed out"
 		}
@@ -453,7 +479,7 @@ func (h *service) Close() error {
 	h.mu.Lock()
 	h.closed = true
 	for _, cancel := range h.active {
-		cancel(errors.New("Antra is closing"))
+		cancel(errClosing)
 	}
 	h.mu.Unlock()
 	err := h.acp.Close()
