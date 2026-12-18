@@ -53,3 +53,26 @@ func TestQA002ValidNodeConstraintsAreAccepted(t *testing.T) {
 		})
 	}
 }
+
+// QA-016: a partial upper bound or tilde range rejects versions it allows.
+// npm reads "<=24" as "<25.0.0", "18 - 24" as ">=18.0.0 <25.0.0" and "~22"
+// as ">=22.0.0 <23.0.0"; checkNodeEngine compares them against 24.0.0 and
+// a "22.." prefix instead.
+func TestQA016PartialUpperBoundsAndTildeRanges(t *testing.T) {
+	cases := map[string]string{
+		`engines "<=24" with Node v24.5.0`:      `{"engines":{"node":"<=24"}}`,
+		`engines ">=18 <=24" with Node v24.5.0`: `{"engines":{"node":">=18 <=24"}}`,
+		`engines "~24" with Node v24.5.0`:       `{"engines":{"node":"~24"}}`,
+		`engines "<=24.x" with Node v24.5.0`:    `{"engines":{"node":"<=24.x"}}`,
+	}
+	tools := toolDir(t, map[string]string{"node": `echo v24.5.0`, "npm": `exit 0`})
+	for name, manifest := range cases {
+		t.Run(name, func(t *testing.T) {
+			repo := t.TempDir()
+			writeTree(t, repo, map[string]string{"package.json": manifest})
+			if err := environment.Check(context.Background(), repo, tools, 5*time.Second); err != nil {
+				t.Errorf("%s should pass preflight: %v", name, err)
+			}
+		})
+	}
+}
