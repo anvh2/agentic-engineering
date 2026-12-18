@@ -72,6 +72,7 @@ func TestRelativeBinaryRefused(t *testing.T) {
 }
 
 func TestCancelSendsSIGINTFirst(t *testing.T) {
+	needsProcessTable(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	script := `trap 'echo interrupted; exit 3' INT; echo ready; while :; do sleep 0.05; done`
@@ -96,6 +97,7 @@ func TestCancelSendsSIGINTFirst(t *testing.T) {
 }
 
 func TestCancelKillsGroupWhenSIGINTIgnored(t *testing.T) {
+	needsProcessTable(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	script := `trap '' INT; sleep 30 & echo $!; wait`

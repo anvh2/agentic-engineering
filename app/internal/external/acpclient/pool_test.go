@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -189,6 +190,7 @@ func (a *fakeAdapter) Prompt(ctx context.Context, request acp.PromptRequest) (ac
 }
 
 func TestACPSessionResume(t *testing.T) {
+	needsProcessTable(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -334,6 +336,7 @@ func excluding(t *testing.T, skills ...string) agent.LaunchConfig {
 }
 
 func TestACPLaunchCarriesSkillOverrides(t *testing.T) {
+	needsProcessTable(t)
 	dir := fakeAdapterDir(t, "CLAUDE", "")
 	text, err := runLaunch(t, newTestPool(t), dir, "CLAUDE", "", excluding(t, "comfy"))
 	if err != nil || text != "fresh|go"+excludedMeta {
@@ -350,6 +353,7 @@ func TestACPLaunchCarriesSkillOverrides(t *testing.T) {
 }
 
 func TestACPLaunchChangeStartsANewSession(t *testing.T) {
+	needsProcessTable(t)
 	dir := fakeAdapterDir(t, "CLAUDE", "")
 	pool := newTestPool(t)
 	if text, err := runLaunch(t, pool, dir, "CLAUDE", "", agent.LaunchConfig{}); err != nil || text != "fresh|go" {
@@ -419,5 +423,15 @@ func TestACPPermissionDenialIsScopedToThePrompt(t *testing.T) {
 	next, err := pool.Run(ctx, prompt, nil, nil)
 	if err != nil || !next.SessionReused || next.Approval.Requested != 0 || next.StopReason != "end_turn" {
 		t.Fatalf("blocked permission carried over to the next turn: %+v, %v", next, err)
+	}
+}
+
+// needsProcessTable skips a test that tracks native process trees. Antra reads
+// the process table only on macOS, its one supported platform; elsewhere the
+// table is unavailable and these tests cannot run.
+func needsProcessTable(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("needs the macOS process table")
 	}
 }

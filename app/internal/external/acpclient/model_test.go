@@ -170,6 +170,7 @@ func runModel(t *testing.T, pool *Pool, dir, harness, model, resume string) (str
 }
 
 func TestACPModelSelection(t *testing.T) {
+	needsProcessTable(t)
 	cases := []struct {
 		name, harness, layout, model string
 		want                         string
@@ -277,6 +278,7 @@ func TestACPModelAdapterFailureIsNotAModelError(t *testing.T) {
 }
 
 func TestACPModelAppliesToResumedSession(t *testing.T) {
+	needsProcessTable(t)
 	dir := fakeAdapterDir(t, "CLAUDE", "")
 	text, err := runModel(t, newTestPool(t), dir, "CLAUDE", "opus", "old")
 	if err != nil || !strings.HasPrefix(text, "old|again") || !strings.Contains(text, "|model=opus") {
@@ -288,6 +290,7 @@ func TestACPModelAppliesToResumedSession(t *testing.T) {
 }
 
 func TestACPModelResumeWithoutOptionsStartsAVerifiedFreshSession(t *testing.T) {
+	needsProcessTable(t)
 	dir := fakeAdapterDir(t, "CLAUDE", "bareresume")
 	text, err := runModel(t, newTestPool(t), dir, "CLAUDE", "opus", "old")
 	if err != nil || !strings.HasPrefix(text, "fresh|go") || !strings.Contains(text, "|model=opus") {
@@ -300,6 +303,7 @@ func TestACPModelResumeWithoutOptionsStartsAVerifiedFreshSession(t *testing.T) {
 }
 
 func TestACPModelChangeStartsADifferentSession(t *testing.T) {
+	needsProcessTable(t)
 	dir := fakeAdapterDir(t, "CLAUDE", "")
 	pool := newTestPool(t)
 	first, err := runModel(t, pool, dir, "CLAUDE", "opus", "")
@@ -337,6 +341,7 @@ func (r scriptResolver) Resolve(_ context.Context, harness, _ string) (acpadapte
 }
 
 func TestManagedLaunchHonoursDefaultAndExplicitModels(t *testing.T) {
+	needsProcessTable(t)
 	cases := []struct{ harness, layout, model, want, absent string }{
 		{"CLAUDE", "", "opus", "|model=opus", ""},
 		{"CLAUDE", "", "Default", "fresh|go", "model="},
