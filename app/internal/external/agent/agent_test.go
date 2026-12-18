@@ -259,3 +259,15 @@ func TestTurnEnvPointsGoAtTheIssueWorkspace(t *testing.T) {
 		t.Fatalf("GOWORK without a workspace = %q", got)
 	}
 }
+
+func TestTurnEnvPointsGoAtTheSharedBuildCache(t *testing.T) {
+	for _, kv := range TurnEnv(TurnSpec{CacheDirectory: "/tmp/ae-native-cache"}, nil) {
+		if value, ok := strings.CutPrefix(kv, "GOCACHE="); ok {
+			if value != "/tmp/ae-native-cache/go-build" {
+				t.Fatalf("GOCACHE = %q", value)
+			}
+			return
+		}
+	}
+	t.Fatal("GOCACHE is not set")
+}

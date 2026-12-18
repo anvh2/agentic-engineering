@@ -112,7 +112,9 @@ type TurnSpec struct {
 	Access              Access
 	LeaseFiles          []*os.File
 	Telemetry           *ClaudeTelemetry `json:"-"`
-	CacheDirectory      string
+	// CacheDirectory is the one directory outside the worktrees the sandbox
+	// lets the turn write; its go-build holds the shared Go build cache.
+	CacheDirectory string
 	// GoWork is a go.work joining the Go modules of the issue's worktrees;
 	// the turn's Go commands use it through GOWORK.
 	GoWork       string
@@ -223,7 +225,7 @@ func TurnEnv(spec TurnSpec, extra map[string]string) []string {
 		values["PATH"] = filepath.Dir(spec.Binary.Path) + string(os.PathListSeparator) + base
 	}
 	if spec.CacheDirectory != "" {
-		values["GOCACHE"] = spec.CacheDirectory
+		values["GOCACHE"] = filepath.Join(spec.CacheDirectory, "go-build")
 	}
 	if spec.GoWork != "" {
 		values["GOWORK"] = spec.GoWork

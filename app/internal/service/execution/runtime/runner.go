@@ -258,14 +258,16 @@ func (r *Runner) RunTurn(ctx context.Context, req exemodels.TurnRequest) (exemod
 		logDigest string
 	)
 	if err == nil {
-		spec.CacheDirectory = filepath.Join(os.TempDir(), "ae-native-cache", strconv.FormatInt(lease.SessionID, 10))
-		err = os.MkdirAll(spec.CacheDirectory, 0700)
+		spec.CacheDirectory, err = nativeCache()
 	}
 	if err == nil && len(req.GoWork) > 0 {
 		// The cache directory is the one place outside the worktrees that the
 		// sandbox lets Go write, which go.work.sum needs.
-		spec.GoWork = filepath.Join(spec.CacheDirectory, "go.work")
-		err = os.WriteFile(spec.GoWork, req.GoWork, 0600)
+		dir := filepath.Join(spec.CacheDirectory, "sessions", strconv.FormatInt(lease.SessionID, 10))
+		if err = os.MkdirAll(dir, 0700); err == nil {
+			spec.GoWork = filepath.Join(dir, "go.work")
+			err = os.WriteFile(spec.GoWork, req.GoWork, 0600)
+		}
 	}
 	if err == nil {
 		err = r.reserveNativeTurn(kind)
@@ -467,4 +469,29 @@ func nativeModel(model string) string {
 		return ""
 	}
 	return model
+}
+
+// clearedCaches holds the cache roots whose per-session build caches from
+// before the shared cache have been removed.
+var clearedCaches sync.Map
+
+// nativeCache returns the directory native turns may write outside their
+// worktrees. Every session shares its Go build cache (go-build), which Go
+// keeps safe for concurrent use and trims by itself, so a new session starts
+// warm and nothing grows per session. Earlier builds gave each session its
+// own cache, named by the session number; those are removed once.
+func nativeCache() (string, error) {
+	root := filepath.Join(os.TempDir(), "ae-native-cache")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return "", err
+	}
+	if _, done := clearedCaches.LoadOrStore(root, true); !done {
+		entries, _ := os.ReadDir(root)
+		for _, entry := range entries {
+			if _, err := strconv.ParseInt(entry.Name(), 10, 64); err == nil && entry.IsDir() {
+				_ = os.RemoveAll(filepath.Join(root, entry.Name()))
+			}
+		}
+	}
+	return root, nil
 }

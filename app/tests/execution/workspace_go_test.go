@@ -31,7 +31,7 @@ func TestTurnsJoinTheIssuesGoWorktreesInOneWorkspace(t *testing.T) {
 		t.Fatalf("turns = %d, repositories = %d", len(specs), len(view.Repositories))
 	}
 	for _, spec := range specs {
-		if spec.GoWork == "" || filepath.Dir(spec.GoWork) != spec.CacheDirectory {
+		if spec.GoWork == "" || !strings.HasPrefix(spec.GoWork, spec.CacheDirectory+string(filepath.Separator)) {
 			t.Fatalf("turn GoWork = %q (cache %q); want a go.work in the turn's cache directory", spec.GoWork, spec.CacheDirectory)
 		}
 		if !strings.Contains(spec.Prompt, "GOWORK") {
