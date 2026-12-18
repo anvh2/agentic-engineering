@@ -1,5 +1,7 @@
 # Chat Decision Card
 
+Status: **Current** as merged with the feature it describes (on `master` by 2026-12-18); not re-checked line by line by the documentation pass.
+
 Native agents can ask the Owner a question in the middle of a turn: Claude's
 `AskUserQuestion` tool and Codex's `request_user_input` both reach Antra as an
 ACP **form elicitation** (`elicitation/create`, `mode: "form"`). Antra declares

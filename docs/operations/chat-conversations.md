@@ -1,5 +1,7 @@
 # Direct chat conversations
 
+Status: **Current** as merged with the feature it describes (on `master` by 2026-12-18); not re-checked line by line by the documentation pass.
+
 A direct chat with an agent holds as many conversations as the Owner starts, per agent and project scope.
 
 ## Lifecycle

@@ -1,5 +1,7 @@
 # Chat permission approval
 
+Status: **Current** as merged with the feature it describes (on `master` by 2026-12-18); not re-checked line by line by the documentation pass.
+
 Native agents in Chat (Claude through `claude-agent-acp`, Codex through
 `codex-acp`) ask for permission before some tool calls. Antra now holds that
 request open and asks the Owner in the conversation, instead of refusing it.

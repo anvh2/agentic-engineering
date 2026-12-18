@@ -724,7 +724,7 @@ func TestUpgradeFromTheTargetSchemaKeepsEveryRow(t *testing.T) {
 		if reports := filesMatching(t, path+"*.report.json"); len(reports) != 0 {
 			t.Fatalf("an upgrade that removes nothing left reports %v", reports)
 		}
-		// Documented restore (docs/v2/sqlite-architecture.md): the backup replaces
+		// Documented restore (docs/architecture/database.md): the backup replaces
 		// the file and opens with the same (v57) build, keeping every row.
 		restored := filepath.Join(t.TempDir(), "restored.sqlite")
 		raw, err := os.ReadFile(backups[0])
