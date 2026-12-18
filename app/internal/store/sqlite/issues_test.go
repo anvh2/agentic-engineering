@@ -335,3 +335,52 @@ func TestIssueScopeStaysOnRepositoriesItsProjectLinks(t *testing.T) {
 		t.Fatal("the database accepted a scope that is not a JSON object")
 	}
 }
+
+func TestUnlinkingAScopedRepositoryLeavesTheIssueEditable(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	saved := api.Project{Project: models.Project{Name: "ONE", Key: "ONE", DeliveryPolicy: models.DeliveryPolicyKeepIsolated},
+		Repositories: []models.Repository{{Name: "api", LocalPath: "/work/api"}, {Name: "web", LocalPath: "/work/web"}}}
+	first, err := db.SaveProject(ctx, saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err := db.Project(ctx, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api0, web := project.Repositories[0], project.Repositories[1]
+	issue := newIssue(first, "scoped to api")
+	issue.Scope.RepositoryIDs = []int64{api0.ID}
+	id, err := db.CreateIssue(ctx, issue)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	project.Repositories = []models.Repository{web}
+	if _, err := db.SaveProject(ctx, project); err != nil {
+		t.Fatalf("unlink api: %v", err)
+	}
+	stored, err := db.Issue(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := stored.Issue
+	edit.Title = "renamed after api was unlinked"
+	if err := db.UpdateIssue(ctx, edit); err != nil {
+		t.Fatalf("editing the title of an issue whose repository was unlinked = %v", err)
+	}
+	stored, err = db.Issue(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit = stored.Issue
+	edit.Scope.RepositoryIDs = append(edit.Scope.RepositoryIDs, api0.ID+1000)
+	if err := db.UpdateIssue(ctx, edit); !errors.Is(err, store.ErrScopeRepository) {
+		t.Fatalf("adding a repository the project does not link = %v, want %v", err, store.ErrScopeRepository)
+	}
+	edit.Scope.RepositoryIDs = []int64{web.ID}
+	if err := db.UpdateIssue(ctx, edit); err != nil {
+		t.Fatalf("choosing a linked repository again = %v", err)
+	}
+}

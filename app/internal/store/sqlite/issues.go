@@ -142,9 +142,19 @@ func (s *Store) UpdateIssue(ctx context.Context, issue models.Issue) error {
 				return store.ErrMissing
 			}
 		}
+		moved := issue.ProjectID != current.ProjectID
 		current.ProjectID, current.AssigneeID, current.ReviewerID = issue.ProjectID, issue.AssigneeID, issue.ReviewerID
 		current.Title, current.Description, current.Priority = issue.Title, issue.Description, issue.Priority
-		if err := requireScope(ctx, db, issue.ProjectID, issue.Scope); err != nil {
+		check := issue.Scope
+		if !moved {
+			// A repository unlinked after it was chosen must not lock every
+			// later edit of the issue (a title, a status): only repositories
+			// newly chosen here are checked, and start names the stale one.
+			check.RepositoryIDs = slices.DeleteFunc(slices.Clone(issue.Scope.RepositoryIDs), func(id int64) bool {
+				return slices.Contains(current.Scope.RepositoryIDs, id)
+			})
+		}
+		if err := requireScope(ctx, db, current.ProjectID, check); err != nil {
 			return err
 		}
 		current.WorkspacePolicy, current.CommitPolicy, current.Scope = issue.WorkspacePolicy, issue.CommitPolicy, issue.Scope
