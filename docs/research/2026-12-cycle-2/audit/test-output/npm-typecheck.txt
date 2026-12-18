@@ -1,0 +1,4 @@
+
+> agentic-engineering-desktop-ui@0.1.0 typecheck
+> tsc --noEmit
+

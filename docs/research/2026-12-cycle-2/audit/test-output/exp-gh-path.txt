@@ -1,0 +1,4 @@
+process PATH="/usr/bin:/bin"
+result: out="" err=exec: "gh": executable file not found in $PATH
+process PATH="/home/user/w/tools-audit/exp-ghpath/bin:/usr/bin:/bin"
+result: out="fake-gh-ok\n" err=<nil>

@@ -1,0 +1,29 @@
+=== RUN   TestSyncRealEngineeringKnowledge
+    lifecycle_test.go:294: sync result {Added:4 Updated:0 Unchanged:0 Removed:0 Deactivated:0 Conflicts:[]}; 4 roles
+--- PASS: TestSyncRealEngineeringKnowledge (0.48s)
+=== RUN   TestRealPackBootstrapSizeAndNoDuplicateRole
+    lifecycle_test.go:345: Architect langs=[] bootstrap= 8141 B documents= 4 on-demand= 0 effective= 8722 B ~2181 tokens
+    lifecycle_test.go:345: Architect langs=[go          ] bootstrap= 8141 B documents= 4 on-demand= 1 effective= 9042 B ~2261 tokens
+    lifecycle_test.go:345: Architect langs=[go           typescript  ] bootstrap= 8141 B documents= 4 on-demand= 2 effective= 9295 B ~2324 tokens
+    lifecycle_test.go:345: Developer langs=[] bootstrap= 8141 B documents= 4 on-demand= 0 effective= 9084 B ~2271 tokens
+    lifecycle_test.go:345: Developer langs=[go          ] bootstrap= 8141 B documents= 4 on-demand= 1 effective= 9404 B ~2351 tokens
+    lifecycle_test.go:345: Developer langs=[go           typescript  ] bootstrap= 8141 B documents= 4 on-demand= 2 effective= 9657 B ~2415 tokens
+    lifecycle_test.go:345: Lead      langs=[] bootstrap= 8141 B documents= 4 on-demand= 0 effective= 8503 B ~2126 tokens
+    lifecycle_test.go:345: Lead      langs=[go          ] bootstrap= 8141 B documents= 4 on-demand= 0 effective= 8503 B ~2126 tokens
+    lifecycle_test.go:345: Lead      langs=[go           typescript  ] bootstrap= 8141 B documents= 4 on-demand= 0 effective= 8503 B ~2126 tokens
+    lifecycle_test.go:345: Reviewer  langs=[] bootstrap= 8141 B documents= 4 on-demand= 0 effective= 8818 B ~2205 tokens
+    lifecycle_test.go:345: Reviewer  langs=[go          ] bootstrap= 8141 B documents= 4 on-demand= 1 effective= 9138 B ~2285 tokens
+    lifecycle_test.go:345: Reviewer  langs=[go           typescript  ] bootstrap= 8141 B documents= 4 on-demand= 2 effective= 9391 B ~2348 tokens
+--- PASS: TestRealPackBootstrapSizeAndNoDuplicateRole (0.39s)
+=== RUN   TestBootstrapPayloadAudit
+    role_bootstrap_audit_test.go:98: FULL_BOOTSTRAP Developer go             role=   752 bootstrap=  8141 index=   254 effective=  9404 (~2351 tokens) loaded=4 available=1
+    role_bootstrap_audit_test.go:98: FULL_BOOTSTRAP Developer go+typescript  role=   752 bootstrap=  8141 index=   507 effective=  9657 (~2415 tokens) loaded=4 available=2
+    role_bootstrap_audit_test.go:98: FULL_BOOTSTRAP Reviewer  go             role=   487 bootstrap=  8141 index=   254 effective=  9138 (~2285 tokens) loaded=4 available=1
+    role_bootstrap_audit_test.go:98: FULL_BOOTSTRAP Reviewer  go+typescript  role=   487 bootstrap=  8141 index=   507 effective=  9391 (~2348 tokens) loaded=4 available=2
+    role_bootstrap_audit_test.go:98: MANIFEST_FIRST Developer go             role=   752 bootstrap=  8141 index=   254 effective=  9404 (~2351 tokens) loaded=4 available=1
+    role_bootstrap_audit_test.go:98: MANIFEST_FIRST Developer go+typescript  role=   752 bootstrap=  8141 index=   505 effective=  9655 (~2414 tokens) loaded=4 available=2
+    role_bootstrap_audit_test.go:98: MANIFEST_FIRST Reviewer  go             role=   487 bootstrap=  8141 index=   254 effective=  9138 (~2285 tokens) loaded=4 available=1
+    role_bootstrap_audit_test.go:98: MANIFEST_FIRST Reviewer  go+typescript  role=   487 bootstrap=  8141 index=   507 effective=  9391 (~2348 tokens) loaded=4 available=2
+--- PASS: TestBootstrapPayloadAudit (0.10s)
+PASS
+ok  	github.com/anvh2/agentic-engineering/app/tests/knowledge	0.988s

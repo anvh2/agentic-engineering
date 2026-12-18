@@ -1,0 +1,140 @@
+=== RUN   TestAuditUpgradeReleasedV37ToHead
+    zz_audit_upgrade_test.go:95: from v37 (db 0.5 MB, bulk=0): Open OK in 383ms -> version 57; tables with rows before=18 after=0; files=[antra.sqlite antra.sqlite-shm antra.sqlite-wal antra.sqlite.v37-3262349632.bak antra.sqlite.v37-3262349632.report.json]
+    zz_audit_upgrade_test.go:99: report antra.sqlite.v37-3262349632.report.json:
+        {
+          "fromVersion": 37,
+          "toVersion": 57,
+          "upgradedAt": "2026-12-15T18:04:13.567213922Z",
+          "backup": "/tmp/TestAuditUpgradeReleasedV37ToHead3121487559/001/antra.sqlite.v37-3262349632.bak",
+          "removed": {
+            "discarded_agents": 2,
+            "discarded_conversations": 3,
+            "discarded_execution_attempts": 2,
+            "discarded_execution_participants": 2,
+            "discarded_execution_sessions": 2,
+            "discarded_execution_turns": 2,
+            "discarded_executions": 2,
+            "discarded_issues": 2,
+            "discarded_messages": 3,
+            "discarded_projects": 1,
+            "discarded_settings": 1,
+            "discarded_usage": 1,
+            "preExecutionCacheReadTokens": 0,
+            "preExecutionCacheWriteTokens": 0,
+            "preExecutionCostUsdEstimate": 0,
+            "preExecutionGenerations": 0,
+            "preExecutionMessageDeliveries": 0,
+            "preExecutionMessages": 0,
+            "preExecutionOutputTokens": 0,
+            "preExecutionParticipants": 0,
+            "preExecutionReviews": 0,
+            "preExecutionSessions": 0,
+            "preExecutionTurns": 0,
+            "preExecutionUncachedInputTokens": 0,
+            "preExecutionUsageRecords": 0,
+            "preExecutionUsageRecordsWithoutCost": 0,
+            "replayedDirectorMessages": 0
+          }
+        }
+
+--- PASS: TestAuditUpgradeReleasedV37ToHead (0.49s)
+=== RUN   TestAuditUpgradeReleasedV37LargeToHead
+    zz_audit_upgrade_test.go:57: constraint failed: UNIQUE constraint failed: usage_records.turn_id, usage_records.provider, usage_records.model (2067)
+--- FAIL: TestAuditUpgradeReleasedV37LargeToHead (0.10s)
+FAIL
+FAIL	github.com/anvh2/agentic-engineering/app/internal/store/sqlite	0.606s
+FAIL
+=== RUN   TestAuditUpgradeReleasedV37LargeToHead
+panic: test timed out after 10m0s
+	running tests:
+		TestAuditUpgradeReleasedV37LargeToHead (10m0s)
+
+goroutine 28 [running]:
+testing.(*M).startAlarm.func1()
+	/usr/local/go1.27.5/src/testing/testing.go:2961 +0x34a
+created by time.goFunc
+	/usr/local/go1.27.5/src/time/sleep.go:182 +0x2d
+
+goroutine 1 [chan receive, 9 minutes]:
+testing.(*T).Run(0xe8232d25208, {0xba255d?, 0xe8232edfaa0?}, 0x11f93a8)
+	/usr/local/go1.27.5/src/testing/testing.go:2268 +0x4f2
+testing.runTests.func1(0xe8232d25208)
+	/usr/local/go1.27.5/src/testing/testing.go:2744 +0x37
+testing.tRunner(0xe8232d25208, 0xe8232edfbc8)
+	/usr/local/go1.27.5/src/testing/testing.go:2195 +0xea
+testing.runTests({0xba3ad5, 0x28}, {0xbad8b1, 0x3e}, 0xe8232c5e4b0, {0x122f5b0, 0x5c, 0x5c}, {0xc2c07ec0034f0769, 0x8bb3085da7, ...})
+	/usr/local/go1.27.5/src/testing/testing.go:2742 +0x510
+testing.(*M).Run(0xe8232e16460)
+	/usr/local/go1.27.5/src/testing/testing.go:2602 +0x6af
+main.main()
+	_testmain.go:228 +0x9b
+
+goroutine 8 [runnable]:
+modernc.org/sqlite/lib._out2Prerelease(0xe8233016000?, 0x7fefac29fc28?, 0x7fefa66845e0?)
+	/root/go/pkg/mod/modernc.org/sqlite@v1.46.1/lib/sqlite_linux_amd64.go:63131 +0x6a
+modernc.org/sqlite/lib._sqlite3VdbeExec(0xe8233016000, 0x7fefac29fc28)
+	/root/go/pkg/mod/modernc.org/sqlite@v1.46.1/lib/sqlite_linux_amd64.go:68256 +0x92de
+modernc.org/sqlite/lib._sqlite3Step(0xe8233016000, 0x7fefac29fc28)
+	/root/go/pkg/mod/modernc.org/sqlite@v1.46.1/lib/sqlite_linux_amd64.go:60738 +0x6c
+modernc.org/sqlite/lib.Xsqlite3_step(0xe8233016000, 0x7fefac29fc28)
+	/root/go/pkg/mod/modernc.org/sqlite@v1.46.1/lib/sqlite_linux_amd64.go:60801 +0xab
+modernc.org/sqlite.(*conn).step(0xe8233013130, 0x7fefac29fc28)
+	/root/go/pkg/mod/modernc.org/sqlite@v1.46.1/conn.go:247 +0x31
+modernc.org/sqlite.(*stmt).exec.func3(0xe823309e0d8, 0xe8232ca0b40?, {0x12d2b40?, 0x7fefac42ef00?, 0x0?}, 0xe8232ca0b48)
+	/root/go/pkg/mod/modernc.org/sqlite@v1.46.1/stmt.go:206 +0xf4
+modernc.org/sqlite.(*stmt).exec(0xe823309e0d8, {0x11f7db0, 0x12d2b40}, {0x12d2b40, 0x0, 0x0})
+	/root/go/pkg/mod/modernc.org/sqlite@v1.46.1/stmt.go:219 +0x345
+modernc.org/sqlite.(*conn).exec(0x0?, {0x11f7db0, 0x12d2b40}, {0xe82330e0000?, 0x0?}, {0x12d2b40, 0x0, 0x0})
+	/root/go/pkg/mod/modernc.org/sqlite@v1.46.1/conn.go:814 +0xf6
+modernc.org/sqlite.(*conn).ExecContext(0xe8232ca0d38?, {0x11f7db0?, 0x12d2b40?}, {0xe82330e0000?, 0x12d5e60?}, {0x12d2b40?, 0x4561d3?, 0xe8232ca1148?})
+	/root/go/pkg/mod/modernc.org/sqlite@v1.46.1/conn.go:1060 +0x27
+database/sql.ctxDriverExec({0x11f7db0?, 0x12d2b40?}, {0x7fefac3f1400?, 0xe8233013130?}, {0x0?, 0x0?}, {0xe82330e0000?, 0xe8232ca0da0?}, {0x12d2b40, 0x0, ...})
+	/usr/local/go1.27.5/src/database/sql/ctxutil.go:31 +0xbf
+database/sql.(*DB).execDC.func2()
+	/usr/local/go1.27.5/src/database/sql/sql.go:1718 +0x15c
+database/sql.withLock({0x11f6518, 0xe8232e6a300}, 0xe8232ca0f90)
+	/usr/local/go1.27.5/src/database/sql/sql.go:3621 +0x71
+database/sql.(*DB).execDC(0xc641b2b6015e31f0?, {0x11f7db0, 0x12d2b40}, 0xe8232e6a300, 0x49852e?, {0xe82330e0000, 0x3ed1}, {0x0, 0x0, 0x0})
+	/usr/local/go1.27.5/src/database/sql/sql.go:1713 +0x1f6
+database/sql.(*Tx).ExecContext(0xe8232d26240, {0x11f7db0, 0x12d2b40}, {0xe82330e0000, 0x3ed1}, {0x0, 0x0, 0x0})
+	/usr/local/go1.27.5/src/database/sql/sql.go:2521 +0xad
+github.com/anvh2/agentic-engineering/app/internal/store/sqlite.applyMigration({0x11f7db0, 0x12d2b40}, 0xe8232d26240, {0xe8233050008?, 0x0?, 0xb8d464?}, {0x36, {0xba8693, 0x24}, {0xe82330e0000, ...}, ...})
+	/home/user/w/tools-audit/app-copy/internal/store/sqlite/upgrade.go:211 +0xa5
+github.com/anvh2/agentic-engineering/app/internal/store/sqlite.applyMigrations({0x11f7db0, 0x12d2b40}, 0xe8232d09790?, {0xe8233050008, 0x39, 0x55}, 0xe8232ca1508)
+	/home/user/w/tools-audit/app-copy/internal/store/sqlite/upgrade.go:172 +0x506
+github.com/anvh2/agentic-engineering/app/internal/store/sqlite.upgradeDatabase({0x11f7db0, 0x12d2b40}, 0xe8232d09790, {0xe8232c8c4b0?, 0x46?}, {0xe8233050008?, 0x39?, 0x55?}, 0x25)
+	/home/user/w/tools-audit/app-copy/internal/store/sqlite/upgrade.go:49 +0x331
+github.com/anvh2/agentic-engineering/app/internal/store/sqlite.migrate({0x11f7db0, 0x12d2b40}, 0xe8232d09790, {0xe8232c8c4b0, 0x46})
+	/home/user/w/tools-audit/app-copy/internal/store/sqlite/migrate.go:104 +0x56a
+github.com/anvh2/agentic-engineering/app/internal/store/sqlite.OpenWithConfig({0x11f7db0, 0x12d2b40}, {0xe8232c8c4b0, 0x46}, {0xe8232ca1c08?, 0x49852e?, 0xe8232ca1c18?, 0x4c7b73?})
+	/home/user/w/tools-audit/app-copy/internal/store/sqlite/storage.go:70 +0x93d
+github.com/anvh2/agentic-engineering/app/internal/store/sqlite.Open({0x11f7db0?, 0x12d2b40?}, {0xe8232c8c4b0?, 0xbb57a3?})
+	/home/user/w/tools-audit/app-copy/internal/store/sqlite/storage.go:39 +0x3a
+github.com/anvh2/agentic-engineering/app/internal/store/sqlite.auditUpgrade(0xe8232d25448, 0x25, {0x122b5a0, 0x12, 0x556ed3?}, 0x186a0)
+	/home/user/w/tools-audit/app-copy/internal/store/sqlite/zz_audit_upgrade_test.go:68 +0x276
+github.com/anvh2/agentic-engineering/app/internal/store/sqlite.TestAuditUpgradeReleasedV37LargeToHead(0xe8232d25448?)
+	/home/user/w/tools-audit/app-copy/internal/store/sqlite/zz_audit_upgrade_test.go:107 +0x33
+testing.tRunner(0xe8232d25448, 0x11f93a8)
+	/usr/local/go1.27.5/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go1.27.5/src/testing/testing.go:2260 +0x4d4
+
+goroutine 23 [select, 9 minutes]:
+database/sql.(*DB).connectionOpener(0xe8232d08410, {0x11f7f00, 0xe8233012370})
+	/usr/local/go1.27.5/src/database/sql/sql.go:1266 +0x89
+created by database/sql.OpenDB in goroutine 8
+	/usr/local/go1.27.5/src/database/sql/sql.go:846 +0x135
+
+goroutine 24 [select, 9 minutes]:
+database/sql.(*DB).connectionOpener(0xe8232d09790, {0x11f7f00, 0xe82330130e0})
+	/usr/local/go1.27.5/src/database/sql/sql.go:1266 +0x89
+created by database/sql.OpenDB in goroutine 8
+	/usr/local/go1.27.5/src/database/sql/sql.go:846 +0x135
+
+goroutine 26 [chan receive, 9 minutes]:
+database/sql.(*Tx).awaitDone(0xe8232d26240)
+	/usr/local/go1.27.5/src/database/sql/sql.go:2217 +0x2b
+created by database/sql.(*DB).beginDC in goroutine 8
+	/usr/local/go1.27.5/src/database/sql/sql.go:1930 +0x1ff
+FAIL	github.com/anvh2/agentic-engineering/app/internal/store/sqlite	600.027s
+FAIL

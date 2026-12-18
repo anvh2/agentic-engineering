@@ -1,0 +1,2 @@
+ok  	github.com/anvh2/agentic-engineering/app/internal/store/duckdb	1.224s
+ok  	github.com/anvh2/agentic-engineering/app/tests/integration/duckdb	15.664s

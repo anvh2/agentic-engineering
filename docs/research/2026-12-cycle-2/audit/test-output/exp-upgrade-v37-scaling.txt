@@ -1,0 +1,23 @@
+    zz_audit_upgrade_test.go:95: from v37 (db 10.8 MB, bulk=2500): Open OK in 3.738s -> version 57; tables with rows before=18 after=0; files=[antra.sqlite antra.sqlite-shm antra.sqlite-wal antra.sqlite.v37-381383314.bak antra.sqlite.v37-381383314.report.json]
+            "preExecutionCacheReadTokens": 0,
+            "preExecutionCacheWriteTokens": 0,
+            "preExecutionOutputTokens": 0,
+            "preExecutionUncachedInputTokens": 0,
+    zz_audit_upgrade_test.go:95: from v37 (db 21.1 MB, bulk=5000): Open OK in 12.493s -> version 57; tables with rows before=18 after=0; files=[antra.sqlite antra.sqlite-shm antra.sqlite-wal antra.sqlite.v37-3516756688.bak antra.sqlite.v37-3516756688.report.json]
+            "preExecutionCacheReadTokens": 0,
+            "preExecutionCacheWriteTokens": 0,
+            "preExecutionOutputTokens": 0,
+            "preExecutionUncachedInputTokens": 0,
+    zz_audit_upgrade_test.go:95: from v37 (db 41.7 MB, bulk=10000): Open OK in 52.308s -> version 57; tables with rows before=18 after=0; files=[antra.sqlite antra.sqlite-shm antra.sqlite-wal antra.sqlite.v37-2739532655.bak antra.sqlite.v37-2739532655.report.json]
+            "preExecutionCacheReadTokens": 0,
+            "preExecutionCacheWriteTokens": 0,
+            "preExecutionOutputTokens": 0,
+            "preExecutionUncachedInputTokens": 0,
+    zz_audit_upgrade_test.go:95: from v37 (db 82.9 MB, bulk=20000): Open OK in 4m10.404s -> version 57; tables with rows before=18 after=0; files=[antra.sqlite antra.sqlite-shm antra.sqlite-wal antra.sqlite.v37-726268868.bak antra.sqlite.v37-726268868.report.json]
+            "preExecutionCacheReadTokens": 0,
+            "preExecutionCacheWriteTokens": 0,
+            "preExecutionOutputTokens": 0,
+            "preExecutionUncachedInputTokens": 0,
+--- PASS: TestAuditUpgradeReleasedV37LargeToHead (320.89s)
+PASS
+ok  	github.com/anvh2/agentic-engineering/app/internal/store/sqlite	320.899s

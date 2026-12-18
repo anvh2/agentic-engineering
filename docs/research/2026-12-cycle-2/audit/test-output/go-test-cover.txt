@@ -1,0 +1,222 @@
+	github.com/anvh2/agentic-engineering/app		coverage: 0.0% of statements
+	github.com/anvh2/agentic-engineering/app/api/collaboration		coverage: 0.0% of statements
+?   	github.com/anvh2/agentic-engineering/app/api/configuration	[no test files]
+?   	github.com/anvh2/agentic-engineering/app/api/delivery	[no test files]
+?   	github.com/anvh2/agentic-engineering/app/api/execution	[no test files]
+?   	github.com/anvh2/agentic-engineering/app/api/knowledge	[no test files]
+	github.com/anvh2/agentic-engineering/app/api/observability		coverage: 0.0% of statements
+?   	github.com/anvh2/agentic-engineering/app/api/project	[no test files]
+?   	github.com/anvh2/agentic-engineering/app/api/team	[no test files]
+?   	github.com/anvh2/agentic-engineering/app/api/tracer	[no test files]
+?   	github.com/anvh2/agentic-engineering/app/api/work	[no test files]
+ok  	github.com/anvh2/agentic-engineering/app/cmd	0.320s	coverage: 1.3% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/config	0.076s	coverage: 0.2% of statements in ./...
+?   	github.com/anvh2/agentic-engineering/app/db	[no test files]
+	github.com/anvh2/agentic-engineering/app/frontend		coverage: 0.0% of statements
+ok  	github.com/anvh2/agentic-engineering/app/internal/external/acpadapter	0.322s	coverage: 2.0% of statements in ./...
+2026/12/15 19:03:37 INFO connection closed cause="peer connection closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+--- FAIL: TestACPModelSelection (0.11s)
+    --- FAIL: TestACPModelSelection/claude_explicit_model (0.01s)
+        model_test.go:147: kill ACP adapter: list processes: unsupported operation
+            wait for ACP adapter: signal: killed
+    --- FAIL: TestACPModelSelection/claude_by_display_name (0.01s)
+        model_test.go:147: kill ACP adapter: list processes: unsupported operation
+            wait for ACP adapter: signal: killed
+    --- FAIL: TestACPModelSelection/claude_default_keeps_native_configuration (0.01s)
+        model_test.go:147: kill ACP adapter: list processes: unsupported operation
+            wait for ACP adapter: signal: killed
+    --- FAIL: TestACPModelSelection/claude_empty_keeps_native_configuration (0.01s)
+        model_test.go:147: kill ACP adapter: list processes: unsupported operation
+            wait for ACP adapter: signal: killed
+    --- FAIL: TestACPModelSelection/claude_model_already_current (0.01s)
+        model_test.go:147: kill ACP adapter: list processes: unsupported operation
+            wait for ACP adapter: signal: killed
+    --- FAIL: TestACPModelSelection/codex_explicit_grouped_model (0.01s)
+        model_test.go:147: kill ACP adapter: list processes: unsupported operation
+            wait for ACP adapter: signal: killed
+    --- FAIL: TestACPModelSelection/codex_default (0.01s)
+        model_test.go:147: kill ACP adapter: list processes: unsupported operation
+            wait for ACP adapter: signal: killed
+    --- FAIL: TestACPModelSelection/competing_selectors (0.01s)
+        model_test.go:147: kill ACP adapter: list processes: unsupported operation
+            wait for ACP adapter: signal: killed
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+--- FAIL: TestACPModelAppliesToResumedSession (0.02s)
+    model_test.go:147: kill ACP adapter: list processes: unsupported operation
+        wait for ACP adapter: signal: killed
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+--- FAIL: TestACPModelResumeWithoutOptionsStartsAVerifiedFreshSession (0.02s)
+    model_test.go:147: kill ACP adapter: list processes: unsupported operation
+        wait for ACP adapter: signal: killed
+    model_test.go:147: kill ACP adapter: list processes: unsupported operation
+        wait for ACP adapter: signal: killed
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+--- FAIL: TestACPModelChangeStartsADifferentSession (0.03s)
+    model_test.go:147: kill ACP adapter: list processes: unsupported operation
+        wait for ACP adapter: signal: killed
+        kill ACP adapter: list processes: unsupported operation
+        wait for ACP adapter: signal: killed
+        kill ACP adapter: list processes: unsupported operation
+        wait for ACP adapter: signal: killed
+2026/12/15 19:03:37 INFO connection closed cause="peer connection closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+--- FAIL: TestManagedLaunchHonoursDefaultAndExplicitModels (0.03s)
+    model_test.go:147: kill ACP adapter: list processes: unsupported operation
+        wait for ACP adapter: signal: killed
+    model_test.go:147: kill ACP adapter: list processes: unsupported operation
+        wait for ACP adapter: signal: killed
+    model_test.go:147: kill ACP adapter: list processes: unsupported operation
+        wait for ACP adapter: signal: killed
+    model_test.go:147: kill ACP adapter: list processes: unsupported operation
+        wait for ACP adapter: signal: killed
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:37 INFO connection closed cause="read |0: file already closed"
+--- FAIL: TestACPSessionResume (0.05s)
+    --- FAIL: TestACPSessionResume/continues_the_stored_session (0.01s)
+        pool_test.go:222: kill ACP adapter: list processes: unsupported operation
+            wait for ACP adapter: signal: killed
+    --- FAIL: TestACPSessionResume/starts_fresh_without_a_stored_session (0.01s)
+        pool_test.go:222: kill ACP adapter: list processes: unsupported operation
+            wait for ACP adapter: signal: killed
+    --- FAIL: TestACPSessionResume/starts_fresh_when_the_adapter_cannot_resume (0.01s)
+        pool_test.go:222: kill ACP adapter: list processes: unsupported operation
+            wait for ACP adapter: signal: killed
+    --- FAIL: TestACPSessionResume/starts_fresh_when_the_session_is_gone (0.01s)
+        pool_test.go:222: kill ACP adapter: list processes: unsupported operation
+            wait for ACP adapter: signal: killed
+2026/12/15 19:03:39 INFO connection closed cause="peer connection closed"
+2026/12/15 19:03:39 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:39 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:39 INFO connection closed cause="read |0: file already closed"
+--- FAIL: TestACPLaunchCarriesSkillOverrides (0.02s)
+    model_test.go:147: kill ACP adapter: list processes: unsupported operation
+        wait for ACP adapter: signal: killed
+    model_test.go:147: kill ACP adapter: list processes: unsupported operation
+        wait for ACP adapter: signal: killed
+    model_test.go:147: kill ACP adapter: list processes: unsupported operation
+        wait for ACP adapter: signal: killed
+2026/12/15 19:03:39 INFO connection closed cause="read |0: file already closed"
+2026/12/15 19:03:39 INFO connection closed cause="read |0: file already closed"
+--- FAIL: TestACPLaunchChangeStartsANewSession (0.02s)
+    model_test.go:147: kill ACP adapter: list processes: unsupported operation
+        wait for ACP adapter: signal: killed
+        kill ACP adapter: list processes: unsupported operation
+        wait for ACP adapter: signal: killed
+FAIL
+coverage: 3.9% of statements in ./...
+FAIL	github.com/anvh2/agentic-engineering/app/internal/external/acpclient	2.477s
+--- FAIL: TestCancelSendsSIGINTFirst (0.00s)
+    launch_test.go:92: lines=[ready interrupted] res={ExitCode:3 Interrupted:true StderrTail:} err=list processes: unsupported operation
+--- FAIL: TestCancelKillsGroupWhenSIGINTIgnored (0.20s)
+    launch_test.go:119: res={ExitCode:-1 Interrupted:true StderrTail:} err=list processes: unsupported operation
+--- FAIL: TestLeaseIsHeldByASurvivingNativeProcess (0.00s)
+    lease_test.go:46: list processes: unsupported operation
+--- FAIL: TestWatcherEndsTheTreesOfAKilledApplication (20.01s)
+    orphan_watcher_test.go:75: the harness and its command were never recorded
+--- FAIL: TestWatcherLeavesARunningApplicationAlone (0.00s)
+    orphan_watcher_test.go:106: list processes: unsupported operation
+--- FAIL: TestStopLeavesNoDescendant (8.62s)
+    --- FAIL: TestStopLeavesNoDescendant/harness_exits_on_request (4.07s)
+        process_test.go:115: result = {ExitCode:-1 Interrupted:true StderrTail:Traceback (most recent call last):
+              File "<string>", line 6, in <module>
+                print("ready", flush=True)
+                ~~~~~^^^^^^^^^^^^^^^^^^^^^
+            KeyboardInterrupt
+            }, list processes: unsupported operation
+    --- FAIL: TestStopLeavesNoDescendant/harness_must_be_killed (4.54s)
+        process_test.go:115: result = {ExitCode:-1 Interrupted:true StderrTail:}, list processes: unsupported operation
+--- FAIL: TestKillRemainingChecksTheIdentity (0.00s)
+    process_test.go:134: list processes: unsupported operation
+--- FAIL: TestAFinishedRunLeavesNoDescendant (4.05s)
+    process_tree_test.go:71: the command in its own group outlived the harness
+    process_tree_test.go:71: the command in its own session outlived the harness
+--- FAIL: TestALeftoverMayFinishByItself (0.00s)
+    process_tree_test.go:81: note = "", open /tmp/TestALeftoverMayFinishByItself185447538/001/note: no such file or directory
+--- FAIL: TestEndOrphansAfterACrash (40.02s)
+    --- FAIL: TestEndOrphansAfterACrash/harness_still_runs (20.02s)
+        process_tree_test.go:184: the harness and its command were never recorded
+    --- FAIL: TestEndOrphansAfterACrash/only_its_command_is_left (20.00s)
+        process_tree_test.go:184: the harness and its command were never recorded
+--- FAIL: TestEndOrphansRemovesAHalfWrittenRecord (0.00s)
+    process_tree_test.go:236: ended 0, process record 1-2.json: list processes: unsupported operation
+--- FAIL: TestEndOrphansLeavesWhatItCannotIdentify (0.00s)
+    process_tree_test.go:251: list processes: unsupported operation
+FAIL
+coverage: 8.0% of statements in ./...
+FAIL	github.com/anvh2/agentic-engineering/app/internal/external/agent	88.845s
+ok  	github.com/anvh2/agentic-engineering/app/internal/external/discovery	1.497s	coverage: 1.5% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/external/github	0.035s	coverage: 0.2% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/external/remote	0.037s	coverage: 0.4% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/external/workspace	5.931s	coverage: 1.9% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/handler/desktop	0.035s	coverage: 0.7% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/handler/mcp	0.082s	coverage: 0.5% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/handler/otlp	0.073s	coverage: 0.3% of statements in ./...
+	github.com/anvh2/agentic-engineering/app/internal/models		coverage: 0.0% of statements
+ok  	github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo	0.032s	coverage: 0.1% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/pkg/erp	0.033s	coverage: 0.0% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/pkg/harness	0.029s	coverage: 0.1% of statements in ./...
+	github.com/anvh2/agentic-engineering/app/internal/pkg/ident		coverage: 0.0% of statements
+	github.com/anvh2/agentic-engineering/app/internal/service/collaboration		coverage: 0.0% of statements
+ok  	github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat	0.033s	coverage: 1.7% of statements in ./...
+	github.com/anvh2/agentic-engineering/app/internal/service/configuration		coverage: 0.0% of statements
+ok  	github.com/anvh2/agentic-engineering/app/internal/service/delivery	0.147s	coverage: 0.3% of statements in ./...
+	github.com/anvh2/agentic-engineering/app/internal/service/execution/models		coverage: 0.0% of statements
+	github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime		coverage: 0.0% of statements
+ok  	github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/environment	0.125s	coverage: 1.6% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow	0.038s	coverage: 0.9% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/service/knowledge	0.043s	coverage: 1.6% of statements in ./...
+	github.com/anvh2/agentic-engineering/app/internal/service/observability		coverage: 0.0% of statements
+ok  	github.com/anvh2/agentic-engineering/app/internal/service/observability/budget	0.031s	coverage: 0.1% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer	0.031s	coverage: 0.7% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing	2.156s	coverage: 2.0% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/service/project	1.117s	coverage: 2.0% of statements in ./...
+	github.com/anvh2/agentic-engineering/app/internal/service/team		coverage: 0.0% of statements
+ok  	github.com/anvh2/agentic-engineering/app/internal/service/team/doctor	0.039s	coverage: 0.8% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/service/work	1.121s	coverage: 2.0% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/store	0.166s	coverage: 0.5% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/store/duckdb	0.222s	coverage: 1.6% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/internal/store/sqlite	25.853s	coverage: 7.8% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/tests/acceptance	12.163s	coverage: 20.1% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/tests/agent	0.040s	coverage: 0.4% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/tests/chat	1.042s	coverage: 4.4% of statements in ./...
+?   	github.com/anvh2/agentic-engineering/app/tests/collaboration	[no test files]
+ok  	github.com/anvh2/agentic-engineering/app/tests/core	8.176s	coverage: 5.7% of statements in ./...
+	github.com/anvh2/agentic-engineering/app/tests/efficiency/measure		coverage: 0.0% of statements
+ok  	github.com/anvh2/agentic-engineering/app/tests/execution	170.958s	coverage: 38.2% of statements in ./...
+	github.com/anvh2/agentic-engineering/app/tests/fixtures/observability		coverage: 0.0% of statements
+	github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock		coverage: 0.0% of statements
+	github.com/anvh2/agentic-engineering/app/tests/helpers/coretest		coverage: 0.0% of statements
+	github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture		coverage: 0.0% of statements
+	github.com/anvh2/agentic-engineering/app/tests/helpers/healthfix		coverage: 0.0% of statements
+ok  	github.com/anvh2/agentic-engineering/app/tests/helpers/scenario	0.046s	coverage: 0.3% of statements in ./...
+	github.com/anvh2/agentic-engineering/app/tests/helpers/turntest		coverage: 0.0% of statements
+	github.com/anvh2/agentic-engineering/app/tests/helpers/uimock		coverage: 0.0% of statements
+ok  	github.com/anvh2/agentic-engineering/app/tests/knowledge	1.107s	coverage: 3.7% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/tests/mockisolation	0.111s	coverage: 0.0% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/tests/observability	0.676s	coverage: 2.4% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/tests/recovery	18.884s	coverage: 19.3% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/tests/store	5.844s	coverage: 2.1% of statements in ./...
+?   	github.com/anvh2/agentic-engineering/app/tests/stress	[no test files]
+ok  	github.com/anvh2/agentic-engineering/app/tests/team	1.724s	coverage: 4.4% of statements in ./...
+ok  	github.com/anvh2/agentic-engineering/app/tools	0.061s	coverage: 0.4% of statements in ./...
+FAIL
