@@ -5,6 +5,7 @@ import {cumulative,formatFigure,inputExcludingCacheReads,nonCacheRead,output,req
 import {cumulativeNote} from "../services/usage-totals";
 import "./tracer.css";
 import {EventsOn} from "../wailsjs/runtime/runtime";
+import {originMatches,originLabel} from "./chat-ref";
 
 const executionRefreshDelay=1500;
 
@@ -295,8 +296,6 @@ export function Executions({projectId}:{projectId:string}){
 }
 
 const origins=["All origins","Issue","Direct chat"];
-function originMatches(r:ExplorerRow,origin:string){return origin==="All origins"||(origin==="Direct chat")===(r.origin==="CHAT");}
-function originLabel(r:ExplorerRow){return r.origin==="CHAT"?"Direct chat":"Issue";}
 function OriginPicker({value,onChange}:{value:string;onChange:(v:string)=>void}){
  return <select aria-label="Origin" value={value} onChange={e=>onChange(e.target.value)}>{origins.map(o=><option key={o}>{o}</option>)}</select>;
 }

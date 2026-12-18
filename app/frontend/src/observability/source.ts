@@ -23,17 +23,8 @@ export interface ChatInfo{projectId:number;agentId:number;conversationId:number;
 export type Origin="ISSUE"|"CHAT";
 export interface TraceView{schemaVersion:number;origin?:Origin;chat?:ChatInfo|null;available:boolean;reason:string;issue:IssueInfo;attempts:AttemptSummary[];attempt:Attempt|null;pipeline?:Pipeline|null}
 
-/** A direct chat trace is routed as "chat:<project>:<agent>:<conversation>"; zero is no project. */
-export function chatTraceRef(projectId:string|number,agentId:string|number,conversationId:string|number):string{
- const id=(v:string|number)=>/^\d+$/.test(String(v))?String(Number(v)):"0";
- return "chat:"+id(projectId)+":"+id(agentId)+":"+id(conversationId);
-}
-export function parseChatTraceRef(ref:string):{projectId:number;agentId:number;conversationId:number}|null{
- const m=/^chat:(\d+):(\d+):(\d+)$/.exec(ref);
- if(!m||Number(m[2])===0||Number(m[3])===0)return null;
- return {projectId:Number(m[1]),agentId:Number(m[2]),conversationId:Number(m[3])};
-}
-export const isChatTraceRef=(ref:string)=>ref.startsWith("chat:");
+export {chatTraceRef,parseChatTraceRef,isChatTraceRef} from "./chat-ref";
+import {chatTraceRef,parseChatTraceRef,isChatTraceRef} from "./chat-ref";
 
 export interface TraceSource{load(issueId:string,attempt:number):Promise<TraceView>}
 export function withTurns(view:TraceView):TraceView{
