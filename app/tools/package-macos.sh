@@ -108,6 +108,19 @@ smoke_launch() {
     kill -KILL "$pid" 2>/dev/null || true
   fi
   wait "$pid" 2>/dev/null || true
+  # The app starts its orphan-process watcher from the same executable in a
+  # session of its own, and it stays up to 10 seconds after the app is gone.
+  # While it runs it holds the staged bundle, and hdiutil create fails with
+  # "Resource busy", so wait for every process of this executable to end.
+  for _ in $(seq 1 30); do
+    pgrep -f -- "$executable" >/dev/null 2>&1 || break
+    sleep 1
+  done
+  if pgrep -f -- "$executable" >/dev/null 2>&1; then
+    echo "warning: a process of the staged Antra.app was still running 30 seconds after the launch smoke; stopping it." >&2
+    pkill -KILL -f -- "$executable" 2>/dev/null || true
+    sleep 1
+  fi
   rm -rf "$data"
   if [[ "$alive" != true ]]; then
     sed -e 's/^/  launch: /' "$log" >&2 || true
