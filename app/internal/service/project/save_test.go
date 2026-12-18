@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	api "github.com/anvh2/agentic-engineering/app/api/project"
@@ -170,4 +171,35 @@ func TestSaveStoresTheResolvedRepositoryRoot(t *testing.T) {
 		t.Fatalf("worktree creation from the stored path: %v", err)
 	}
 	_ = checkout
+}
+
+// P-05: a repository that an unfinished execution works in stays linked, and
+// the refusal names the issue to accept or cancel first.
+func TestSaveKeepsARepositoryLinkedWhileAnExecutionUsesIt(t *testing.T) {
+	ctx := context.Background()
+	svc, db := newService(t)
+	saved, err := svc.Save(ctx, api.Project{
+		Project:      models.Project{Name: "Antra", Key: "AEP"},
+		Repositories: []models.Repository{{Name: "api", LocalPath: gitCheckout(t)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	issueID, err := db.CreateIssue(ctx, models.Issue{ProjectID: saved.ID, Title: "work", Priority: models.IssuePriorityMedium,
+		Status: models.IssueStatusTodo, WorkspacePolicy: models.WorkspacePolicyIsolated, CommitPolicy: models.CommitPolicyNoCommits})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := db.StartExecution(ctx, models.Execution{IssueID: issueID, Phase: models.ExecutionPhasePreparing}, models.ExecutionAttempt{Number: 1}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	saved.Repositories = nil
+	_, err = svc.Save(ctx, saved)
+	if !errors.Is(err, erp.RepositoryInUse) || !strings.Contains(err.Error(), "AEP-1") {
+		t.Fatalf("error = %v, want %v naming AEP-1", err, erp.RepositoryInUse)
+	}
+	if erp.Public(err) != erp.RepositoryInUse {
+		t.Fatalf("public reason = %v", erp.Public(err))
+	}
 }

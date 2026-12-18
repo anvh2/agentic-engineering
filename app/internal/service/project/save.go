@@ -60,6 +60,10 @@ func (s *service) Save(ctx context.Context, input api.Project) (api.Project, err
 	if errors.Is(err, store.ErrStale) {
 		return api.Project{}, erp.Conflict
 	}
+	var inUse store.RepositoryInUseError
+	if errors.As(err, &inUse) {
+		return api.Project{}, fmt.Errorf("%w: issues %s", erp.RepositoryInUse, strings.Join(inUse.Issues, ", "))
+	}
 	if err != nil {
 		logger.Error(err, "Store.SaveProject")
 		return api.Project{}, erp.IssueExecutionFailed

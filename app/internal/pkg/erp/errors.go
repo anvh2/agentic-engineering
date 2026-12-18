@@ -94,6 +94,7 @@ const (
 	DeliveryStatusUnavailable
 	AppNewerDatabase
 	AppAlreadyRunning
+	RepositoryInUse
 	end
 )
 
@@ -184,6 +185,7 @@ var messages = [end]string{
 	DeliveryStatusUnavailable:    "GitHub could not be read for this pull request; check that the gh CLI is signed in and online, then check again",
 	AppNewerDatabase:             "this Antra data was written by a newer version of Antra; install that version or a newer one to open it (the data is unchanged)",
 	AppAlreadyRunning:            "Antra is already running, or an agent turn from an earlier run still holds its data; quit the other Antra and open it again",
+	RepositoryInUse:              "the repository is still used by an unfinished execution, so it stays linked; accept or cancel that issue's execution first, then unlink the repository",
 }
 
 func (code Code) Error() string {

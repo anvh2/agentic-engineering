@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 var (
@@ -14,3 +15,14 @@ var (
 	ErrAgentReferenced = errors.New("the agent has work on record")
 	ErrRoleNameTaken   = errors.New("another role already has this name in a different letter case")
 )
+
+// RepositoryInUseError reports that a project save would unlink a repository
+// that an unfinished execution still works in. Issues names those issues by
+// key, so the caller can say which work to finish or cancel first.
+type RepositoryInUseError struct {
+	Issues []string
+}
+
+func (e RepositoryInUseError) Error() string {
+	return fmt.Sprintf("a repository being unlinked is used by the unfinished execution of %s", strings.Join(e.Issues, ", "))
+}
