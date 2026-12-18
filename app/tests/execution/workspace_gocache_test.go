@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -17,6 +18,17 @@ func TestNativeSessionsShareOneGoBuildCache(t *testing.T) {
 	t.Setenv("TMPDIR", temp)
 	legacy := filepath.Join(temp, "ae-native-cache", "42")
 	if err := os.MkdirAll(filepath.Join(legacy, "00"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A session's go.work folder unused for over a week goes; a recent one stays.
+	stale, recent := filepath.Join(temp, "ae-native-cache", "sessions", "7"), filepath.Join(temp, "ae-native-cache", "sessions", "8")
+	for _, dir := range []string{stale, recent} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	if err := os.Chtimes(stale, old, old); err != nil {
 		t.Fatal(err)
 	}
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
@@ -42,5 +54,11 @@ func TestNativeSessionsShareOneGoBuildCache(t *testing.T) {
 	}
 	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
 		t.Fatalf("the per-session cache of an earlier build is still there: %v", err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("a session go.work folder unused for 8 days is still there: %v", err)
+	}
+	if _, err := os.Stat(recent); err != nil {
+		t.Fatalf("a recent session go.work folder was removed: %v", err)
 	}
 }

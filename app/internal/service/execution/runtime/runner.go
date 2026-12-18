@@ -475,11 +475,17 @@ func nativeModel(model string) string {
 // before the shared cache have been removed.
 var clearedCaches sync.Map
 
+// staleSessionWork is how long a session's go.work folder stays unused
+// before nativeCache removes it.
+const staleSessionWork = 7 * 24 * time.Hour
+
 // nativeCache returns the directory native turns may write outside their
 // worktrees. Every session shares its Go build cache (go-build), which Go
 // keeps safe for concurrent use and trims by itself, so a new session starts
 // warm and nothing grows per session. Earlier builds gave each session its
-// own cache, named by the session number; those are removed once.
+// own cache, named by the session number; those are removed once. A
+// session's go.work folder (sessions/<id>) unused for staleSessionWork is
+// removed then too; a later turn of that session writes it again.
 func nativeCache() (string, error) {
 	root := filepath.Join(os.TempDir(), "ae-native-cache")
 	if err := os.MkdirAll(root, 0700); err != nil {
@@ -490,6 +496,12 @@ func nativeCache() (string, error) {
 		for _, entry := range entries {
 			if _, err := strconv.ParseInt(entry.Name(), 10, 64); err == nil && entry.IsDir() {
 				_ = os.RemoveAll(filepath.Join(root, entry.Name()))
+			}
+		}
+		sessions, _ := os.ReadDir(filepath.Join(root, "sessions"))
+		for _, entry := range sessions {
+			if info, err := entry.Info(); err == nil && entry.IsDir() && time.Since(info.ModTime()) > staleSessionWork {
+				_ = os.RemoveAll(filepath.Join(root, "sessions", entry.Name()))
 			}
 		}
 	}
