@@ -861,3 +861,30 @@ func TestLegacyDatabaseWithAChangedMigrationStartsFresh(t *testing.T) {
 		t.Fatal("the legacy database was not kept unchanged beside the new one")
 	}
 }
+
+// QA-011: a database set aside is listed until the Owner has been told.
+func TestSetAsideDatabasesAreListedUntilTheOwnerIsTold(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "collaboration.sqlite")
+	if err := os.WriteFile(path, []byte("legacy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := setLegacyAside(path, &legacyUpgradeError{from: 43, cause: errors.New("orphan rows")}); err != nil {
+		t.Fatal(err)
+	}
+	found, err := SetAsideDatabases(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 || found[0].FromVersion != 43 || found[0].Notified || !strings.HasPrefix(found[0].File, path+".legacy-v43-") {
+		t.Fatalf("set aside = %+v", found)
+	}
+	if raw, err := os.ReadFile(found[0].File); err != nil || string(raw) != "legacy" {
+		t.Fatalf("the set-aside file = %q, %v", raw, err)
+	}
+	if err := MarkNotified(found[0]); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := SetAsideDatabases(path); err != nil || len(again) != 1 || !again[0].Notified {
+		t.Fatalf("after notice = %+v, %v", again, err)
+	}
+}

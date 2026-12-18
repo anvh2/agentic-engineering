@@ -74,6 +74,9 @@ type application struct {
 	stopped     bool
 	cliServer   *cli.Server
 	cliBin      string
+
+	// notify shows the Owner a message to acknowledge; a seam for tests.
+	notify func(context.Context, string) error
 }
 
 func Run() error {
@@ -116,6 +119,7 @@ func Run() error {
 		adapters: adapters,
 		team:     &nativeTeam{},
 		grants:   cli.NewGrants(cli.SocketPath(cfg.DataDir)),
+		notify:   showNotice,
 	}
 	app.open = func(ctx context.Context) (*issueRuntime, error) {
 		return startIssues(ctx, app.cfg, app.log, app.team)
@@ -203,6 +207,8 @@ func (a *application) start(ctx context.Context) {
 	a.session.Set(ctx)
 	a.mu.Unlock()
 	a.startCLI()
+	// The notice waits for the Owner, so it must not hold up the start.
+	go a.tellSetAside(ctx)
 }
 
 // current returns the started issue runtime, or why there is none.
@@ -375,6 +381,7 @@ func (a *application) environmentHealth() []doctorapi.Check {
 		State:  "Runtime ready",
 		Detail: "Application runtime opened its store; integrity check not performed",
 	}}
+	checks = append(checks, a.setAsideChecks()...)
 	if started.collaboration.observability.reader() != nil {
 		checks = append(checks, doctorapi.Check{
 			Name:   "DuckDB",
