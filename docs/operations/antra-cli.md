@@ -1,5 +1,7 @@
 # Antra CLI
 
+Status: **Current** as merged with the feature it describes (on `master` by 2026-12-18); not re-checked line by line by the documentation pass.
+
 Antra Desktop is the human interface; the `antra` command is the agent
 interface. Both call the same application services (validation, transactions,
 workflow guards and notifications). The CLI never opens SQLite, never starts a
