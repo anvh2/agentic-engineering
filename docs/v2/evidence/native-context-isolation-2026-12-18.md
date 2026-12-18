@@ -71,9 +71,19 @@ The isolated prefix is identical across sessions in the same workspace, so later
 - Lost by decision: native subagents and auto-memory in Antra sessions. The Owner's own Claude Code keeps both.
 - Independent QA: section 6.
 
-## 6. Independent QA
+## 6. Independent QA (blocked)
 
-**Not done yet.** The independent QA run (an agent that re-derives the numbers from the transcripts, runs a graded engineering task before and after through `TestNativeChatContext`, and checks permissions and the Owner's files) stopped at its start on 2026-12-18 at 23:34 when the account reached its 5-hour usage limit. It only recorded the state of the Owner's `~/.claude` files before its run. Until it runs, the quality of execution under STRICT/1 is **unverified**; the context, cost and latency figures above come from real API usage.
+**Blocked by quota, not run.** The independent QA agent stopped at its first step on 2026-12-18 at 23:34, when the account reached its 5-hour usage limit; it only recorded the state of the Owner's `~/.claude` files. No paid inference has been run since, by Owner instruction. Until QA runs, execution quality under STRICT/1 is **unverified**; the context, cost and latency figures above are real API usage from the author's runs, not independently checked.
+
+After the quota resets, QA must verify, before and after, through `TestNativeChatContext` and the recorded transcripts:
+
+1. **Context efficiency:** first-request input tokens re-derived from the transcripts; the request shape (tools, skill listing, memory, connectors).
+2. **Total task cost:** every model request of a realistic engineering task, cold and warm cache, not only "Hi".
+3. **Execution quality:** a graded engineering task (for example a seeded-bug package), blind to the label, at least two runs per side.
+4. **Skill discovery:** whether the agent still finds and invokes a skill whose description is shortened or names-only (for example `/code-review`, a user skill).
+5. **Agent tool disabled:** whether losing native subagents changes the result, tool count or cost on a search-heavy task; that `WebFetch` is offered instead.
+6. **Session reuse:** a follow-up in the live session reuses it and reads the prefix from the cache; a resumed session keeps the isolation; older sessions are not resumed under the new fingerprint.
+7. **Security:** no permission bypass or dropped setting source; the Owner's `~/.claude` files unchanged (QA's snapshot: `/tmp/ctxbench/qa/security-before.txt` on the author's machine).
 
 ## 7. Reproduce
 
@@ -87,7 +97,28 @@ cd app && go test -count=1 -tags nativeacceptance -run TestNativeChatContext ./t
 
 Each run costs about $0.10 to $0.30. Composition: read the session's transcript under `~/.claude/projects/<workspace>/<session>.jsonl`.
 
-## 8. Not verified
+## 8. Tests
+
+Local, macOS arm64, Go 1.26.12, on the change unless stated. GitHub CI is left to verify the rest.
+
+| Check | Result |
+|---|---|
+| `gofmt -l`, `go vet ./...`, `go vet -tags agentmock ./...` | pass |
+| `go vet -tags nativeacceptance ./tests/native/` | pass |
+| `go test` of `internal/external/agent`, `internal/external/acpclient`, `internal/service/collaboration/chat`, `tests/chat` | pass |
+| `TestEveryClaudeChatStartsIsolated` without the console fix | fails as intended (mutation check), passes with it |
+| Frontend `npm run typecheck`, tests, `npm run build` | pass |
+| Full `go test -race -count=1 ./...` (one process, default 10 min per package) | **EXIT 1**: 44 packages ok, no data race, two failures below |
+| `tests/execution` under `-race` with CI's 45 min timeout | **not completed**: the run was cut off with the session; no result |
+| golangci-lint | **not run**: the local binary is built with Go 1.25 and refuses this module; left to CI |
+| Native benchmark `TestNativeChatContext` | ran (section 3); paid, opt-in |
+
+Failures in the full race run:
+
+1. **`internal/external/workspace` `TestGoWorkBuildsOneWorktreeAgainstAnother`: pre-existing on the baseline.** It fails identically on `701cd092` (an unmodified clone) and in the main checkout: "current directory is contained in a module that is not one of the workspace modules listed in go.work". This change does not touch the package. Likely cause, not verified: on macOS the test's `go.work` names `/var/folders/...` while the module directory resolves to `/private/var/...`.
+2. **`tests/execution`: `panic: test timed out after 10m0s`** while `TestIncompleteHandoffAndReviewGates/review_rounds_exhausted` had run 6 s. The package exceeds Go's default 10 minute limit under `-race` when run in one process; CI splits it into four shards with `RACE_TIMEOUT: 45m` (`tools/shard-race.sh`). Without `-race` the package ran on the change in 371 s; its only failures were the two profile assertions this change then updated, and it was **not re-run** after that update. Whether the baseline also exceeds 10 minutes under `-race` in one process was **not measured**.
+
+## 9. Not verified
 
 - The Antra desktop app itself after the change: the app is reloaded by `wails dev` when this change lands; measure one Direct Chat "Hi" there with the context meter.
 - Issue execution end to end (Developer and Reviewer turns with the collaboration MCP tools) under STRICT/1.
