@@ -55,6 +55,7 @@ func TestLeanPreservesNativeCapabilitiesOnBothHarnesses(t *testing.T) {
 	for _, access := range []Access{AccessImplement, AccessReview, AccessNative} {
 		native := goldenSpec(Claude)
 		native.Access = access
+		native.Launch = mustLaunch(t, Claude, false)
 		lean := native
 		lean.Launch = mustLaunch(t, Claude, true)
 		nativeArgs, err := ClaudeArgs(native, "/tmp/mcp.json")
@@ -68,14 +69,31 @@ func TestLeanPreservesNativeCapabilitiesOnBothHarnesses(t *testing.T) {
 		if !slices.Equal(nativeArgs, leanArgs) {
 			t.Fatalf("%s: LEAN must launch Claude exactly as NATIVE:\nnative %q\n  lean %q", access, nativeArgs, leanArgs)
 		}
-		for key := range settingsOf(t, leanArgs) {
-			if key != "sandbox" {
-				t.Fatalf("%s: LEAN set %s without an owner override", access, key)
+		strict := map[string]bool{"sandbox": access != AccessNative, "autoMemoryEnabled": true, "disableClaudeAiConnectors": true,
+			"skillListingMaxDescChars": true, "skillListingBudgetFraction": true}
+		settings := settingsOf(t, leanArgs)
+		for key, want := range strict {
+			if _, ok := settings[key]; ok != want {
+				t.Fatalf("%s: setting %s present=%v, want %v: %s", access, key, ok, want, settings)
 			}
 		}
-		for _, forbidden := range []string{"--strict-mcp-config", "--setting-sources", "--bare", "--tools", "--disable-slash-commands"} {
+		expected := 0
+		for _, want := range strict {
+			if want {
+				expected++
+			}
+		}
+		if len(settings) != expected {
+			t.Fatalf("%s: settings beyond the strict isolation set: %s", access, settings)
+		}
+		if i := slices.Index(leanArgs, "--disallowedTools"); i < 0 || leanArgs[i+1] != "Agent,ListAgents,ReportFindings,ScheduleWakeup" {
+			t.Fatalf("%s: the strict set must deny exactly its tools: %q", access, leanArgs)
+		}
+		// The isolation narrows context and tools. It must never drop the
+		// Owner's or the project's rules, MCP servers or instructions.
+		for _, forbidden := range []string{"--strict-mcp-config", "--setting-sources", "--bare", "--tools", "--disable-slash-commands", "--dangerously-skip-permissions"} {
 			if slices.Contains(leanArgs, forbidden) {
-				t.Fatalf("LEAN must not use %s: it would drop native capabilities or user rules", forbidden)
+				t.Fatalf("a Claude launch must not use %s: it would drop native rules, MCP servers or permissions", forbidden)
 			}
 		}
 	}
@@ -168,9 +186,13 @@ func TestExplicitSkillExclusionsAreEnforcedOrRefused(t *testing.T) {
 }
 
 func TestLaunchFingerprintCoversTheEffectiveConfiguration(t *testing.T) {
-	if (LaunchConfig{}).Fingerprint() != LaunchNative || mustLaunch(t, Claude, false).Fingerprint() != LaunchNative ||
-		mustLaunch(t, Claude, true).Fingerprint() != LaunchLean {
+	if (LaunchConfig{}).Fingerprint() != LaunchNative || mustLaunch(t, Codex, false).Fingerprint() != LaunchNative ||
+		mustLaunch(t, Codex, true).Fingerprint() != LaunchLean {
 		t.Fatal("profile-only fingerprints must stay the profile name")
+	}
+	if mustLaunch(t, Claude, false).Fingerprint() != "NATIVE+isolation:STRICT/1" ||
+		mustLaunch(t, Claude, true).Fingerprint() != "LEAN/2+isolation:STRICT/1" {
+		t.Fatal("a Claude fingerprint must name its isolation set, so a session started under another set is not resumed")
 	}
 	a, b := mustLaunch(t, Claude, false, "comfy", "pdf"), mustLaunch(t, Claude, false, "pdf", "comfy")
 	if a.Fingerprint() != b.Fingerprint() {
