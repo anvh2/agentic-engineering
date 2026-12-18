@@ -22,6 +22,21 @@ func TestClaudePerTurnCrashKeepsObservedRequests(t *testing.T) {
 	assertCrashUsage(t, result)
 }
 
+func TestAFailedClaudeTurnKeepsItsErrorOutput(t *testing.T) {
+	h := newFakeClaude(t)
+	result, err := (ClaudeAdapter{}).Run(context.Background(), h.spec("NOT_SIGNED_IN"), nil)
+	if err != nil || result.ExitCode != 1 {
+		t.Fatalf("failed turn: result=%+v err=%v", result, err)
+	}
+	if !strings.Contains(result.Stderr, "Please run /login") {
+		t.Fatalf("stderr = %q, want the harness's own message", result.Stderr)
+	}
+	ok, err := (ClaudeAdapter{}).Run(context.Background(), h.spec("hello"), nil)
+	if err != nil || ok.Stderr != "" {
+		t.Fatalf("a clean turn keeps no error output: %+v %v", ok, err)
+	}
+}
+
 func TestClaudePerTurnChargesTheInvocationsTotals(t *testing.T) {
 	h := newFakeClaude(t)
 	result, err := (ClaudeAdapter{}).Run(context.Background(), h.spec("INVOCATION"), nil)
@@ -676,6 +691,10 @@ func TestFakeClaudeProcess(t *testing.T) {
 	prompt, _ := bufio.NewReader(os.Stdin).ReadString(0)
 	if strings.HasPrefix(prompt, "CRASH_WITH_USAGE") {
 		crashWithUsage()
+	}
+	if strings.HasPrefix(prompt, "NOT_SIGNED_IN") {
+		fmt.Fprintln(os.Stderr, "Invalid API key. Please run /login")
+		os.Exit(1)
 	}
 	if file, ending, ok := strings.Cut(strings.TrimPrefix(prompt, "CONTINUED "), " "); ok && strings.HasPrefix(prompt, "CONTINUED ") {
 		continuedTurn(file, ending)

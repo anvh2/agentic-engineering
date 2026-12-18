@@ -210,6 +210,9 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 	if result.Interrupted || result.ExitCode != 0 || !stream.completed {
 		stream.keepObservedRequests()
 	}
+	if result.ExitCode != 0 || !stream.completed || stream.result.NativeError != "" {
+		stream.result.Stderr = result.StderrTail
+	}
 	stream.checkCollaboration()
 	if result.Interrupted || result.ExitCode != 0 || stream.result.NativeError != "" {
 		return stream.result, nil

@@ -45,6 +45,9 @@ func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (r
 		return stream.result, fmt.Errorf("run codex: %w", err)
 	}
 	result, err = stream.finish(outcome.ExitCode, outcome.Interrupted, nil)
+	if err != nil || outcome.ExitCode != 0 || result.NativeError != "" {
+		result.Stderr = outcome.StderrTail
+	}
 	if err == nil || result.Interrupted || result.ExitCode != 0 || result.NativeError != "" {
 		return result, nil
 	}

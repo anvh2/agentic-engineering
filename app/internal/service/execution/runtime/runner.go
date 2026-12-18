@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -429,11 +430,36 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 			result.NativeError = "native session identity changed"
 		}
 	}
+	if writeErr == nil {
+		writeErr = writeStderr(writer, result.Stderr, spec.Token)
+	}
+	result.Stderr = ""
 	writeErr = errors.Join(writeErr, file.Sync(), file.Close())
 	if writeErr != nil {
 		return result, path, "", fmt.Errorf("write evidence: %w", errors.Join(writeErr, runErr))
 	}
 	return result, path, hex.EncodeToString(digest.Sum(nil)), runErr
+}
+
+// writeStderr appends the end of a failed native process's error output to
+// the turn's evidence, so "see local evidence" leads somewhere when the
+// harness failed before it wrote a structured event (a lapsed sign-in, a bad
+// flag, a crash). It is redacted like every other line and never shown in
+// the app.
+func writeStderr(w io.Writer, stderr, token string) error {
+	stderr = strings.TrimSpace(strings.ToValidUTF8(stderr, ""))
+	if stderr == "" {
+		return nil
+	}
+	data, err := json.Marshal(struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}{Type: "native_stderr", Text: agent.Redact(stderr, token)})
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(append(data, '\n'))
+	return err
 }
 
 func nativeModel(model string) string {

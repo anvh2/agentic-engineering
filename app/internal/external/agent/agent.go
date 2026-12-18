@@ -184,6 +184,10 @@ type TurnResult struct {
 	CommandTelemetry       string  `json:"command_telemetry,omitempty"`
 	CommandTelemetryReason string  `json:"command_telemetry_reason,omitempty"`
 	CommandsReconciled     int     `json:"commands_reconciled,omitempty"`
+	// Stderr is the end of the native process's error output when the turn
+	// did not finish cleanly. It is unredacted and may hold anything the
+	// harness printed, so it goes only to the turn's local evidence file.
+	Stderr string `json:"-"`
 }
 
 const TransportProcess = "PROCESS"
