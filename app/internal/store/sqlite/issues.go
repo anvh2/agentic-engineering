@@ -75,9 +75,47 @@ func (s *Store) issues(ctx context.Context, query models.IssueQuerySet) ([]api.I
 }
 
 func (s *Store) CreateIssue(ctx context.Context, issue models.Issue) (int64, error) {
+	return s.createIssue(ctx, issue, models.IssueActivityMetadata{})
+}
+
+func (s *Store) LinkedIssue(ctx context.Context, projectID int64, identity string) (int64, error) {
+	return linkedIssue(ctx, s.db, projectID, identity)
+}
+
+func linkedIssue(ctx context.Context, q queries, projectID int64, identity string) (int64, error) {
+	var id int64
+	err := q.QueryRowContext(ctx, `SELECT i.id FROM issues i JOIN issue_activities a ON i.id = a.issue_id
+		WHERE i.project_id = ? AND a.kind = 'CREATED' AND json_extract(a.metadata, '$.source_id') = ? LIMIT 1`, projectID, identity).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return id, err
+}
+
+func (s *Store) ImportIssue(ctx context.Context, issue models.Issue, identity, ref string) (int64, error) {
+	if identity == "" || ref == "" {
+		return 0, store.ErrStale
+	}
+	return s.createIssue(ctx, issue, models.IssueActivityMetadata{
+		SourceID:  identity,
+		SourceRef: ref,
+	})
+}
+
+func (s *Store) createIssue(ctx context.Context, issue models.Issue, source models.IssueActivityMetadata) (int64, error) {
 	var created int64
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		db := bind(tx)
+		if source.SourceID != "" {
+			existing, err := linkedIssue(ctx, tx, issue.ProjectID, source.SourceID)
+			if err != nil {
+				return err
+			}
+			if existing != 0 {
+				created = existing
+				return nil
+			}
+		}
 		var project models.Project
 		if err := models.NewProjectQuerySet(ctx, db).IDEq(issue.ProjectID).One(&project); err != nil {
 			return missing(err)
@@ -102,7 +140,7 @@ func (s *Store) CreateIssue(ctx context.Context, issue models.Issue) (int64, err
 			return err
 		}
 		created = issue.ID
-		return insertActivity(ctx, db, created, models.ActorFrom(ctx), models.IssueActivityKindCreated, models.IssueActivityMetadata{})
+		return insertActivity(ctx, db, created, models.ActorFrom(ctx), models.IssueActivityKindCreated, source)
 	})
 	return created, err
 }
@@ -134,6 +172,14 @@ func (s *Store) UpdateIssue(ctx context.Context, issue models.Issue) error {
 			return err
 		}
 		if issue.ProjectID != current.ProjectID {
+			var linked bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM issue_activities
+				WHERE issue_id = ? AND kind = 'CREATED' AND json_extract(metadata, '$.source_id') IS NOT NULL)`, issue.ID).Scan(&linked); err != nil {
+				return err
+			}
+			if linked {
+				return store.ErrStale
+			}
 			count, err := models.NewProjectQuerySet(ctx, db).IDEq(issue.ProjectID).Count()
 			if err != nil {
 				return err
