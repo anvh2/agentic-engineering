@@ -1,5 +1,7 @@
 # Context efficiency audit of agent chat (2026-12-17)
 
+> **Follow-up 2026-12-18:** the native share was measured with real API usage and reduced by an isolated launch; see [native context isolation](native-context-isolation-2026-12-18.md). Section 5 below is answered there.
+
 - **Branch:** `hardening/m1-alpha3`, from master `9e753657` (PR #216 merged).
 - **Scope:** what Antra adds to a native Claude session in agent chat, against the reported ~35,126-token initial context of a Claude Opus chat. The native harness policy (system prompt, tools, skills, MCP, `CLAUDE.md`) is not changed.
 - **Evidence classes:** **static** (the exact text Antra sends, captured by a Go test with the real `engineering-knowledge` pack, main `4a278a7`, role Developer, this repository as workspace) and **native** (authenticated Claude runs). **No native inference was run for this audit**, so every native token, cache, cost, latency and correctness figure below is **UNVERIFIED** until the Mac steps in section 5 are run.

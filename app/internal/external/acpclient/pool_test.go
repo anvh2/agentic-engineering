@@ -305,7 +305,12 @@ func TestCancelledPromptReturnsWhenTheAdapterIgnoresItsInput(t *testing.T) {
 	}
 }
 
-const excludedMeta = `|meta={"claudeCode":{"options":{"settings":{"skillOverrides":{"comfy":"off"}}}}}`
+const (
+	strictOptions = `"disallowedTools":["Agent","ListAgents","ReportFindings","ScheduleWakeup"],` +
+		`"settings":{"autoMemoryEnabled":false,"disableClaudeAiConnectors":true,"skillListingBudgetFraction":0.0001,"skillListingMaxDescChars":120`
+	strictMeta   = `|meta={"claudeCode":{"options":{` + strictOptions + `}}}}`
+	excludedMeta = `|meta={"claudeCode":{"options":{` + strictOptions + `,"skillOverrides":{"comfy":"off"}}}}}`
+)
 
 func runLaunch(t *testing.T, pool *Pool, dir, harness, resume string, launch agent.LaunchConfig) (string, error) {
 	t.Helper()
@@ -346,9 +351,13 @@ func TestACPLaunchCarriesSkillOverrides(t *testing.T) {
 	if err != nil || text != "old|again"+excludedMeta {
 		t.Fatalf("resumed session: %q, %v", text, err)
 	}
+	text, err = runLaunch(t, newTestPool(t), dir, "CLAUDE", "", excluding(t))
+	if err != nil || text != "fresh|go"+strictMeta {
+		t.Fatalf("a role without exclusions still gets the strict isolation: %q, %v", text, err)
+	}
 	text, err = runLaunch(t, newTestPool(t), dir, "CLAUDE", "", agent.LaunchConfig{})
 	if err != nil || text != "fresh|go" {
-		t.Fatalf("native defaults must send no overrides: %q, %v", text, err)
+		t.Fatalf("an unresolved launch must send no overrides: %q, %v", text, err)
 	}
 }
 

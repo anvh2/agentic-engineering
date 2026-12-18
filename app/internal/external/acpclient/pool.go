@@ -466,16 +466,28 @@ func mergeEnv(base, extra map[string]string) map[string]string {
 	return merged
 }
 
+// sessionMeta carries a Claude launch's flag settings and denied tools to
+// claude-agent-acp, which passes them to the Claude Agent SDK for the
+// session. Its own defaults (setting sources, permission handling) stay.
 func sessionMeta(harness string, launch agent.LaunchConfig) (map[string]any, error) {
-	overrides := launch.Native().SkillOverrides
-	if len(launch.ExcludedSkills) == 0 {
-		return nil, nil
-	}
-	if harness != "CLAUDE" || len(overrides) == 0 {
+	native := launch.Native()
+	if len(launch.ExcludedSkills) > 0 && (harness != "CLAUDE" || len(native.SkillOverrides) == 0) {
 		return nil, fmt.Errorf("%w: %s skill exclusions over ACP", agent.ErrLaunchOverrideUnsupported, agent.Kind(harness).Label())
 	}
-	settings := map[string]any{"skillOverrides": overrides}
-	return map[string]any{"claudeCode": map[string]any{"options": map[string]any{"settings": settings}}}, nil
+	if harness != "CLAUDE" {
+		return nil, nil
+	}
+	options := map[string]any{}
+	if settings := native.ClaudeSettings(); !settings.Empty() {
+		options["settings"] = settings
+	}
+	if len(native.DisallowedTools) > 0 {
+		options["disallowedTools"] = native.DisallowedTools
+	}
+	if len(options) == 0 {
+		return nil, nil
+	}
+	return map[string]any{"claudeCode": map[string]any{"options": options}}, nil
 }
 
 type Start struct {

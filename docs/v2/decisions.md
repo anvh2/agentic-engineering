@@ -89,6 +89,15 @@ Alternatives considered and rejected:
 - **A separate preview resolver:** #152's `PreviewClaudeRoleSettings` could drift from execution, and it is removed on #147.
 - **Leaving direct Chat on native defaults:** that would let a role's exclusion apply in Working but silently not in Chat. Chat resolves the same `LaunchConfig` (NATIVE profile, because Chat has no collaboration tools) and passes the overrides to `claude-agent-acp` as `_meta.claudeCode.options.settings`, or refuses them on Codex.
 
+**Amendment 2026-12-18 (owner decision, PR #220): strict isolation for Claude.** This supersedes "Native first" for Claude sessions. A Claude Opus Direct Chat that only said "Hi" used 24,981 tokens; measured from the recorded native requests, the harness defaults, not Antra, made up nearly all of it (the plain `claude -p "Hi"` in the same repository is 24,195). The Owner chose the strict set over two milder ones that kept subagents or auto-memory. `agent.ResolveLaunch` gives every Claude launch `Isolation: STRICT/1`, applied to Working turns (`--settings`, `--disallowedTools`), agent chat and the console (`_meta.claudeCode.options.settings` and `.disallowedTools` to `claude-agent-acp`):
+
+- **Settings (flag settings, one session):** `autoMemoryEnabled: false` (Antra's approved knowledge replaces an unapproved memory channel), `disableClaudeAiConnectors: true` (the account's mail, calendar and documents), `skillListingMaxDescChars: 120` and `skillListingBudgetFraction: 0.0001` (every skill stays listed and invocable; only descriptions are cut).
+- **Denied tools:** `Agent` (Antra owns orchestration), `ScheduleWakeup`, `ListAgents`, `ReportFindings` (host features Antra does not provide). With `Agent` denied the harness exposes `WebFetch` directly, so fetching a page still works.
+- **Kept:** setting sources, permissions and permission mode, the sandbox, `CLAUDE.md`/`AGENTS.md`, project MCP servers, hooks, `AskUserQuestion` (Decision cards), the Owner's files. No `--setting-sources`, `--strict-mcp-config`, `--bare`, `--tools` or `--disable-slash-commands`.
+- **Not silent:** the set is versioned and part of the fingerprint (`NATIVE+isolation:STRICT/1`), so a session started under another set is not resumed, and the role launch preview and each run's recorded profile show it. Codex is unchanged.
+
+Rejected: removing `AskUserQuestion` (about 1,300 tokens; it backs Decision cards), dropping user setting sources (loses the Owner's permission rules), `--bare` (no OAuth). Measurements: [native context isolation](evidence/native-context-isolation-2026-12-18.md).
+
 ## ADR-009 — Native command telemetry is reconciled against Codex's own session record
 
 Date: 2026-12-09. Status: accepted (implementation evidence only; not yet native-authenticated).

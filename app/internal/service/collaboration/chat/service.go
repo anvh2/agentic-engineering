@@ -184,9 +184,15 @@ func (h *service) RunPrompt(ctx context.Context, req api.ChatPrompt, events api.
 	if strings.TrimSpace(req.Text) == "" || len(req.Text) > nativePromptLimit {
 		return api.ChatResult{Error: "prompt is empty or too long"}
 	}
+	// The console has no role, so it gets the harness's launch without role
+	// preferences: the same isolation as every other session Antra starts.
+	launch, err := agent.ResolveLaunch(harnessKind(req.Harness), false, agent.LaunchPreferences{})
+	if err != nil {
+		return api.ChatResult{Error: err.Error()}
+	}
 	key := api.ChatKey{Harness: req.Harness}
 	return h.recorded(ctx, key, agent.Kind(req.Harness).Label(), req.Text, events, func(events api.ChatEvents, _ api.ChatConversation) runResult {
-		params := runParams{ChatPrompt: req, conversation: "console", approvalScope: approvalScope(key)}
+		params := runParams{ChatPrompt: req, conversation: "console", approvalScope: approvalScope(key), launch: launch}
 		return h.runPrompt(ctx, params, events.Chat)
 	})
 }
@@ -729,11 +735,15 @@ func (h *service) knowledgeDirectory(harness, conversationKey string) string {
 	return filepath.Join(base, "acp-knowledge", fmt.Sprintf("%x", digest[:12]))
 }
 
-func (h *service) launch(ctx context.Context, harness models.Harness, role string) (agent.LaunchConfig, error) {
-	kind := agent.Claude
+func harnessKind(harness models.Harness) agent.Kind {
 	if harness == models.HarnessCodex {
-		kind = agent.Codex
+		return agent.Codex
 	}
+	return agent.Claude
+}
+
+func (h *service) launch(ctx context.Context, harness models.Harness, role string) (agent.LaunchConfig, error) {
+	kind := harnessKind(harness)
 	h.mu.Lock()
 	read := h.preferences
 	h.mu.Unlock()
