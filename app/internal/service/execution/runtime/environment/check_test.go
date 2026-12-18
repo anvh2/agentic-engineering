@@ -115,6 +115,17 @@ func TestNodeRequirements(t *testing.T) {
 		{"v22.14.0", ">=22", true}, {"v20.1.0", ">=22", false}, {"v22.14.0", "^22.0.0", true},
 		{"v22.14.0", ">=20 <23", true}, {"v24.1.0", ">=20 <23", false}, {"v22.14.0", "20 || 22", true},
 		{"v22.14.0", "banana", false}, {"v22.14.0", "~22.13.0", false},
+		// npm's forms: spaces after operators, hyphen ranges, wildcards.
+		{"v22.14.0", ">= 18", true}, {"v22.14.0", "18 - 24", true}, {"v25.0.0", "18 - 24", false},
+		{"v22.14.0", "*", true}, {"v22.14.0", ">=18.x", true}, {"v22.14.0", "22.14", true}, {"v22.15.0", "22.14", false},
+		// Partial upper bounds and tilde cover the whole line they name.
+		{"v24.5.0", "<=24", true}, {"v25.0.0", "<=24", false}, {"v24.5.0", "<=24.x", true},
+		{"v24.5.0", ">=18 <=24", true}, {"v24.5.0", "~24", true}, {"v25.0.0", "~24", false},
+		{"v22.14.0", "~22.14", true}, {"v22.15.0", "~22.14", false},
+		{"v24.0.0", ">23", true}, {"v23.9.0", ">23", false}, {"v24.0.0", "<24", false},
+		{"v22.14.0", "^22", true}, {"v23.0.0", "^22", false},
+		// Release names in version files are not versions to judge.
+		{"v22.14.0", "lts/*", true}, {"v22.14.0", "lts/jod", true}, {"v22.14.0", "node", true},
 	} {
 		if got := checkNodeEngine(tc.version, tc.requirement) == nil; got != tc.ok {
 			t.Errorf("%s %s: %v", tc.version, tc.requirement, got)
@@ -287,5 +298,21 @@ func TestDiagnosticsAreSanitized(t *testing.T) {
 	}
 	if got := exemodels.Identifier("my repo/é"); strings.ContainsAny(got, " é") {
 		t.Fatalf("identifier = %q", got)
+	}
+}
+
+func TestNestedSubProjectsOnlyWarnWhenTheRootHasAManifest(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":                     "module root\n",
+		"examples/site/package.json": `{"engines":{"node":">=99"}}`,
+	})
+	tools := fakeTools(t, map[string]string{"go": `echo "go version go1.26.11 darwin/arm64"`})
+	if err := Check(context.Background(), dir, tools, 5*time.Second); err != nil {
+		t.Fatalf("a nested sub-project must not block the root project: %v", err)
+	}
+	warnings := Warnings(dir, tools)
+	if !slices.ContainsFunc(warnings, func(w string) bool { return strings.Contains(w, "npm") }) {
+		t.Fatalf("the nested sub-project's missing npm must still be warned about: %q", warnings)
 	}
 }
