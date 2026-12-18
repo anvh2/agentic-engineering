@@ -254,7 +254,7 @@ func TestACPSessionResume(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if text != tc.want || result.SessionResumed != tc.resumed || started.Resumed != tc.resumed || started.Reused {
+			if text != tc.want || result.SessionResumed != tc.resumed || started.Resumed != tc.resumed || started.Reused || started.SessionID == "" || started.SessionID != result.SessionID {
 				t.Fatalf("sent %q, resumed=%t, start=%+v", text, result.SessionResumed, started)
 			}
 			text = ""

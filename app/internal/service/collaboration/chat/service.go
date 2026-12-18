@@ -332,6 +332,9 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 	}
 	started := func(state acpclient.Start) {
 		dog.touch()
+		if state.SessionID != "" && stream.emit != nil {
+			stream.emit("acp-session", state.SessionID)
+		}
 		switch {
 		case state.Reused:
 			stream.activity("ACP session reused")

@@ -39,7 +39,7 @@ func (c *Chat) Run(ctx context.Context, req acpclient.Prompt, emit func(acpclien
 		StopReason:     "end_turn",
 	}
 	if onStart != nil {
-		onStart(acpclient.Start{Reused: result.SessionReused, Resumed: result.SessionResumed})
+		onStart(acpclient.Start{Reused: result.SessionReused, Resumed: result.SessionResumed, SessionID: result.SessionID})
 	}
 	for i := 1; i <= c.Steps; i++ {
 		select {

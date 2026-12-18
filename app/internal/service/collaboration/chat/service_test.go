@@ -304,3 +304,24 @@ func TestChatNamesAnUnavailableWorkingFolder(t *testing.T) {
 		})
 	}
 }
+
+type startingACP struct{ scriptedACP }
+
+func (s *startingACP) Run(ctx context.Context, req acpclient.Prompt, emit func(acpclient.Update), onStart func(acpclient.Start)) (acpclient.Result, error) {
+	onStart(acpclient.Start{SessionID: "session-7"})
+	emit(acpclient.Update{Text: "hello"})
+	return acpclient.Result{SessionID: "session-7", StopReason: "end_turn"}, nil
+}
+
+func TestTheSessionIDReachesTheMonitorBeforeTheTurnEnds(t *testing.T) {
+	svc := New(Config{Timeout: time.Minute}, logr.Discard(), &startingACP{}, knowledge.BuildKnowledgeContext).(*service)
+	var kinds []string
+	stream := &chatStream{name: "CODEX", emit: func(kind, body string) {
+		kinds = append(kinds, kind+"="+body)
+	}}
+	svc.runACP(t.Context(), acpclient.Prompt{Harness: "CODEX"}, stream, nil)
+	session, text := slices.Index(kinds, "acp-session=session-7"), slices.Index(kinds, "text=hello")
+	if session < 0 || text < 0 || session > text {
+		t.Fatalf("events %q", kinds)
+	}
+}

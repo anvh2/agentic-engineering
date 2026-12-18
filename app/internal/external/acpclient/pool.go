@@ -481,6 +481,9 @@ func sessionMeta(harness string, launch agent.LaunchConfig) (map[string]any, err
 type Start struct {
 	Reused  bool
 	Resumed bool
+	// SessionID is the native session the turn runs in, known before the
+	// prompt is sent.
+	SessionID string
 }
 
 type Result struct {
@@ -597,7 +600,7 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 		prompt = req.FollowUp
 	}
 	if onStart != nil {
-		onStart(Start{Reused: reused, Resumed: resumed})
+		onStart(Start{Reused: reused, Resumed: resumed, SessionID: string(session.id)})
 	}
 	session.client.attachApprovals(&p.approvals, p.approvalTimeout)
 	session.client.beginPrompt(session.id, emit, req.ApprovalScope)

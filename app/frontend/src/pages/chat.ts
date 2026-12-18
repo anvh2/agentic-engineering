@@ -12,8 +12,9 @@ import {consoles} from "../services/harness-console";
 import type { ConversationMessage, Execution, Run } from "../services/views";
 import type { ViewContext } from "../view-context";
 import { renderConsole } from "../components/harness-console";
+import { sessionMonitor } from "../services/session-monitor";
 function sessionIDLine(label:string,value:string|undefined):string {
- if(!value||value==="Unavailable")return '<div style="display:flex;justify-content:space-between;gap:8px"><span>'+escapeHTML(label)+'</span><span>Unavailable</span></div>';
+ if(!value||value==="Unavailable"||value==="Starting…")return '<div style="display:flex;justify-content:space-between;gap:8px"><span>'+escapeHTML(label)+'</span><span>'+escapeHTML(value&&value!=="Unavailable"?value:"Not reported")+'</span></div>';
  return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0"><span>'+escapeHTML(label)+'</span><span style="display:flex;align-items:center;gap:4px;min-width:0"><code title="'+escapeHTML(value)+'" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px">'+escapeHTML(value)+'</code><button type="button" data-copy-session-id="'+escapeHTML(value)+'" aria-label="Copy session ID" title="Copy session ID" style="padding:2px 4px;background:transparent;border-color:transparent"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button></span></div>';
 }
 export function renderSessionMonitor(ctx:ViewContext):string {
@@ -21,12 +22,10 @@ export function renderSessionMonitor(ctx:ViewContext):string {
  const a=profiles(ctx.state).find(a=>a.id===id);
  if(!a)return "";
  const live=c.active?consoles[c.active.harness]:undefined;
- const w=live?live.acpContext:c.lastResult?.acpContext;
- const u=live?undefined:c.lastResult?.acpUsage;
- const pct=w&&w.size>0?Math.max(0,Math.min(100,Math.round(w.used/w.size*100))):undefined;
- const status=c.running?"Running":c.lastResult?.sessionId?"Last session":"Ready";
+ const view=sessionMonitor({running:Boolean(c.running),live:live?{acpContext:live.acpContext,sessionId:live.liveSessionId}:undefined,last:c.lastResult});
  const line=(label:string,value:string)=>'<div style="display:flex;justify-content:space-between;gap:12px"><span>'+escapeHTML(label)+'</span><span>'+escapeHTML(value)+'</span></div>';
- return '<details open id="agent-session-monitor" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12px"><summary style="cursor:pointer">Session monitor · '+status+(pct===undefined?"":" · "+pct+"% context used")+'</summary><div style="display:grid;gap:6px;padding-top:8px">'+(pct===undefined?"":'<progress style="width:100%" max="100" value="'+pct+'"></progress>')+line("Provider",a.harness)+line("Model preference",a.model)+(!c.running&&!c.lastResult?'<small class="chat-session-hint">Session metrics will appear after the first message.</small>':line("Context",w?w.used.toLocaleString()+" / "+w.size.toLocaleString():"Unavailable")+line("Input / output",u?u.inputTokens.toLocaleString()+" / "+u.outputTokens.toLocaleString():"Unavailable")+line("Reported cost",w?.cost?String(w.cost.amount)+" "+w.cost.currency:"Unavailable")+sessionIDLine("Last session ID",c.lastResult?.sessionId))+'</div></details>';
+ const pct=view.percent;
+ return '<details open id="agent-session-monitor" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12px"><summary style="cursor:pointer">Session monitor · '+view.status+(pct===undefined?"":" · "+pct+"% context used")+'</summary><div style="display:grid;gap:6px;padding-top:8px">'+(pct===undefined?"":'<progress style="width:100%" max="100" value="'+pct+'"></progress>')+line("Provider",a.harness)+line("Model preference",a.model)+(!c.running&&!c.lastResult?'<small class="chat-session-hint">Session metrics will appear after the first message.</small>':view.rows.map(([label,value])=>line(label,value)).join("")+sessionIDLine(view.sessionLabel,view.sessionId))+'</div></details>';
 }
 export function renderDeliveries(run:Execution,m:ConversationMessage,archived:boolean):string {
  const name=(username:string)=>escapeHTML([run.assignee,run.reviewer].find(p=>p?.username===username)?.name||username);
