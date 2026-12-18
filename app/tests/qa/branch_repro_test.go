@@ -1,5 +1,3 @@
-//go:build qarepro
-
 package qa_test
 
 import (
@@ -14,11 +12,11 @@ import (
 )
 
 // QA-003: the issue's base is whatever the canonical checkout had checked
-// out when it started, but the delivery target is whatever it has checked
-// out at delivery time. Nothing ties the two together, so switching branch
-// in the canonical checkout while an issue runs points delivery at a branch
-// that does not contain the base: the pull request would carry every commit
-// of the other branch.
+// out when it started, but the delivery target was whatever it had checked
+// out at delivery time. Switching branch in the canonical checkout while an
+// issue ran pointed delivery at a branch that does not contain the base: the
+// pull request would carry every commit of the other branch. The worktree now
+// records the branch it started from, and delivery targets that.
 func TestQA003DeliveryTargetMatchesTheIssueBase(t *testing.T) {
 	ctx := context.Background()
 	repo := filepath.Join(t.TempDir(), "api")
@@ -38,9 +36,13 @@ func TestQA003DeliveryTargetMatchesTheIssueBase(t *testing.T) {
 	// The developer switches the main checkout back to main while the issue runs.
 	execfixture.Git(t, repo, "checkout", "-q", "main")
 
-	target, err := workspace.TargetBranch(ctx, repo)
-	if err != nil {
-		t.Fatal(err)
+	// Delivery targets the branch the worktree started from when one is
+	// recorded (delivery/plan.go); the current branch is only the fallback.
+	target := checkout.StartBranch
+	if target == "" {
+		if target, err = workspace.TargetBranch(ctx, repo); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ancestor := exec.Command("git", "-C", repo, "merge-base", "--is-ancestor", checkout.Base, "refs/heads/"+target).Run() == nil
 	if !ancestor {

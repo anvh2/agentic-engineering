@@ -153,6 +153,7 @@ type ExecutionRepository struct {
 	Dir            string          `json:"dir"`
 	GitDir         string          `json:"git_dir"`
 	Branch         string          `json:"branch"`
+	StartBranch    string          `json:"start_branch,omitempty"`
 	SnapshotCommit string          `json:"snapshot_commit,omitempty"`
 	PatchPath      string          `json:"patch_path,omitempty"`
 	PatchChecksum  string          `json:"patch_checksum,omitempty"`

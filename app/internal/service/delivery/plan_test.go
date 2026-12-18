@@ -93,3 +93,22 @@ func TestAPullRequestIsBlockedWhenTheCheckoutLeftTheIssueBase(t *testing.T) {
 		t.Fatalf("an issue that names its base branch targets that branch: %+v", view.Blockers)
 	}
 }
+
+func TestAPullRequestTargetsTheBranchTheIssueStartedFrom(t *testing.T) {
+	project := projectapi.Project{Project: models.Project{ID: 1}, Repositories: []models.Repository{{ID: 7, Name: "api", LocalPath: "/work/api"}}}
+	// The canonical checkout is on main now, but the issue started on feature/payments.
+	s := &service{store: projectStore{project: project}, git: checkedOutGit{branch: "main"}, log: logr.Discard()}
+	handoff := exemodels.DeliveryHandoff{
+		IssueID: 1, IssueKey: "AEP-1", Title: "work", ProjectID: 1, AttemptNumber: 1,
+		Policy:       models.DeliveryPolicyKeepIsolated,
+		Repositories: []exemodels.DeliveryHandoffRepository{{RepositoryID: 7, Name: "api", Path: "/work/api", StartBranch: "feature/payments"}},
+	}
+	view, err := s.Preview(context.Background(), handoff)
+	if err != nil || view.Repositories[0].TargetBranch != "feature/payments" {
+		t.Fatalf("the plan = %+v, %v; want the branch the issue started from", view, err)
+	}
+	handoff.BaseBranch = "release/1.4"
+	if view, err := s.Preview(context.Background(), handoff); err != nil || view.Repositories[0].TargetBranch != "release/1.4" {
+		t.Fatalf("the plan = %+v, %v; a chosen base branch still wins", view, err)
+	}
+}

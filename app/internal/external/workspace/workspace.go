@@ -48,6 +48,12 @@ type Checkout struct {
 	Dir        string
 	GitDir     string
 	Branch     string
+	// StartBranch is the branch the worktree started from: the chosen base
+	// branch, or else the branch the canonical checkout had checked out. It
+	// is empty when the checkout was detached. Delivery targets it, so a
+	// later branch switch in the canonical checkout does not move the
+	// pull request onto a branch without the issue's base.
+	StartBranch string
 
 	objects string
 }
@@ -106,6 +112,12 @@ func Create(ctx context.Context, repository Repository, label string) (Checkout,
 		return checkout, err
 	}
 	checkout.Base = base
+	checkout.StartBranch = repository.BaseBranch
+	if checkout.StartBranch == "" {
+		if head, err := run(ctx, nil, "-C", repository.Path, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
+			checkout.StartBranch = strings.TrimSpace(head)
+		}
+	}
 	common, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return checkout, fmt.Errorf("locate canonical repository metadata: %w", err)

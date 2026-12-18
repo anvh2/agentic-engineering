@@ -263,10 +263,16 @@ func TestCreateStartsFromTheIssueBaseBranch(t *testing.T) {
 	if err != nil || current.Base != main {
 		t.Fatalf("no base branch should start from HEAD %s, got %s %v", main, current.Base, err)
 	}
+	if current.StartBranch != "main" {
+		t.Fatalf("no base branch should record the checked-out branch as the start, got %q", current.StartBranch)
+	}
 	repo.BaseBranch = "release/1.4"
 	based, err := Create(ctx, repo, "base")
 	if err != nil || based.Base != release {
 		t.Fatalf("base branch should start from %s, got %s %v", release, based.Base, err)
+	}
+	if based.StartBranch != "release/1.4" {
+		t.Fatalf("a base branch is the start branch, got %q", based.StartBranch)
 	}
 	if head := git(based.Dir, "rev-parse", "HEAD"); head != release {
 		t.Fatalf("worktree HEAD = %s, want %s", head, release)
@@ -283,6 +289,12 @@ func TestCreateStartsFromTheIssueBaseBranch(t *testing.T) {
 	remote, err := Create(ctx, Repository{ID: 2, Name: "clone", Path: clone, BaseBranch: "release/1.4"}, "remote")
 	if err != nil || remote.Base != release {
 		t.Fatalf("a branch known only as origin/release/1.4 should start from %s, got %s %v", release, remote.Base, err)
+	}
+
+	git(clone, "switch", "--quiet", "--detach")
+	detached, err := Create(ctx, Repository{ID: 2, Name: "clone", Path: clone}, "detached")
+	if err != nil || detached.StartBranch != "" {
+		t.Fatalf("a detached checkout has no start branch, got %q %v", detached.StartBranch, err)
 	}
 
 	_, err = Create(ctx, Repository{ID: 1, Name: "api", Path: dir, BaseBranch: "release/9.9"}, "missing")

@@ -2054,6 +2054,7 @@ export namespace models {
 	    dir: string;
 	    git_dir: string;
 	    branch: string;
+	    start_branch?: string;
 	    snapshot_commit?: string;
 	    patch_path?: string;
 	    patch_checksum?: string;
@@ -2071,6 +2072,7 @@ export namespace models {
 	        this.dir = source["dir"];
 	        this.git_dir = source["git_dir"];
 	        this.branch = source["branch"];
+	        this.start_branch = source["start_branch"];
 	        this.snapshot_commit = source["snapshot_commit"];
 	        this.patch_path = source["patch_path"];
 	        this.patch_checksum = source["patch_checksum"];

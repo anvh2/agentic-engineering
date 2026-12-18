@@ -53,6 +53,7 @@ func (s *service) handoffInput(ctx context.Context, issueID int64) (in exemodels
 			Name:           r.Name,
 			Path:           r.Path,
 			BaseCommit:     r.Checkout.Base,
+			StartBranch:    r.Checkout.StartBranch,
 			SnapshotCommit: r.Checkout.SnapshotCommit,
 			PatchChecksum:  r.Checkout.PatchChecksum,
 		})

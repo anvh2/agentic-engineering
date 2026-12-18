@@ -20,10 +20,13 @@ type DeliveryHandoff struct {
 }
 
 type DeliveryHandoffRepository struct {
-	RepositoryID   int64
-	Name           string
-	Path           string
-	BaseCommit     string
+	RepositoryID int64
+	Name         string
+	Path         string
+	BaseCommit   string
+	// StartBranch is the branch the issue's worktree started from. With no
+	// issue base branch, delivery targets it.
+	StartBranch    string
 	SnapshotCommit string
 	PatchChecksum  string
 }

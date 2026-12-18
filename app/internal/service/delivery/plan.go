@@ -121,6 +121,9 @@ func (s *service) build(ctx context.Context, handoff exemodels.DeliveryHandoff) 
 	for _, changed := range handoff.Repositories {
 		target, err := handoff.BaseBranch, error(nil)
 		if target == "" {
+			target = changed.StartBranch
+		}
+		if target == "" {
 			target, err = s.git.TargetBranch(ctx, changed.Path)
 		}
 		if err != nil {
@@ -167,10 +170,12 @@ func (s *service) integrityBlockers(ctx context.Context, changed exemodels.Deliv
 	return nil
 }
 
-// baseBlockers stops a pull request whose target is not the branch the issue
-// started from: the canonical checkout may have switched branch while the
-// issue ran, and a pull request would then carry every commit of the other
-// branch.
+// baseBlockers stops a pull request whose target does not hold the commit the
+// issue started from. The target is the branch the worktree started from when
+// that is known; an older issue, or one started on a detached checkout, falls
+// back to the canonical checkout's current branch, which may have switched
+// while the issue ran. A pull request would then carry every commit of the
+// other branch.
 func (s *service) baseBlockers(ctx context.Context, changed exemodels.DeliveryHandoffRepository, target string) []string {
 	contains, err := s.git.Contains(ctx, changed.Path, changed.BaseCommit, target)
 	if err != nil {
@@ -180,8 +185,8 @@ func (s *service) baseBlockers(ctx context.Context, changed exemodels.DeliveryHa
 	if contains {
 		return nil
 	}
-	return []string{changed.Name + ": the checkout is now on " + target + ", which does not hold the commit the issue started from. " +
-		"Switch the checkout back to the branch the issue started from, or deliver as Local commits or Export patches."}
+	return []string{changed.Name + ": the target branch " + target + " does not hold the commit the issue started from. " +
+		"Check out the branch the issue started from, or deliver as Local commits or Export patches."}
 }
 
 func (s *service) remoteBlockers(ctx context.Context, changed exemodels.DeliveryHandoffRepository, target string) []string {

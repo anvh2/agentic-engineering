@@ -237,6 +237,7 @@ func (s *service) createWorktrees(ctx context.Context, e *execution) error {
 		e.checkouts = append(e.checkouts, checkout)
 		e.row.Metadata.Repositories[i].Base, e.row.Metadata.Repositories[i].Dir = checkout.Base, checkout.Dir
 		e.row.Metadata.Repositories[i].GitDir, e.row.Metadata.Repositories[i].Branch = checkout.GitDir, checkout.Branch
+		e.row.Metadata.Repositories[i].StartBranch = checkout.StartBranch
 		err = s.persistLocked(e)
 		s.mu.Unlock()
 		if err != nil {
