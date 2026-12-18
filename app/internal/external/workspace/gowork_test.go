@@ -82,3 +82,22 @@ func TestGoWorkIsNilWhenThereIsNothingToJoin(t *testing.T) {
 		t.Fatal("a repository's own go.work must be left in charge")
 	}
 }
+
+// QA-019: Go ignores vendor/ in workspace mode and refuses -mod=mod there,
+// so joining a vendored module, or any module under GOFLAGS=-mod=..., would
+// break a build that worked offline.
+func TestGoWorkLeavesVendoredModulesAndModFlagsAlone(t *testing.T) {
+	api, lib := goRepos(t)
+	if GoWork([]string{api, lib}) == nil {
+		t.Fatal("two plain modules should be joined")
+	}
+	t.Setenv("GOFLAGS", "-mod=vendor")
+	if GoWork([]string{api, lib}) != nil {
+		t.Fatal("GOFLAGS sets -mod, which workspace mode refuses or ignores")
+	}
+	t.Setenv("GOFLAGS", "")
+	writeFiles(t, api, map[string]string{"vendor/modules.txt": "# example.com/lib v0.0.0 => ../lib\n"})
+	if GoWork([]string{api, lib}) != nil {
+		t.Fatal("a module that vendors its dependencies must keep building from vendor/")
+	}
+}

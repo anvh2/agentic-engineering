@@ -21,8 +21,14 @@ import (
 //
 // It returns nil when there is nothing to join: fewer than two of the dirs
 // hold a module, a dir already has its own go.work, two modules share a
-// path, or a go.mod cannot be read.
+// path, or a go.mod cannot be read. It also returns nil when a module
+// vendors its dependencies or GOFLAGS sets -mod: Go ignores vendor/ in
+// workspace mode and refuses -mod=mod there, so a repository that built
+// offline would need the module cache or the network instead.
 func GoWork(dirs []string) []byte {
+	if strings.Contains(os.Getenv("GOFLAGS"), "-mod=") {
+		return nil
+	}
 	type module struct{ dir, path, goVersion string }
 	var modules []module
 	contributing := 0
@@ -63,6 +69,10 @@ func GoWork(dirs []string) []byte {
 			}
 			file, err := modfile.ParseLax(filepath.Join(path, "go.mod"), raw, nil)
 			if err != nil || file.Module == nil {
+				failed = true
+				return fs.SkipAll
+			}
+			if _, err := os.Stat(filepath.Join(path, "vendor", "modules.txt")); err == nil {
 				failed = true
 				return fs.SkipAll
 			}
