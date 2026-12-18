@@ -24,6 +24,18 @@ try{
  assert.match(link.notes[0],/Skipped 1 folder .*\/src\/locked/,"a skipped folder is reported, not fatal");
  assert.deepEqual(d.calls,[],"nothing is asked when repositories were found");
 
+ // QA-017: a linked repository with no commit (its first commit failed) is
+ // offered the first commit again, naming what it leaves out.
+ d=deps({repositories:["/notes"],enclosing:"",skipped:[],truncated:false,uncommitted:[{root:"/notes",files:2,excluded:[".env"]}]},[true]);
+ link=await folderRepositories("/notes",d);
+ assert.deepEqual(link.paths,["/notes"]);
+ assert.deepEqual(d.calls,["Commit files","commit:/notes"]);
+ assert.match(d.messages[0],/has no commit yet.*Record the 2 files.*\.env/s);
+ d=deps({repositories:["/notes"],enclosing:"",skipped:[],truncated:false,uncommitted:[{root:"/notes",files:2,excluded:[]}]},[false]);
+ link=await folderRepositories("/notes",d);
+ assert.deepEqual(d.calls,["Commit files"],"declining commits nothing");
+ assert.match(link.notes.at(-1),/no commit yet/);
+
  d=deps({repositories:["/big/a"],enclosing:"",skipped:[],truncated:true});
  link=await folderRepositories("/big",d);
  assert.deepEqual(link.paths,["/big/a"]);

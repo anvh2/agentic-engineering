@@ -158,6 +158,7 @@ func Run() error {
 			Resolve:       workspace.Resolve,
 			Initialize:    workspace.Initialize,
 			CommitInitial: workspace.CommitInitial,
+			FirstCommit:   workspace.FirstCommitPending,
 		}),
 		Issues:     desktop.NewIssueRuntime(app.session, issueSources, log),
 		Deliveries: desktop.NewDeliveryRuntime(app.session, app.readyDeliveries),

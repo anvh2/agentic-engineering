@@ -28,6 +28,9 @@ type FolderGit struct {
 	Resolve       func(context.Context, string) (string, error)
 	Initialize    func(context.Context, string) (string, int, []string, error)
 	CommitInitial func(context.Context, string, string) (string, error)
+	// FirstCommit reports whether a repository still needs its first commit:
+	// the files it would record, the secret-looking ones it would leave out.
+	FirstCommit func(context.Context, string) (int, []string, bool, error)
 }
 
 func NewHarnessConsole(session *Session, service chat.Service, git FolderGit) *HarnessConsole {

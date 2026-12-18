@@ -199,3 +199,45 @@ func TestScanFolderFindsARepositoryInsideAnotherAndOneBehindASymlink(t *testing.
 		t.Fatalf("scan = %+v", scan)
 	}
 }
+
+// QA-017: a repository that was linked without a first commit, for example
+// because the commit failed, is named by the scan with what a first commit
+// would hold, and can be committed then, still without its secrets.
+func TestScanNamesARepositoryThatStillNeedsItsFirstCommit(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = Fixture\n\temail = test@localhost\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	session := &Session{}
+	session.Set(context.Background())
+	console := NewHarnessConsole(session, nil, FolderGit{
+		Resolve:       workspace.Resolve,
+		CommitInitial: workspace.CommitInitial,
+		FirstCommit:   workspace.FirstCommitPending,
+	})
+	dir := gitInit(t, filepath.Join(t.TempDir(), "notes"))
+	for name, body := range map[string]string{"notes.txt": "hello\n", ".env": "TOKEN=x\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scan, err := console.ScanProjectFolder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scan.Uncommitted) != 1 || scan.Uncommitted[0].Root != dir || scan.Uncommitted[0].Files != 1 || !slices.Equal(scan.Uncommitted[0].Excluded, []string{".env"}) {
+		t.Fatalf("uncommitted = %+v; want %s with 1 file and .env left out", scan.Uncommitted, dir)
+	}
+	if _, err := console.CommitInitialFiles(dir); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("git", "-C", dir, "ls-tree", "-r", "--name-only", "HEAD").Output()
+	if err != nil || string(out) != "notes.txt\n" {
+		t.Fatalf("first commit holds %q, %v; want notes.txt only", out, err)
+	}
+	if scan, err := console.ScanProjectFolder(dir); err != nil || len(scan.Uncommitted) != 0 {
+		t.Fatalf("after the commit uncommitted = %+v, %v", scan.Uncommitted, err)
+	}
+}

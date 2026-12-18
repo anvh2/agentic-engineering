@@ -121,3 +121,34 @@ func TestInitializeLeavesSecretLookingFilesOutOfTheFirstCommit(t *testing.T) {
 		t.Fatalf("the excluded files must not show as untracked: %q", status)
 	}
 }
+
+// QA-017: a repository whose first commit never happened (git init outside
+// Antra, or a commit that failed) reports what a first commit would hold
+// without changing anything, and CommitInitial still leaves its secrets out.
+func TestFirstCommitPendingReportsAndTheCommitLeavesSecretsOut(t *testing.T) {
+	withGitIdentity(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	if _, err := run(ctx, nil, "-C", dir, "init", "--quiet"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "main.go", "package main\n")
+	writeFile(t, dir, ".env", "TOKEN=x\n")
+	files, secrets, pending, err := FirstCommitPending(ctx, dir)
+	if err != nil || !pending || files != 1 || !slices.Equal(secrets, []string{".env"}) {
+		t.Fatalf("FirstCommitPending = %d, %q, %v, %v; want 1 file, .env, pending", files, secrets, pending, err)
+	}
+	if status, _ := run(ctx, nil, "-C", dir, "status", "--porcelain"); status != "?? .env\n?? main.go\n" {
+		t.Fatalf("FirstCommitPending changed what Git sees: %q", status)
+	}
+	commit, err := CommitInitial(ctx, dir, "Initial commit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listed, err := run(ctx, nil, "-C", dir, "ls-tree", "-r", "--name-only", commit); err != nil || listed != "main.go\n" {
+		t.Fatalf("first commit holds %q, %v", listed, err)
+	}
+	if _, _, pending, err := FirstCommitPending(ctx, dir); err != nil || pending {
+		t.Fatalf("after the commit pending = %v, %v", pending, err)
+	}
+}

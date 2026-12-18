@@ -72,6 +72,11 @@ func CommitInitial(ctx context.Context, root, message string) (string, error) {
 	if _, err := run(ctx, nil, "-C", root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err == nil {
 		return "", ErrHasCommits
 	}
+	// A repository linked without a commit, or one whose first commit failed,
+	// gets the same protection as one Antra initialized.
+	if _, err := excludeSecrets(ctx, root); err != nil {
+		return "", err
+	}
 	if _, err := run(ctx, nil, "-C", root, "add", "--all"); err != nil {
 		return "", fmt.Errorf("stage the files of %s: %w", root, err)
 	}
@@ -83,6 +88,22 @@ func CommitInitial(ctx context.Context, root, message string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(head), nil
+}
+
+// FirstCommitPending reports whether the repository at root has no commit
+// yet, and if so how many files a first commit would record and which files
+// it would leave out because they look like secrets. It changes nothing.
+func FirstCommitPending(ctx context.Context, root string) (files int, secrets []string, pending bool, err error) {
+	if _, err := run(ctx, nil, "-C", root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err == nil {
+		return 0, nil, false, nil
+	}
+	if secrets, err = secretFiles(ctx, root); err != nil {
+		return 0, nil, false, err
+	}
+	if files, err = untrackedFiles(ctx, root); err != nil {
+		return 0, nil, false, err
+	}
+	return files - len(secrets), secrets, true, nil
 }
 
 func untrackedFiles(ctx context.Context, root string) (int, error) {
@@ -99,7 +120,9 @@ var secretName = regexp.MustCompile(`^(\.env(\..+)?|.*\.(pem|key|p12|pfx|keystor
 
 var secretTemplate = regexp.MustCompile(`\.(example|sample|template|dist)$`)
 
-func excludeSecrets(ctx context.Context, root string) ([]string, error) {
+// secretFiles lists the files a first commit would record that look like
+// secrets. It changes nothing.
+func secretFiles(ctx context.Context, root string) ([]string, error) {
 	out, err := run(ctx, nil, "-C", root, "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
 		return nil, fmt.Errorf("list the files of %s: %w", root, err)
@@ -111,8 +134,15 @@ func excludeSecrets(ctx context.Context, root string) ([]string, error) {
 			secrets = append(secrets, name)
 		}
 	}
-	if len(secrets) == 0 {
-		return nil, nil
+	return secrets, nil
+}
+
+// excludeSecrets lists the secret-looking files in .git/info/exclude. Once
+// listed, Git no longer offers them, so a second call adds nothing.
+func excludeSecrets(ctx context.Context, root string) ([]string, error) {
+	secrets, err := secretFiles(ctx, root)
+	if err != nil || len(secrets) == 0 {
+		return nil, err
 	}
 	gitDir, err := run(ctx, nil, "-C", root, "rev-parse", "--absolute-git-dir")
 	if err != nil {

@@ -41,6 +41,10 @@ type FolderScan struct {
 	Enclosing    string   `json:"enclosing"`
 	Skipped      []string `json:"skipped"`
 	Truncated    bool     `json:"truncated"`
+	// Uncommitted are found repositories with no commit yet, such as one
+	// whose first commit failed: agents cannot start an issue there until
+	// it has one.
+	Uncommitted []GitInit `json:"uncommitted"`
 }
 
 // GitInit is the result of initializing Git in a folder: its root and how
@@ -70,7 +74,17 @@ func (h *HarnessConsole) ScanProjectFolder(path string) (FolderScan, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, scanTimeLimit)
 	defer cancel()
-	return scanFolder(ctx, path, h.resolveRepository, scanEntryLimit)
+	scan, err := scanFolder(ctx, path, h.resolveRepository, scanEntryLimit)
+	if err != nil || h.git.FirstCommit == nil {
+		return scan, err
+	}
+	for _, root := range scan.Repositories {
+		files, secrets, pending, err := h.git.FirstCommit(ctx, root)
+		if err == nil && pending {
+			scan.Uncommitted = append(scan.Uncommitted, GitInit{Root: root, Files: files, Excluded: append([]string{}, secrets...)})
+		}
+	}
+	return scan, nil
 }
 
 // InitializeRepository runs git init in a folder that is not a repository.
@@ -98,7 +112,7 @@ func (h *HarnessConsole) CommitInitialFiles(root string) (string, error) {
 }
 
 func scanFolder(ctx context.Context, path string, resolve func(context.Context, string) (string, error), limit int) (FolderScan, error) {
-	scan := FolderScan{Repositories: []string{}, Skipped: []string{}}
+	scan := FolderScan{Repositories: []string{}, Skipped: []string{}, Uncommitted: []GitInit{}}
 	if !filepath.IsAbs(path) {
 		return scan, fmt.Errorf("select an absolute folder path")
 	}
