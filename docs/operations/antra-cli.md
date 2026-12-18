@@ -24,8 +24,8 @@ Every command accepts `--json` (structured result or error on stdout) and
 | `antra issue --help`, `antra issue <cmd> --help` | | none |
 | `antra issue list` | `--project <id>`, `--status <s>[,<s>]` | `Records.Issues`, `Records.Agents` |
 | `antra issue get <id\|key>` | | `Records.Issues`, `Records.Agents` |
-| `antra issue create` | `--title` (required), `--description`, `--project <id\|key>`, `--priority` | `work.Service.Save` |
-| `antra issue update <id\|key>` | `--title`, `--description`, `--status`, `--priority`, `--version <n>` | `work.Service.Save` |
+| `antra issue create` | `--title` (required), `--description`, `--project <id\|key>`, `--priority`, `--repository <name\|id>` (repeatable), `--base-branch <branch>` | `work.Service.Save` |
+| `antra issue update <id\|key>` | `--title`, `--description`, `--status`, `--priority`, `--repository <name\|id>` (repeatable, replaces the scope), `--all-repositories`, `--base-branch <branch>` (empty returns to the current branch), `--version <n>` | `work.Service.Save` |
 | `antra issue assign <id\|key>` | `--assignee <agent id\|username\|name\|none>`, `--reviewer <agent id\|username\|name\|none>` (at least one; an empty one is unchanged), `--version <n>` | `work.Service.Save` |
 | `antra issue comment <id\|key>` | `--body` (required, at most 16 KiB), `--key <uuid>` | `workflow.Service.Comment` |
 | `antra project list` | | `Records.Projects` (only the grant's project for a project grant) |

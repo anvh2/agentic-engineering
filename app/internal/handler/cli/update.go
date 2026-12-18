@@ -18,17 +18,21 @@ type UpdateRequest struct {
 	Description *string `json:"description,omitempty"`
 	Status      *string `json:"status,omitempty"`
 	Priority    *string `json:"priority,omitempty"`
-	Version     int64   `json:"version,omitempty"`
+	// Repositories replaces the issue's repository scope; an empty list
+	// returns it to every repository the project links.
+	Repositories *[]string `json:"repositories,omitempty"`
+	BaseBranch   *string   `json:"base_branch,omitempty"`
+	Version      int64     `json:"version,omitempty"`
 }
 
 func (r UpdateRequest) empty() bool {
-	return r.Title == nil && r.Description == nil && r.Status == nil && r.Priority == nil
+	return r.Title == nil && r.Description == nil && r.Status == nil && r.Priority == nil && r.Repositories == nil && r.BaseBranch == nil
 }
 
 var updateCommand = command{
 	name:    "update",
-	summary: "Change an issue's title, description, status or priority",
-	usage:   "antra issue update <id|key> [--title <title>] [--description <text>] [--status <status>] [--priority <priority>] [--version <n>] [--json]",
+	summary: "Change an issue's title, description, status, priority or repository scope",
+	usage:   "antra issue update <id|key> [--title <title>] [--description <text>] [--status <status>] [--priority <priority>] [--repository <name|id>]... [--all-repositories] [--base-branch <branch>] [--version <n>] [--json]",
 	args:    1,
 	setup: func(fs *flag.FlagSet) action {
 		var req UpdateRequest
@@ -36,10 +40,21 @@ var updateCommand = command{
 		fs.Func("description", "new description", func(v string) error { req.Description = &v; return nil })
 		fs.Func("status", "new status: "+joinEnum(issueStatuses)+"; the runtime owns IN_PROGRESS, IN_REVIEW and DONE transitions", func(v string) error { req.Status = &v; return nil })
 		fs.Func("priority", "new priority: "+joinEnum(issuePriorities), func(v string) error { req.Priority = &v; return nil })
+		var repositories names
+		fs.Var(&repositories, "repository", "work only in this linked repository (name or id); repeat or separate with commas; replaces the issue's repositories")
+		all := fs.Bool("all-repositories", false, "work in every repository the project links")
+		fs.Func("base-branch", "branch the isolated worktrees start from; an empty value returns to each repository's current branch", func(v string) error { req.BaseBranch = &v; return nil })
 		fs.Int64Var(&req.Version, "version", 0, "fail with a conflict unless the issue is at this version")
 		return func(ctx context.Context, client *Client, args []string) (any, func(io.Writer), error) {
+			if *all && len(repositories) > 0 {
+				return nil, nil, failure(CodeUsage, "use either --repository or --all-repositories")
+			}
+			if *all || len(repositories) > 0 {
+				chosen := append([]string{}, repositories...)
+				req.Repositories = &chosen
+			}
 			if req.empty() {
-				return nil, nil, failure(CodeUsage, "name at least one of --title, --description, --status or --priority")
+				return nil, nil, failure(CodeUsage, "name at least one of --title, --description, --status, --priority, --repository, --all-repositories or --base-branch")
 			}
 			result, err := client.UpdateIssue(ctx, args[0], req)
 			if err != nil {
@@ -102,6 +117,16 @@ func (s *Server) updateIssue(ctx context.Context, c *call) (any, *Error) {
 			return nil, failed
 		}
 		edit.Priority = priority
+	}
+	if req.BaseBranch != nil {
+		edit.Scope.BaseBranch = strings.TrimSpace(*req.BaseBranch)
+	}
+	if req.Repositories != nil {
+		chosen, failed := resolveScope(ctx, records, edit.ProjectID, *req.Repositories, "")
+		if failed != nil {
+			return nil, failed
+		}
+		edit.Scope.RepositoryIDs = chosen.RepositoryIDs
 	}
 	return s.save(ctx, records, edit)
 }
