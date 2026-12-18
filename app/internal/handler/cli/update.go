@@ -56,6 +56,16 @@ var updateCommand = command{
 			if req.empty() {
 				return nil, nil, failure(CodeUsage, "name at least one of --title, --description, --status, --priority, --repository, --all-repositories or --base-branch")
 			}
+			if req.Status != nil {
+				if _, failed := parseStatus(*req.Status); failed != nil {
+					return nil, nil, failed
+				}
+			}
+			if req.Priority != nil {
+				if _, failed := parsePriority(*req.Priority); failed != nil {
+					return nil, nil, failed
+				}
+			}
 			result, err := client.UpdateIssue(ctx, args[0], req)
 			if err != nil {
 				return nil, nil, err

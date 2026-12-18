@@ -26,7 +26,9 @@ func TestTheBinaryActsAsTheCLIByNameOrCommand(t *testing.T) {
 		"issue command":     {[]string{"/Applications/Antra.app/Contents/MacOS/Antra", "issue", "get", "1"}, true},
 		"version command":   {[]string{"agentic-engineering", "version"}, true},
 		"desktop":           {[]string{"agentic-engineering"}, false},
-		"desktop with flag": {[]string{"agentic-engineering", "--help"}, false},
+		"desktop with flag": {[]string{"agentic-engineering", "-psn_0_12345"}, false},
+		"help":              {[]string{"/Applications/Antra.app/Contents/MacOS/Antra", "--help"}, true},
+		"short help":        {[]string{"agentic-engineering", "-h"}, true},
 		"watcher":           {[]string{"agentic-engineering", agent.WatchProcessesArg, "x"}, false},
 		"empty":             {nil, false},
 	}

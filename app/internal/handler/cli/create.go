@@ -57,6 +57,11 @@ var createCommand = command{
 			if strings.TrimSpace(*title) == "" {
 				return nil, nil, failure(CodeUsage, "--title is required")
 			}
+			if strings.TrimSpace(*priority) != "" {
+				if _, failed := parsePriority(*priority); failed != nil {
+					return nil, nil, failed
+				}
+			}
 			result, err := client.CreateIssue(ctx, CreateRequest{Title: *title, Description: *description, Project: *project, Priority: *priority,
 				Repositories: repositories, BaseBranch: *baseBranch})
 			if err != nil {

@@ -166,10 +166,7 @@ func run(ctx context.Context, noun string, cmd command, args []string, env IO) i
 	if *timeout <= 0 {
 		return report(failure(CodeUsage, "--timeout must be positive"))
 	}
-	client, failed := clientFrom(env)
-	if failed != nil {
-		return report(failed)
-	}
+	client := clientFrom(env)
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
 	result, human, err := act(ctx, client, positional)
@@ -204,16 +201,19 @@ func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
-func clientFrom(env IO) (*Client, *Error) {
+// clientFrom returns the client for the session. A client without a socket
+// or token fails its first request, so a command reports a mistake in its own
+// arguments before it says that Antra cannot be reached.
+func clientFrom(env IO) *Client {
 	socket := strings.TrimSpace(env.Getenv(envSocket))
 	if socket == "" {
-		return nil, failure(CodeNotRunning, "Antra is not running for this session: "+envSocket+" is not set")
+		return &Client{unavailable: failure(CodeNotRunning, "Antra is not running for this session: "+envSocket+" is not set")}
 	}
 	token := strings.TrimSpace(env.Getenv(envToken))
 	if token == "" {
-		return nil, failure(CodeUnauthorized, envToken+" is not set")
+		return &Client{unavailable: failure(CodeUnauthorized, envToken+" is not set")}
 	}
-	return NewClient(socket, token), nil
+	return NewClient(socket, token)
 }
 
 func writeResult(w io.Writer, v any) {
