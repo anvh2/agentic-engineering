@@ -91,8 +91,8 @@ func (IssueActivity) TableName() string { return "issue_activities" }
 type IssueActivityMetadata struct {
 	SourceID  string      `json:"source_id,omitempty"`
 	SourceRef string      `json:"source_ref,omitempty"`
-	From     IssueStatus `json:"from,omitempty"`
-	To       IssueStatus `json:"to,omitempty"`
-	Override bool        `json:"override,omitempty"`
-	Reason   string      `json:"reason,omitempty"`
+	From      IssueStatus `json:"from,omitempty"`
+	To        IssueStatus `json:"to,omitempty"`
+	Override  bool        `json:"override,omitempty"`
+	Reason    string      `json:"reason,omitempty"`
 }

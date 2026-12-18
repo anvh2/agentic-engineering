@@ -19,7 +19,7 @@ const DefaultTimeout = 15 * time.Second
 
 // Commands are the top-level words that make the Antra binary act as the
 // CLI instead of starting the desktop application.
-var Commands = []string{"issue", "project", "agent", "role", "knowledge", "version"}
+var Commands = []string{"issue", "project", "agent", "role", "knowledge", "version", "workspace", "repo"}
 
 // IO is the process environment of one CLI invocation.
 type IO struct {
@@ -46,6 +46,18 @@ type group struct {
 var (
 	issueCommands = []command{listCommand, getCommand, createCommand, updateCommand, assignCommand, commentCommand}
 	groups        = []group{
+		{
+			name:     "workspace",
+			summary:  "Map linked checkouts",
+			note:     "Show current revisions and tracked manifests without reading source text.",
+			commands: []command{inspectionCommand("map", 1, "antra workspace map <project> [--json]")},
+		},
+		{
+			name:     "repo",
+			summary:  "Inspect a linked checkout",
+			note:     "Use repo list to find a repository id. Search and refs are lexical, symbols are heuristic.",
+			commands: repoCommands(),
+		},
 		{name: "issue", summary: "List, read, create, update, assign and comment on issues", commands: issueCommands,
 			note: "Issues are named by their numeric id or their key, such as AEP-12."},
 		{name: "project", summary: "List and read projects (read-only)", commands: projectCommands,
@@ -68,6 +80,8 @@ Commands:
   agent     List and read team agents (read-only)
   role      List and read team roles (read-only)
   knowledge List and read the engineering knowledge for your role
+  workspace Map linked checkouts and manifests
+  repo      Inspect a linked repository
   version   Print the Antra build
 
 Issue, project, agent and role commands talk to the running Antra desktop

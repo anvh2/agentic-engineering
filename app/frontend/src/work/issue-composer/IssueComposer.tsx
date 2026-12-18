@@ -1,12 +1,13 @@
-import {IssueSourceTabs,JiraIcon,type IssueSource} from "./IssueSourceTabs";
+import {TrackerPanel} from "../TrackerPanel";
+import {IssueSourceTabs,type IssueSource} from "./IssueSourceTabs";
 import "./issue-composer.css";
 import {type ReactNode,type ComponentType,useEffect,useRef,useState} from "react";
-import {Github,PanelRight,X} from "lucide-react";
+import {PanelRight,X} from "lucide-react";
 import {MarkdownEditor,type Agent,type MentionProps} from "./MarkdownEditor";
 import {confirmAction} from "../../services/dialogs";
 
 
-export function IssueComposer({projectName,properties,agents,MentionArea}:{projectName:string;properties:ReactNode;agents:Agent[];MentionArea:ComponentType<MentionProps>}){
+export function IssueComposer({project="",backlog=false,projectName,properties,agents,MentionArea}:{project?:string;backlog?:boolean;projectName:string;properties:ReactNode;agents:Agent[];MentionArea:ComponentType<MentionProps>}){
  const [tab,setTab]=useState<IssueSource>("Manual");
  const [expanded,setExpanded]=useState(true);
  const [title,setTitle]=useState("");
@@ -46,7 +47,6 @@ export function IssueComposer({projectName,properties,agents,MentionArea}:{proje
  <MarkdownEditor agents={agents} MentionArea={MentionArea} description={description} onChange={value=>{setDescription(value);setDirty(true)}}/>
  </article><aside className="wk-issue-properties" hidden={!expanded}><h3>Properties</h3>{properties}</aside>
  </div><footer><small className="wk-issue-draft">{dirty?"Unsaved draft":"Draft"}</small><span className="wk-spacer"/><button type="button" data-board-close onClick={allowClose}>Cancel</button><button type="button" ref={save} className="wk-primary" data-board-save disabled={!valid}>Create issue <small>⌘ ↵</small></button></footer></div>
- {tab!=="Manual"&&<><div className="wk-issue-upcoming">{tab==="GitHub"?<Github size={30}/>:<JiraIcon size={30}/>}<h3>Import from {tab}</h3><p>This integration is coming in a future release.</p><button type="button" className="wk-primary" onClick={()=>setTab("Manual")}>Create manually</button></div><footer><button type="button" onClick={()=>setTab("Manual")}>Back</button></footer></>}
+ {tab!=="Manual"&&<TrackerPanel key={tab} provider={tab} project={project} backlog={backlog} dirty={dirty} onBack={()=>setTab("Manual")}/>}
  </section></div>
 }
-

@@ -145,10 +145,11 @@ func TestFolderGitInitializesAndCommitsThroughTheWorkspace(t *testing.T) {
 	if got.Root != want || got.Files != 1 {
 		t.Fatalf("InitializeRepository = %+v; want root %s with 1 file", got, want)
 	}
-	t.Setenv("GIT_AUTHOR_NAME", "Antra Test")
-	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.com")
-	t.Setenv("GIT_COMMITTER_NAME", "Antra Test")
-	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.com")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = Antra Test\n\temail = test@example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	commit, err := console.CommitInitialFiles(got.Root)
 	if err != nil || commit == "" {
 		t.Fatalf("CommitInitialFiles = %q, %v", commit, err)

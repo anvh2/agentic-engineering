@@ -8,6 +8,7 @@ export const priorities = ["URGENT", "HIGH", "MEDIUM", "LOW", "LOWEST", "NO_PRIO
 export interface Issue {
   id: string;
   issueKey: string;
+  source?: {provider: "Jira" | "GitHub"; ref: string};
   project: string;
   title: string;
   description: string;
@@ -44,10 +45,12 @@ function isDesktop(): boolean {
   return Boolean((window as unknown as {go?: {cmd?: {IssueRuntime?: unknown}}}).go?.cmd?.IssueRuntime);
 }
 function asIssue(record: work.Issue): Issue {
+  const link = record.activities?.find(a => a.kind === "CREATED" && a.metadata?.source_id)?.metadata;
   const changes = (record.activities ?? []).filter(activity => activity.kind === "STATUS_CHANGED" || activity.kind === "COMPLETED_MANUALLY");
   return {
     id: viewId(record.id),
     issueKey: record.key,
+    source: link?.source_ref ? {provider: link.source_id.startsWith("jira:") ? "Jira" : "GitHub", ref: link.source_ref} : undefined,
     project: viewId(record.project_id),
     title: record.title,
     description: record.description,

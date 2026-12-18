@@ -74,6 +74,9 @@ func (s *service) review(ctx context.Context, e *execution) error {
 		purpose, detail, prompt, continued = purposeRespond, executionapi.DetailResponding, respondPrompt, ""
 	}
 	var note string
+	if !answering {
+		note = s.verificationContext(ctx, e)
+	}
 	if rejected != nil {
 		note += unchangedReviewNote
 	}
