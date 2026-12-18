@@ -47,12 +47,22 @@ type Issue struct {
 	Status          IssueStatus     `json:"status" gorm:"column:status"`
 	WorkspacePolicy WorkspacePolicy `json:"workspace_policy" gorm:"column:workspace_policy"`
 	CommitPolicy    CommitPolicy    `json:"commit_policy" gorm:"column:commit_policy"`
+	Scope           IssueScope      `json:"scope" gorm:"column:scope;serializer:json"`
 	Version         int64           `json:"version" gorm:"column:version"`
 	CreatedAt       time.Time       `json:"created_at" gorm:"column:created_at"`
 	UpdatedAt       time.Time       `json:"updated_at" gorm:"column:updated_at"`
 }
 
 func (Issue) TableName() string { return "issues" }
+
+// IssueScope narrows what an issue's execution works on. RepositoryIDs picks
+// some of the project's linked repositories; empty means all of them.
+// BaseBranch is the branch or commit every worktree starts from and delivery
+// targets; empty means each repository's current HEAD.
+type IssueScope struct {
+	RepositoryIDs []int64 `json:"repository_ids,omitempty"`
+	BaseBranch    string  `json:"base_branch,omitempty"`
+}
 
 // gen:qs
 type IssueComment struct {
@@ -79,8 +89,10 @@ type IssueActivity struct {
 func (IssueActivity) TableName() string { return "issue_activities" }
 
 type IssueActivityMetadata struct {
-	From     IssueStatus `json:"from,omitempty"`
-	To       IssueStatus `json:"to,omitempty"`
-	Override bool        `json:"override,omitempty"`
-	Reason   string      `json:"reason,omitempty"`
+	SourceID  string      `json:"source_id,omitempty"`
+	SourceRef string      `json:"source_ref,omitempty"`
+	From      IssueStatus `json:"from,omitempty"`
+	To        IssueStatus `json:"to,omitempty"`
+	Override  bool        `json:"override,omitempty"`
+	Reason    string      `json:"reason,omitempty"`
 }

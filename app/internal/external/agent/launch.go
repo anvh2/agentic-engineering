@@ -60,6 +60,19 @@ func ResolvedPATH() string {
 	return strings.Join(out, string(os.PathListSeparator))
 }
 
+// LookPath finds a tool the application runs itself (gh, git) in the
+// directories of ResolvedPATH. A macOS application opened from Finder starts
+// with launchd's short PATH, so exec.LookPath alone misses Homebrew tools.
+func LookPath(name string) (string, error) {
+	for _, dir := range filepath.SplitList(ResolvedPATH()) {
+		candidate := filepath.Join(dir, name)
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("%s was not found in %s", name, ResolvedPATH())
+}
+
 type ProcessSpec struct {
 	Path       string
 	Args       []string

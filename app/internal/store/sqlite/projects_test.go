@@ -143,3 +143,64 @@ func TestRefusedProjectSaveRollsBackItsRepositories(t *testing.T) {
 		t.Fatalf("a refused save left %d repositories", repositories)
 	}
 }
+
+func TestUnlinkingARepositoryWaitsForItsUnfinishedExecutions(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	project := api.Project{
+		Project:      models.Project{Name: "Work", Key: "WRK", DeliveryPolicy: models.DeliveryPolicyKeepIsolated},
+		Repositories: []models.Repository{{Name: "api", LocalPath: "/api"}, {Name: "web", LocalPath: "/web"}},
+	}
+	id, err := db.SaveProject(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := db.Project(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiRepo, web := saved.Repositories[0], saved.Repositories[1]
+	unlink := func(keep ...models.Repository) error {
+		saved.Repositories = keep
+		_, err := db.SaveProject(ctx, saved)
+		return err
+	}
+
+	// A preparing execution has not recorded its repositories yet, so it
+	// holds every linked repository.
+	started := startExecution(t, db, id, false)
+	var inUse store.RepositoryInUseError
+	if err := unlink(apiRepo); !errors.As(err, &inUse) || len(inUse.Issues) != 1 || inUse.Issues[0] != "WRK-1" {
+		t.Fatalf("unlink while preparing error = %v", err)
+	}
+
+	// Once it records the repository it works in, only that one stays held.
+	execution := started.Execution
+	execution.Phase = models.ExecutionPhaseInReview
+	execution.Metadata.Repositories = []models.ExecutionRepository{{RepositoryID: apiRepo.ID, Dir: "/api/.worktrees/ae-wrk-1"}}
+	execution, _, err = db.SaveExecution(ctx, execution, started.Attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unlink(web); !errors.As(err, &inUse) {
+		t.Fatalf("unlink of the repository in review error = %v", err)
+	}
+	if links, err := db.Project(ctx, id); err != nil || len(links.Repositories) != 2 {
+		t.Fatalf("a refused unlink changed the links: %+v, %v", links.Repositories, err)
+	}
+	if err := unlink(apiRepo); err != nil {
+		t.Fatalf("unlink of an unused repository error = %v", err)
+	}
+
+	// A cancelled execution no longer holds its repository.
+	execution.Phase = models.ExecutionPhaseCancelled
+	if _, _, err := db.SaveExecution(ctx, execution, started.Attempt); err != nil {
+		t.Fatal(err)
+	}
+	if err := unlink(); err != nil {
+		t.Fatalf("unlink after cancel error = %v", err)
+	}
+	if links, err := db.Project(ctx, id); err != nil || len(links.Repositories) != 0 {
+		t.Fatalf("links after unlink = %+v, %v", links.Repositories, err)
+	}
+}

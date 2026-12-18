@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -154,5 +156,26 @@ func TestTailBufferKeepsTheEnd(t *testing.T) {
 	}
 	if b.String() != "defg" {
 		t.Fatalf("got %q", b.String())
+	}
+}
+
+func TestLookPathFindsAToolOutsideTheLaunchdPATH(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+	dir := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tool := filepath.Join(dir, "antra-test-tool")
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LookPath("antra-test-tool")
+	if err != nil || got != tool {
+		t.Fatalf("LookPath = %q, %v; want %q", got, err, tool)
+	}
+	if _, err := LookPath("antra-missing-tool"); err == nil || !strings.Contains(err.Error(), "antra-missing-tool was not found") {
+		t.Fatalf("missing tool error = %v", err)
 	}
 }

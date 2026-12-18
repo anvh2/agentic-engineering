@@ -18,19 +18,25 @@ type HarnessConsole struct {
 	service           chat.Service
 	currentRepository func(context.Context) (string, error)
 	resolveRepository func(context.Context, string) (string, error)
+	git               FolderGit
 }
 
-func NewHarnessConsole(
-	session *Session,
-	service chat.Service,
-	currentRepository func(context.Context) (string, error),
-	resolveRepository func(context.Context, string) (string, error),
-) *HarnessConsole {
+// FolderGit is the Git work the desktop does on a folder the Owner links.
+// The composition root supplies it, so this handler stays off the Git layer.
+type FolderGit struct {
+	Current       func(context.Context) (string, error)
+	Resolve       func(context.Context, string) (string, error)
+	Initialize    func(context.Context, string) (string, int, error)
+	CommitInitial func(context.Context, string, string) (string, error)
+}
+
+func NewHarnessConsole(session *Session, service chat.Service, git FolderGit) *HarnessConsole {
 	return &HarnessConsole{
 		session:           session,
 		service:           service,
-		currentRepository: currentRepository,
-		resolveRepository: resolveRepository,
+		currentRepository: git.Current,
+		resolveRepository: git.Resolve,
+		git:               git,
 	}
 }
 

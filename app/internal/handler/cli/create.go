@@ -19,22 +19,46 @@ type CreateRequest struct {
 	Description string `json:"description,omitempty"`
 	Project     string `json:"project,omitempty"`
 	Priority    string `json:"priority,omitempty"`
+	// Repositories names the linked repositories the issue works in, by name
+	// or id; empty means every repository linked to the project.
+	Repositories []string `json:"repositories,omitempty"`
+	// BaseBranch is the branch isolated worktrees start from; empty means
+	// each repository's current HEAD.
+	BaseBranch string `json:"base_branch,omitempty"`
+}
+
+// names collects a flag that may be given more than once.
+type names []string
+
+func (n *names) String() string { return strings.Join(*n, ",") }
+
+func (n *names) Set(value string) error {
+	for part := range strings.SplitSeq(value, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			*n = append(*n, part)
+		}
+	}
+	return nil
 }
 
 var createCommand = command{
 	name:    "create",
 	summary: "Create an issue in the To Do column",
-	usage:   "antra issue create --title <title> [--description <text>] [--project <id|key>] [--priority <priority>] [--json]",
+	usage:   "antra issue create --title <title> [--description <text>] [--project <id|key>] [--priority <priority>] [--repository <name|id>]... [--base-branch <branch>] [--json]",
 	setup: func(fs *flag.FlagSet) action {
 		title := fs.String("title", "", "issue title (required)")
 		description := fs.String("description", "", "issue description")
 		project := fs.String("project", "", "project id or key; defaults to the project of the agent's grant")
 		priority := fs.String("priority", "", "priority: "+joinEnum(issuePriorities)+" (default NO_PRIORITY)")
+		var repositories names
+		fs.Var(&repositories, "repository", "a linked repository the issue works in, by name or id; repeat for more (default: every linked repository)")
+		baseBranch := fs.String("base-branch", "", "branch the isolated worktrees start from (default: each repository's current branch)")
 		return func(ctx context.Context, client *Client, _ []string) (any, func(io.Writer), error) {
 			if strings.TrimSpace(*title) == "" {
 				return nil, nil, failure(CodeUsage, "--title is required")
 			}
-			result, err := client.CreateIssue(ctx, CreateRequest{Title: *title, Description: *description, Project: *project, Priority: *priority})
+			result, err := client.CreateIssue(ctx, CreateRequest{Title: *title, Description: *description, Project: *project, Priority: *priority,
+				Repositories: repositories, BaseBranch: *baseBranch})
 			if err != nil {
 				return nil, nil, err
 			}
@@ -74,6 +98,10 @@ func (s *Server) createIssue(ctx context.Context, c *call) (any, *Error) {
 	if failed != nil {
 		return nil, failed
 	}
+	scope, failed := resolveScope(ctx, records, project, req.Repositories, req.BaseBranch)
+	if failed != nil {
+		return nil, failed
+	}
 	work, failed := s.work()
 	if failed != nil {
 		return nil, failed
@@ -86,6 +114,7 @@ func (s *Server) createIssue(ctx context.Context, c *call) (any, *Error) {
 		Status:          models.IssueStatusTodo,
 		WorkspacePolicy: models.WorkspacePolicyIsolated,
 		CommitPolicy:    models.CommitPolicyNoCommits,
+		Scope:           scope,
 	})
 	if err != nil {
 		return nil, serviceError(err)
@@ -118,4 +147,42 @@ func (s *Server) resolveProject(ctx context.Context, records Records, ref string
 		}
 	}
 	return 0, failure(CodeNotFound, fmt.Sprintf("project %s was not found", ref))
+}
+
+// resolveScope turns repository names or ids into the ids of repositories the
+// project links, so a typo fails here with the names that would work.
+func resolveScope(ctx context.Context, records Records, projectID int64, refs []string, base string) (models.IssueScope, *Error) {
+	scope := models.IssueScope{BaseBranch: strings.TrimSpace(base)}
+	if len(refs) == 0 {
+		return scope, nil
+	}
+	projects, err := records.Projects(ctx)
+	if err != nil {
+		return scope, serviceError(err)
+	}
+	var linked []models.Repository
+	for _, project := range projects {
+		if project.ID == projectID {
+			linked = project.Repositories
+		}
+	}
+	for _, ref := range refs {
+		id, numeric := strconv.ParseInt(ref, 10, 64)
+		found := false
+		for _, repository := range linked {
+			if numeric == nil && repository.ID == id || strings.EqualFold(repository.Name, ref) {
+				scope.RepositoryIDs = append(scope.RepositoryIDs, repository.ID)
+				found = true
+				break
+			}
+		}
+		if !found {
+			known := make([]string, 0, len(linked))
+			for _, repository := range linked {
+				known = append(known, repository.Name)
+			}
+			return scope, failure(CodeNotFound, fmt.Sprintf("repository %s is not linked to the project; linked repositories: %s", ref, strings.Join(known, ", ")))
+		}
+	}
+	return scope, nil
 }

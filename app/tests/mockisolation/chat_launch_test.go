@@ -63,6 +63,10 @@ func (*recordingPool) RespondPermission(string, string, string) error {
 	return acpclient.ErrApprovalNotPending
 }
 
+func (*recordingPool) RespondDecision(string, string, acpclient.DecisionAnswer) error {
+	return acpclient.ErrApprovalNotPending
+}
+
 func TestChatLaunchMatchesWorkingForTheRole(t *testing.T) {
 	pack := launchKnowledgePack(t)
 	preferences := map[string][]string{}

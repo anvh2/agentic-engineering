@@ -43,6 +43,10 @@ func (refusedChat) RespondPermission(string, string, string) error {
 	return acpclient.ErrApprovalNotPending
 }
 
+func (refusedChat) RespondDecision(string, string, acpclient.DecisionAnswer) error {
+	return acpclient.ErrApprovalNotPending
+}
+
 func (refusedChat) Close() error { return nil }
 
 func harnessResolver(*nativeTeam) workflow.HarnessResolver {

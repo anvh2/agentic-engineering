@@ -40,6 +40,7 @@ try{
  const none=budgetGuidance(0,"WARN");
  assert.equal(none.configured,false);
  assert.match(none.text,/\$10 per issue with Stop before the next turn/);
+ assert.match(none.text,/Stop before the next turn refuses Codex turns/);
  assert.match(none.text,/not interrupted/);
  assert.match(none.text,/Nothing changes until you save/);
  const set=budgetGuidance(300,"WARN");

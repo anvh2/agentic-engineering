@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
 
 	api "github.com/anvh2/agentic-engineering/app/api/project"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 func (s *Store) Project(ctx context.Context, id int64) (api.Project, error) {
@@ -92,7 +94,82 @@ func linkRepositories(ctx context.Context, db *gorm.DB, projectID int64, reposit
 	if len(keep) > 0 {
 		stale = stale.RepositoryIDNotIn(keep...)
 	}
+	var unlinked []models.ProjectRepository
+	if err := stale.All(&unlinked); err != nil {
+		return err
+	}
+	if len(unlinked) == 0 {
+		return nil
+	}
+	if err := refuseUnlinkingWork(ctx, db, projectID, unlinked); err != nil {
+		return err
+	}
 	return stale.Delete()
+}
+
+// refuseUnlinkingWork keeps a repository linked while an unfinished execution
+// of the project works in it. Unlinking it then would leave that execution's
+// worktrees and partial work in a repository the project no longer names, so
+// retry, resume and review could not reach them. An execution that is still
+// preparing has not recorded its repositories yet and uses every linked one.
+func refuseUnlinkingWork(ctx context.Context, db *gorm.DB, projectID int64, unlinked []models.ProjectRepository) error {
+	removed := make(map[int64]bool, len(unlinked))
+	for _, link := range unlinked {
+		removed[link.RepositoryID] = true
+	}
+	var rows []struct {
+		Key      string
+		Phase    models.ExecutionPhase
+		Metadata models.ExecutionMetadata `gorm:"serializer:json"`
+	}
+	err := db.WithContext(ctx).Table("executions").
+		Select("issues.key AS key, executions.phase AS phase, executions.metadata AS metadata").
+		Joins("JOIN issues ON issues.id = executions.issue_id").
+		Where("issues.project_id = ? AND executions.phase NOT IN "+terminalPhases, projectID).
+		Order("issues.id").
+		Scan(&rows).Error
+	if err != nil {
+		return err
+	}
+	var issues []string
+	for _, row := range rows {
+		uses := len(row.Metadata.Repositories) == 0
+		for _, repository := range row.Metadata.Repositories {
+			uses = uses || removed[repository.RepositoryID]
+		}
+		if uses {
+			issues = append(issues, row.Key)
+		}
+	}
+	// An accepted change whose delivery has not completed still needs the
+	// repository: a retry of the delivery checks that it is linked.
+	repositoryIDs := make([]int64, 0, len(removed))
+	for id := range removed {
+		repositoryIDs = append(repositoryIDs, id)
+	}
+	var delivering []string
+	err = db.WithContext(ctx).Table("delivery_repositories").
+		Distinct("issues.key").
+		Joins("JOIN deliveries ON deliveries.id = delivery_repositories.delivery_id").
+		Joins("JOIN execution_attempts ON execution_attempts.id = deliveries.attempt_id").
+		Joins("JOIN executions ON executions.id = execution_attempts.execution_id").
+		Joins("JOIN issues ON issues.id = executions.issue_id").
+		Where("issues.project_id = ? AND delivery_repositories.repository_id IN ? AND deliveries.status <> ?",
+			projectID, repositoryIDs, models.DeliveryStatusCompleted).
+		Order("issues.key").
+		Pluck("issues.key", &delivering).Error
+	if err != nil {
+		return err
+	}
+	for _, key := range delivering {
+		if !slices.Contains(issues, key) {
+			issues = append(issues, key)
+		}
+	}
+	if len(issues) > 0 {
+		return store.RepositoryInUseError{Issues: issues}
+	}
+	return nil
 }
 
 func composeProjects(ctx context.Context, db *gorm.DB, projects []models.Project) ([]api.Project, error) {

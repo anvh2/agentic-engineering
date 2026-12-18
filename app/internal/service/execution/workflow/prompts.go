@@ -24,8 +24,12 @@ func instructions(e *execution, m *member, preview exemodels.ContextPreview) str
 		peer, duty, peerDuty = &e.assignee, "INDEPENDENT REVIEWER", "assignee"
 	}
 	var repositories strings.Builder
+	from := ""
+	if branch := e.row.Metadata.Request.BaseBranch; branch != "" && e.row.Metadata.Request.WorkspacePolicy == models.WorkspacePolicyIsolated {
+		from = " on branch " + branch
+	}
 	for _, c := range e.checkouts {
-		fmt.Fprintf(&repositories, "- %s: %s (base commit %s)\n", c.Repository.Name, c.Dir, c.Base)
+		fmt.Fprintf(&repositories, "- %s: %s (base commit %s%s)\n", c.Repository.Name, c.Dir, c.Base, from)
 	}
 	var base strings.Builder
 	fmt.Fprintf(&base, `You are %s (@%s), a Team agent with the role %s. On this objective your duty is %s.

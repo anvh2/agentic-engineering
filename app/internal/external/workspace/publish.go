@@ -123,7 +123,7 @@ func VerifyPatchFile(path, sha256sum string) error {
 }
 
 const (
-	deliveryName  = "Agentic Engineering"
+	deliveryName  = "Antra"
 	deliveryEmail = "runtime@localhost"
 )
 

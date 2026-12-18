@@ -2,11 +2,14 @@ package knowledge
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 )
 
 func safeKnowledgeRelativePath(path string) (string, error) {
@@ -77,6 +80,32 @@ func materializeKnowledgeAt(ctx context.Context, dir string, docs []selectedKnow
 		if err := errors.Join(writeErr, file.Close()); err != nil {
 			return fmt.Errorf("write knowledge document %s: %w", doc.entry.ID, err)
 		}
+	}
+	return nil
+}
+
+func writeKnowledgeIndex(dir string, selected knowledgeapi.KnowledgeContext, role string, docs []selectedKnowledge) error {
+	index := knowledgeapi.KnowledgeIndex{Pack: selected.PackID, Version: selected.Version, Status: selected.Status, Revision: selected.Revision, Role: role, Documents: []knowledgeapi.IndexedDocument{}}
+	for _, doc := range docs {
+		rel, err := safeKnowledgeRelativePath(doc.entry.Path)
+		if err != nil {
+			return fmt.Errorf("document %s: %w", doc.entry.ID, err)
+		}
+		title := doc.entry.Title
+		if title == "" {
+			title = doc.entry.ID
+		}
+		index.Documents = append(index.Documents, knowledgeapi.IndexedDocument{
+			ID: doc.entry.ID, Title: title, Kind: doc.entry.Kind, Status: doc.entry.Status,
+			Description: doc.entry.Description, Required: doc.entry.Load == "bootstrap", Path: filepath.ToSlash(rel),
+		})
+	}
+	raw, err := json.MarshalIndent(index, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode knowledge index: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, knowledgeapi.IndexFile), raw, 0o600); err != nil {
+		return fmt.Errorf("write knowledge index: %w", err)
 	}
 	return nil
 }

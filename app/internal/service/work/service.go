@@ -10,11 +10,14 @@ import (
 )
 
 type Service interface {
+	SyncIssue(ctx context.Context, req api.SyncRequest) (api.RemoteIssue, error)
 	Save(ctx context.Context, issue models.Issue) (api.Issue, error)
 	CompleteManually(ctx context.Context, id, version int64, reason string) (api.Issue, error)
 }
 
 type Store interface {
+	LinkedIssue(ctx context.Context, projectID int64, identity string) (int64, error)
+	ImportIssue(ctx context.Context, issue models.Issue, identity, ref string) (int64, error)
 	Issue(ctx context.Context, id int64) (api.Issue, error)
 	CreateIssue(ctx context.Context, issue models.Issue) (int64, error)
 	UpdateIssue(ctx context.Context, issue models.Issue) error

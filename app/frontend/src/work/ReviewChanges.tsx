@@ -1,3 +1,4 @@
+import {reviewNote} from "./decision.mjs";
 import {useEffect,useMemo,useRef,useState} from "react";
 import type {Execution} from "../services/issue-runtime";
 import "./review-changes.css";
@@ -17,7 +18,7 @@ export function parsePatch(patch:string):{header:string;lines:Line[]}[]{
  }
  return files;
 }
-export function ReviewChanges({run,onClose}:{run:Execution;onClose:(focusAccept:boolean)=>void}){
+export function ReviewChanges({run,onClose,onDraft}:{onDraft?:(note:string)=>void;run:Execution;onClose:(focusAccept:boolean)=>void}){
  const [filter,setFilter]=useState(""),[tree,setTree]=useState(true),[details,setDetails]=useState(false);
  const [collapsed,setCollapsed]=useState<Record<string,boolean>>({});
  const [copied,setCopied]=useState("");
@@ -42,7 +43,7 @@ export function ReviewChanges({run,onClose}:{run:Execution;onClose:(focusAccept:
  <div className="wk-changes-content">{!count&&<p>No changes captured.</p>}{repos.map(({r,patches},ri)=><section key={r.path}><div className="wk-changes-repo">{r.name} <small>{r.baseCommit.slice(0,10)} → {r.snapshotCommit.slice(0,10)}</small></div>
  {r.files.length>0&&!r.patch&&<p role="alert" className="wk-changes-error">Patch evidence unavailable. The patch could not be read or failed its checksum check. Diff content is not displayed.</p>}
  {r.patchTruncated&&<p role="alert" className="wk-changes-warning">Patch preview truncated. Some changes are not visible. <button onClick={()=>void copy(r.patchPath)}>Copy full patch path</button></p>}
- {r.files.map((f,fi)=>{const key=ri+":"+fi;const lines=patches.find(p=>p.header==="diff --git a/"+f.path+" b/"+f.path)?.lines;return <article className="wk-changes-file" id={"wk-change-"+ri+"-"+fi} key={f.path}><header><button aria-label="Toggle diff" aria-expanded={!collapsed[key]} onClick={()=>setCollapsed(v=>({...v,[key]:!v[key]}))}>{collapsed[key]?"›":"⌄"}</button><span title={f.path}>{f.path}</span><small>{f.added<0?"Binary":<><b className="wk-changes-plus">+{f.added}</b> <b className="wk-changes-minus">−{f.deleted}</b></>}</small><button onClick={()=>void copy(f.path)} aria-label="Copy file path">{copied===f.path?"✓":"⧉"}</button></header>
+ {r.files.map((f,fi)=>{const key=ri+":"+fi;const lines=patches.find(p=>p.header==="diff --git a/"+f.path+" b/"+f.path)?.lines;return <article className="wk-changes-file" id={"wk-change-"+ri+"-"+fi} key={f.path}><header><button aria-label="Toggle diff" aria-expanded={!collapsed[key]} onClick={()=>setCollapsed(v=>({...v,[key]:!v[key]}))}>{collapsed[key]?"›":"⌄"}</button><span title={f.path}>{f.path}</span><small>{f.added<0?"Binary":<><b className="wk-changes-plus">+{f.added}</b> <b className="wk-changes-minus">−{f.deleted}</b></>}</small>{onDraft&&r.snapshotCommit&&<button aria-label={"Draft feedback for "+f.path} onClick={()=>onDraft(reviewNote(r,f))}>Comment</button>}<button onClick={()=>void copy(f.path)} aria-label="Copy file path">{copied===f.path?"✓":"⧉"}</button></header>
  {!collapsed[key]&&<div className="wk-changes-diff">{!r.patch?<p>Patch evidence unavailable.</p>:f.added<0?<p>Binary file changed.</p>:!lines?<p>File not included in patch preview.</p>:<>{lines.slice(0,5000).map((l,i)=><div key={i} className={"wk-changes-line "+l.kind}>{l.kind==="hunk"||l.kind==="meta"?<span>{l.text}</span>:<><span className="num">{l.old}</span><span className="num">{l.next}</span><span>{l.text}</span></>}</div>)}{lines.length>5000&&<p>Display limited to 5,000 lines. <button onClick={()=>void copy(r.patchPath)}>Copy full patch path</button></p>}</>}</div>}</article>})}</section>)}</div></div>
  <div className="wk-changes-bar"><small>Read-only snapshot</small><span className="wk-spacer"/><small>Esc to return</small></div></div>
 }

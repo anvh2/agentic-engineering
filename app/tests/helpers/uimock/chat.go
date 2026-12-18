@@ -60,4 +60,9 @@ func (*Chat) RespondPermission(string, string, string) error {
 	return acpclient.ErrApprovalNotPending
 }
 
+// RespondDecision refuses every answer: the UI mock never raises decisions.
+func (*Chat) RespondDecision(string, string, acpclient.DecisionAnswer) error {
+	return acpclient.ErrApprovalNotPending
+}
+
 func (*Chat) Close() error { return nil }

@@ -31,6 +31,9 @@ type IssueView struct {
 	CreatedAt   time.Time     `json:"created_at"`
 	UpdatedAt   time.Time     `json:"updated_at"`
 	Comments    []CommentView `json:"comments,omitzero"`
+	// Scope is set when the issue works in some of its project's
+	// repositories or from a base branch.
+	Scope models.IssueScope `json:"scope,omitzero"`
 }
 
 // AgentRef names an agent referenced by an issue.
@@ -158,6 +161,7 @@ func render(issue workapi.Issue, agents []teamapi.Agent, comments bool) IssueVie
 		Status: string(issue.Status), Priority: string(issue.Priority), Version: issue.Version,
 		CreatedAt: issue.CreatedAt, UpdatedAt: issue.UpdatedAt,
 		Assignee: agentRef(issue.AssigneeID, agents), Reviewer: agentRef(issue.ReviewerID, agents),
+		Scope: issue.Scope,
 	}
 	if comments {
 		out.Comments = make([]CommentView, 0, len(issue.Comments))

@@ -77,6 +77,8 @@ export function StartIssue(arg1:execution.StartRequest):Promise<execution.Execut
 
 export function StopIssue(arg1:number):Promise<execution.Execution>;
 
+export function SyncIssue(arg1:work.SyncRequest):Promise<work.RemoteIssue>;
+
 export function SyncKnowledgeSource(arg1:models.KnowledgeSource):Promise<desktop.SourceSync>;
 
 export function TeamAgentActivity():Promise<Array<team.Activity>>;
