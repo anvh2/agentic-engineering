@@ -40,6 +40,7 @@ func (s *service) handoffInput(ctx context.Context, issueID int64) (in exemodels
 		ProjectID:     view.ProjectID,
 		AttemptID:     e.attempt.ID,
 		AttemptNumber: view.Attempt,
+		BaseBranch:    view.Metadata.Request.BaseBranch,
 	}
 	for _, r := range view.Repositories {
 		if len(r.Checkout.Files) == 0 {

@@ -235,3 +235,64 @@ func TestCappedBufferLimitHoldsThroughIOCopy(t *testing.T) {
 		t.Fatalf("truncating buffer kept %q", tail.String())
 	}
 }
+
+func TestCreateStartsFromTheIssueBaseBranch(t *testing.T) {
+	ctx := context.Background()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := run(ctx, nil, append([]string{"-C", dir, "-c", "user.name=Fixture", "-c", "user.email=test@localhost"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	git(dir, "init", "--quiet", "--initial-branch=main")
+	git(dir, "commit", "--quiet", "--allow-empty", "-m", "main")
+	main := git(dir, "rev-parse", "HEAD")
+	git(dir, "switch", "--quiet", "-c", "release/1.4")
+	git(dir, "commit", "--quiet", "--allow-empty", "-m", "release")
+	release := git(dir, "rev-parse", "HEAD")
+	git(dir, "switch", "--quiet", "main")
+
+	repo := Repository{ID: 1, Name: "api", Path: dir}
+	current, err := Create(ctx, repo, "head")
+	if err != nil || current.Base != main {
+		t.Fatalf("no base branch should start from HEAD %s, got %s %v", main, current.Base, err)
+	}
+	repo.BaseBranch = "release/1.4"
+	based, err := Create(ctx, repo, "base")
+	if err != nil || based.Base != release {
+		t.Fatalf("base branch should start from %s, got %s %v", release, based.Base, err)
+	}
+	if head := git(based.Dir, "rev-parse", "HEAD"); head != release {
+		t.Fatalf("worktree HEAD = %s, want %s", head, release)
+	}
+	if branch := git(dir, "branch", "--show-current"); branch != "main" {
+		t.Fatalf("the canonical checkout moved to %s", branch)
+	}
+
+	clone, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	git(clone, "clone", "--quiet", "--branch", "main", dir, ".")
+	remote, err := Create(ctx, Repository{ID: 2, Name: "clone", Path: clone, BaseBranch: "release/1.4"}, "remote")
+	if err != nil || remote.Base != release {
+		t.Fatalf("a branch known only as origin/release/1.4 should start from %s, got %s %v", release, remote.Base, err)
+	}
+
+	_, err = Create(ctx, Repository{ID: 1, Name: "api", Path: dir, BaseBranch: "release/9.9"}, "missing")
+	if !errors.Is(err, ErrBaseMissing) || !strings.Contains(err.Error(), "fetch it or choose another base branch") {
+		t.Fatalf("missing base branch error = %v", err)
+	}
+	if _, err := Create(ctx, Repository{ID: 1, Name: "api", Path: dir, BaseBranch: "-bad..name"}, "unsafe"); !errors.Is(err, ErrUnsafeName) {
+		t.Fatalf("unsafe base branch error = %v", err)
+	}
+	if ValidBranch("release/1.4") != true || ValidBranch("a..b") || ValidBranch("-x") || ValidBranch("a b") {
+		t.Fatal("ValidBranch accepted or refused the wrong names")
+	}
+}

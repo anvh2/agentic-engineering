@@ -95,6 +95,8 @@ const (
 	AppNewerDatabase
 	AppAlreadyRunning
 	RepositoryInUse
+	IssueScopeInvalid
+	IssueBaseBranchMissing
 	end
 )
 
@@ -186,6 +188,8 @@ var messages = [end]string{
 	AppNewerDatabase:             "this Antra data was written by a newer version of Antra; install that version or a newer one to open it (the data is unchanged)",
 	AppAlreadyRunning:            "Antra is already running, or an agent turn from an earlier run still holds its data; quit the other Antra and open it again",
 	RepositoryInUse:              "the repository is still used by an unfinished execution, so it stays linked; accept or cancel that issue's execution, or finish its delivery, then unlink the repository",
+	IssueScopeInvalid:            "choose repositories linked to the issue's project and a base branch name Git accepts; a base branch needs an isolated workspace",
+	IssueBaseBranchMissing:       "a repository has no branch with the issue's base branch name; fetch it or choose another base branch",
 }
 
 func (code Code) Error() string {

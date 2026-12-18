@@ -13,7 +13,10 @@ type DeliveryHandoff struct {
 	Note             string
 	PlanRevision     string
 	RemoteAuthorized bool
-	Repositories     []DeliveryHandoffRepository
+	// BaseBranch is the issue's base branch. When set, delivery targets it
+	// instead of each canonical checkout's current branch.
+	BaseBranch   string
+	Repositories []DeliveryHandoffRepository
 }
 
 type DeliveryHandoffRepository struct {

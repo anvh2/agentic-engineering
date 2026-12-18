@@ -286,3 +286,52 @@ func TestIssueActivitiesFollowTheContextActor(t *testing.T) {
 		t.Fatalf("desktop issue = %+v, %v", issue.Activities, err)
 	}
 }
+
+func TestIssueScopeStaysOnRepositoriesItsProjectLinks(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	first, err := db.SaveProject(ctx, api.Project{Project: models.Project{Name: "ONE", Key: "ONE", DeliveryPolicy: models.DeliveryPolicyKeepIsolated},
+		Repositories: []models.Repository{{Name: "api", LocalPath: "/work/api"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := seedProject(t, db, "TWO")
+	project, err := db.Project(ctx, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := project.Repositories[0].ID
+
+	issue := newIssue(first, "scoped")
+	issue.Scope = models.IssueScope{RepositoryIDs: []int64{repository}, BaseBranch: "release/1.4"}
+	id, err := db.CreateIssue(ctx, issue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := db.Issue(ctx, id)
+	if err != nil || len(stored.Scope.RepositoryIDs) != 1 || stored.Scope.RepositoryIDs[0] != repository || stored.Scope.BaseBranch != "release/1.4" {
+		t.Fatalf("stored scope = %+v, %v", stored.Scope, err)
+	}
+
+	moved := stored.Issue
+	moved.ProjectID = second
+	if err := db.UpdateIssue(ctx, moved); !errors.Is(err, store.ErrScopeRepository) {
+		t.Fatalf("moving a scoped issue to a project without its repository = %v, want %v", err, store.ErrScopeRepository)
+	}
+	moved.Scope = models.IssueScope{}
+	if err := db.UpdateIssue(ctx, moved); err != nil {
+		t.Fatalf("moving an unscoped issue = %v", err)
+	}
+	stray := newIssue(second, "stray")
+	stray.Scope.RepositoryIDs = []int64{repository}
+	if _, err := db.CreateIssue(ctx, stray); !errors.Is(err, store.ErrScopeRepository) {
+		t.Fatalf("creating an issue scoped to another project's repository = %v", err)
+	}
+	var raw string
+	if err := db.db.QueryRowContext(ctx, `SELECT scope FROM issues WHERE id = ?`, id).Scan(&raw); err != nil || raw != "{}" {
+		t.Fatalf("an empty scope is stored as %q, %v", raw, err)
+	}
+	if _, err := db.db.ExecContext(ctx, `UPDATE issues SET scope = '[]' WHERE id = ?`, id); err == nil {
+		t.Fatal("the database accepted a scope that is not a JSON object")
+	}
+}

@@ -74,3 +74,33 @@ func TestCreateCommand(t *testing.T) {
 		t.Fatalf("bad priority exit = %d", exit)
 	}
 }
+
+func TestCreateScopesAnIssueToNamedRepositoriesAndABaseBranch(t *testing.T) {
+	h := newHarness(t)
+	h.backend.mu.Lock()
+	h.backend.projects[0].Repositories = []models.Repository{{ID: 11, Name: "api"}, {ID: 12, Name: "web"}}
+	h.backend.mu.Unlock()
+	ctx := context.Background()
+	client := h.client(t, projectAgent)
+	created, err := client.CreateIssue(ctx, CreateRequest{Title: "scoped", Repositories: []string{"API", "12"}, BaseBranch: " release/1.4 "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scope := created.Issue.Scope; !slices.Equal(scope.RepositoryIDs, []int64{11, 12}) || scope.BaseBranch != "release/1.4" {
+		t.Fatalf("scope = %+v", scope)
+	}
+	_, err = client.CreateIssue(ctx, CreateRequest{Title: "typo", Repositories: []string{"wbe"}})
+	if code(err) != CodeNotFound || !strings.Contains(err.Error(), "linked repositories: api, web") {
+		t.Fatalf("unknown repository = %v", err)
+	}
+	exit, stdout, _ := h.run(t, projectAgent, "issue", "create", "--title", "CLI scoped", "--repository", "web", "--base-branch", "main")
+	if exit != ExitOK || !strings.HasPrefix(stdout, "Created AEP-") {
+		t.Fatalf("create with scope flags: %d %q", exit, stdout)
+	}
+	h.backend.mu.Lock()
+	last := h.backend.issues[len(h.backend.issues)-1].Scope
+	h.backend.mu.Unlock()
+	if !slices.Equal(last.RepositoryIDs, []int64{12}) || last.BaseBranch != "main" {
+		t.Fatalf("CLI scope = %+v", last)
+	}
+}

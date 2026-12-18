@@ -30,12 +30,16 @@ var (
 	ErrNotRepository = errors.New("path is not the root of a Git checkout")
 	ErrDirty         = errors.New("worktree has changes; preserve or resolve them before continuing")
 	ErrPatchTooLarge = errors.New("change set exceeds the 8 MiB evidence limit")
+	ErrBaseMissing   = errors.New("the base branch is missing")
 )
 
 type Repository struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 	Path string `json:"path"`
+	// BaseBranch, when set, is the branch an isolated worktree starts from
+	// instead of the checkout's current HEAD.
+	BaseBranch string `json:"-"`
 }
 
 type Checkout struct {
@@ -97,11 +101,11 @@ func Resolve(ctx context.Context, path string) (string, error) {
 
 func Create(ctx context.Context, repository Repository, label string) (Checkout, error) {
 	checkout := Checkout{Repository: repository}
-	head, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--verify", "HEAD^{commit}")
+	base, err := startCommit(ctx, repository)
 	if err != nil {
-		return checkout, fmt.Errorf("repository %s has no commit to start from: %w", repository.Name, err)
+		return checkout, err
 	}
-	checkout.Base = strings.TrimSpace(head)
+	checkout.Base = base
 	common, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return checkout, fmt.Errorf("locate canonical repository metadata: %w", err)
@@ -141,6 +145,34 @@ func Create(ctx context.Context, repository Repository, label string) (Checkout,
 	}
 	checkout.GitDir = strings.TrimSpace(gitDir)
 	return checkout, nil
+}
+
+// ValidBranch reports whether name is a branch name Antra accepts as an
+// issue's base branch.
+func ValidBranch(name string) bool { return checkName(name) == nil }
+
+// startCommit is the commit an isolated worktree starts from: the repository's
+// base branch when one is set, looked up locally and then as origin's
+// remote-tracking branch, or else its current HEAD.
+func startCommit(ctx context.Context, repository Repository) (string, error) {
+	if repository.BaseBranch == "" {
+		head, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--verify", "HEAD^{commit}")
+		if err != nil {
+			return "", fmt.Errorf("repository %s has no commit to start from: %w", repository.Name, err)
+		}
+		return strings.TrimSpace(head), nil
+	}
+	if err := checkName(repository.BaseBranch); err != nil {
+		return "", err
+	}
+	for _, ref := range []string{"refs/heads/" + repository.BaseBranch, "refs/remotes/origin/" + repository.BaseBranch} {
+		commit, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+		if err == nil && strings.TrimSpace(commit) != "" {
+			return strings.TrimSpace(commit), nil
+		}
+	}
+	return "", fmt.Errorf("%w: repository %s has no branch %s or origin/%s; fetch it or choose another base branch",
+		ErrBaseMissing, repository.Name, repository.BaseBranch, repository.BaseBranch)
 }
 
 const worktreesExclude = "/.worktrees/"

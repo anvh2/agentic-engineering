@@ -213,7 +213,11 @@ func (s *service) createWorktrees(ctx context.Context, e *execution) error {
 				err = fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
 			}
 		} else {
+			repository.BaseBranch = e.row.Metadata.Request.BaseBranch
 			checkout, err = workspace.Create(ctx, repository, "ae-"+label)
+			if errors.Is(err, workspace.ErrBaseMissing) {
+				err = fmt.Errorf("%w: %w", erp.IssueBaseBranchMissing, err)
+			}
 		}
 		if err != nil {
 			logger.Error(err, "workspace.Create", "repository", repository.Name)

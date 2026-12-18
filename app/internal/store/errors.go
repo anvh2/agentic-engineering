@@ -14,6 +14,9 @@ var (
 	ErrAgentBusy       = errors.New("the agent is part of a running execution")
 	ErrAgentReferenced = errors.New("the agent has work on record")
 	ErrRoleNameTaken   = errors.New("another role already has this name in a different letter case")
+	// ErrScopeRepository reports an issue scope that names a repository the
+	// issue's project does not link.
+	ErrScopeRepository = errors.New("the issue scope names a repository the project does not link")
 )
 
 // RepositoryInUseError reports that a project save would unlink a repository

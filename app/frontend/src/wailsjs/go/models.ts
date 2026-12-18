@@ -2074,6 +2074,20 @@ export namespace models {
 		    return a;
 		}
 	}
+	export class IssueScope {
+	    repository_ids?: number[];
+	    base_branch?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new IssueScope(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repository_ids = source["repository_ids"];
+	        this.base_branch = source["base_branch"];
+	    }
+	}
 	export class Issue {
 	    id: number;
 	    key: string;
@@ -2086,6 +2100,7 @@ export namespace models {
 	    status: string;
 	    workspace_policy: string;
 	    commit_policy: string;
+	    scope: IssueScope;
 	    version: number;
 	    // Go type: time
 	    created_at: any;
@@ -2109,6 +2124,7 @@ export namespace models {
 	        this.status = source["status"];
 	        this.workspace_policy = source["workspace_policy"];
 	        this.commit_policy = source["commit_policy"];
+	        this.scope = this.convertValues(source["scope"], IssueScope);
 	        this.version = source["version"];
 	        this.created_at = this.convertValues(source["created_at"], null);
 	        this.updated_at = this.convertValues(source["updated_at"], null);
@@ -3580,6 +3596,7 @@ export namespace work {
 	    status: string;
 	    workspace_policy: string;
 	    commit_policy: string;
+	    scope: models.IssueScope;
 	    version: number;
 	    // Go type: time
 	    created_at: any;
@@ -3605,6 +3622,7 @@ export namespace work {
 	        this.status = source["status"];
 	        this.workspace_policy = source["workspace_policy"];
 	        this.commit_policy = source["commit_policy"];
+	        this.scope = this.convertValues(source["scope"], models.IssueScope);
 	        this.version = source["version"];
 	        this.created_at = this.convertValues(source["created_at"], null);
 	        this.updated_at = this.convertValues(source["updated_at"], null);
