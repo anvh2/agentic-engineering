@@ -32,8 +32,9 @@ func (p preferenceStore) read(_ context.Context, role string, harness models.Har
 
 func TestChatLaunchResolvesRolePreferences(t *testing.T) {
 	service := New(Config{}, logr.Discard(), &scriptedACP{}, knowledge.BuildKnowledgeContext).(*service)
-	if launch, err := service.launch(context.Background(), models.HarnessClaude, "Developer"); err != nil || launch.Fingerprint() != agent.LaunchNative {
-		t.Fatalf("without a store every native default is inherited: %+v %v", launch, err)
+	if launch, err := service.launch(context.Background(), models.HarnessClaude, "Developer"); err != nil ||
+		len(launch.ExcludedSkills) != 0 || launch.Lean() || launch.Isolation != agent.IsolationStrict {
+		t.Fatalf("without a store a role gets the NATIVE profile with the strict isolation and no exclusions: %+v %v", launch, err)
 	}
 	service.UsePreferences(preferenceStore{"Developer/CLAUDE": {"comfy", "ui-ux-pro-max"}}.read)
 	launch, err := service.launch(context.Background(), models.HarnessClaude, "Developer")

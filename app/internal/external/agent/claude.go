@@ -57,7 +57,8 @@ func ClaudeArgs(spec TurnSpec, mcpConfigPath string) ([]string, error) {
 	for _, tool := range CollaborationTools {
 		args = append(args, "mcp__"+MCPServerName+"__"+tool)
 	}
-	var settings claudeSettings
+	native := spec.Launch.Native()
+	settings := claudeSettings{ClaudeSettings: native.ClaudeSettings()}
 	if spec.Access == AccessImplement || spec.Access == AccessReview {
 		sandbox, err := claudeSandboxSettings(spec.CacheDirectory)
 		if err != nil {
@@ -65,13 +66,15 @@ func ClaudeArgs(spec TurnSpec, mcpConfigPath string) ([]string, error) {
 		}
 		settings.Sandbox = sandbox
 	}
-	settings.SkillOverrides = spec.Launch.Native().SkillOverrides
 	if !settings.empty() {
 		encoded, err := settings.encode()
 		if err != nil {
 			return nil, err
 		}
 		args = append(args, "--settings", encoded)
+	}
+	if len(native.DisallowedTools) > 0 {
+		args = append(args, "--disallowedTools", strings.Join(native.DisallowedTools, ","))
 	}
 	if spec.Access == AccessImplement {
 		args = append(args, "--permission-mode", "acceptEdits")
