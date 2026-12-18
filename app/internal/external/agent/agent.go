@@ -113,10 +113,13 @@ type TurnSpec struct {
 	LeaseFiles          []*os.File
 	Telemetry           *ClaudeTelemetry `json:"-"`
 	CacheDirectory      string
-	Traceparent         string
-	MaxBudgetUSD        float64
-	Launch              LaunchConfig
-	SessionID           string
+	// GoWork is a go.work joining the Go modules of the issue's worktrees;
+	// the turn's Go commands use it through GOWORK.
+	GoWork       string
+	Traceparent  string
+	MaxBudgetUSD float64
+	Launch       LaunchConfig
+	SessionID    string
 }
 
 type Access string
@@ -217,6 +220,9 @@ func TurnEnv(spec TurnSpec, extra map[string]string) []string {
 	}
 	if spec.CacheDirectory != "" {
 		values["GOCACHE"] = spec.CacheDirectory
+	}
+	if spec.GoWork != "" {
+		values["GOWORK"] = spec.GoWork
 	}
 	if parts := strings.Split(spec.Traceparent, "-"); len(parts) == 4 && len(parts[1]) == 32 && len(parts[2]) == 16 {
 		values["TRACEPARENT"] = spec.Traceparent

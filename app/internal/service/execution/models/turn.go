@@ -19,14 +19,16 @@ type TurnRequest struct {
 	Binary         agent.Binary
 	Access         agent.Access
 	AddDirs        []string
-	OnStart        func(turnID, sessionID int64) error
-	OnEvent        func(agent.Event) error
-	BeforeFinish   func(context.Context) error
-	LeaseFiles     []*os.File
-	Traceparent    string
-	OnSession      func(nativeSessionID string)
-	MaxBudgetUSD   float64
-	Launch         agent.LaunchConfig
+	// GoWork is the content of a go.work for the turn, or nil.
+	GoWork       []byte
+	OnStart      func(turnID, sessionID int64) error
+	OnEvent      func(agent.Event) error
+	BeforeFinish func(context.Context) error
+	LeaseFiles   []*os.File
+	Traceparent  string
+	OnSession    func(nativeSessionID string)
+	MaxBudgetUSD float64
+	Launch       agent.LaunchConfig
 }
 
 type BeginTurnInput struct {

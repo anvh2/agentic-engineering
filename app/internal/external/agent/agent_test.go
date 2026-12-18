@@ -242,3 +242,20 @@ func TestTurnEnvPutsTheHarnessDirectoryFirst(t *testing.T) {
 		}
 	}
 }
+
+func TestTurnEnvPointsGoAtTheIssueWorkspace(t *testing.T) {
+	has := func(spec TurnSpec) string {
+		for _, kv := range TurnEnv(spec, nil) {
+			if value, ok := strings.CutPrefix(kv, "GOWORK="); ok {
+				return value
+			}
+		}
+		return ""
+	}
+	if got := has(TurnSpec{GoWork: "/tmp/ae-native-cache/7/go.work"}); got != "/tmp/ae-native-cache/7/go.work" {
+		t.Fatalf("GOWORK = %q", got)
+	}
+	if got := has(TurnSpec{}); got != "" {
+		t.Fatalf("GOWORK without a workspace = %q", got)
+	}
+}

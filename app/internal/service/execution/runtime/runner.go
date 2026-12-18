@@ -260,6 +260,12 @@ func (r *Runner) RunTurn(ctx context.Context, req exemodels.TurnRequest) (exemod
 		spec.CacheDirectory = filepath.Join(os.TempDir(), "ae-native-cache", strconv.FormatInt(lease.SessionID, 10))
 		err = os.MkdirAll(spec.CacheDirectory, 0700)
 	}
+	if err == nil && len(req.GoWork) > 0 {
+		// The cache directory is the one place outside the worktrees that the
+		// sandbox lets Go write, which go.work.sum needs.
+		spec.GoWork = filepath.Join(spec.CacheDirectory, "go.work")
+		err = os.WriteFile(spec.GoWork, req.GoWork, 0600)
+	}
 	if err == nil {
 		err = r.reserveNativeTurn(kind)
 	}
