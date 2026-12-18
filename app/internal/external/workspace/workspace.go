@@ -155,6 +155,7 @@ func Create(ctx context.Context, repository Repository, label string) (Checkout,
 		return checkout, fmt.Errorf("create isolated worktree of %s: %w", repository.Name, err)
 	}
 	checkout.Dir = dir
+	linkCanonicalSiblings(container, root)
 	gitDir, err := run(ctx, nil, "-C", dir, "rev-parse", "--absolute-git-dir")
 	if err != nil {
 		return checkout, fmt.Errorf("locate worktree metadata: %w", err)
@@ -342,6 +343,13 @@ func LinkSiblings(checkouts []Checkout) error {
 			}
 			if target, err := os.Readlink(link); err == nil && target == other.Dir {
 				continue
+			} else if err == nil && target == other.Repository.Path {
+				// A link to the sibling's canonical checkout from Create; the
+				// sibling is in this issue, so its worktree takes over.
+				if err := os.Remove(link); err != nil {
+					errs = append(errs, fmt.Errorf("replace the link to %s beside %s: %w", other.Repository.Name, c.Repository.Name, err))
+					continue
+				}
 			}
 			if _, err := os.Lstat(link); err == nil {
 				continue
