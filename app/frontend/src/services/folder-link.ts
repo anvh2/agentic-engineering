@@ -26,8 +26,10 @@ export async function folderRepositories(path:string,deps:FolderLinkDeps):Promis
   // cannot start an issue: offer the first commit again.
   for(const pending of scan.uncommitted??[]){
    const commit=await deps.confirm(`${pending.root} has no commit yet, so agents cannot start an issue there. ${firstCommitQuestion(pending)}`,"Commit files");
-   if(commit)await deps.commit(pending.root);
-   else notes.push(`${pending.root} has no commit yet. Commit the files yourself before you start an issue there.`);
+   if(!commit){notes.push(`${pending.root} has no commit yet. Commit the files yourself before you start an issue there.`);continue}
+   // A failed commit is that repository's problem: the others still link.
+   try{await deps.commit(pending.root)}
+   catch(error){notes.push(`The first commit of ${pending.root} failed: ${error instanceof Error?error.message:String(error)}`)}
   }
   return {paths:repositories,notes,complete:!scan.truncated};
  }

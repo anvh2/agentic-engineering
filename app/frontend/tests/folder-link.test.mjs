@@ -35,6 +35,13 @@ try{
  link=await folderRepositories("/notes",d);
  assert.deepEqual(d.calls,["Commit files"],"declining commits nothing");
  assert.match(link.notes.at(-1),/no commit yet/);
+ // A first commit that fails again leaves the other repositories linked.
+ d=deps({repositories:["/src/a","/src/b"],enclosing:"",skipped:[],truncated:false,uncommitted:[{root:"/src/a",files:1,excluded:[]},{root:"/src/b",files:1,excluded:[]}]},[true,true]);
+ d.commit=async root=>{d.calls.push("commit:"+root);if(root==="/src/a")throw new Error("Git has no identity");return "abc"};
+ link=await folderRepositories("/src",d);
+ assert.deepEqual(link.paths,["/src/a","/src/b"]);
+ assert.deepEqual(d.calls,["Commit files","commit:/src/a","Commit files","commit:/src/b"],"the second repository is still offered its commit");
+ assert.match(link.notes.at(-1),/first commit of \/src\/a failed: Git has no identity/);
 
  d=deps({repositories:["/big/a"],enclosing:"",skipped:[],truncated:true});
  link=await folderRepositories("/big",d);
