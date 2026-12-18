@@ -10,7 +10,7 @@
 
 ## 1. Verdict
 
-**NO-GO** at `b2621f3`. Close to CONDITIONAL GO: exact-head CI is now green, and what remains is two P1 product findings and one Owner decision.
+**NO-GO** at `b2621f3`. Close to CONDITIONAL GO: exact-head CI is now green, and what remains is four P1 product findings and one Owner decision.
 
 The Developer's round since `6943ccf2` fixed real problems, and QA verified three of them with its own tests: issue-level repository scope, a broken checkout no longer hiding a folder's repositories, and the unlink guard. Consolidation of #217, #211 and #218 is done.
 
@@ -18,7 +18,7 @@ Since the first pass, QA-013 (CI red on a Git identity) is fixed and verified, a
 
 Two things keep it at NO-GO:
 
-1. Two P1 findings are open with failing reproducers: valid Node constraints fail preflight (QA-002), and sibling-repository references break inside issue worktrees (QA-009).
+1. Four P1 findings are open with failing reproducers: valid Node constraints fail preflight (QA-002, and QA-016 found later), sibling-repository references break inside issue worktrees (QA-009), and issue worktrees inside the repository leak into the Owner's own Jest or Vitest runs and are never removed (QA-018).
 2. Network access and private dependencies inside runs (QA-008) wait on Owner decision D-1.
 
 Native acceptance is UNVERIFIED.
@@ -32,7 +32,7 @@ Native acceptance is UNVERIFIED.
 | `go vet ./...` | exit 0 | exit 0 (with the QA tests added) |
 | `go test -race ./...` on Linux | Only the 20 known Linux-only failures (8 acpclient, 12 agent). `internal/store/sqlite` and `tests/execution` hit the 10-minute default timeout under load; SQLite passed on rerun with the CI's 25-minute limit (697 s). | Touched packages run: `handler/desktop` passes at `b2621f3` with `HOME` set to an empty directory and `GIT_CONFIG_NOSYSTEM=1` (fails at `13366aa`, QA-013); `external/workspace`, `store/sqlite`, `tools` pass; the Developer's new `tests/execution` scope and base-branch tests pass. Full suite not rerun because the head kept moving. |
 | QA regression tests (`app/tests/qa`, untagged) | 4 pass | `b2621f3`: 7 pass (the 3 verified fixes were promoted from reproducers: QA-001 scope, QA-004, QA-006) |
-| QA reproducers (tag `qarepro`) | 9 fail | `b2621f3`: 7 still fail (QA-001 sub-project, QA-002, QA-003, QA-005, QA-007, QA-008, QA-009) |
+| QA reproducers (tag `qarepro`) | 9 fail | `b2621f3`: 10 fail (QA-001 sub-project, QA-002, QA-003, QA-005, QA-007, QA-008, QA-009, and the later QA-016, QA-017, QA-018) |
 
 Earlier CI failures reported to QA, checked in the job logs:
 
@@ -72,6 +72,9 @@ A fix makes the test pass; the fix then removes the `qarepro` tag so the test be
 | QA-013 | P1 | Fixed, verified | Exact-head CI red: Git-init test depended on a global Git identity |
 | QA-014 | P2 (was P1) | Passed once, watch | Package job produced no DMG from #217 to `be0315b`; passed at `b2621f3` |
 | QA-015 | P2 | Open, new, by code reading | Each native session gets an empty Go build cache that is never removed |
+| QA-016 | P1 | Open, new | More valid Node constraints fail preflight: partial upper bounds (`<=24`, `>=18 <=24`, `<=24.x`) and `~24` |
+| QA-017 | P2 | Open, new | First commit of a newly initialized folder records `.env` and private keys without naming them; a failed first commit cannot be retried in the app |
+| QA-018 | P1 (JS/TS repositories) | Open, new, may need the Owner | Issue worktrees stay in `<repository>/.worktrees` forever; Jest and Vitest in the Owner's checkout run them |
 
 ### QA-001 (P2) Sub-projects still fail preflight hard
 
@@ -158,6 +161,25 @@ Done: #217 merged (`578c3b0`), #211 onboarding ported (`99611a0`), #218 supersed
 - Impact: the first `go build` or `go test` in every session compiles from scratch, which on a large repository costs minutes of turn time and spend; and the directories accumulate, often hundreds of MB to several GB each, until the OS clears `$TMPDIR`.
 - Expected: reuse a cache per project or repository (still writable inside the sandbox), and remove session caches when the session ends.
 
+### QA-016 (P1) More valid Node constraints fail preflight
+
+- Reproducer: `TestQA016PartialUpperBoundsAndTildeRanges` (Node v24.5.0 installed). `<=24`, `>=18 <=24`, `<=24.x` and `~24` are refused.
+- Root cause: `runtime/environment/check.go:212` compares a partial upper bound as if it were `24.0.0`, and treats `~24` as `~24.0`. Same parser as QA-002, so one fix covers both (sketch in the PR #220 root-cause comment).
+
+### QA-017 (P2) First commit of a new Git folder records secrets without naming them
+
+- Reproducer: `TestQA017FirstCommitDoesNotSilentlyRecordSecrets`. A folder with `.env`, `id_rsa` and no `.gitignore`: the confirmation says "Record the 3 files", and the first commit holds both secrets.
+- Root cause: `GitInit` (`handler/desktop/project_discovery.go:46`) carries only a count; `CommitInitial` (`external/workspace/init.go`) runs `git add --all`. The dialog's advice to add a `.gitignore` first can only be followed by declining and committing in a terminal.
+- Also: if the first commit fails (for example no Git identity; the message is clear), there is no way to retry in the app. Adding the folder again links a repository with no commit, and the first issue fails with "has no commit to start from".
+- Expected: name paths that look like secrets or build output in the confirmation, offer "don't commit", and say at link time when a repository has no commit.
+
+### QA-018 (P1 for JS/TS repositories) Issue worktrees leak into the Owner's own test runs
+
+- Reproducer: `TestQA018DeliveredIssueLeavesNoWorktreeInsideTheRepository`: after a completed `LOCAL_COMMITS` or `EXPORT_PATCHES` delivery, each repository still holds its issue worktree in `.worktrees`. Plain Accept, `KEEP_ISOLATED` and a fresh restart keep theirs too, by design, and nothing in the app removes them.
+- Manual repro (`aerl/m1-uat/qa-018-jest-probe.sh`): with a worktree laid out exactly as `workspace.Create` does, `npx jest` and `npx vitest run` in the canonical checkout collect the worktree's test files: 2 suites, 1 failed from the agent's unfinished change, plus a Jest haste warning about the copied `package.json`. Go, `tsc` and pytest skip dot folders.
+- `info/exclude` hides `.worktrees/` from Git only (decision recorded in `docs/v2/decisions.md:297`), not from test runners or file watchers.
+- Expected: no copy of delivered work stays in the repository folder. Options: remove the worktree when a delivery that preserves the change completes, or create worktrees outside the repository (check against the QA-009 fix).
+
 ## 4. Test case matrix
 
 Status: PASS (QA test, verified here), FAIL (reproduced here), COVERED (existing or Developer test, ran green here or in exact-head CI), GAP, OWNER (decision pending), UNVERIFIED (needs a native run).
@@ -191,8 +213,12 @@ Status: PASS (QA test, verified here), FAIL (reproduced here), COVERED (existing
 | T-25 | Delivery | Pull requests, current-checkout policy, isolation required | `TestPullRequests*`, `TestCurrentCheckoutDeliveryPolicy`, `TestDeliveryNeedsIsolatedWorkspaces` | COVERED | COVERED (CI) |
 | T-26 | Security | Mock builds refuse every native launch path | `TestEveryLaunchPathRefusesInMockBuilds` | COVERED | COVERED (CI) |
 | T-27 | Data | Legacy database set aside, Owner told | none | FAIL by inspection | FAIL by inspection |
-| T-28 | CLI | Exit codes and messages | manual run of the shim | PASS (QA-012 minor) | not rerun |
+| T-28 | CLI | Exit codes and messages | manual run of the built binary | PASS (QA-012 minor) | PASS (usage errors exit 2, app not running exits 3 with JSON under `--json`) |
 | T-29 | CI gate | Exact-head CI green | GitHub check runs | PASS | PASS (16 of 16, incl. `package`) |
+| T-31 | Preflight | Partial upper bounds and tilde Node ranges | `TestQA016PartialUpperBoundsAndTildeRanges` | not run | FAIL |
+| T-32 | Git init | First commit with secrets and no `.gitignore` | `TestQA017FirstCommitDoesNotSilentlyRecordSecrets` | not run | FAIL |
+| T-33 | Workspace | Worktree removed after a delivery that preserves the change | `TestQA018DeliveredIssueLeavesNoWorktreeInsideTheRepository` | not run | FAIL |
+| T-34 | Workspace | Owner's Jest and Vitest ignore issue worktrees | `qa-018-jest-probe.sh` (manual) | not run | FAIL |
 | T-30 | Native | Claude and Codex turns, cards, DMG install, crash cleanup, token counts | none | UNVERIFIED | UNVERIFIED |
 
 "COVERED (CI)" means the test exists, is unchanged in intent, and ran green in exact-head CI at `b2621f3`.
@@ -231,9 +257,9 @@ No production code was changed. QA files are test-only, under `app/tests/qa/`, a
 ## 9. Path to CONDITIONAL GO
 
 1. Done at `b2621f3`: exact-head CI is green and the package job produced a DMG (QA-013 fixed; QA-014 to watch).
-2. Fix QA-002 and QA-009, or the Owner accepts QA-009 as a known M1 limit in writing.
+2. Fix QA-002, QA-016, QA-009 and QA-018, or the Owner accepts QA-009 or QA-018 as known M1 limits in writing.
 3. Owner decides D-1 (QA-008); QA recommends the preflight warning either way.
 4. QA re-runs this suite and checks CI on the new exact head.
 5. Native scenarios on a Mac with Owner-granted budget, or keep them UNVERIFIED in the release notes.
 
-QA-001 (sub-projects), QA-003 (no base branch), QA-005, QA-007, QA-010 docs, QA-011 and QA-012 can be fixed or accepted as known limits without blocking CONDITIONAL GO.
+QA-001 (sub-projects), QA-003 (no base branch), QA-005, QA-007, QA-010 docs, QA-011, QA-012, QA-015 and QA-017 can be fixed or accepted as known limits without blocking CONDITIONAL GO.
