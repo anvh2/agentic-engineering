@@ -1,5 +1,3 @@
-//go:build qarepro
-
 package qa_test
 
 import (
@@ -58,6 +56,10 @@ func TestQA009SiblingRepositoryReferencesResolveInsideTheIssue(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = workspace.Discard(context.Background(), appCheckout) })
+	// The workflow links an issue's worktrees once it has created them all.
+	if err := workspace.LinkSiblings([]workspace.Checkout{libCheckout, appCheckout}); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := build(appCheckout.Dir); err != nil {
 		t.Fatalf("app does not build in its issue worktree %s: ../lib resolves to %s, not to the issue's lib worktree %s",

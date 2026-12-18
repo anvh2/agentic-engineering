@@ -128,14 +128,18 @@ func Create(ctx context.Context, repository Repository, label string) (Checkout,
 	if err := ignoreWorktrees(ctx, root); err != nil {
 		return checkout, err
 	}
-	dir, err := os.MkdirTemp(parent, label+"-*")
+	// Each worktree sits in a folder of its own, under the repository's
+	// folder name: <root>/.worktrees/<label>-XXXX/<name>. LinkSiblings can
+	// then put the issue's other worktrees beside it, so a relative path to
+	// a sibling repository (../lib) resolves to that repository's issue
+	// worktree, as it resolves to the sibling checkout outside the issue.
+	container, err := os.MkdirTemp(parent, label+"-*")
 	if err != nil {
 		return checkout, fmt.Errorf("reserve worktree name: %w", err)
 	}
-	if err := os.Remove(dir); err != nil {
-		return checkout, fmt.Errorf("reserve worktree name: %w", err)
-	}
+	dir := filepath.Join(container, filepath.Base(root))
 	if _, err := run(ctx, nil, "-C", repository.Path, "worktree", "add", "--detach", dir, checkout.Base); err != nil {
+		_ = os.Remove(container)
 		return checkout, fmt.Errorf("create isolated worktree of %s: %w", repository.Name, err)
 	}
 	checkout.Dir = dir
@@ -298,8 +302,71 @@ func (c Checkout) VerifyBinding(ctx context.Context) error {
 }
 
 func Discard(ctx context.Context, checkout Checkout) error {
-	_, err := run(ctx, nil, "-C", checkout.Repository.Path, "worktree", "remove", checkout.Dir)
-	return err
+	if _, err := run(ctx, nil, "-C", checkout.Repository.Path, "worktree", "remove", checkout.Dir); err != nil {
+		return err
+	}
+	return removeContainer(checkout.Dir)
+}
+
+// LinkSiblings puts a link to each of an issue's other worktrees beside
+// every worktree, under the other repository's folder name, when the two
+// canonical checkouts share a parent folder. A relative reference such as
+// a Go replace or an npm file: dependency on ../lib then reaches lib's
+// issue worktree. Links that would hide a real file are not made.
+func LinkSiblings(checkouts []Checkout) error {
+	var errs []error
+	for _, c := range checkouts {
+		container := filepath.Dir(c.Dir)
+		if c.Dir == c.Repository.Path || filepath.Base(container) == ".worktrees" {
+			continue // the canonical checkout, or a worktree from before containers
+		}
+		for _, other := range checkouts {
+			if other.Dir == c.Dir || filepath.Dir(other.Repository.Path) != filepath.Dir(c.Repository.Path) {
+				continue
+			}
+			link := filepath.Join(container, filepath.Base(other.Repository.Path))
+			if link == c.Dir {
+				continue
+			}
+			if target, err := os.Readlink(link); err == nil && target == other.Dir {
+				continue
+			}
+			if _, err := os.Lstat(link); err == nil {
+				continue
+			}
+			if err := os.Symlink(other.Dir, link); err != nil {
+				errs = append(errs, fmt.Errorf("link %s beside %s: %w", other.Repository.Name, c.Repository.Name, err))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// removeContainer removes the folder that held a removed worktree, with the
+// sibling links in it. It removes only symlinks, never a file or a folder.
+func removeContainer(dir string) error {
+	container := filepath.Dir(dir)
+	if filepath.Base(container) == ".worktrees" {
+		return nil
+	}
+	entries, err := os.ReadDir(container)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Type()&os.ModeSymlink == 0 {
+			return nil
+		}
+	}
+	for _, entry := range entries {
+		if err := os.Remove(filepath.Join(container, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return os.Remove(container)
 }
 
 // Uncommitted lists the tracked files that differ from HEAD in a canonical
@@ -337,8 +404,10 @@ func Retire(ctx context.Context, checkout Checkout, snapshot string) error {
 		return errors.New("only an isolated worktree can be retired")
 	}
 	if _, err := os.Stat(checkout.Dir); errors.Is(err, os.ErrNotExist) {
-		_, err := run(ctx, nil, "-C", checkout.Repository.Path, "worktree", "prune")
-		return err
+		if _, err := run(ctx, nil, "-C", checkout.Repository.Path, "worktree", "prune"); err != nil {
+			return err
+		}
+		return removeContainer(checkout.Dir)
 	}
 	if snapshot == "" {
 		snapshot = checkout.Base
@@ -354,8 +423,10 @@ func Retire(ctx context.Context, checkout Checkout, snapshot string) error {
 	if tree != strings.TrimSpace(want) {
 		return ErrDirty
 	}
-	_, err = run(ctx, nil, "-C", checkout.Repository.Path, "worktree", "remove", "--force", checkout.Dir)
-	return err
+	if _, err := run(ctx, nil, "-C", checkout.Repository.Path, "worktree", "remove", "--force", checkout.Dir); err != nil {
+		return err
+	}
+	return removeContainer(checkout.Dir)
 }
 
 func (c Checkout) git(ctx context.Context, env map[string]string, args ...string) (string, error) {

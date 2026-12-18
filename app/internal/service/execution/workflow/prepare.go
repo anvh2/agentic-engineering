@@ -243,6 +243,9 @@ func (s *service) createWorktrees(ctx context.Context, e *execution) error {
 			return err
 		}
 	}
+	if err := workspace.LinkSiblings(e.checkouts); err != nil {
+		logger.Error(err, "workspace.LinkSiblings")
+	}
 	return nil
 }
 

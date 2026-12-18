@@ -353,3 +353,50 @@ func TestUncommittedListsTrackedChangesOnly(t *testing.T) {
 		t.Fatalf("Uncommitted = %q, %v", files, err)
 	}
 }
+
+func TestSiblingLinksReachEachIssueWorktreeAndGoWithIt(t *testing.T) {
+	ctx := context.Background()
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var checkouts []Checkout
+	for _, name := range []string{"app", "lib"} {
+		repo, _ := fixtureRepository(t, map[string]string{"README.md": name + "\n"})
+		path := filepath.Join(parent, name)
+		if err := os.Rename(repo.Path, path); err != nil {
+			t.Fatal(err)
+		}
+		checkout, err := Create(ctx, Repository{Name: name, Path: path}, "ae-fix")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Base(checkout.Dir) != name || filepath.Base(filepath.Dir(filepath.Dir(checkout.Dir))) != ".worktrees" {
+			t.Fatalf("worktree %s is not <repo>/.worktrees/<label>/%s", checkout.Dir, name)
+		}
+		checkouts = append(checkouts, checkout)
+	}
+	if err := LinkSiblings(checkouts); err != nil {
+		t.Fatal(err)
+	}
+	if err := LinkSiblings(checkouts); err != nil {
+		t.Fatalf("linking again must be a no-op: %v", err)
+	}
+	for i, c := range checkouts {
+		other := checkouts[1-i]
+		got, err := os.ReadFile(filepath.Join(c.Dir, "..", other.Repository.Name, "README.md"))
+		if err != nil || string(got) != other.Repository.Name+"\n" {
+			t.Fatalf("../%s from %s reads %q, %v", other.Repository.Name, c.Repository.Name, got, err)
+		}
+	}
+	container := filepath.Dir(checkouts[0].Dir)
+	if err := Discard(ctx, checkouts[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(container); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the worktree's folder and its links stay after Discard: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(checkouts[1].Dir, "README.md")); err != nil {
+		t.Fatalf("discarding one worktree touched its sibling: %v", err)
+	}
+}
