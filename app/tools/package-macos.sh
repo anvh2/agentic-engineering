@@ -153,7 +153,11 @@ fi
 ln -s /Applications "$staging/Applications"
 name="Antra-$version-darwin-arm64.dmg"
 image="$work/$name"
-hdiutil create -volname Antra -srcfolder "$staging" -format UDZO "$image"
+# hdiutil's own size estimate for -srcfolder ran short for the hardened,
+# entitlement-signed bundle ("No space left on device" while copying the
+# executable), so size the volume from the staged content with headroom.
+staged_mb="$(du -sm "$staging" | cut -f1)"
+hdiutil create -volname Antra -srcfolder "$staging" -format UDZO -size "$((staged_mb * 2 + 64))m" "$image"
 if [[ "$mode" == signed ]]; then
   codesign --sign "$MACOS_SIGNING_IDENTITY" --keychain "$keychain" --timestamp --identifier io.github.anvh2.antra.dmg "$image"
   notarize "$image" "disk image"
