@@ -148,8 +148,13 @@ func Run() error {
 			managed.Decorate(ctx, &status)
 			return status
 		}, discovery.ListModels, managed.Install), app.environmentHealth, cfg.DataDir, cfg.CacheDir),
-		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
-		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
+		Knowledge: desktop.NewKnowledgeSource(app.session, source, log),
+		Console: desktop.NewHarnessConsole(app.session, app.chat, desktop.FolderGit{
+			Current:       workspace.Current,
+			Resolve:       workspace.Resolve,
+			Initialize:    workspace.Initialize,
+			CommitInitial: workspace.CommitInitial,
+		}),
 		Issues:     desktop.NewIssueRuntime(app.session, issueSources, log),
 		Deliveries: desktop.NewDeliveryRuntime(app.session, app.readyDeliveries),
 		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),

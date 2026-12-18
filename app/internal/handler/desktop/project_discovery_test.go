@@ -123,3 +123,37 @@ func TestScanFolderNamesTheRepositoryAroundAChosenSubfolder(t *testing.T) {
 		t.Fatalf("scan with a failing resolve = %+v, %v; want the repository skipped", scan, err)
 	}
 }
+
+func TestFolderGitInitializesAndCommitsThroughTheWorkspace(t *testing.T) {
+	session := &Session{}
+	session.Set(context.Background())
+	console := NewHarnessConsole(session, nil, FolderGit{
+		Current:       workspace.Current,
+		Resolve:       workspace.Resolve,
+		Initialize:    workspace.Initialize,
+		CommitInitial: workspace.CommitInitial,
+	})
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := console.InitializeRepository(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := filepath.EvalSymlinks(dir)
+	if got.Root != want || got.Files != 1 {
+		t.Fatalf("InitializeRepository = %+v; want root %s with 1 file", got, want)
+	}
+	t.Setenv("GIT_AUTHOR_NAME", "Antra Test")
+	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.com")
+	t.Setenv("GIT_COMMITTER_NAME", "Antra Test")
+	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.com")
+	commit, err := console.CommitInitialFiles(got.Root)
+	if err != nil || commit == "" {
+		t.Fatalf("CommitInitialFiles = %q, %v", commit, err)
+	}
+	if scan, err := console.ScanProjectFolder(dir); err != nil || !slices.Equal(scan.Repositories, []string{want}) {
+		t.Fatalf("ScanProjectFolder after init = %+v, %v", scan, err)
+	}
+}

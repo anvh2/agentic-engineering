@@ -2,14 +2,13 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"time"
-
-	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 )
 
 type MachineTool struct {
@@ -49,6 +48,8 @@ type GitInit struct {
 	Files int    `json:"files"`
 }
 
+var errNoEnclosingRepository = errors.New("the folder is not inside a Git repository")
+
 const (
 	scanEntryLimit = 100000
 	scanTimeLimit  = 30 * time.Second
@@ -71,7 +72,7 @@ func (h *HarnessConsole) InitializeRepository(path string) (GitInit, error) {
 	if err != nil {
 		return GitInit{}, err
 	}
-	root, files, err := workspace.Initialize(ctx, path)
+	root, files, err := h.git.Initialize(ctx, path)
 	if err != nil {
 		return GitInit{}, err
 	}
@@ -85,7 +86,7 @@ func (h *HarnessConsole) CommitInitialFiles(root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return workspace.CommitInitial(ctx, root, "Initial commit")
+	return h.git.CommitInitial(ctx, root, "Initial commit")
 }
 
 func scanFolder(ctx context.Context, path string, resolve func(context.Context, string) (string, error), limit int) (FolderScan, error) {
@@ -166,5 +167,5 @@ func enclosingRepository(ctx context.Context, dir string, resolve func(context.C
 			return resolve(ctx, parent)
 		}
 	}
-	return "", workspace.ErrNotRepository
+	return "", errNoEnclosingRepository
 }
