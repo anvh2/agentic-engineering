@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -17,34 +19,50 @@ var (
 // Initialize runs git init in an existing folder that is not inside any Git
 // checkout, so a non-Git project folder can be linked. It commits nothing:
 // what goes into the first commit is the Owner's decision (see
-// CommitInitial). It returns the repository root and how many files a first
-// commit would record, which is what Git would add with .gitignore applied.
-func Initialize(ctx context.Context, path string) (string, int, error) {
+// CommitInitial). It returns the repository root, how many files a first
+// commit would record (what Git would add with .gitignore applied), and the
+// files left out because they look like secrets (.env files, private keys,
+// credential files): those are listed in .git/info/exclude, which stays
+// local, so the first commit and every worktree leave them out while they
+// stay on disk.
+func Initialize(ctx context.Context, path string) (root string, files int, excluded []string, err error) {
+	root, err = initialize(ctx, path)
+	if err != nil {
+		return "", 0, nil, err
+	}
+	excluded, err = excludeSecrets(ctx, root)
+	if err != nil {
+		return "", 0, nil, err
+	}
+	files, err = untrackedFiles(ctx, root)
+	if err != nil {
+		return "", 0, nil, err
+	}
+	return root, files, excluded, nil
+}
+
+func initialize(ctx context.Context, path string) (string, error) {
 	if !filepath.IsAbs(path) {
-		return "", 0, fmt.Errorf("%w: %q is not an absolute path", ErrNotRepository, path)
+		return "", fmt.Errorf("%w: %q is not an absolute path", ErrNotRepository, path)
 	}
 	root, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return "", 0, fmt.Errorf("%s does not exist: %w", path, err)
+		return "", fmt.Errorf("%s does not exist: %w", path, err)
 	}
 	info, err := os.Stat(root)
 	if err != nil {
-		return "", 0, err
+		return "", err
 	}
 	if !info.IsDir() {
-		return "", 0, fmt.Errorf("%s is not a folder", path)
+		return "", fmt.Errorf("%s is not a folder", path)
 	}
 	if top, err := run(ctx, nil, "-C", root, "rev-parse", "--show-toplevel"); err == nil {
-		return "", 0, fmt.Errorf("%w: %s", ErrAlreadyRepository, strings.TrimSpace(top))
+		return "", fmt.Errorf("%w: %s", ErrAlreadyRepository, strings.TrimSpace(top))
 	}
 	if _, err := run(ctx, nil, "-C", root, "init", "--quiet"); err != nil {
-		return "", 0, fmt.Errorf("initialize Git in %s: %w", root, err)
+		return "", fmt.Errorf("initialize Git in %s: %w", root, err)
 	}
-	files, err := untrackedFiles(ctx, root)
-	if err != nil {
-		return "", 0, err
-	}
-	return root, files, nil
+	return root, nil
 }
 
 // CommitInitial records every file Git does not ignore in the first commit of
@@ -73,4 +91,58 @@ func untrackedFiles(ctx context.Context, root string) (int, error) {
 		return 0, fmt.Errorf("list the files of %s: %w", root, err)
 	}
 	return strings.Count(out, "\x00"), nil
+}
+
+// secretName matches file names that usually hold credentials. Example and
+// template files (.env.example) are meant to be committed and do not match.
+var secretName = regexp.MustCompile(`^(\.env(\..+)?|.*\.(pem|key|p12|pfx|keystore|jks)|id_(rsa|dsa|ecdsa|ed25519)|\.npmrc|\.pypirc|\.netrc|credentials\.json|service-account.*\.json)$`)
+
+var secretTemplate = regexp.MustCompile(`\.(example|sample|template|dist)$`)
+
+func excludeSecrets(ctx context.Context, root string) ([]string, error) {
+	out, err := run(ctx, nil, "-C", root, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, fmt.Errorf("list the files of %s: %w", root, err)
+	}
+	var secrets []string
+	for _, name := range strings.Split(out, "\x00") {
+		base := path.Base(name)
+		if name != "" && secretName.MatchString(base) && !secretTemplate.MatchString(base) {
+			secrets = append(secrets, name)
+		}
+	}
+	if len(secrets) == 0 {
+		return nil, nil
+	}
+	gitDir, err := run(ctx, nil, "-C", root, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return nil, err
+	}
+	exclude := filepath.Join(strings.TrimSpace(gitDir), "info", "exclude")
+	if err := os.MkdirAll(filepath.Dir(exclude), 0o700); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(exclude, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	lines := "\n# Left out of the first commit by Antra: these look like secrets.\n"
+	for _, name := range secrets {
+		lines += "/" + escapeExclude(name) + "\n"
+	}
+	_, werr := file.WriteString(lines)
+	return secrets, errors.Join(werr, file.Close())
+}
+
+// escapeExclude quotes the characters a gitignore pattern treats specially,
+// so a file name matches only itself.
+func escapeExclude(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		if strings.ContainsRune(`\*?[]!# `, r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }

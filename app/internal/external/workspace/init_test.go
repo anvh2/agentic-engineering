@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -27,7 +28,7 @@ func TestInitializeMakesAFolderARepositoryWithoutCommittingAnything(t *testing.T
 	writeFile(t, dir, ".gitignore", "secret.env\n")
 	writeFile(t, dir, "secret.env", "TOKEN=x\n")
 
-	root, files, err := Initialize(ctx, dir)
+	root, files, _, err := Initialize(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,14 +74,50 @@ func TestInitializeRefusesAFolderInsideARepository(t *testing.T) {
 	ctx := context.Background()
 	repository, _ := fixtureRepository(t, map[string]string{"pkg/a.go": "package pkg\n"})
 	for _, dir := range []string{repository.Path, filepath.Join(repository.Path, "pkg")} {
-		if _, _, err := Initialize(ctx, dir); !errors.Is(err, ErrAlreadyRepository) {
+		if _, _, _, err := Initialize(ctx, dir); !errors.Is(err, ErrAlreadyRepository) {
 			t.Fatalf("Initialize(%s) error = %v, want %v", dir, err, ErrAlreadyRepository)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(repository.Path, "pkg", ".git")); !os.IsNotExist(err) {
 		t.Fatalf("a nested repository was created: %v", err)
 	}
-	if _, _, err := Initialize(ctx, "relative/dir"); err == nil {
+	if _, _, _, err := Initialize(ctx, "relative/dir"); err == nil {
 		t.Fatal("a relative path was initialized")
+	}
+}
+
+func TestInitializeLeavesSecretLookingFilesOutOfTheFirstCommit(t *testing.T) {
+	withGitIdentity(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		".env": "TOKEN=x\n", ".env.local": "TOKEN=y\n", ".env.example": "TOKEN=\n", "certs/server.key": "key\n",
+		"id_ed25519": "key\n", "id_ed25519.pub": "public\n", "deploy/credentials.json": "{}\n", "main.go": "package main\n",
+		"odd [name].pem": "key\n",
+	} {
+		writeFile(t, dir, name, content)
+	}
+	root, files, excluded, err := Initialize(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(excluded)
+	want := []string{".env", ".env.local", "certs/server.key", "deploy/credentials.json", "id_ed25519", "odd [name].pem"}
+	if !slices.Equal(excluded, want) || files != 3 {
+		t.Fatalf("excluded, files = %q, %d; want %q, 3", excluded, files, want)
+	}
+	commit, err := CommitInitial(ctx, root, "Initial commit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := run(ctx, nil, "-C", root, "ls-tree", "-r", "--name-only", commit)
+	if err != nil || listed != ".env.example\nid_ed25519.pub\nmain.go\n" {
+		t.Fatalf("first commit holds %q, %v", listed, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".env")); err != nil {
+		t.Fatalf("the excluded file must stay on disk: %v", err)
+	}
+	if status, _ := run(ctx, nil, "-C", root, "status", "--porcelain"); status != "" {
+		t.Fatalf("the excluded files must not show as untracked: %q", status)
 	}
 }

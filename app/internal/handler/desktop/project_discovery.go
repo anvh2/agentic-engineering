@@ -46,6 +46,9 @@ type FolderScan struct {
 type GitInit struct {
 	Root  string `json:"root"`
 	Files int    `json:"files"`
+	// Excluded names files that look like secrets; the first commit leaves
+	// them out.
+	Excluded []string `json:"excluded"`
 }
 
 var errNoEnclosingRepository = errors.New("the folder is not inside a Git repository")
@@ -72,11 +75,11 @@ func (h *HarnessConsole) InitializeRepository(path string) (GitInit, error) {
 	if err != nil {
 		return GitInit{}, err
 	}
-	root, files, err := h.git.Initialize(ctx, path)
+	root, files, excluded, err := h.git.Initialize(ctx, path)
 	if err != nil {
 		return GitInit{}, err
 	}
-	return GitInit{Root: root, Files: files}, nil
+	return GitInit{Root: root, Files: files, Excluded: append([]string{}, excluded...)}, nil
 }
 
 // CommitInitialFiles records the files Git does not ignore in the first commit

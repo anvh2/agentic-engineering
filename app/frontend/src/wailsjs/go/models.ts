@@ -969,6 +969,7 @@ export namespace desktop {
 	export class GitInit {
 	    root: string;
 	    files: number;
+	    excluded: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new GitInit(source);
@@ -978,6 +979,7 @@ export namespace desktop {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.root = source["root"];
 	        this.files = source["files"];
+	        this.excluded = source["excluded"];
 	    }
 	}
 	export class GitRef {

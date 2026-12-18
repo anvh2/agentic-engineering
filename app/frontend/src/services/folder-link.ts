@@ -6,7 +6,7 @@ export interface FolderScan {repositories:string[];enclosing:string;skipped:stri
 export interface FolderLinkDeps {
  scan(path:string):Promise<FolderScan>;
  confirm(message:string,label:string):Promise<boolean>;
- initialize(path:string):Promise<{root:string;files:number}>;
+ initialize(path:string):Promise<{root:string;files:number;excluded?:string[]}>;
  commit(root:string):Promise<string>;
 }
 export interface FolderLink {paths:string[];notes:string[];complete:boolean}
@@ -30,7 +30,9 @@ export async function folderRepositories(path:string,deps:FolderLinkDeps):Promis
  if(!init){notes.push("No Git repositories found.");return {paths:[],notes,complete:true};}
  const created=await deps.initialize(path);
  const files=created.files===1?"the 1 file":`the ${created.files} files`;
- const commit=await deps.confirm(`Record ${files} in ${created.root} in a first commit? Git leaves out what .gitignore lists, so add a .gitignore first if this includes build output or secrets. Agents start their worktrees from this commit. Nothing is pushed.`,"Commit files");
+ const excluded=created.excluded??[];
+ const secrets=excluded.length?` Left out because ${excluded.length===1?"it looks":"they look"} like secrets (kept on disk, listed in .git/info/exclude): ${listed(excluded)}.`:"";
+ const commit=await deps.confirm(`Record ${files} in ${created.root} in a first commit? Git leaves out what .gitignore lists, so add a .gitignore first if this includes build output.${secrets} Agents start their worktrees from this commit. Nothing is pushed.`,"Commit files");
  if(commit)await deps.commit(created.root);
  else notes.push(`Git is initialized in ${created.root}, but it has no commit yet. Commit the files yourself before you start an issue there.`);
  return {paths:[created.root],notes,complete:true};

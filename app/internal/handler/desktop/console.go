@@ -26,7 +26,7 @@ type HarnessConsole struct {
 type FolderGit struct {
 	Current       func(context.Context) (string, error)
 	Resolve       func(context.Context, string) (string, error)
-	Initialize    func(context.Context, string) (string, int, error)
+	Initialize    func(context.Context, string) (string, int, []string, error)
 	CommitInitial func(context.Context, string, string) (string, error)
 }
 

@@ -13,8 +13,8 @@ try{
  const {folderRepositories,vanished}=await import(pathToFileURL(outfile).href);
  const deps=(scan,answers=[])=>{
   const calls=[];
-  return {calls,scan:async()=>scan,confirm:async(message,label)=>{calls.push(label);return answers.shift()??false},
-   initialize:async path=>{calls.push("init:"+path);return {root:path,files:3}},commit:async root=>{calls.push("commit:"+root);return "abc"}};
+  return {calls,messages:[],scan:async()=>scan,confirm:async function(message,label){calls.push(label);this.messages.push(message);return answers.shift()??false},
+   initialize:async path=>{calls.push("init:"+path);return {root:path,files:3,excluded:path==="/keys"?[".env","id_rsa"]:[]}},commit:async root=>{calls.push("commit:"+root);return "abc"}};
  };
 
  let d=deps({repositories:["/src/api","/src/web"],enclosing:"",skipped:["/src/locked"],truncated:false});
@@ -52,6 +52,11 @@ try{
  link=await folderRepositories("/notes",d);
  assert.deepEqual(d.calls,["Initialize Git","init:/notes","Commit files","commit:/notes"]);
  assert.deepEqual(link.notes,[]);
+
+ d=deps({repositories:[],enclosing:"",skipped:[],truncated:false},[true,false]);
+ await folderRepositories("/keys",d);
+ assert.match(d.messages[1],/Left out because they look like secrets .*: \.env, id_rsa\./,"the first-commit question names the secret-looking files it leaves out");
+ assert.doesNotMatch(deps({}).messages.join(""),/secrets/);
 
  assert.deepEqual(vanished(["/src/a","/src/b"],["/src/b","/src/c"]),["/src/a"]);
 }finally{await rm(dir,{recursive:true,force:true})}
