@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import {mkdtemp,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join,dirname} from "node:path";
+import {fileURLToPath,pathToFileURL} from "node:url";
+import {build} from "esbuild";
+
+const root=join(dirname(fileURLToPath(import.meta.url)),"..");
+const dir=await mkdtemp(join(tmpdir(),"folder-link-"));
+try{
+ const outfile=join(dir,"folder-link.mjs");
+ await build({entryPoints:[join(root,"src/services/folder-link.ts")],bundle:true,platform:"node",format:"esm",outfile,logLevel:"error"});
+ const {folderRepositories,vanished}=await import(pathToFileURL(outfile).href);
+ const deps=(scan,answers=[])=>{
+  const calls=[];
+  return {calls,scan:async()=>scan,confirm:async(message,label)=>{calls.push(label);return answers.shift()??false},
+   initialize:async path=>{calls.push("init:"+path);return {root:path,files:3}},commit:async root=>{calls.push("commit:"+root);return "abc"}};
+ };
+
+ let d=deps({repositories:["/src/api","/src/web"],enclosing:"",skipped:["/src/locked"],truncated:false});
+ let link=await folderRepositories("/src",d);
+ assert.deepEqual(link.paths,["/src/api","/src/web"]);
+ assert.equal(link.complete,true);
+ assert.match(link.notes[0],/Skipped 1 folder .*\/src\/locked/,"a skipped folder is reported, not fatal");
+ assert.deepEqual(d.calls,[],"nothing is asked when repositories were found");
+
+ d=deps({repositories:["/big/a"],enclosing:"",skipped:[],truncated:true});
+ link=await folderRepositories("/big",d);
+ assert.deepEqual(link.paths,["/big/a"]);
+ assert.equal(link.complete,false,"a truncated scan is not complete, so a rescan must not report vanished repositories");
+ assert.match(link.notes[0],/too large/);
+
+ d=deps({repositories:[],enclosing:"/src/api",skipped:[],truncated:false},[true]);
+ link=await folderRepositories("/src/api/pkg",d);
+ assert.deepEqual(link.paths,["/src/api"],"a subfolder links the repository around it after a yes");
+ d=deps({repositories:[],enclosing:"/src/api",skipped:[],truncated:false},[false]);
+ assert.deepEqual((await folderRepositories("/src/api/pkg",d)).paths,[]);
+
+ d=deps({repositories:[],enclosing:"",skipped:[],truncated:false},[false]);
+ link=await folderRepositories("/notes",d);
+ assert.deepEqual(link.paths,[]);
+ assert.deepEqual(d.calls,["Initialize Git"],"declining git init writes nothing");
+ assert.deepEqual(link.notes,["No Git repositories found."]);
+
+ d=deps({repositories:[],enclosing:"",skipped:[],truncated:false},[true,false]);
+ link=await folderRepositories("/notes",d);
+ assert.deepEqual(d.calls,["Initialize Git","init:/notes","Commit files"],"the first commit is asked separately");
+ assert.deepEqual(link.paths,["/notes"]);
+ assert.match(link.notes[0],/no commit yet/);
+
+ d=deps({repositories:[],enclosing:"",skipped:[],truncated:false},[true,true]);
+ link=await folderRepositories("/notes",d);
+ assert.deepEqual(d.calls,["Initialize Git","init:/notes","Commit files","commit:/notes"]);
+ assert.deepEqual(link.notes,[]);
+
+ assert.deepEqual(vanished(["/src/a","/src/b"],["/src/b","/src/c"]),["/src/a"]);
+}finally{await rm(dir,{recursive:true,force:true})}

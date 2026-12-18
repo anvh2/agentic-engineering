@@ -15,11 +15,15 @@ export function ChatHistory(arg1:collaboration.ChatKey):Promise<collaboration.Ch
 
 export function ChatUsage():Promise<collaboration.ChatUsageSummary>;
 
+export function CommitInitialFiles(arg1:string):Promise<string>;
+
 export function Confirm(arg1:string,arg2:string):Promise<boolean>;
 
 export function CurrentRepository():Promise<string>;
 
 export function DetectProjectTools():Promise<Array<desktop.MachineTool>>;
+
+export function InitializeRepository(arg1:string):Promise<desktop.GitInit>;
 
 export function NewChatConversation(arg1:collaboration.ChatKey):Promise<collaboration.ConversationSummary>;
 
@@ -43,6 +47,6 @@ export function RunPrompt(arg1:string,arg2:string,arg3:string,arg4:string):Promi
 
 export function SaveChatRepository(arg1:collaboration.ChatKey,arg2:string):Promise<void>;
 
-export function ScanProjectFolder(arg1:string):Promise<Array<string>>;
+export function ScanProjectFolder(arg1:string):Promise<desktop.FolderScan>;
 
 export function StopPrompt(arg1:string):Promise<void>;

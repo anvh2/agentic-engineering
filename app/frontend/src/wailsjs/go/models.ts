@@ -948,6 +948,38 @@ export namespace delivery {
 
 export namespace desktop {
 	
+	export class FolderScan {
+	    repositories: string[];
+	    enclosing: string;
+	    skipped: string[];
+	    truncated: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new FolderScan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repositories = source["repositories"];
+	        this.enclosing = source["enclosing"];
+	        this.skipped = source["skipped"];
+	        this.truncated = source["truncated"];
+	    }
+	}
+	export class GitInit {
+	    root: string;
+	    files: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitInit(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.root = source["root"];
+	        this.files = source["files"];
+	    }
+	}
 	export class GitRef {
 	    name: string;
 	    kind: string;
