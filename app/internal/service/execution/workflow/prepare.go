@@ -224,6 +224,9 @@ func (s *service) createWorktrees(ctx context.Context, e *execution) error {
 				if seeded := workspace.SeedDependencies(ctx, repository.Path, checkout.Dir); len(seeded) > 0 {
 					logger.Info("seeded node_modules from the checkout", "repository", repository.Name, "folders", seeded)
 				}
+				if repository.BaseBranch == "" {
+					s.noteUncommitted(ctx, e, repository, checkout.Base)
+				}
 			}
 		}
 		if err != nil {
@@ -409,4 +412,26 @@ func commentKey(comment models.IssueComment) string {
 		return *comment.Key
 	}
 	return "comment-" + strconv.FormatInt(comment.ID, 10)
+}
+
+// noteUncommitted tells the Director when the canonical checkout has changes
+// that were never committed: the isolated worktree starts from the last
+// commit, so the agent does not see them.
+func (s *service) noteUncommitted(ctx context.Context, e *execution, repository workspace.Repository, base string) {
+	files, err := workspace.Uncommitted(ctx, repository.Path)
+	if err != nil {
+		s.log.WithName("Workflow.noteUncommitted").Error(err, "workspace.Uncommitted", "repository", repository.Name)
+		return
+	}
+	if len(files) == 0 {
+		return
+	}
+	shown := files[:min(3, len(files))]
+	more := ""
+	if len(files) > len(shown) {
+		more = fmt.Sprintf(" and %d more", len(files)-len(shown))
+	}
+	s.notice(ctx, e, "uncommitted-canonical", fmt.Sprintf(
+		"%s has uncommitted changes in its own checkout (%s%s). The issue worktree starts from commit %s and does not include them; commit them first if the agent needs them.",
+		repository.Name, strings.Join(shown, ", "), more, base[:min(12, len(base))]))
 }

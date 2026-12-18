@@ -302,6 +302,30 @@ func Discard(ctx context.Context, checkout Checkout) error {
 	return err
 }
 
+// Uncommitted lists the tracked files that differ from HEAD in a canonical
+// checkout. An isolated worktree starts from a commit, so these changes are
+// not part of it.
+func Uncommitted(ctx context.Context, path string) ([]string, error) {
+	out, err := run(ctx, nil, "-C", path, "status", "--porcelain=v1", "-z", "--untracked-files=no", "--ignore-submodules=dirty",
+		"--", ".", ":(exclude,top,glob).worktrees/**")
+	if err != nil {
+		return nil, fmt.Errorf("inspect canonical checkout: %w", err)
+	}
+	var files []string
+	records := strings.Split(out, "\x00")
+	for i := 0; i < len(records); i++ {
+		record := records[i]
+		if len(record) < 4 {
+			continue
+		}
+		files = append(files, record[3:])
+		if record[0] == 'R' || record[0] == 'C' {
+			i++ // the rename's source path follows
+		}
+	}
+	return files, nil
+}
+
 // Retire removes an isolated worktree once its change has been delivered.
 // It removes the worktree only when the files Git would record there are
 // exactly the reviewed snapshot (ignored files such as installed

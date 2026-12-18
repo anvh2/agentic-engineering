@@ -1,5 +1,3 @@
-//go:build qarepro
-
 package qa_test
 
 import (

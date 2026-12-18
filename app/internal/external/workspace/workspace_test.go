@@ -335,3 +335,21 @@ func TestRetireRemovesOnlyAWorktreeThatMatchesTheReviewedSnapshot(t *testing.T) 
 		t.Fatal("the canonical checkout must never be retired")
 	}
 }
+
+func TestUncommittedListsTrackedChangesOnly(t *testing.T) {
+	ctx := context.Background()
+	repo, git := fixtureRepository(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n"})
+	if files, err := Uncommitted(ctx, repo.Path); err != nil || len(files) != 0 {
+		t.Fatalf("a clean checkout = %q, %v", files, err)
+	}
+	if _, err := Create(ctx, repo, "uncommitted"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, repo.Path, "a.txt", "edited\n")
+	writeFile(t, repo.Path, "untracked.txt", "new\n")
+	git("mv", "b.txt", "renamed.txt")
+	files, err := Uncommitted(ctx, repo.Path)
+	if err != nil || !slices.Equal(files, []string{"a.txt", "renamed.txt"}) {
+		t.Fatalf("Uncommitted = %q, %v", files, err)
+	}
+}
