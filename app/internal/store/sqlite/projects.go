@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -138,6 +139,31 @@ func refuseUnlinkingWork(ctx context.Context, db *gorm.DB, projectID int64, unli
 		}
 		if uses {
 			issues = append(issues, row.Key)
+		}
+	}
+	// An accepted change whose delivery has not completed still needs the
+	// repository: a retry of the delivery checks that it is linked.
+	repositoryIDs := make([]int64, 0, len(removed))
+	for id := range removed {
+		repositoryIDs = append(repositoryIDs, id)
+	}
+	var delivering []string
+	err = db.WithContext(ctx).Table("delivery_repositories").
+		Distinct("issues.key").
+		Joins("JOIN deliveries ON deliveries.id = delivery_repositories.delivery_id").
+		Joins("JOIN execution_attempts ON execution_attempts.id = deliveries.attempt_id").
+		Joins("JOIN executions ON executions.id = execution_attempts.execution_id").
+		Joins("JOIN issues ON issues.id = executions.issue_id").
+		Where("issues.project_id = ? AND delivery_repositories.repository_id IN ? AND deliveries.status <> ?",
+			projectID, repositoryIDs, models.DeliveryStatusCompleted).
+		Order("issues.key").
+		Pluck("issues.key", &delivering).Error
+	if err != nil {
+		return err
+	}
+	for _, key := range delivering {
+		if !slices.Contains(issues, key) {
+			issues = append(issues, key)
 		}
 	}
 	if len(issues) > 0 {
