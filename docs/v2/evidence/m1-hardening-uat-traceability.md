@@ -110,7 +110,7 @@ The engineering audit in #215 (`docs/research/2026-12-cycle-2/audit/findings.csv
 | --- | --- | --- | --- | --- |
 | QA-001 | P2 | Fixed | `e7cde18` | `environment/check_test.go` `TestNestedSubProjectsOnlyWarnWhenTheRootHasAManifest`; `tests/qa` QA-001 reproducer untagged |
 | QA-002, QA-016 | P1 | Fixed | `e7cde18` | `TestNodeRequirements`; QA-002 and QA-016 reproducers untagged |
-| QA-003 | P2 | Delivery targets the recorded start branch; blocked when the target lacks the base | `54989aa`, see next commit | `plan_test.go`, `publish_test.go`, `workspace_test.go`, `issue_start_branch_test.go`; reproducer untagged and passing |
+| QA-003 | P2 | Delivery targets the recorded start branch; blocked when the target lacks the base | `54989aa`, `67a6c76` | `plan_test.go`, `publish_test.go`, `workspace_test.go`, `issue_start_branch_test.go`; reproducer untagged and passing |
 | QA-005 | P3 | Fixed | `9bb4886` | `project_discovery_test.go`; reproducer untagged |
 | QA-007 | P2 | Fixed | `5547969` | `TestUncommittedListsTrackedChangesOnly`; reproducer untagged |
 | QA-008 | P1 | Warnings only; opening the network is D-1 | `979e3b2` | `environment/network_test.go`; reproducer untagged |
