@@ -218,6 +218,13 @@ func (s *service) createWorktrees(ctx context.Context, e *execution) error {
 			if errors.Is(err, workspace.ErrBaseMissing) {
 				err = fmt.Errorf("%w: %w", erp.IssueBaseBranchMissing, err)
 			}
+			if err == nil {
+				// A fresh worktree has no node_modules; reuse the checkout's
+				// installed tree where the npm lockfile is the same.
+				if seeded := workspace.SeedDependencies(ctx, repository.Path, checkout.Dir); len(seeded) > 0 {
+					logger.Info("seeded node_modules from the checkout", "repository", repository.Name, "folders", seeded)
+				}
+			}
 		}
 		if err != nil {
 			logger.Error(err, "workspace.Create", "repository", repository.Name)
