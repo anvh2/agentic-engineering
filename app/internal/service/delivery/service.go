@@ -40,6 +40,9 @@ type Service interface {
 	Project(ctx context.Context, projectID int64) ([]api.View, error)
 	Drive(ctx context.Context, deliveryID int64) error
 	PullRequestStatus(ctx context.Context, projectID, issueID, repositoryID int64) (api.PullRequestStatus, error)
+	// OnCompleted registers fn to run after a delivery completes. It may run
+	// more than once for the same delivery, so fn must be idempotent.
+	OnCompleted(fn func(issueID, attemptID int64, policy models.DeliveryPolicy))
 }
 
 type Store interface {
@@ -91,6 +94,7 @@ type service struct {
 	provider    Provider
 	patchDir    string
 	notify      func(int64)
+	completed   func(issueID, attemptID int64, policy models.DeliveryPolicy)
 	log         logr.Logger
 	parallelism int
 	now         func() time.Time
@@ -146,6 +150,18 @@ func New(ctx context.Context, cfg Config) (Service, error) {
 	}
 	s.ctx, s.cancel = context.WithCancel(ctx)
 	return s, nil
+}
+
+func (s *service) OnCompleted(fn func(issueID, attemptID int64, policy models.DeliveryPolicy)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.completed = fn
+}
+
+func (s *service) completedHook() func(issueID, attemptID int64, policy models.DeliveryPolicy) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.completed
 }
 
 func (s *service) Start() error {

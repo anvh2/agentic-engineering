@@ -84,6 +84,12 @@ func (s *service) Drive(ctx context.Context, deliveryID int64) error {
 		if delivery.Status == models.DeliveryStatusPlanned {
 			return nil
 		}
+		if delivery.Status == models.DeliveryStatusCompleted {
+			if hook := s.completedHook(); hook != nil {
+				hook(delivery.IssueID, delivery.AttemptID, delivery.Policy)
+			}
+			return nil
+		}
 		moved, err := s.runRepositories(ctx, delivery)
 		if err != nil {
 			return err

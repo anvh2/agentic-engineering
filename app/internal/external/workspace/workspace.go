@@ -302,6 +302,38 @@ func Discard(ctx context.Context, checkout Checkout) error {
 	return err
 }
 
+// Retire removes an isolated worktree once its change has been delivered.
+// It removes the worktree only when the files Git would record there are
+// exactly the reviewed snapshot (ignored files such as installed
+// dependencies do not count), so no work is lost: anything else returns
+// ErrDirty and keeps the worktree. A worktree that is already gone is not an
+// error. The snapshot commit stays reachable through its evidence ref.
+func Retire(ctx context.Context, checkout Checkout, snapshot string) error {
+	if checkout.Dir == "" || checkout.Dir == checkout.Repository.Path {
+		return errors.New("only an isolated worktree can be retired")
+	}
+	if _, err := os.Stat(checkout.Dir); errors.Is(err, os.ErrNotExist) {
+		_, err := run(ctx, nil, "-C", checkout.Repository.Path, "worktree", "prune")
+		return err
+	}
+	if snapshot == "" {
+		snapshot = checkout.Base
+	}
+	want, err := run(ctx, nil, "-C", checkout.Repository.Path, "rev-parse", "--verify", snapshot+"^{tree}")
+	if err != nil {
+		return fmt.Errorf("resolve reviewed snapshot: %w", err)
+	}
+	tree, err := checkout.Tree(ctx)
+	if err != nil {
+		return err
+	}
+	if tree != strings.TrimSpace(want) {
+		return ErrDirty
+	}
+	_, err = run(ctx, nil, "-C", checkout.Repository.Path, "worktree", "remove", "--force", checkout.Dir)
+	return err
+}
+
 func (c Checkout) git(ctx context.Context, env map[string]string, args ...string) (string, error) {
 	env, args = c.command(env, args)
 	return run(ctx, env, args...)

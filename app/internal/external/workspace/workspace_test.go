@@ -296,3 +296,42 @@ func TestCreateStartsFromTheIssueBaseBranch(t *testing.T) {
 		t.Fatal("ValidBranch accepted or refused the wrong names")
 	}
 }
+
+func TestRetireRemovesOnlyAWorktreeThatMatchesTheReviewedSnapshot(t *testing.T) {
+	ctx := context.Background()
+	repo, git := fixtureRepository(t, map[string]string{".gitignore": "node_modules/\n", "README.md": "v1\n"})
+	checkout, err := Create(ctx, repo, "retire")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, checkout.Dir, "feature.txt", "reviewed\n")
+	snapshot, err := checkout.Capture(ctx, "reviewed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, checkout.Dir, "feature.txt", "edited after review\n")
+	if err := Retire(ctx, checkout, snapshot.Commit); !errors.Is(err, ErrDirty) {
+		t.Fatalf("a worktree with undelivered changes must be kept, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(checkout.Dir, "feature.txt")); err != nil {
+		t.Fatalf("the undelivered change is gone: %v", err)
+	}
+	writeFile(t, checkout.Dir, "feature.txt", "reviewed\n")
+	writeFile(t, checkout.Dir, "node_modules/dep/index.js", "installed\n")
+	if err := Retire(ctx, checkout, snapshot.Commit); err != nil {
+		t.Fatalf("a worktree that matches the reviewed snapshot must be removed: %v", err)
+	}
+	if _, err := os.Stat(checkout.Dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("worktree still on disk: %v", err)
+	}
+	if strings.Contains(git("worktree", "list", "--porcelain"), checkout.Dir) {
+		t.Fatal("Git still lists the retired worktree")
+	}
+	git("cat-file", "-e", snapshot.Commit+"^{commit}")
+	if err := Retire(ctx, checkout, snapshot.Commit); err != nil {
+		t.Fatalf("retiring an already removed worktree must be a no-op: %v", err)
+	}
+	if err := Retire(ctx, Checkout{Repository: repo, Dir: repo.Path}, snapshot.Commit); err == nil {
+		t.Fatal("the canonical checkout must never be retired")
+	}
+}
