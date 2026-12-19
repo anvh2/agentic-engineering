@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -257,8 +258,16 @@ func (r *Runner) RunTurn(ctx context.Context, req exemodels.TurnRequest) (exemod
 		logDigest string
 	)
 	if err == nil {
-		spec.CacheDirectory = filepath.Join(os.TempDir(), "ae-native-cache", strconv.FormatInt(lease.SessionID, 10))
-		err = os.MkdirAll(spec.CacheDirectory, 0700)
+		spec.CacheDirectory, err = nativeCache()
+	}
+	if err == nil && len(req.GoWork) > 0 {
+		// The cache directory is the one place outside the worktrees that the
+		// sandbox lets Go write, which go.work.sum needs.
+		dir := filepath.Join(spec.CacheDirectory, "sessions", strconv.FormatInt(lease.SessionID, 10))
+		if err = os.MkdirAll(dir, 0700); err == nil {
+			spec.GoWork = filepath.Join(dir, "go.work")
+			err = os.WriteFile(spec.GoWork, req.GoWork, 0600)
+		}
 	}
 	if err == nil {
 		err = r.reserveNativeTurn(kind)
@@ -309,7 +318,7 @@ func (r *Runner) RunTurn(ctx context.Context, req exemodels.TurnRequest) (exemod
 		report.Status = models.TurnStatusInterrupted
 		report.Error = "turn interrupted"
 	} else if err != nil {
-		report.Error = "native turn failed; see application diagnostics"
+		report.Error = "native turn failed; the cause is in the Antra log (Application Support/agentic-engineering/v2/antra.log)"
 	} else if result.ExitCode == 0 && result.NativeError == "" {
 		report.Status = models.TurnStatusSucceeded
 	} else {
@@ -423,6 +432,10 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 			result.NativeError = "native session identity changed"
 		}
 	}
+	if writeErr == nil {
+		writeErr = writeStderr(writer, result.Stderr, spec.Token)
+	}
+	result.Stderr = ""
 	writeErr = errors.Join(writeErr, file.Sync(), file.Close())
 	if writeErr != nil {
 		return result, path, "", fmt.Errorf("write evidence: %w", errors.Join(writeErr, runErr))
@@ -430,9 +443,67 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 	return result, path, hex.EncodeToString(digest.Sum(nil)), runErr
 }
 
+// writeStderr appends the end of a failed native process's error output to
+// the turn's evidence, so "see local evidence" leads somewhere when the
+// harness failed before it wrote a structured event (a lapsed sign-in, a bad
+// flag, a crash). It is redacted like every other line and never shown in
+// the app.
+func writeStderr(w io.Writer, stderr, token string) error {
+	stderr = strings.TrimSpace(strings.ToValidUTF8(stderr, ""))
+	if stderr == "" {
+		return nil
+	}
+	data, err := json.Marshal(struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}{Type: "native_stderr", Text: agent.Redact(stderr, token)})
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(append(data, '\n'))
+	return err
+}
+
 func nativeModel(model string) string {
 	if model == "Default" {
 		return ""
 	}
 	return model
+}
+
+// clearedCaches holds the cache roots whose per-session build caches from
+// before the shared cache have been removed.
+var clearedCaches sync.Map
+
+// staleSessionWork is how long a session's go.work folder stays unused
+// before nativeCache removes it.
+const staleSessionWork = 7 * 24 * time.Hour
+
+// nativeCache returns the directory native turns may write outside their
+// worktrees. Every session shares its Go build cache (go-build), which Go
+// keeps safe for concurrent use and trims by itself, so a new session starts
+// warm and nothing grows per session. Earlier builds gave each session its
+// own cache, named by the session number; those are removed once. A
+// session's go.work folder (sessions/<id>) unused for staleSessionWork is
+// removed then too; a later turn of that session writes it again.
+func nativeCache() (string, error) {
+	root := filepath.Join(os.TempDir(), "ae-native-cache")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return "", err
+	}
+	if _, done := clearedCaches.LoadOrStore(root, true); !done {
+		entries, _ := os.ReadDir(root)
+		for _, entry := range entries {
+			if _, err := strconv.ParseInt(entry.Name(), 10, 64); err == nil && entry.IsDir() {
+				_ = os.RemoveAll(filepath.Join(root, entry.Name()))
+			}
+		}
+		sessions, _ := os.ReadDir(filepath.Join(root, "sessions"))
+		for _, entry := range sessions {
+			if info, err := entry.Info(); err == nil && entry.IsDir() && time.Since(info.ModTime()) > staleSessionWork {
+				_ = os.RemoveAll(filepath.Join(root, "sessions", entry.Name()))
+			}
+		}
+	}
+	return root, nil
 }

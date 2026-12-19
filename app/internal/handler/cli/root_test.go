@@ -111,7 +111,27 @@ func TestFlagsMayFollowPositionalArguments(t *testing.T) {
 }
 
 func TestCommandsAreTheCLIWordsOnly(t *testing.T) {
-	if !slices.Equal(Commands, []string{"issue", "project", "agent", "role", "version"}) {
+	if !slices.Equal(Commands, []string{"issue", "project", "agent", "role", "knowledge", "version"}) {
 		t.Fatalf("Commands = %v", Commands)
+	}
+}
+
+// QA-012: a mistake in the command's own arguments is reported before the
+// missing connection to Antra.
+func TestArgumentMistakesAreReportedBeforeTheMissingConnection(t *testing.T) {
+	for _, args := range [][]string{
+		{"issue", "list", "--status", "WRONG"},
+		{"issue", "update", "AEP-1", "--status", "WRONG"},
+		{"issue", "update", "AEP-1", "--priority", "WRONG"},
+		{"issue", "create", "--title", "t", "--priority", "WRONG"},
+		{"issue", "create"},
+	} {
+		exit, _, stderr := runWith(nil, args...)
+		if strings.Contains(stderr, envSocket) || exit == ExitUnavailable {
+			t.Fatalf("%v: exit %d, %q; want the argument mistake", args, exit, stderr)
+		}
+		if !strings.Contains(stderr, "must be one of") && !strings.Contains(stderr, "--title is required") {
+			t.Fatalf("%v: %q does not name the mistake", args, stderr)
+		}
 	}
 }

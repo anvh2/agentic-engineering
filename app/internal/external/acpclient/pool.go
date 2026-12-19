@@ -466,21 +466,36 @@ func mergeEnv(base, extra map[string]string) map[string]string {
 	return merged
 }
 
+// sessionMeta carries a Claude launch's flag settings and denied tools to
+// claude-agent-acp, which passes them to the Claude Agent SDK for the
+// session. Its own defaults (setting sources, permission handling) stay.
 func sessionMeta(harness string, launch agent.LaunchConfig) (map[string]any, error) {
-	overrides := launch.Native().SkillOverrides
-	if len(launch.ExcludedSkills) == 0 {
-		return nil, nil
-	}
-	if harness != "CLAUDE" || len(overrides) == 0 {
+	native := launch.Native()
+	if len(launch.ExcludedSkills) > 0 && (harness != "CLAUDE" || len(native.SkillOverrides) == 0) {
 		return nil, fmt.Errorf("%w: %s skill exclusions over ACP", agent.ErrLaunchOverrideUnsupported, agent.Kind(harness).Label())
 	}
-	settings := map[string]any{"skillOverrides": overrides}
-	return map[string]any{"claudeCode": map[string]any{"options": map[string]any{"settings": settings}}}, nil
+	if harness != "CLAUDE" {
+		return nil, nil
+	}
+	options := map[string]any{}
+	if settings := native.ClaudeSettings(); !settings.Empty() {
+		options["settings"] = settings
+	}
+	if len(native.DisallowedTools) > 0 {
+		options["disallowedTools"] = native.DisallowedTools
+	}
+	if len(options) == 0 {
+		return nil, nil
+	}
+	return map[string]any{"claudeCode": map[string]any{"options": options}}, nil
 }
 
 type Start struct {
 	Reused  bool
 	Resumed bool
+	// SessionID is the native session the turn runs in, known before the
+	// prompt is sent.
+	SessionID string
 }
 
 type Result struct {
@@ -488,10 +503,15 @@ type Result struct {
 	SessionReused  bool
 	SessionResumed bool
 	Commands       []acp.AvailableCommand
-	Usage          *acp.Usage
-	Context        *acp.SessionUsageUpdate
-	StopReason     string
-	Approval       ApprovalSummary
+	// Usage is the prompt response's token count for this turn.
+	Usage *acp.Usage
+	// Context is the session's latest context report; CostCurrent tells
+	// whether its cumulative cost was reported during this turn, so a cost
+	// left from an earlier turn is not taken as this turn's.
+	Context     *acp.SessionUsageUpdate
+	CostCurrent bool
+	StopReason  string
+	Approval    ApprovalSummary
 }
 
 var ErrCommandUnavailable = errors.New("command unavailable in current ACP session")
@@ -523,10 +543,13 @@ func (p *Pool) acquireCommandSession(key, command string) (*acpChatSession, erro
 const cancelGrace = 2 * time.Second
 
 func (s *acpChatSession) prompt(ctx context.Context, text string) (acp.PromptResponse, error) {
+	promptCtx, cancelPrompt := context.WithCancelCause(context.WithoutCancel(ctx))
+	defer cancelPrompt(nil)
 	returned := make(chan struct{})
 	defer close(returned)
 	stop := context.AfterFunc(ctx, func() {
 		s.client.stopTurn()
+		cancelPrompt(context.Cause(ctx))
 		select {
 		case <-returned:
 		case <-time.After(cancelGrace):
@@ -534,10 +557,16 @@ func (s *acpChatSession) prompt(ctx context.Context, text string) (acp.PromptRes
 		}
 	})
 	defer stop()
-	return s.conn.Prompt(ctx, acp.PromptRequest{
+	response, err := s.conn.Prompt(promptCtx, acp.PromptRequest{
 		SessionId: s.id,
 		Prompt:    []acp.ContentBlock{acp.TextBlock(text)},
 	})
+	// The adapter may answer a cancelled prompt with stopReason "cancelled"
+	// instead of an error. A stopped turn still ends with the stop's cause.
+	if err == nil && ctx.Err() != nil {
+		err = context.Cause(ctx)
+	}
+	return response, err
 }
 
 func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart func(Start)) (Result, error) {
@@ -588,26 +617,28 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 		prompt = req.FollowUp
 	}
 	if onStart != nil {
-		onStart(Start{Reused: reused, Resumed: resumed})
+		onStart(Start{Reused: reused, Resumed: resumed, SessionID: string(session.id)})
 	}
 	session.client.attachApprovals(&p.approvals, p.approvalTimeout)
 	session.client.beginPrompt(session.id, emit, req.ApprovalScope)
 	response, err := session.prompt(ctx, prompt)
 	approval := session.client.endPrompt()
-	commands, usage := session.client.metadata()
+	commands, usage, costCurrent := session.client.metadata()
 	result := Result{
 		SessionID:      string(session.id),
 		SessionReused:  reused,
 		SessionResumed: resumed,
 		Commands:       commands,
 		Context:        usage,
+		CostCurrent:    costCurrent,
 		Approval:       approval,
+		// A stopped turn can still answer with what it spent.
+		Usage:      response.Usage,
+		StopReason: string(response.StopReason),
 	}
 	if err != nil {
 		return result, fmt.Errorf("ACP prompt: %w", err)
 	}
 	healthy = ctx.Err() == nil
-	result.Usage = response.Usage
-	result.StopReason = string(response.StopReason)
 	return result, nil
 }

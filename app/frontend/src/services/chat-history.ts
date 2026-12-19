@@ -24,7 +24,9 @@ export async function readConversation(key:ChatKey):Promise<StoredConversation>{
   messages:(stored.messages??[]).map(m=>({
    ...(m.sender_type==="SYSTEM"?{...systemChatMessage(m.content,m.created_at),markdown:false}:{author:m.sender_type==="HUMAN"?"You":m.sender,body:m.content,at:m.created_at}),
    error:m.metadata?.error,
-   blocks:(m.metadata?.blocks??[]).map(b=>b.kind==="TOOL"
+   // A stored permission or Decision card (APPROVAL) shows like a tool call:
+   // what was asked, and what the Owner chose as its output.
+   blocks:(m.metadata?.blocks??[]).map(b=>b.kind==="TOOL"||b.kind==="APPROVAL"
     ?{kind:"tool",id:b.id,label:b.label??"",status:(b.status??"").toLowerCase(),output:b.output??""}
     :{kind:"text",text:b.text??""}) as ChatBlock[],
   })),

@@ -96,6 +96,7 @@ type Deliveries interface {
 	Preview(ctx context.Context, handoff exemodels.DeliveryHandoff) (deliveryapi.PlanView, error)
 	Prepare(ctx context.Context, handoff exemodels.DeliveryHandoff) error
 	Resume(ctx context.Context, attemptID int64) error
+	OnCompleted(fn func(issueID, attemptID int64, policy models.DeliveryPolicy))
 }
 
 type HarnessResolver func(ctx context.Context, harness models.Harness, model string) (agent.Binary, string, error)
@@ -194,6 +195,9 @@ func New(ctx context.Context, cfg Config) (Service, error) {
 		done:        make(chan struct{}),
 	}
 	s.ctx, s.cancel = context.WithCancel(ctx)
+	if s.deliveries != nil {
+		s.deliveries.OnCompleted(s.retireDelivered)
+	}
 	if err := s.interruptStale(ctx); err != nil {
 		s.cancel()
 		return nil, err

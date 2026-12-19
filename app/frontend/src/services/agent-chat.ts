@@ -1,6 +1,7 @@
 import type {ChatMessage} from "./chat-conversation";
 import type {AppState,Agent} from "../types";
 import type {NativeResult} from "./native-result";
+import {contextLabel,costLabel,turnCacheLabel,turnInputOutputLabel} from "./acp-usage";
 import {runPrompt,consoles,stopPrompt} from "./harness-console";
 import {agentKey,archiveConversation,listConversations,readConversation,recordNote,renameConversation,restoreConversation,startConversation,type ConversationSummary} from "./chat-history";
 export const profiles=(state:AppState)=>Object.entries(state.agentProfiles??{}).map(([id,profile])=>({...profile,id,name:profile.name||profile.username||id}));
@@ -18,7 +19,9 @@ export const selectedSummary=(id:string,projectId="all")=>{const t=thread(id,pro
 
 async function refresh(id:string,projectId:string,conversationId:string){
  const c=conversationOf(id,projectId,conversationId),stored=await readConversation(agentKey(id,projectId,conversationId));
- c.messages=stored.messages;c.repositoryDir=stored.repositoryDir;c.lastResult=stored.lastResult;
+ c.messages=stored.messages;c.repositoryDir=stored.repositoryDir;
+ // Keep what the last run reported that the history does not store (commands, usage, cost).
+ c.lastResult=stored.lastResult||c.lastResult?{...c.lastResult,...stored.lastResult} as NativeResult:undefined;
 }
 async function reload(id:string,projectId:string){
  const t=thread(id,projectId);
@@ -85,6 +88,9 @@ export async function sendAgentChat(state:AppState,id:string,prompt:string,updat
  if(!prompt.trim()||conversation(id,projectId).running)return;
  await loadThreads(id,projectId,update);
  const t=thread(id,projectId);
+ // A draft typed before the first conversation exists is kept under no
+ // conversation. It is sent now, so it must not come back later.
+ const unsaved=agentDraftKey(id,projectId);
  try{await ensureConversation(id,projectId)}
  catch(error){failed(id,projectId,error);update();return}
  await loadConversation(id,projectId,update);
@@ -92,6 +98,7 @@ export async function sendAgentChat(state:AppState,id:string,prompt:string,updat
  if(c.running)return;
  if(selectedSummary(id,projectId)?.archived){c.error="This conversation is archived. Restore it to continue.";update();return}
  const key=agentKey(id,projectId,conversationId),draft=agentDraftKey(id,projectId);
+ if(unsaved!==draft)agentChatDrafts.delete(unsaved);
  const project=state.projects.find(p=>p.id===projectId);
  const linked=state.repos.filter(r=>project?.repos.includes(r.id));
  const projectRepositoryDir=linked[0]?.path??"";
@@ -104,7 +111,7 @@ export async function sendAgentChat(state:AppState,id:string,prompt:string,updat
  };
  if(command==="/help")return local(["/help — Available commands","/usage — Last reported session usage","/status — Last session details",...(c.lastResult?.commands??[]).filter(x=>!["help","usage","status","btw"].includes(x.name)).map(x=>"/"+x.name+" — "+x.description)].join("\n"));
  if(command==="/status")return local("Last session: "+(c.lastResult?.sessionId??"Not initialized")+"\nRepository: "+(repositoryDir||"Default workspace")+"\nSession may expire while idle.");
- if(command==="/usage"){const u=c.lastResult?.acpUsage,w=c.lastResult?.acpContext;return local([u?"Input: "+u.inputTokens+" · Output: "+u.outputTokens+" · Total: "+u.totalTokens:"Token usage unavailable",w?"Context: "+w.used+" / "+w.size:"Context usage unavailable",w?.cost?"Reported cost: "+w.cost.amount+" "+w.cost.currency:"Cost unavailable"].join("\n"));}
+ if(command==="/usage"){const u=c.lastResult?.acpUsage,w=c.lastResult?.acpContext;return local(["Last turn input / output: "+turnInputOutputLabel(u),"Last turn cache read / write: "+turnCacheLabel(u),"Context: "+contextLabel(w),"Session cost (API estimate): "+costLabel(w?.cost)].join("\n"));}
  if(command==="/btw")return local("Isolated side questions are not supported yet.");
  if(command.startsWith("/")&&!(c.lastResult?.commands??[]).some(x=>"/"+x.name===command))return local("Command unavailable. Use /help.");
  const pack=state.knowledgePack;if(!pack){c.error="Connect knowledge first.";update();return;}
@@ -116,9 +123,17 @@ export async function sendAgentChat(state:AppState,id:string,prompt:string,updat
   const pending=runPrompt(a.harness,prompt,{request:{repositoryDir,agentId:a.id,root:pack.root,role:a.role,languages:state.agentLanguages?.[a.id]??[],assigned:state.agentKnowledge?.[a.id]??[],task:prompt},model:a.model,author:a.name,projectId:key.projectId,conversationId});
   update();const r=await pending;c.active=undefined;
   await refresh(id,projectId,conversationId);
+  // The stored history keeps only the session and context size. The run's
+  // own result also carries the harness commands, usage and cost.
+  if(r)c.lastResult={...c.lastResult,...Object.fromEntries(Object.entries(r).filter(([,v])=>v!==undefined))} as NativeResult;
   if(r?.error&&c.messages[c.messages.length-1]?.error!==r.error)c.error=a.name+": "+r.error;
  }catch(error){c.error=String(error)}
- finally{c.active=undefined;c.running=false;try{await reload(id,projectId)}catch{}update();}
+ finally{
+  c.active=undefined;c.running=false;
+  // A prompt the backend refused before storing it goes back to the composer.
+  if(!c.messages.some(m=>m.author==="You"&&m.body===prompt)&&!agentChatDrafts.get(draft))agentChatDrafts.set(draft,prompt);
+  try{await reload(id,projectId)}catch{}update();
+ }
 }
 
 export async function stopAgentChat(id:string,projectId="all"){const c=conversation(id,projectId);c.cancelled=true;if(c.active)await stopPrompt(c.active.harness);}

@@ -119,7 +119,13 @@ func (s *service) build(ctx context.Context, handoff exemodels.DeliveryHandoff) 
 	}
 	built := plan{Policy: handoff.Policy, Subject: subject(handoff)}
 	for _, changed := range handoff.Repositories {
-		target, err := s.git.TargetBranch(ctx, changed.Path)
+		target, err := handoff.BaseBranch, error(nil)
+		if target == "" {
+			target = changed.StartBranch
+		}
+		if target == "" {
+			target, err = s.git.TargetBranch(ctx, changed.Path)
+		}
 		if err != nil {
 			logger.V(1).Info("the target branch is unknown", "repository", changed.Name, "reason", err.Error())
 		}
@@ -135,6 +141,9 @@ func (s *service) build(ctx context.Context, handoff exemodels.DeliveryHandoff) 
 			continue
 		}
 		blockers = append(blockers, s.integrityBlockers(ctx, changed)...)
+		if remotePolicy(handoff.Policy) && handoff.BaseBranch == "" && target != "" {
+			blockers = append(blockers, s.baseBlockers(ctx, changed, target)...)
+		}
 		if remotePolicy(handoff.Policy) && target != "" {
 			blockers = append(blockers, s.remoteBlockers(ctx, changed, target)...)
 		}
@@ -159,6 +168,25 @@ func (s *service) integrityBlockers(ctx context.Context, changed exemodels.Deliv
 		return []string{changed.Name + ": the reviewed snapshot could not be verified."}
 	}
 	return nil
+}
+
+// baseBlockers stops a pull request whose target does not hold the commit the
+// issue started from. The target is the branch the worktree started from when
+// that is known; an older issue, or one started on a detached checkout, falls
+// back to the canonical checkout's current branch, which may have switched
+// while the issue ran. A pull request would then carry every commit of the
+// other branch.
+func (s *service) baseBlockers(ctx context.Context, changed exemodels.DeliveryHandoffRepository, target string) []string {
+	contains, err := s.git.Contains(ctx, changed.Path, changed.BaseCommit, target)
+	if err != nil {
+		s.log.WithName("Delivery.baseBlockers").Error(err, "Git.Contains", "repository", changed.Name)
+		return []string{changed.Name + ": could not check that " + target + " holds the commit the issue started from."}
+	}
+	if contains {
+		return nil
+	}
+	return []string{changed.Name + ": the target branch " + target + " does not hold the commit the issue started from. " +
+		"Check out the branch the issue started from, or deliver as Local commits or Export patches."}
 }
 
 func (s *service) remoteBlockers(ctx context.Context, changed exemodels.DeliveryHandoffRepository, target string) []string {

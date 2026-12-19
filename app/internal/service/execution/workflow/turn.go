@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 
 	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
@@ -50,6 +52,13 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 		logger.Error(err, "Launcher.Config")
 		return none, fmt.Errorf("%s: %w", m.agent.Name, err)
 	}
+	// The effective launch is evidence of what Antra changed in this native
+	// session, and an exclusion the harness cannot enforce is said, not hidden.
+	launchEvent := map[string]string{"fingerprint": launch.Fingerprint(), "isolation": cmp.Or(launch.Isolation, "NATIVE_DEFAULTS")}
+	if len(launch.UnenforcedSkills) > 0 {
+		launchEvent["unenforced_skill_exclusions"] = strconv.Itoa(len(launch.UnenforcedSkills))
+	}
+	turnSpan.Event("launch.effective", launchEvent)
 	budgetCap, err := s.budgetGate(ctx, e, trace, turnSpan, m.agent.Harness)
 	if err != nil {
 		return none, err
@@ -115,6 +124,10 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 	if text := environment.Prompt(m.searchPath, e.checkouts, request.Title, request.Description); text != "" {
 		appendPart("environment_limits", "what the worktrees lack for their checks", text)
 	}
+	goWork := workspace.GoWork(dirs)
+	if goWork != nil {
+		appendPart("go_workspace", "Go modules of several worktrees are joined", "\n\nGo commands run with GOWORK set to a workspace that joins the Go modules of this issue's worktrees, so each module builds against the others' changes. Set GOWORK=off to build one module on its own.")
+	}
 	if profile == models.NativeProfileLean {
 		appendPart("lean_read_guidance", "scoped reads", "\n\nUse filtered CLI searches and scoped file ranges. Open only relevant on-demand knowledge.")
 	}
@@ -173,6 +186,7 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 		Binary:         binary,
 		Access:         access,
 		AddDirs:        addDirs,
+		GoWork:         goWork,
 		LeaseFiles:     e.leases,
 		Traceparent:    trace.Traceparent(turnSpan),
 		OnSession:      func(id string) { trace.BindSession(turnSpan, id) },

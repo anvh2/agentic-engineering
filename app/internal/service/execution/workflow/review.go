@@ -287,7 +287,7 @@ func (s *service) capture(ctx context.Context, e *execution) error {
 				continue
 			}
 		}
-		snapshot, err := checkout.Capture(ctx, "Agentic Engineering snapshot: "+e.issue.Key+" "+e.row.Metadata.Request.Title)
+		snapshot, err := checkout.Capture(ctx, "Antra snapshot: "+e.issue.Key+" "+e.row.Metadata.Request.Title)
 		if err != nil {
 			logger.Error(err, "workspace.Capture", "repository", checkout.Repository.Name)
 			return fmt.Errorf("capture change in %s: %w", checkout.Repository.Name, err)

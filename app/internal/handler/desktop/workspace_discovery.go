@@ -16,12 +16,12 @@ func (r *IssueRuntime) DiscoverSelectedWorkspaceMCP(name string) doctorapi.MCPIn
 			Warnings: []string{"User home unavailable"},
 		}
 	}
-	discover := func(project string) doctorapi.MCPInventory { return doctor.DiscoverClaudeMCP(home, project) }
-	switch name {
-	case "CLAUDE":
-	case "CODEX":
-		discover = func(project string) doctorapi.MCPInventory { return doctor.DiscoverCodexMCP(codexHome(home), project) }
-	default:
+	discover := func(project string) doctorapi.MCPInventory {
+		return nativeDiscoverer.MCP(discoveryContext(r.session), doctor.Request{
+			Harness: name, Project: project, Home: home, CodexHome: codexHome(home),
+		})
+	}
+	if name != "CLAUDE" && name != "CODEX" {
 		return doctorapi.MCPInventory{
 			Servers:  []doctorapi.MCPServer{},
 			Warnings: []string{"Workspace MCP discovery is unsupported for this harness"},

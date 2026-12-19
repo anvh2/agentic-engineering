@@ -30,7 +30,14 @@ func Check(ctx context.Context, directory, searchPath string, timeout time.Durat
 			"the worktree cannot be opened: "+err.Error(), "Check that the worktree exists and is readable, then retry.")
 	}
 	defer func() { _ = worktree.Close() }()
-	for _, relative := range manifestDirectories(directory) {
+	directories := manifestDirectories(directory)
+	rootManifest := len(directories) > 0 && directories[0] == "."
+	for _, relative := range directories {
+		if rootManifest && relative != "." {
+			// The root manifest is the project the issue builds; nested
+			// sub-projects (examples, fixtures, tools) only warn, through Warnings.
+			continue
+		}
 		base := filepath.Join(directory, relative)
 		manifest := filepath.ToSlash(relative)
 		for _, marker := range toolMarkers {
@@ -207,55 +214,115 @@ func checkNodePackage(ctx context.Context, roots []string, worktree *os.Root, ba
 }
 
 var goDirective = regexp.MustCompile(`(?m)^go\s+([0-9.]+)`)
-var nodeConstraint = regexp.MustCompile(`^(>=|>|<=|<|\^|~|=)?\s*v?(\d+)(?:\.(\d+|x|\*))?(?:\.(\d+|x|\*))?$`)
+var nodeConstraint = regexp.MustCompile(`^(>=|>|<=|<|\^|~|=)?v?(\d+)(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?$`)
 
+// operatorSpace and hyphenRange normalise the forms npm accepts, ">= 18" and
+// "18 - 24", before clauses are split on spaces.
+var operatorSpace = regexp.MustCompile(`(>=|<=|>|<|=|\^|~)\s+`)
+var hyphenRange = regexp.MustCompile(`^(\S+)\s+-\s+(\S+)$`)
+
+// nodeAlias reports whether a version file names a release line ("node",
+// "lts/*", "lts/jod") rather than a version. Only a release index can resolve
+// it, so preflight does not judge it.
+func nodeAlias(requirement string) bool {
+	r := strings.ToLower(strings.TrimSpace(requirement))
+	switch r {
+	case "node", "stable", "latest", "current", "system":
+		return true
+	}
+	return strings.HasPrefix(r, "lts/")
+}
+
+// checkNodeEngine reports whether a Node version satisfies a requirement
+// written as npm's engines field or a version file reads it: alternatives
+// joined by "||", clauses joined by spaces, partial versions ("24", "24.x")
+// standing for every version they name, and hyphen ranges.
 func checkNodeEngine(actual, requirement string) error {
+	if nodeAlias(requirement) {
+		return nil
+	}
+	current := "go" + strings.TrimPrefix(strings.TrimSpace(actual), "v")
 	for _, alternative := range strings.Split(requirement, "||") {
+		alternative = strings.TrimSpace(alternative)
+		if alternative == "" || alternative == "*" || strings.EqualFold(alternative, "x") {
+			return nil
+		}
+		if m := hyphenRange.FindStringSubmatch(alternative); m != nil {
+			alternative = ">=" + m[1] + " <=" + m[2]
+		}
+		alternative = operatorSpace.ReplaceAllString(alternative, "$1")
 		valid := true
-		for _, clause := range strings.Fields(strings.TrimSpace(alternative)) {
-			m := nodeConstraint.FindStringSubmatch(clause)
-			if m == nil {
+		for _, clause := range strings.Fields(alternative) {
+			if !nodeClause(current, clause) {
 				valid = false
 				break
 			}
-			min := "go" + m[2] + ".0.0"
-			if m[3] != "" && m[3] != "x" && m[3] != "*" {
-				min = "go" + m[2] + "." + m[3] + ".0"
-			}
-			if m[4] != "" && m[4] != "x" && m[4] != "*" {
-				min = "go" + m[2] + "." + m[3] + "." + m[4]
-			}
-			current := "go" + strings.TrimPrefix(actual, "v")
-			cmp := version.Compare(current, min)
-			major, _ := strconv.Atoi(m[2])
-			switch m[1] {
-			case ">=":
-				valid = valid && cmp >= 0
-			case ">":
-				valid = valid && cmp > 0
-			case "<=":
-				valid = valid && cmp <= 0
-			case "<":
-				valid = valid && cmp < 0
-			case "^":
-				valid = valid && cmp >= 0 && version.Compare(current, fmt.Sprintf("go%d.0.0", major+1)) < 0
-			case "~":
-				valid = valid && cmp >= 0 && strings.HasPrefix(current, "go"+m[2]+"."+m[3]+".")
-			default:
-				if m[3] == "" || m[3] == "x" || m[3] == "*" {
-					valid = valid && strings.HasPrefix(current, "go"+m[2]+".")
-				} else if m[4] == "" || m[4] == "x" || m[4] == "*" {
-					valid = valid && strings.HasPrefix(current, "go"+m[2]+"."+m[3]+".")
-				} else {
-					valid = valid && cmp == 0
-				}
-			}
 		}
-		if valid && strings.TrimSpace(alternative) != "" {
+		if valid {
 			return nil
 		}
 	}
 	return fmt.Errorf("preflight: Node %s does not satisfy supported engine constraint %q", actual, requirement)
+}
+
+// nodeClause checks one comparator. A missing or wildcard minor or patch
+// makes the version partial: "<=24" means below 25.0.0, "~24" means 24.x and
+// "24.1" means 24.1.x, as npm reads them.
+func nodeClause(current, clause string) bool {
+	m := nodeConstraint.FindStringSubmatch(clause)
+	if m == nil {
+		return false
+	}
+	wild := func(part string) bool { return part == "" || part == "x" || part == "X" || part == "*" }
+	major, _ := strconv.Atoi(m[2])
+	minor, patch := 0, 0
+	partial := 0 // 2: major only, 1: major and minor, 0: full version
+	switch {
+	case wild(m[3]):
+		partial = 2
+	case wild(m[4]):
+		minor, _ = strconv.Atoi(m[3])
+		partial = 1
+	default:
+		minor, _ = strconv.Atoi(m[3])
+		patch, _ = strconv.Atoi(m[4])
+	}
+	lower := fmt.Sprintf("go%d.%d.%d", major, minor, patch)
+	// next is the first version past the one the clause names.
+	next := fmt.Sprintf("go%d.%d.%d", major, minor, patch+1)
+	switch partial {
+	case 2:
+		next = fmt.Sprintf("go%d.0.0", major+1)
+	case 1:
+		next = fmt.Sprintf("go%d.%d.0", major, minor+1)
+	}
+	at := func(v string) int { return version.Compare(current, v) }
+	switch m[1] {
+	case ">=":
+		return at(lower) >= 0
+	case ">":
+		return at(next) >= 0
+	case "<=":
+		return at(next) < 0
+	case "<":
+		return at(lower) < 0
+	case "^":
+		upper := fmt.Sprintf("go%d.0.0", major+1)
+		if major == 0 && partial < 2 {
+			upper = fmt.Sprintf("go0.%d.0", minor+1)
+			if minor == 0 && partial == 0 {
+				upper = fmt.Sprintf("go0.0.%d", patch+1)
+			}
+		}
+		return at(lower) >= 0 && at(upper) < 0
+	case "~":
+		upper := fmt.Sprintf("go%d.%d.0", major, minor+1)
+		if partial == 2 {
+			upper = fmt.Sprintf("go%d.0.0", major+1)
+		}
+		return at(lower) >= 0 && at(upper) < 0
+	}
+	return at(lower) >= 0 && at(next) < 0
 }
 
 func probeVersion(ctx context.Context, directory, searchPath string, timeout time.Duration, extra map[string]string, tool string, args ...string) (string, error) {

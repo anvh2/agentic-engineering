@@ -161,10 +161,49 @@ export namespace acpclient {
 
 export namespace agent {
 	
+	export class ClaudeContext {
+	    autoMemoryEnabled?: boolean;
+	    disableClaudeAiConnectors?: boolean;
+	    skillListingMaxDescChars?: number;
+	    skillListingBudgetFraction?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClaudeContext(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.autoMemoryEnabled = source["autoMemoryEnabled"];
+	        this.disableClaudeAiConnectors = source["disableClaudeAiConnectors"];
+	        this.skillListingMaxDescChars = source["skillListingMaxDescChars"];
+	        this.skillListingBudgetFraction = source["skillListingBudgetFraction"];
+	    }
+	}
+	export class FixedChange {
+	    label: string;
+	    detail: string;
+	    reason: string;
+	    scope: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new FixedChange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.detail = source["detail"];
+	        this.reason = source["reason"];
+	        this.scope = source["scope"];
+	    }
+	}
 	export class NativeLaunch {
 	    skillOverrides?: Record<string, string>;
 	    alwaysLoadCollaborationTools?: boolean;
 	    codexConfig?: string[];
+	    isolation?: string;
+	    context?: ClaudeContext;
+	    disallowedTools?: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new NativeLaunch(source);
@@ -175,8 +214,108 @@ export namespace agent {
 	        this.skillOverrides = source["skillOverrides"];
 	        this.alwaysLoadCollaborationTools = source["alwaysLoadCollaborationTools"];
 	        this.codexConfig = source["codexConfig"];
+	        this.isolation = source["isolation"];
+	        this.context = this.convertValues(source["context"], ClaudeContext);
+	        this.disallowedTools = source["disallowedTools"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class LeverState {
+	    id: string;
+	    label: string;
+	    native: string;
+	    antra: string;
+	    mechanism: string;
+	    reason: string;
+	    impact: string;
+	    limitation: string;
+	    applied: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new LeverState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.native = source["native"];
+	        this.antra = source["antra"];
+	        this.mechanism = source["mechanism"];
+	        this.reason = source["reason"];
+	        this.impact = source["impact"];
+	        this.limitation = source["limitation"];
+	        this.applied = source["applied"];
 	    }
 	}
+	export class HarnessSettingsView {
+	    kind: string;
+	    label: string;
+	    mode: string;
+	    selectable: boolean;
+	    levers: LeverState[];
+	    fixed: FixedChange[];
+	    effective: NativeLaunch;
+	    fingerprint: string;
+	    requireExclusions: boolean;
+	    inlineChatKnowledge: boolean;
+	    note?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HarnessSettingsView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.label = source["label"];
+	        this.mode = source["mode"];
+	        this.selectable = source["selectable"];
+	        this.levers = this.convertValues(source["levers"], LeverState);
+	        this.fixed = this.convertValues(source["fixed"], FixedChange);
+	        this.effective = this.convertValues(source["effective"], NativeLaunch);
+	        this.fingerprint = source["fingerprint"];
+	        this.requireExclusions = source["requireExclusions"];
+	        this.inlineChatKnowledge = source["inlineChatKnowledge"];
+	        this.note = source["note"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 
 }
 
@@ -274,6 +413,7 @@ export namespace collaboration {
 	    commands: acp.AvailableCommand[];
 	    acp_usage?: acp.Usage;
 	    acp_context?: acp.SessionUsageUpdate;
+	    peak_context_tokens?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ChatResult(source);
@@ -292,6 +432,7 @@ export namespace collaboration {
 	        this.commands = this.convertValues(source["commands"], acp.AvailableCommand);
 	        this.acp_usage = this.convertValues(source["acp_usage"], acp.Usage);
 	        this.acp_context = this.convertValues(source["acp_context"], acp.SessionUsageUpdate);
+	        this.peak_context_tokens = source["peak_context_tokens"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -315,6 +456,7 @@ export namespace collaboration {
 	export class ChatUsageRow {
 	    harness: string;
 	    replies: number;
+	    token_replies: number;
 	    input: number;
 	    cache_read: number;
 	    cache_write: number;
@@ -330,6 +472,7 @@ export namespace collaboration {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.harness = source["harness"];
 	        this.replies = source["replies"];
+	        this.token_replies = source["token_replies"];
 	        this.input = source["input"];
 	        this.cache_read = source["cache_read"];
 	        this.cache_write = source["cache_write"];
@@ -947,6 +1090,61 @@ export namespace delivery {
 }
 
 export namespace desktop {
+	
+	export class GitInit {
+	    root: string;
+	    files: number;
+	    excluded: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new GitInit(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.root = source["root"];
+	        this.files = source["files"];
+	        this.excluded = source["excluded"];
+	    }
+	}
+	export class FolderScan {
+	    repositories: string[];
+	    enclosing: string;
+	    skipped: string[];
+	    truncated: boolean;
+	    uncommitted: GitInit[];
+	
+	    static createFrom(source: any = {}) {
+	        return new FolderScan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repositories = source["repositories"];
+	        this.enclosing = source["enclosing"];
+	        this.skipped = source["skipped"];
+	        this.truncated = source["truncated"];
+	        this.uncommitted = this.convertValues(source["uncommitted"], GitInit);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	
 	export class GitRef {
 	    name: string;
@@ -1829,6 +2027,10 @@ export namespace models {
 	    budget_enforcement: string;
 	    native_profile: string;
 	    knowledge_loading: string;
+	    claude_isolation?: string;
+	    claude_isolation_levers?: string[];
+	    require_skill_exclusions?: boolean;
+	    inline_chat_knowledge?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new DesktopSettings(source);
@@ -1841,6 +2043,10 @@ export namespace models {
 	        this.budget_enforcement = source["budget_enforcement"];
 	        this.native_profile = source["native_profile"];
 	        this.knowledge_loading = source["knowledge_loading"];
+	        this.claude_isolation = source["claude_isolation"];
+	        this.claude_isolation_levers = source["claude_isolation_levers"];
+	        this.require_skill_exclusions = source["require_skill_exclusions"];
+	        this.inline_chat_knowledge = source["inline_chat_knowledge"];
 	    }
 	}
 	export class ExecutionFile {
@@ -2000,6 +2206,7 @@ export namespace models {
 	    dir: string;
 	    git_dir: string;
 	    branch: string;
+	    start_branch?: string;
 	    snapshot_commit?: string;
 	    patch_path?: string;
 	    patch_checksum?: string;
@@ -2017,6 +2224,7 @@ export namespace models {
 	        this.dir = source["dir"];
 	        this.git_dir = source["git_dir"];
 	        this.branch = source["branch"];
+	        this.start_branch = source["start_branch"];
 	        this.snapshot_commit = source["snapshot_commit"];
 	        this.patch_path = source["patch_path"];
 	        this.patch_checksum = source["patch_checksum"];
@@ -2042,6 +2250,20 @@ export namespace models {
 		    return a;
 		}
 	}
+	export class IssueScope {
+	    repository_ids?: number[];
+	    base_branch?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new IssueScope(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repository_ids = source["repository_ids"];
+	        this.base_branch = source["base_branch"];
+	    }
+	}
 	export class Issue {
 	    id: number;
 	    key: string;
@@ -2054,6 +2276,7 @@ export namespace models {
 	    status: string;
 	    workspace_policy: string;
 	    commit_policy: string;
+	    scope: IssueScope;
 	    version: number;
 	    // Go type: time
 	    created_at: any;
@@ -2077,6 +2300,7 @@ export namespace models {
 	        this.status = source["status"];
 	        this.workspace_policy = source["workspace_policy"];
 	        this.commit_policy = source["commit_policy"];
+	        this.scope = this.convertValues(source["scope"], IssueScope);
 	        this.version = source["version"];
 	        this.created_at = this.convertValues(source["created_at"], null);
 	        this.updated_at = this.convertValues(source["updated_at"], null);
@@ -2201,6 +2425,7 @@ export namespace models {
 		    return a;
 		}
 	}
+	
 	export class Knowledge {
 	    id: number;
 	    name: string;
@@ -2283,6 +2508,7 @@ export namespace models {
 	    profile: string;
 	    fingerprint?: string;
 	    native: agent.NativeLaunch;
+	    unenforced?: string[];
 	    refusal?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -2294,6 +2520,7 @@ export namespace models {
 	        this.profile = source["profile"];
 	        this.fingerprint = source["fingerprint"];
 	        this.native = this.convertValues(source["native"], agent.NativeLaunch);
+	        this.unenforced = source["unenforced"];
 	        this.refusal = source["refusal"];
 	    }
 	
@@ -2314,6 +2541,32 @@ export namespace models {
 		    }
 		    return a;
 		}
+	}
+	export class MessageRun {
+	    harness: string;
+	    session_id?: string;
+	    session_reused?: boolean;
+	    session_resumed?: boolean;
+	    stopped?: boolean;
+	    context_used?: number;
+	    context_size?: number;
+	    peak_context?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MessageRun(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.harness = source["harness"];
+	        this.session_id = source["session_id"];
+	        this.session_reused = source["session_reused"];
+	        this.session_resumed = source["session_resumed"];
+	        this.stopped = source["stopped"];
+	        this.context_used = source["context_used"];
+	        this.context_size = source["context_size"];
+	        this.peak_context = source["peak_context"];
+	    }
 	}
 	export class MessageBlock {
 	    kind: string;
@@ -2374,6 +2627,7 @@ export namespace models {
 	    deliveries?: MessageDelivery[];
 	    blocks?: MessageBlock[];
 	    error?: string;
+	    run?: MessageRun;
 	
 	    static createFrom(source: any = {}) {
 	        return new MessageMetadata(source);
@@ -2385,6 +2639,7 @@ export namespace models {
 	        this.deliveries = this.convertValues(source["deliveries"], MessageDelivery);
 	        this.blocks = this.convertValues(source["blocks"], MessageBlock);
 	        this.error = source["error"];
+	        this.run = this.convertValues(source["run"], MessageRun);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2467,6 +2722,7 @@ export namespace models {
 		    return a;
 		}
 	}
+	
 	
 	
 	
@@ -2674,6 +2930,8 @@ export namespace models {
 	}
 	export class UsageMetadata {
 	    cumulative?: UsageCounters;
+	    session_id?: string;
+	    context_window?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new UsageMetadata(source);
@@ -2682,6 +2940,8 @@ export namespace models {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.cumulative = this.convertValues(source["cumulative"], UsageCounters);
+	        this.session_id = source["session_id"];
+	        this.context_window = source["context_window"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2986,6 +3246,9 @@ export namespace team {
 	    name: string;
 	    source: string;
 	    scope: string;
+	    enabled: string;
+	    connection: string;
+	    origin: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new MCPServer(source);
@@ -2996,6 +3259,9 @@ export namespace team {
 	        this.name = source["name"];
 	        this.source = source["source"];
 	        this.scope = source["scope"];
+	        this.enabled = source["enabled"];
+	        this.connection = source["connection"];
+	        this.origin = source["origin"];
 	    }
 	}
 	export class MCPInventory {
@@ -3034,6 +3300,9 @@ export namespace team {
 	export class Plugin {
 	    name: string;
 	    scope: string;
+	    version?: string;
+	    enabled: string;
+	    origin: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Plugin(source);
@@ -3043,6 +3312,9 @@ export namespace team {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
 	        this.scope = source["scope"];
+	        this.version = source["version"];
+	        this.enabled = source["enabled"];
+	        this.origin = source["origin"];
 	    }
 	}
 	export class PluginInventory {
@@ -3419,6 +3691,60 @@ export namespace tracer {
 		}
 	}
 	
+	export class ChatInfo {
+	    projectId: number;
+	    agentId: number;
+	    conversationId: number;
+	    agent: string;
+	    harness: string;
+	    title: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ChatInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectId = source["projectId"];
+	        this.agentId = source["agentId"];
+	        this.conversationId = source["conversationId"];
+	        this.agent = source["agent"];
+	        this.harness = source["harness"];
+	        this.title = source["title"];
+	    }
+	}
+	export class ChatTraceSummary {
+	    chat: ChatInfo;
+	    summary: AttemptSummary;
+	
+	    static createFrom(source: any = {}) {
+	        return new ChatTraceSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.chat = this.convertValues(source["chat"], ChatInfo);
+	        this.summary = this.convertValues(source["summary"], AttemptSummary);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	
 	
 	
@@ -3491,6 +3817,8 @@ export namespace tracer {
 	
 	export class View {
 	    schemaVersion: number;
+	    origin: string;
+	    chat?: ChatInfo;
 	    available: boolean;
 	    reason: string;
 	    issue: IssueInfo;
@@ -3505,6 +3833,8 @@ export namespace tracer {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.schemaVersion = source["schemaVersion"];
+	        this.origin = source["origin"];
+	        this.chat = this.convertValues(source["chat"], ChatInfo);
 	        this.available = source["available"];
 	        this.reason = source["reason"];
 	        this.issue = this.convertValues(source["issue"], IssueInfo);
@@ -3548,6 +3878,7 @@ export namespace work {
 	    status: string;
 	    workspace_policy: string;
 	    commit_policy: string;
+	    scope: models.IssueScope;
 	    version: number;
 	    // Go type: time
 	    created_at: any;
@@ -3573,6 +3904,7 @@ export namespace work {
 	        this.status = source["status"];
 	        this.workspace_policy = source["workspace_policy"];
 	        this.commit_policy = source["commit_policy"];
+	        this.scope = this.convertValues(source["scope"], models.IssueScope);
 	        this.version = source["version"];
 	        this.created_at = this.convertValues(source["created_at"], null);
 	        this.updated_at = this.convertValues(source["updated_at"], null);

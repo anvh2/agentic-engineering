@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"context"
+	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -30,6 +32,8 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/service/work"
+	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
+	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/go-logr/logr"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -66,10 +70,13 @@ type application struct {
 	// store work. Callers copy what they need and release it first.
 	mu          sync.RWMutex
 	issues      *issueRuntime
-	startFailed bool
+	startFailed error
 	stopped     bool
 	cliServer   *cli.Server
 	cliBin      string
+
+	// notify shows the Owner a message to acknowledge; a seam for tests.
+	notify func(context.Context, string) error
 }
 
 func Run() error {
@@ -81,10 +88,19 @@ func Run() error {
 	}
 	log := logr.FromSlogHandler(slog.NewTextHandler(os.Stderr, nil))
 	build := buildinfo.Current()
-	log.Info("starting", "revision", build.Label(), "vcsStamped", build.Known, "go", build.GoVersion)
+	log.Info("starting", "version", build.Version, "revision", build.Label(), "vcsStamped", build.Known, "go", build.GoVersion)
 	cfg, err := config.Load()
 	if err != nil {
 		return err
+	}
+	// A Finder-launched app has no visible stderr, so the log also goes to a
+	// file the Owner can find and send.
+	if file, path, err := openLogFile(cfg.DataDir); err != nil {
+		log.Error(err, "open the log file; logging to stderr only")
+	} else {
+		defer file.Close()
+		log = logr.FromSlogHandler(slog.NewTextHandler(io.MultiWriter(os.Stderr, file), nil))
+		log.Info("starting", "version", build.Version, "revision", build.Label(), "log", path)
 	}
 	adapters, err := acpadapter.New(acpadapter.Options{Root: filepath.Join(cfg.DataDir, "adapters"), Manifest: acpadapter.Pinned()})
 	if err != nil {
@@ -93,7 +109,7 @@ func Run() error {
 	managed := acpclient.NewManaged(adapters)
 	pool := acpclient.New(cfg.ACPIdle, log)
 	pool.SetResolver(managed)
-	chatConfig := chat.Config{Timeout: cfg.ChatTimeout, CacheDir: cfg.CacheDir}
+	chatConfig := chat.Config{Timeout: cfg.ChatTimeout, Silence: cfg.ChatSilence, CacheDir: cfg.CacheDir}
 	chatConfig, transport := chatRuntime(chatConfig, pool)
 	app := &application{
 		cfg:      cfg,
@@ -103,6 +119,7 @@ func Run() error {
 		adapters: adapters,
 		team:     &nativeTeam{},
 		grants:   cli.NewGrants(cli.SocketPath(cfg.DataDir)),
+		notify:   showNotice,
 	}
 	app.open = func(ctx context.Context) (*issueRuntime, error) {
 		return startIssues(ctx, app.cfg, app.log, app.team)
@@ -135,14 +152,20 @@ func Run() error {
 			managed.Decorate(ctx, &status)
 			return status
 		}, discovery.ListModels, managed.Install), app.environmentHealth, cfg.DataDir, cfg.CacheDir),
-		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
-		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
+		Knowledge: desktop.NewKnowledgeSource(app.session, source, log),
+		Console: desktop.NewHarnessConsole(app.session, app.chat, desktop.FolderGit{
+			Current:       workspace.Current,
+			Resolve:       workspace.Resolve,
+			Initialize:    workspace.Initialize,
+			CommitInitial: workspace.CommitInitial,
+			FirstCommit:   workspace.FirstCommitPending,
+		}),
 		Issues:     desktop.NewIssueRuntime(app.session, issueSources, log),
 		Deliveries: desktop.NewDeliveryRuntime(app.session, app.readyDeliveries),
-		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),
+		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer, app.chat),
 	}
 	settings := &options.App{
-		Title:            "Agentic Engineering",
+		Title:            "Antra",
 		ErrorFormatter:   func(err error) any { return erp.Public(err).Error() },
 		Bind:             wailsBindings(handlers),
 		OnStartup:        app.start,
@@ -166,14 +189,16 @@ func (a *application) start(ctx context.Context) {
 	started, err := a.open(ctx)
 	if err != nil {
 		a.log.Error(err, "start issue runtime")
+		failure := startFailure(err)
 		a.mu.Lock()
-		a.startFailed = true
+		a.startFailed = failure
 		a.mu.Unlock()
-		a.session.Fail(erp.IssueExecutionFailed)
+		a.session.Fail(failure)
 		return
 	}
 	a.chat.UseHistory(started.collaboration.store)
 	a.chat.UsePreferences(chat.RolePreferences(started.preferences))
+	a.chat.UseLaunchSettings(started.launcher.Settings)
 	a.mu.Lock()
 	if a.stopped {
 		a.mu.Unlock()
@@ -184,6 +209,8 @@ func (a *application) start(ctx context.Context) {
 	a.session.Set(ctx)
 	a.mu.Unlock()
 	a.startCLI()
+	// The notice waits for the Owner, so it must not hold up the start.
+	go a.tellSetAside(ctx)
 }
 
 // current returns the started issue runtime, or why there is none.
@@ -193,10 +220,23 @@ func (a *application) current() (*issueRuntime, error) {
 	switch {
 	case a.issues != nil:
 		return a.issues, nil
-	case a.startFailed:
-		return nil, erp.IssueExecutionFailed
+	case a.startFailed != nil:
+		return nil, a.startFailed
 	}
 	return nil, erp.NotReady
+}
+
+// startFailure names the start failures the Owner can act on: a database
+// from a newer Antra, and a runtime held by another instance. Any other cause
+// is in the log.
+func startFailure(err error) erp.Code {
+	switch {
+	case errors.Is(err, sqlite.ErrNewerSchema), errors.Is(err, duckdb.ErrNewerSchema):
+		return erp.AppNewerDatabase
+	case errors.Is(err, errRuntimeOwned):
+		return erp.AppAlreadyRunning
+	}
+	return erp.IssueExecutionFailed
 }
 
 func (a *application) readyIssues() (desktop.IssueService, error) {
@@ -328,12 +368,12 @@ func (a *application) environmentHealth() []doctorapi.Check {
 	started, failed := a.issues, a.startFailed
 	a.mu.RUnlock()
 	if started == nil {
-		if failed {
+		if failed != nil {
 			return []doctorapi.Check{{
 				Name:   "SQLite migrations",
 				State:  "NOT_VERIFIED",
-				Detail: "Application runtime startup failed; migration failure is not established",
-				Action: "Inspect application startup diagnostics",
+				Detail: "Application runtime startup failed: " + failed.Error(),
+				Action: "Read antra.log in the Antra data folder",
 			}}
 		}
 		return nil
@@ -343,6 +383,7 @@ func (a *application) environmentHealth() []doctorapi.Check {
 		State:  "Runtime ready",
 		Detail: "Application runtime opened its store; integrity check not performed",
 	}}
+	checks = append(checks, a.setAsideChecks()...)
 	if started.collaboration.observability.reader() != nil {
 		checks = append(checks, doctorapi.Check{
 			Name:   "DuckDB",
@@ -358,4 +399,19 @@ func (a *application) environmentHealth() []doctorapi.Check {
 		})
 	}
 	return checks
+}
+
+// maxLogBytes caps antra.log; at start a larger log is kept as antra.log.1.
+const maxLogBytes = 5 << 20
+
+func openLogFile(dataDir string) (*os.File, string, error) {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, "", err
+	}
+	path := filepath.Join(dataDir, "antra.log")
+	if info, err := os.Stat(path); err == nil && info.Size() > maxLogBytes {
+		_ = os.Rename(path, path+".1")
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	return file, path, err
 }

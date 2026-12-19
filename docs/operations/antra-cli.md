@@ -24,9 +24,9 @@ Every command accepts `--json` (structured result or error on stdout) and
 | `antra issue --help`, `antra issue <cmd> --help` | | none |
 | `antra issue list` | `--project <id>`, `--status <s>[,<s>]` | `Records.Issues`, `Records.Agents` |
 | `antra issue get <id\|key>` | | `Records.Issues`, `Records.Agents` |
-| `antra issue create` | `--title` (required), `--description`, `--project <id\|key>`, `--priority` | `work.Service.Save` |
-| `antra issue update <id\|key>` | `--title`, `--description`, `--status`, `--priority`, `--version <n>` | `work.Service.Save` |
-| `antra issue assign <id\|key>` | `--assignee <agent id\|username\|name\|none>`, `--version <n>` | `work.Service.Save` |
+| `antra issue create` | `--title` (required), `--description`, `--project <id\|key>`, `--priority`, `--repository <name\|id>` (repeatable), `--base-branch <branch>` | `work.Service.Save` |
+| `antra issue update <id\|key>` | `--title`, `--description`, `--status`, `--priority`, `--repository <name\|id>` (repeatable, replaces the scope), `--all-repositories`, `--base-branch <branch>` (empty returns to the current branch), `--version <n>` | `work.Service.Save` |
+| `antra issue assign <id\|key>` | `--assignee <agent id\|username\|name\|none>`, `--reviewer <agent id\|username\|name\|none>` (at least one; an empty one is unchanged), `--version <n>` | `work.Service.Save` |
 | `antra issue comment <id\|key>` | `--body` (required, at most 16 KiB), `--key <uuid>` | `workflow.Service.Comment` |
 | `antra project list` | | `Records.Projects` (only the grant's project for a project grant) |
 | `antra project get <id\|key>` | | `Records.Projects` |
@@ -34,6 +34,8 @@ Every command accepts `--json` (structured result or error on stdout) and
 | `antra agent get <id\|username>` | | `Records.Agents` |
 | `antra role list` | `--all` (include inactive) | `Records.Roles` (id, name, status) |
 | `antra role get <id\|name>` | | `Records.Roles` (adds the role instructions) |
+| `antra knowledge list` | | none (reads `$ANTRA_KNOWLEDGE_DIR/index.json`; works without the socket) |
+| `antra knowledge show <id>...` | `--required` (every document required before engineering work, in place of ids) | none (reads the documents the index lists) |
 
 Values match the domain model: statuses `BACKLOG, TODO, IN_PROGRESS, IN_REVIEW,
 DONE`; priorities `URGENT, HIGH, MEDIUM, LOW, LOWEST, NO_PRIORITY`. The CLI
@@ -144,10 +146,17 @@ process for that agent and project, so the grant is scoped to the agent id
 and project the runtime resolved, never to anything the agent typed. The
 grant is revoked when that adapter process shuts down (idle timeout, Stop
 that kills it, app shutdown) and, as a backstop, by `RevokeAll` at stop.
-The first prompt of a new session starts with the instruction "You are
-operating inside Antra. Use the antra CLI to discover and interact with
-authorized workspace resources. Run antra --help to discover available
-capabilities."; the token itself is never put in a prompt.
+The first prompt of a new session opens with two sentences: the agent's role
+and "use the antra CLI to discover authorized projects, team, issues and
+engineering knowledge", then the rule to run `antra knowledge show
+--required` before engineering work. The token itself is never put in a
+prompt. Engineering knowledge is not injected: the chat service writes the
+role's selected documents and an `index.json` (bootstrap documents marked
+`required`) to one directory per conversation under the cache directory and
+sets `ANTRA_KNOWLEDGE_DIR` for the adapter process. Follow-up turns in a live
+or resumed native session send the Owner's text alone. When the CLI server is
+not serving, the opening names that directory instead. See
+`docs/v2/evidence/context-efficiency-audit.md` for the measured effect.
 
 Not wired yet: the Director console (`RunPrompt`, no agent identity) and
 issue executions (they keep using the embedded MCP with turn-bound tokens).
@@ -197,7 +206,7 @@ issue executions (they keep using the embedded MCP with turn-bound tokens).
   default grants to read-only.
 - **What agents cannot do through the CLI:** start, stop, retry or accept an
   execution; move an issue into a runtime-owned status; complete an issue
-  manually; change projects, agents, roles, settings, knowledge or budgets;
+  manually or reopen a Done one; change projects, agents, roles, settings, knowledge or budgets;
   authorize deliveries; act as the Director; read or mint tokens.
 
 ## Capability matrix
@@ -208,7 +217,7 @@ issue executions (they keep using the embedded MCP with turn-bound tokens).
 | Issues | `ListWorkingIssues` (one issue) / `Records.Issues` | `antra issue get` | none | implemented |
 | Issues | `SaveWorkingIssue` (new) / `work.Service.Save` | `antra issue create` | new issue, CREATED activity (RUNTIME), desktop notify | implemented |
 | Issues | `SaveWorkingIssue` (edit) / `work.Service.Save` | `antra issue update` | issue version bump, STATUS_CHANGED activity (RUNTIME), notify | implemented |
-| Issues | `SaveWorkingIssue` (assignee) / `work.Service.Save` | `antra issue assign` | assignee change, notify; no execution start | implemented |
+| Issues | `SaveWorkingIssue` (assignee, reviewer) / `work.Service.Save` | `antra issue assign` | assignee and reviewer change, notify; no execution start | implemented |
 | Issues | `CommentOnIssue` / `workflow.Service.Comment` | `antra issue comment` | comment + COMMENTED activity (RUNTIME), notify | implemented |
 | Issues | `CompleteIssueManually` / `work.Service.CompleteManually` | `antra issue complete` | forces DONE with a Director reason | not exposed: a Director override |
 | Executions | `StartIssue` / `workflow.Service.Start` | `antra issue start` | launches native turns, spends budget | not exposed: paid inference and governance stay with the Director |
@@ -228,7 +237,7 @@ issue executions (they keep using the embedded MCP with turn-bound tokens).
 | Agents | `ScanAgent`, `ListAgentModels`, `InstallAdapter`, `CheckEnvironment`, `Discover*` | none | probes, installs | not exposed: environment administration |
 | Roles | `ListRoles` / `Records.Roles` | `antra role list\|get` | none | implemented (read-only) |
 | Roles | `SaveRole`, `SaveRoleSkillExclusions`, `PreviewRoleLaunch`, `PreviewExecutionContext` | none | role configuration | not exposed: Director configuration |
-| Knowledge | `ListKnowledge` / `Records.Knowledge` | `antra knowledge list` | none | not yet |
+| Knowledge | the role's selected documents, written per conversation (`index.json`) | `antra knowledge list\|show` | none | implemented (agent chats; read-only, local files) |
 | Knowledge | `SaveKnowledge`, `DeleteKnowledge`, `SyncKnowledgeSource`, `ImportJSON`, `SyncRepository`, `LoadLocal`, `ReadEntry`, `ListGitRefs` | none | permanent knowledge | not exposed: permanent knowledge approval boundary |
 | Deliveries | `IssueDelivery`, `IssueDeliveryHistory`, `ProjectDeliveries`, `PullRequestStatus`, `PreviewDelivery` | `antra delivery get\|list` | none (PR status reads the provider) | not yet |
 | Deliveries | `RetryDelivery` / `delivery.Service` | none | remote git operations | not exposed: delivery authorization is the Director's |

@@ -20,6 +20,11 @@ export interface Issue {
   revision: number;
   workspacePolicy: string;
   commitPolicy: string;
+  // Repositories the execution works in, as view ids; empty means every
+  // repository linked to the project.
+  repositories?: string[];
+  // Branch each isolated worktree starts from; empty means the current HEAD.
+  baseBranch?: string;
   comments: {id?: string; body: string; at: string}[];
   history?: StatusChange[];
 }
@@ -55,6 +60,8 @@ function asIssue(record: work.Issue): Issue {
     revision: record.version,
     workspacePolicy: record.workspace_policy,
     commitPolicy: record.commit_policy,
+    repositories: (record.scope?.repository_ids ?? []).map(id => viewId(id)),
+    baseBranch: record.scope?.base_branch ?? "",
     comments: (record.comments ?? []).map(comment => ({id: viewId(comment.id), body: comment.content, at: comment.created_at ?? ""})),
     history: changes.map(activity => ({
       from: activity.metadata?.from ?? "",
@@ -80,6 +87,7 @@ function asRecord(issue: Issue): models.Issue {
     status: issue.status,
     workspace_policy: issue.workspacePolicy,
     commit_policy: issue.commitPolicy,
+    scope: {repository_ids: (issue.repositories ?? []).map(id => dbId(id)).filter(id => id > 0), base_branch: (issue.baseBranch ?? "").trim()},
     version: issue.revision,
   });
 }

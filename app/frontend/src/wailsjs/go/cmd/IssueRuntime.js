@@ -70,6 +70,10 @@ export function ListWorkingIssues() {
   return window['go']['cmd']['IssueRuntime']['ListWorkingIssues']();
 }
 
+export function NativeHarnessSettings(arg1) {
+  return window['go']['cmd']['IssueRuntime']['NativeHarnessSettings'](arg1);
+}
+
 export function PreviewDelivery(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['PreviewDelivery'](arg1, arg2);
 }
@@ -82,6 +86,10 @@ export function PreviewRoleLaunch(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['PreviewRoleLaunch'](arg1, arg2);
 }
 
+export function SaveClaudeIsolation(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['SaveClaudeIsolation'](arg1, arg2);
+}
+
 export function SaveDesktopSettings(arg1) {
   return window['go']['cmd']['IssueRuntime']['SaveDesktopSettings'](arg1);
 }
@@ -92,6 +100,10 @@ export function SaveHarnessPaths(arg1) {
 
 export function SaveKnowledge(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['SaveKnowledge'](arg1, arg2);
+}
+
+export function SaveLaunchPolicy(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['SaveLaunchPolicy'](arg1, arg2);
 }
 
 export function SaveProject(arg1) {

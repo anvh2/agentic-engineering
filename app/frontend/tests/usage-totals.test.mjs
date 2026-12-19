@@ -10,7 +10,7 @@ const dir=await mkdtemp(join(tmpdir(),"usage-totals-"));
 try{
  const outfile=join(dir,"usage-totals.mjs");
  await build({entryPoints:[join(root,"src/services/usage-totals.ts")],bundle:true,platform:"node",format:"esm",outfile,logLevel:"error"});
- const {totals,cacheShare,nonCacheReadTokens}=await import(pathToFileURL(outfile).href);
+ const {totals,cacheShare,nonCacheReadTokens,reportedContextWindow}=await import(pathToFileURL(outfile).href);
 
  const runs=[
   {usage:[{inputTokens:244704,uncachedInput:8,cacheRead:238345,cacheWrite:6351,outputTokens:900,costUsd:0.0211,peakContext:56090}]},
@@ -46,6 +46,10 @@ try{
  assert.equal(nonCacheReadTokens(none),"Unavailable");
  assert.equal(cacheShare(none),"Unavailable");
  console.log("usage totals ok");
+ // The issue monitor's window is the latest one a harness reported, never a guess.
+ assert.equal(reportedContextWindow([{usage:[{contextWindow:200000}]},{usage:[{contextWindow:null}]},{usage:[]}]),200000);
+ assert.equal(reportedContextWindow([{usage:[{contextWindow:200000}]},{usage:[{contextWindow:1000000}]}]),1000000);
+ assert.equal(reportedContextWindow([{usage:[]},{usage:[{}]}]),undefined);
 }finally{
  await rm(dir,{recursive:true,force:true});
 }

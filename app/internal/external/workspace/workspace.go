@@ -30,12 +30,16 @@ var (
 	ErrNotRepository = errors.New("path is not the root of a Git checkout")
 	ErrDirty         = errors.New("worktree has changes; preserve or resolve them before continuing")
 	ErrPatchTooLarge = errors.New("change set exceeds the 8 MiB evidence limit")
+	ErrBaseMissing   = errors.New("the base branch is missing")
 )
 
 type Repository struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 	Path string `json:"path"`
+	// BaseBranch, when set, is the branch an isolated worktree starts from
+	// instead of the checkout's current HEAD.
+	BaseBranch string `json:"-"`
 }
 
 type Checkout struct {
@@ -44,6 +48,12 @@ type Checkout struct {
 	Dir        string
 	GitDir     string
 	Branch     string
+	// StartBranch is the branch the worktree started from: the chosen base
+	// branch, or else the branch the canonical checkout had checked out. It
+	// is empty when the checkout was detached. Delivery targets it, so a
+	// later branch switch in the canonical checkout does not move the
+	// pull request onto a branch without the issue's base.
+	StartBranch string
 
 	objects string
 }
@@ -97,11 +107,17 @@ func Resolve(ctx context.Context, path string) (string, error) {
 
 func Create(ctx context.Context, repository Repository, label string) (Checkout, error) {
 	checkout := Checkout{Repository: repository}
-	head, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--verify", "HEAD^{commit}")
+	base, err := startCommit(ctx, repository)
 	if err != nil {
-		return checkout, fmt.Errorf("repository %s has no commit to start from: %w", repository.Name, err)
+		return checkout, err
 	}
-	checkout.Base = strings.TrimSpace(head)
+	checkout.Base = base
+	checkout.StartBranch = repository.BaseBranch
+	if checkout.StartBranch == "" {
+		if head, err := run(ctx, nil, "-C", repository.Path, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
+			checkout.StartBranch = strings.TrimSpace(head)
+		}
+	}
 	common, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return checkout, fmt.Errorf("locate canonical repository metadata: %w", err)
@@ -124,23 +140,56 @@ func Create(ctx context.Context, repository Repository, label string) (Checkout,
 	if err := ignoreWorktrees(ctx, root); err != nil {
 		return checkout, err
 	}
-	dir, err := os.MkdirTemp(parent, label+"-*")
+	// Each worktree sits in a folder of its own, under the repository's
+	// folder name: <root>/.worktrees/<label>-XXXX/<name>. LinkSiblings can
+	// then put the issue's other worktrees beside it, so a relative path to
+	// a sibling repository (../lib) resolves to that repository's issue
+	// worktree, as it resolves to the sibling checkout outside the issue.
+	container, err := os.MkdirTemp(parent, label+"-*")
 	if err != nil {
 		return checkout, fmt.Errorf("reserve worktree name: %w", err)
 	}
-	if err := os.Remove(dir); err != nil {
-		return checkout, fmt.Errorf("reserve worktree name: %w", err)
-	}
+	dir := filepath.Join(container, filepath.Base(root))
 	if _, err := run(ctx, nil, "-C", repository.Path, "worktree", "add", "--detach", dir, checkout.Base); err != nil {
+		_ = os.Remove(container)
 		return checkout, fmt.Errorf("create isolated worktree of %s: %w", repository.Name, err)
 	}
 	checkout.Dir = dir
+	linkCanonicalSiblings(container, root)
 	gitDir, err := run(ctx, nil, "-C", dir, "rev-parse", "--absolute-git-dir")
 	if err != nil {
 		return checkout, fmt.Errorf("locate worktree metadata: %w", err)
 	}
 	checkout.GitDir = strings.TrimSpace(gitDir)
 	return checkout, nil
+}
+
+// ValidBranch reports whether name is a branch name Antra accepts as an
+// issue's base branch.
+func ValidBranch(name string) bool { return checkName(name) == nil }
+
+// startCommit is the commit an isolated worktree starts from: the repository's
+// base branch when one is set, looked up locally and then as origin's
+// remote-tracking branch, or else its current HEAD.
+func startCommit(ctx context.Context, repository Repository) (string, error) {
+	if repository.BaseBranch == "" {
+		head, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--verify", "HEAD^{commit}")
+		if err != nil {
+			return "", fmt.Errorf("repository %s has no commit to start from: %w", repository.Name, err)
+		}
+		return strings.TrimSpace(head), nil
+	}
+	if err := checkName(repository.BaseBranch); err != nil {
+		return "", err
+	}
+	for _, ref := range []string{"refs/heads/" + repository.BaseBranch, "refs/remotes/origin/" + repository.BaseBranch} {
+		commit, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+		if err == nil && strings.TrimSpace(commit) != "" {
+			return strings.TrimSpace(commit), nil
+		}
+	}
+	return "", fmt.Errorf("%w: repository %s has no branch %s or origin/%s; fetch it or choose another base branch",
+		ErrBaseMissing, repository.Name, repository.BaseBranch, repository.BaseBranch)
 }
 
 const worktreesExclude = "/.worktrees/"
@@ -266,8 +315,138 @@ func (c Checkout) VerifyBinding(ctx context.Context) error {
 }
 
 func Discard(ctx context.Context, checkout Checkout) error {
-	_, err := run(ctx, nil, "-C", checkout.Repository.Path, "worktree", "remove", checkout.Dir)
-	return err
+	if _, err := run(ctx, nil, "-C", checkout.Repository.Path, "worktree", "remove", checkout.Dir); err != nil {
+		return err
+	}
+	return removeContainer(checkout.Dir)
+}
+
+// LinkSiblings puts a link to each of an issue's other worktrees beside
+// every worktree, under the other repository's folder name, when the two
+// canonical checkouts share a parent folder. A relative reference such as
+// a Go replace or an npm file: dependency on ../lib then reaches lib's
+// issue worktree. Links that would hide a real file are not made.
+func LinkSiblings(checkouts []Checkout) error {
+	var errs []error
+	for _, c := range checkouts {
+		container := filepath.Dir(c.Dir)
+		if c.Dir == c.Repository.Path || filepath.Base(container) == ".worktrees" {
+			continue // the canonical checkout, or a worktree from before containers
+		}
+		for _, other := range checkouts {
+			if other.Dir == c.Dir || filepath.Dir(other.Repository.Path) != filepath.Dir(c.Repository.Path) {
+				continue
+			}
+			link := filepath.Join(container, filepath.Base(other.Repository.Path))
+			if link == c.Dir {
+				continue
+			}
+			if target, err := os.Readlink(link); err == nil && target == other.Dir {
+				continue
+			} else if err == nil && target == other.Repository.Path {
+				// A link to the sibling's canonical checkout from Create; the
+				// sibling is in this issue, so its worktree takes over.
+				if err := os.Remove(link); err != nil {
+					errs = append(errs, fmt.Errorf("replace the link to %s beside %s: %w", other.Repository.Name, c.Repository.Name, err))
+					continue
+				}
+			}
+			if _, err := os.Lstat(link); err == nil {
+				continue
+			}
+			if err := os.Symlink(other.Dir, link); err != nil {
+				errs = append(errs, fmt.Errorf("link %s beside %s: %w", other.Repository.Name, c.Repository.Name, err))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// removeContainer removes the folder that held a removed worktree, with the
+// sibling links in it. It removes only symlinks, never a file or a folder.
+func removeContainer(dir string) error {
+	container := filepath.Dir(dir)
+	if filepath.Base(container) == ".worktrees" {
+		return nil
+	}
+	entries, err := os.ReadDir(container)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Type()&os.ModeSymlink == 0 {
+			return nil
+		}
+	}
+	for _, entry := range entries {
+		if err := os.Remove(filepath.Join(container, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return os.Remove(container)
+}
+
+// Uncommitted lists the tracked files that differ from HEAD in a canonical
+// checkout. An isolated worktree starts from a commit, so these changes are
+// not part of it.
+func Uncommitted(ctx context.Context, path string) ([]string, error) {
+	out, err := run(ctx, nil, "-C", path, "status", "--porcelain=v1", "-z", "--untracked-files=no", "--ignore-submodules=dirty",
+		"--", ".", ":(exclude,top,glob).worktrees/**")
+	if err != nil {
+		return nil, fmt.Errorf("inspect canonical checkout: %w", err)
+	}
+	var files []string
+	records := strings.Split(out, "\x00")
+	for i := 0; i < len(records); i++ {
+		record := records[i]
+		if len(record) < 4 {
+			continue
+		}
+		files = append(files, record[3:])
+		if record[0] == 'R' || record[0] == 'C' {
+			i++ // the rename's source path follows
+		}
+	}
+	return files, nil
+}
+
+// Retire removes an isolated worktree once its change has been delivered.
+// It removes the worktree only when the files Git would record there are
+// exactly the reviewed snapshot (ignored files such as installed
+// dependencies do not count), so no work is lost: anything else returns
+// ErrDirty and keeps the worktree. A worktree that is already gone is not an
+// error. The snapshot commit stays reachable through its evidence ref.
+func Retire(ctx context.Context, checkout Checkout, snapshot string) error {
+	if checkout.Dir == "" || checkout.Dir == checkout.Repository.Path {
+		return errors.New("only an isolated worktree can be retired")
+	}
+	if _, err := os.Stat(checkout.Dir); errors.Is(err, os.ErrNotExist) {
+		if _, err := run(ctx, nil, "-C", checkout.Repository.Path, "worktree", "prune"); err != nil {
+			return err
+		}
+		return removeContainer(checkout.Dir)
+	}
+	if snapshot == "" {
+		snapshot = checkout.Base
+	}
+	want, err := run(ctx, nil, "-C", checkout.Repository.Path, "rev-parse", "--verify", snapshot+"^{tree}")
+	if err != nil {
+		return fmt.Errorf("resolve reviewed snapshot: %w", err)
+	}
+	tree, err := checkout.Tree(ctx)
+	if err != nil {
+		return err
+	}
+	if tree != strings.TrimSpace(want) {
+		return ErrDirty
+	}
+	if _, err := run(ctx, nil, "-C", checkout.Repository.Path, "worktree", "remove", "--force", checkout.Dir); err != nil {
+		return err
+	}
+	return removeContainer(checkout.Dir)
 }
 
 func (c Checkout) git(ctx context.Context, env map[string]string, args ...string) (string, error) {
@@ -335,8 +514,8 @@ func (c Checkout) Capture(ctx context.Context, message string) (Snapshot, error)
 		return snapshot, nil
 	}
 	identity := map[string]string{
-		"GIT_AUTHOR_NAME": "Agentic Engineering", "GIT_AUTHOR_EMAIL": "runtime@localhost",
-		"GIT_COMMITTER_NAME": "Agentic Engineering", "GIT_COMMITTER_EMAIL": "runtime@localhost",
+		"GIT_AUTHOR_NAME": "Antra", "GIT_AUTHOR_EMAIL": "runtime@localhost",
+		"GIT_COMMITTER_NAME": "Antra", "GIT_COMMITTER_EMAIL": "runtime@localhost",
 	}
 	commit, err := c.git(ctx, identity, "commit-tree", "--no-gpg-sign", tree, "-p", c.Base, "-m", message)
 	if err != nil {
@@ -413,19 +592,33 @@ func lineCount(field string) int {
 	return n
 }
 
+// cappedBuffer holds a command's output up to limit. The buffer is a named
+// field, not embedded: an embedded bytes.Buffer promotes ReadFrom, and
+// io.Copy (used by os/exec) would then bypass Write and the limit.
+// A truncating buffer keeps the first limit bytes and drops the rest without
+// failing the command; a strict one refuses the write and marks the overflow.
 type cappedBuffer struct {
-	bytes.Buffer
+	buf      bytes.Buffer
 	limit    int
+	truncate bool
 	overflow bool
 }
 
 func (b *cappedBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > b.limit {
-		b.overflow = true
+	if b.buf.Len()+len(p) <= b.limit {
+		return b.buf.Write(p)
+	}
+	b.overflow = true
+	if !b.truncate {
 		return 0, ErrPatchTooLarge
 	}
-	return b.Buffer.Write(p)
+	if room := b.limit - b.buf.Len(); room > 0 {
+		b.buf.Write(p[:room])
+	}
+	return len(p), nil
 }
+
+func (b *cappedBuffer) String() string { return b.buf.String() }
 
 func run(ctx context.Context, env map[string]string, args ...string) (string, error) {
 	stdout := &cappedBuffer{limit: MaxPatchBytes}
@@ -449,7 +642,7 @@ func runTo(ctx context.Context, env map[string]string, stdout io.Writer, args ..
 		extra[key] = value
 	}
 	cmd.Env = agent.CleanEnv(extra)
-	stderr := &cappedBuffer{limit: maxStderrBytes}
+	stderr := &cappedBuffer{limit: maxStderrBytes, truncate: true}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {

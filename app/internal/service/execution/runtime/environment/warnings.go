@@ -95,7 +95,7 @@ func Warnings(directory, searchPath string) []string {
 			}
 		}
 	}
-	return warnings
+	return append(warnings, networkWarnings(directory, directories)...)
 }
 
 func declaresDependencies(dir string) bool {

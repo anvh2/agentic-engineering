@@ -54,7 +54,11 @@ func (s *service) Start(ctx context.Context, req executionapi.StartRequest) (exe
 		logger.Error(err, "Store.Project", "project_id", issue.ProjectID)
 		return executionapi.Execution{}, erp.IssueExecutionFailed
 	}
-	repositories, err := s.resolveRepositories(ctx, project.Repositories)
+	linked, err := scoped(project.Repositories, issue.Scope)
+	if err != nil {
+		return executionapi.Execution{}, err
+	}
+	repositories, err := s.resolveRepositories(ctx, linked)
 	if err != nil {
 		return executionapi.Execution{}, err
 	}
@@ -219,15 +223,20 @@ func (s *service) retryError(ctx context.Context, e *execution, issue workapi.Is
 	}
 	request := e.row.Metadata.Request
 	if len(e.checkouts) > 0 {
-		linked := make([]int64, 0, len(project.Repositories))
-		for _, repository := range project.Repositories {
+		repositories, err := scoped(project.Repositories, issue.Scope)
+		if err != nil {
+			return err
+		}
+		linked := make([]int64, 0, len(repositories))
+		for _, repository := range repositories {
 			linked = append(linked, repository.ID)
 		}
 		bound := make([]int64, 0, len(e.row.Metadata.Repositories))
 		for _, repository := range e.row.Metadata.Repositories {
 			bound = append(bound, repository.RepositoryID)
 		}
-		if !slices.Equal(linked, bound) || request.WorkspacePolicy != issue.WorkspacePolicy || request.CommitPolicy != issue.CommitPolicy {
+		if !slices.Equal(linked, bound) || request.WorkspacePolicy != issue.WorkspacePolicy || request.CommitPolicy != issue.CommitPolicy ||
+			request.BaseBranch != issue.Scope.BaseBranch {
 			return erp.IssueRetryChanged
 		}
 	}
@@ -310,6 +319,25 @@ func (s *service) assignment(ctx context.Context, issue workapi.Issue) (teamapi.
 	return agents[0], agents[1], nil
 }
 
+// scoped keeps the linked repositories that the issue's scope names, in link
+// order. An empty scope keeps every linked repository.
+func scoped(linked []models.Repository, scope models.IssueScope) ([]models.Repository, error) {
+	if len(scope.RepositoryIDs) == 0 {
+		return linked, nil
+	}
+	wanted := slices.Compact(slices.Sorted(slices.Values(scope.RepositoryIDs)))
+	out := make([]models.Repository, 0, len(wanted))
+	for _, repository := range linked {
+		if slices.Contains(wanted, repository.ID) {
+			out = append(out, repository)
+		}
+	}
+	if len(out) != len(wanted) {
+		return nil, fmt.Errorf("%w: a repository chosen for this issue is no longer linked to the project; choose the issue's repositories again", erp.IssueScopeInvalid)
+	}
+	return out, nil
+}
+
 func (s *service) resolveRepositories(ctx context.Context, linked []models.Repository) ([]workspace.Repository, error) {
 	if len(linked) == 0 || len(linked) > projectapi.MaxRepositories {
 		return nil, fmt.Errorf("%w: link 1 to %d repositories", erp.IssueRepositoryRequired, projectapi.MaxRepositories)
@@ -354,6 +382,7 @@ func requestOf(issue workapi.Issue, assignee, reviewer teamapi.Agent) models.Exe
 		ReviewerID:      reviewer.ID,
 		WorkspacePolicy: issue.WorkspacePolicy,
 		CommitPolicy:    issue.CommitPolicy,
+		BaseBranch:      issue.Scope.BaseBranch,
 	}
 }
 

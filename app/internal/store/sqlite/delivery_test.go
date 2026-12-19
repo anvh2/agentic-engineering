@@ -381,3 +381,32 @@ func TestHistoryAndProjectQueries(t *testing.T) {
 		t.Fatalf("an unknown delivery = %v", err)
 	}
 }
+
+// P-05: an accepted change whose delivery has not completed keeps its
+// repositories linked, because a retry of the delivery checks the link.
+func TestUnlinkingARepositoryWaitsForItsUnfinishedDelivery(t *testing.T) {
+	f := newDeliveryFixture(t)
+	stored := f.accept(f.plan(models.DeliveryPolicyLocalCommits))
+	project, err := f.db.Project(f.ctx, f.project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project.Repositories = project.Repositories[:1]
+	var inUse store.RepositoryInUseError
+	if _, err := f.db.SaveProject(f.ctx, project); !errors.As(err, &inUse) || len(inUse.Issues) != 1 || inUse.Issues[0] != "DLV-1" {
+		t.Fatalf("unlink during a pending delivery error = %v", err)
+	}
+	for _, repository := range stored.Repositories {
+		for _, step := range [][2]models.DeliveryRepositoryStatus{
+			{models.DeliveryRepositoryStatusPending, models.DeliveryRepositoryStatusRunning},
+			{models.DeliveryRepositoryStatusRunning, models.DeliveryRepositoryStatusCompleted},
+		} {
+			if _, err := f.change(repository.ID, step[0], step[1], nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := f.db.SaveProject(f.ctx, project); err != nil {
+		t.Fatalf("unlink after the delivery completed error = %v", err)
+	}
+}

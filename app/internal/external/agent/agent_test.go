@@ -224,3 +224,50 @@ func TestValidClaudeTelemetryIsPassedAndNotReportedDegraded(t *testing.T) {
 		t.Fatalf("configured telemetry must reach the child with prompt logging off:\n%s", env)
 	}
 }
+
+func TestTurnEnvPutsTheHarnessDirectoryFirst(t *testing.T) {
+	spec := TurnSpec{Binary: Binary{Kind: Claude, Path: "/home/me/.nvm/versions/node/v22/bin/claude"}}
+	path := ""
+	for _, kv := range TurnEnv(spec, nil) {
+		if value, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path = value
+		}
+	}
+	if !strings.HasPrefix(path, "/home/me/.nvm/versions/node/v22/bin"+string(os.PathListSeparator)) {
+		t.Fatalf("PATH = %q; want the harness directory first", path)
+	}
+	for _, kv := range TurnEnv(TurnSpec{Binary: Binary{Path: "/mock/claude"}}, nil) {
+		if strings.HasPrefix(kv, "PATH=/mock") {
+			t.Fatalf("simulated binary leaked into PATH: %q", kv)
+		}
+	}
+}
+
+func TestTurnEnvPointsGoAtTheIssueWorkspace(t *testing.T) {
+	has := func(spec TurnSpec) string {
+		for _, kv := range TurnEnv(spec, nil) {
+			if value, ok := strings.CutPrefix(kv, "GOWORK="); ok {
+				return value
+			}
+		}
+		return ""
+	}
+	if got := has(TurnSpec{GoWork: "/tmp/ae-native-cache/7/go.work"}); got != "/tmp/ae-native-cache/7/go.work" {
+		t.Fatalf("GOWORK = %q", got)
+	}
+	if got := has(TurnSpec{}); got != "" {
+		t.Fatalf("GOWORK without a workspace = %q", got)
+	}
+}
+
+func TestTurnEnvPointsGoAtTheSharedBuildCache(t *testing.T) {
+	for _, kv := range TurnEnv(TurnSpec{CacheDirectory: "/tmp/ae-native-cache"}, nil) {
+		if value, ok := strings.CutPrefix(kv, "GOCACHE="); ok {
+			if value != "/tmp/ae-native-cache/go-build" {
+				t.Fatalf("GOCACHE = %q", value)
+			}
+			return
+		}
+	}
+	t.Fatal("GOCACHE is not set")
+}

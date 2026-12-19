@@ -39,14 +39,14 @@ try{
  assert.ok(result.rows.filter(row=>row.source==="unavailable").length>=4);
  assert.ok(result.rows.some(row=>/no turn is recorded/.test(row.value)));
  result=inspectIssueCommand(run([]),"/usage @dev");
- const figures=result.rows.filter(row=>row.label.endsWith("tokens")||row.label==="Reported cost");
+ const figures=result.rows.filter(row=>row.label.endsWith("tokens")||row.label==="Estimated cost");
  assert.equal(figures.length,3);
  assert.ok(figures.every(row=>row.source==="unavailable"));
 
  const usage=[{inputTokens:100,outputTokens:20,costUsd:0.5}];
  result=inspectIssueCommand(run([turn({usage}),turn({usage:[],startedAt:"2026-12-06T09:00:00Z"})]),"/usage @dev");
  assert.match(result.rows.find(row=>row.label==="Input tokens").value,/100.*1 of 2 turns/);
- assert.match(result.rows.find(row=>row.label==="Reported cost").value,/\$0\.5000.*1 of 2 turns/);
+ assert.match(result.rows.find(row=>row.label==="Estimated cost").value,/\$0\.5000.*1 of 2 turns/);
  assert.match(result.notes[0],/provider's own \/usage was not run/);
  result=inspectIssueCommand(run([turn({startedAt:"2026-12-06T07:00:00Z"}),turn({})]),"/context @dev");
  assert.match(result.rows.find(row=>row.label==="Context window").value,/^Unavailable — /);

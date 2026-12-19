@@ -115,7 +115,7 @@ func (s *Store) AppendChatMessages(ctx context.Context, conversationID int64, en
 func (s *Store) ChatUsage(ctx context.Context) ([]api.ChatUsageRow, int64, error) {
 	var rows []api.ChatUsageRow
 	err := s.orm.WithContext(ctx).Raw(`SELECT harness, count(*) AS replies,
-		coalesce(sum(uncached_input), 0) AS input, coalesce(sum(cache_read), 0) AS cache_read,
+		count(uncached_input) AS token_replies, coalesce(sum(uncached_input), 0) AS input, coalesce(sum(cache_read), 0) AS cache_read,
 		coalesce(sum(cache_write), 0) AS cache_write, coalesce(sum(output), 0) AS output,
 		count(cost_micro_usd) AS cost_replies, coalesce(sum(cost_micro_usd), 0) AS cost_micro_usd
 		FROM usage WHERE message_id IS NOT NULL GROUP BY harness ORDER BY harness`).Scan(&rows).Error
@@ -127,4 +127,41 @@ func (s *Store) ChatUsage(ctx context.Context) ([]api.ChatUsageRow, int64, error
 		WHERE c.type IN ('AGENT', 'HARNESS') AND m.sender_type = 'AGENT'
 		AND NOT EXISTS (SELECT 1 FROM usage u WHERE u.message_id = m.id)`).Scan(&unrecorded)
 	return rows, unrecorded, err
+}
+
+// ConversationUsage returns the usage recorded for the replies of one
+// conversation.
+func (s *Store) ConversationUsage(ctx context.Context, conversationID int64) ([]models.Usage, error) {
+	var rows []models.Usage
+	err := s.orm.WithContext(ctx).Raw(`SELECT u.* FROM usage u JOIN messages m ON m.id = u.message_id
+		WHERE m.conversation_id = ? ORDER BY u.message_id`, conversationID).Scan(&rows).Error
+	return rows, err
+}
+
+// ChatTraceRows lists the direct conversations that have at least one reply,
+// in one project (nil for every project), most recently active first.
+func (s *Store) ChatTraceRows(ctx context.Context, projectID *int64, limit int) ([]api.ChatTraceRow, error) {
+	query := `SELECT c.id AS conversation_id, c.project_id, CAST(c.ref_id AS INTEGER) AS agent_id, c.metadata,
+		f.created_at AS started_at, l.created_at AS ended_at,
+		(SELECT count(*) FROM messages m WHERE m.conversation_id = c.id AND m.sender_type = 'HUMAN') AS prompts,
+		(SELECT count(*) FROM messages m WHERE m.conversation_id = c.id AND m.sender_type = 'AGENT') AS replies,
+		count(u.id) AS recorded, sum(u.uncached_input) AS input, sum(u.cache_read) AS cache_read,
+		sum(u.cache_write) AS cache_write, sum(u.output) AS output, sum(u.reasoning) AS reasoning,
+		count(u.cost_micro_usd) AS cost_replies, sum(u.cost_micro_usd) AS cost_micro_usd
+		FROM conversations c
+		JOIN messages f ON f.id = (SELECT min(m.id) FROM messages m WHERE m.conversation_id = c.id)
+		JOIN messages l ON l.id = (SELECT max(m.id) FROM messages m WHERE m.conversation_id = c.id)
+		LEFT JOIN messages r ON r.conversation_id = c.id AND r.sender_type = 'AGENT'
+		LEFT JOIN usage u ON u.message_id = r.id
+		WHERE c.type = 'AGENT' AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.sender_type = 'AGENT')`
+	var arguments []any
+	if projectID != nil {
+		query += ` AND c.project_id = ?`
+		arguments = append(arguments, *projectID)
+	}
+	query += ` GROUP BY c.id ORDER BY l.id DESC LIMIT ?`
+	arguments = append(arguments, limit)
+	var rows []api.ChatTraceRow
+	err := s.orm.WithContext(ctx).Raw(query, arguments...).Scan(&rows).Error
+	return rows, err
 }

@@ -14,11 +14,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
+	tracerapi "github.com/anvh2/agentic-engineering/app/api/tracer"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
@@ -51,18 +53,33 @@ var (
 	errTimeLimit = errors.New("chat time limit reached")
 )
 
-// antraInstruction is added once to a new native session when the Antra CLI
-// is available. The CLI documents itself; its reference is never injected.
-const antraInstruction = "You are operating inside Antra. Use the antra CLI to discover and interact with authorized workspace resources. Run antra --help to discover available capabilities.\n"
+// The opening of a new native session names the role and where knowledge is.
+// Nothing else is injected: the Antra CLI documents itself, and engineering
+// knowledge is read on demand through it.
+const (
+	antraWithCLI = "You are operating inside Antra as the %s. Use the antra CLI to discover authorized projects, team, issues and engineering knowledge; run antra --help.\n" +
+		"Before engineering work (design, code, review or tests), run `antra knowledge show --required` and follow those documents; list the others with `antra knowledge list`. Draft documents are provisional guidance, not approval.\n"
+	antraWithoutCLI = "You are operating inside Antra as the %s. Engineering knowledge for this role is in %s.\n" +
+		"Before engineering work (design, code, review or tests), read the documents its index.json marks required and follow them; read the others only when relevant. Draft documents are provisional guidance, not approval.\n"
+)
 
 type Config struct {
-	Timeout  time.Duration
+	// Timeout bounds one chat turn from start to end.
+	Timeout time.Duration
+	// Silence stops a turn when the agent sends nothing for this long. Time
+	// spent waiting for the Owner's approval does not count. Zero turns it
+	// off.
+	Silence  time.Duration
 	CacheDir string
 }
 
 type Service interface {
 	UseHistory(store Store)
 	UsePreferences(read RolePreferences)
+	// UseLaunchSettings sets how the Owner's native harness settings are
+	// read. Without it every Claude session runs under the Optimized default
+	// and saved exclusions are preferences.
+	UseLaunchSettings(read LaunchSettingsReader)
 	RunPrompt(ctx context.Context, req api.ChatPrompt, events api.ChatEvents) api.ChatResult
 	RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, events api.ChatEvents) api.ChatResult
 	StopPrompt(harness models.Harness)
@@ -79,6 +96,8 @@ type Service interface {
 	Note(ctx context.Context, key api.ChatKey, prompt, reply string) error
 	ChooseRepository(ctx context.Context, key api.ChatKey, directory string) error
 	Usage(ctx context.Context) (api.ChatUsageSummary, error)
+	Trace(ctx context.Context, key api.ChatKey) (tracerapi.View, error)
+	Traces(ctx context.Context, projectID int64) ([]tracerapi.ChatTraceSummary, error)
 	Close() error
 }
 
@@ -92,10 +111,15 @@ type Store interface {
 	ChatMessages(ctx context.Context, conversationID int64, limit int) ([]models.Message, error)
 	AppendChatMessages(ctx context.Context, conversationID int64, entries []api.ChatEntry) error
 	ChatUsage(ctx context.Context) ([]api.ChatUsageRow, int64, error)
-	LastSessionCost(ctx context.Context, conversationID int64) (int64, error)
+	LastSessionCost(ctx context.Context, conversationID int64, sessionID string) (int64, error)
+	ConversationUsage(ctx context.Context, conversationID int64) ([]models.Usage, error)
+	ChatTraceRows(ctx context.Context, projectID *int64, limit int) ([]api.ChatTraceRow, error)
 }
 
 type RolePreferences func(ctx context.Context, role string, harness models.Harness) ([]string, error)
+
+// LaunchSettingsReader returns the Owner's choices that shape a launch.
+type LaunchSettingsReader func(ctx context.Context) (agent.LaunchSettings, error)
 
 type service struct {
 	log       logr.Logger
@@ -107,6 +131,7 @@ type service struct {
 	mu          sync.Mutex
 	history     Store
 	preferences RolePreferences
+	settings    LaunchSettingsReader
 	access      AgentAccess
 	active      map[models.Harness]context.CancelCauseFunc
 	busy        map[int64]bool
@@ -167,9 +192,19 @@ func (h *service) RunPrompt(ctx context.Context, req api.ChatPrompt, events api.
 	if strings.TrimSpace(req.Text) == "" || len(req.Text) > nativePromptLimit {
 		return api.ChatResult{Error: "prompt is empty or too long"}
 	}
+	// The console has no role, so it gets the harness's launch without role
+	// preferences: the same isolation as every other session Antra starts.
+	settings, err := h.launchSettings(ctx)
+	if err != nil {
+		return api.ChatResult{Error: err.Error()}
+	}
+	launch, err := agent.ResolveLaunch(harnessKind(req.Harness), false, agent.LaunchPreferences{Isolation: settings.Isolation, RequireExclusions: settings.RequireExclusions})
+	if err != nil {
+		return api.ChatResult{Error: err.Error()}
+	}
 	key := api.ChatKey{Harness: req.Harness}
 	return h.recorded(ctx, key, agent.Kind(req.Harness).Label(), req.Text, events, func(events api.ChatEvents, _ api.ChatConversation) runResult {
-		params := runParams{ChatPrompt: req, conversation: "console", approvalScope: approvalScope(key)}
+		params := runParams{ChatPrompt: req, conversation: "console", approvalScope: approvalScope(key), launch: launch}
 		return h.runPrompt(ctx, params, events.Chat)
 	})
 }
@@ -177,7 +212,10 @@ func (h *service) RunPrompt(ctx context.Context, req api.ChatPrompt, events api.
 func (h *service) beginRun(ctx context.Context, name models.Harness) (context.Context, func(), error) {
 	ctx, cancelTimeout := context.WithTimeoutCause(ctx, h.cfg.Timeout, errTimeLimit)
 	ctx, cancelCause := context.WithCancelCause(ctx)
+	dog := startWatchdog(h.cfg.Silence, cancelCause)
+	ctx = context.WithValue(ctx, watchdogKey{}, dog)
 	cancel := func(cause error) {
+		dog.stop()
 		cancelCause(cause)
 		cancelTimeout()
 	}
@@ -300,7 +338,13 @@ func (h *service) runHarness(ctx context.Context, req runParams, emit func(strin
 
 func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chatStream, onStart func(acpclient.Start)) api.ChatResult {
 	stream.activity("Connecting to " + req.Harness + " ACP…")
+	dog := watchdogFrom(ctx)
+	var peak atomic.Int64
 	updates := func(update acpclient.Update) {
+		dog.observe(update)
+		if update.Usage != nil {
+			raise(&peak, int64(update.Usage.Used))
+		}
 		stream.text(update.Text)
 		stream.tool(update.ToolID, update.Label, update.Status, update.Output)
 		stream.permission(update.Permission, update.PermissionResolved)
@@ -315,6 +359,10 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 		}
 	}
 	started := func(state acpclient.Start) {
+		dog.touch()
+		if state.SessionID != "" && stream.emit != nil {
+			stream.emit("acp-session", state.SessionID)
+		}
 		switch {
 		case state.Reused:
 			stream.activity("ACP session reused")
@@ -338,9 +386,32 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 		Commands:       outcome.Commands,
 		ACPUsage:       outcome.Usage,
 		ACPContext:     outcome.Context,
+		ACPCostCurrent: outcome.CostCurrent,
 	}
+	if outcome.Context != nil {
+		raise(&peak, int64(outcome.Context.Used))
+	}
+	result.PeakContextTokens = peak.Load()
 	result.Error = h.turnError(ctx, req.Harness, outcome, err)
 	return result
+}
+
+func raise(peak *atomic.Int64, value int64) {
+	for {
+		current := peak.Load()
+		if value <= current || peak.CompareAndSwap(current, value) {
+			return
+		}
+	}
+}
+
+// resumeHint says how the Owner picks a stopped turn back up. The session's
+// ID is kept with the conversation, so the next message resumes it.
+func resumeHint(outcome acpclient.Result) string {
+	if outcome.SessionID == "" {
+		return " Send the message again to retry."
+	}
+	return " Send a message to continue in the same session."
 }
 
 // turnError explains why a turn did not end normally. It keeps the first
@@ -355,8 +426,14 @@ func (h *service) turnError(ctx context.Context, harness string, outcome acpclie
 			return "Stopped while waiting for your approval. Nothing was approved."
 		case errors.Is(cause, errStopped):
 			return "Stopped. The turn was cancelled at your request."
+		case errors.Is(cause, errTimeLimit) && watchdogFrom(ctx).waiting():
+			return fmt.Sprintf("The turn reached the chat time limit (%s) while waiting for your approval and was stopped. Nothing was approved.", h.cfg.Timeout) + resumeHint(outcome)
 		case errors.Is(cause, errTimeLimit):
-			return fmt.Sprintf("The turn reached the chat time limit (%s) and was stopped.", h.cfg.Timeout)
+			return fmt.Sprintf("The turn reached the chat time limit (%s) and was stopped.", h.cfg.Timeout) + resumeHint(outcome)
+		case errors.Is(cause, errSilent):
+			return fmt.Sprintf("%s sent nothing for %s, so the turn was stopped.", label, h.cfg.Silence) + resumeHint(outcome)
+		case errors.Is(cause, errClosing):
+			return "Antra closed while this turn was running." + resumeHint(outcome)
 		default:
 			return "ACP prompt cancelled or timed out"
 		}
@@ -447,7 +524,7 @@ func (h *service) Close() error {
 	h.mu.Lock()
 	h.closed = true
 	for _, cancel := range h.active {
-		cancel(errors.New("Antra is closing"))
+		cancel(errClosing)
 	}
 	h.mu.Unlock()
 	err := h.acp.Close()
@@ -507,23 +584,37 @@ func (h *service) RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, e
 
 func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, conversationKey string, earlier api.ChatConversation, events api.ChatEvents) runResult {
 	name, path, modelName, request, prompt := string(req.Harness), req.BinaryPath, req.Model, req.Knowledge, req.Text
-	launch, err := h.launch(ctx, req.Harness, request.Role)
+	// One read of the Owner's settings decides this turn's launch and its
+	// knowledge, so a change made meanwhile cannot mix two configurations.
+	settings, err := h.launchSettings(ctx)
+	if err != nil {
+		return runResult{ChatResult: h.failure(err, "read the native harness settings")}
+	}
+	launch, err := h.launchWith(ctx, settings, req.Harness, request.Role)
 	if errors.Is(err, agent.ErrLaunchOverrideUnsupported) {
 		h.log.Error(err, "refuse chat prompt", "harness", name)
 		return runResult{
 			ChatResult: api.ChatResult{
-				Error: "This role has skill exclusions that " + agent.Kind(name).Label() + " cannot enforce. Remove them in the role's native capabilities, or chat through Claude.",
+				Error: "This role has skill exclusions that " + agent.Kind(name).Label() + " cannot enforce, and Settings requires saved exclusions. Remove them in the role's native capabilities, treat them as preferences in Settings, or chat through Claude.",
 			},
 		}
 	} else if err != nil {
 		return runResult{ChatResult: h.failure(err, "resolve the role's launch configuration")}
 	}
+	if len(launch.UnenforcedSkills) > 0 && events.Chat != nil {
+		events.Chat(name, "activity", fmt.Sprintf("%d saved skill exclusion(s) of this role are not applied: %s cannot enforce them.", len(launch.UnenforcedSkills), agent.Kind(name).Label()))
+	}
+	// Knowledge is written to one directory per conversation, so a live
+	// native session keeps reading the same paths and no turn re-sends them.
+	request.OnDemand = true
+	request.InlineMandatory = settings.InlineChatKnowledge
+	request.MaterializeDir = h.knowledgeDirectory(name, conversationKey)
+	if err := os.RemoveAll(request.MaterializeDir); err != nil {
+		return runResult{ChatResult: h.failure(err, "refresh the knowledge directory")}
+	}
 	selected, err := h.knowledge(ctx, request)
 	if err != nil {
 		return runResult{ChatResult: h.failure(err, "load engineering knowledge")}
-	}
-	if selected.Directory != "" {
-		defer h.removeTemporaryDirectory(selected.Directory)
 	}
 	runID := fmt.Sprintf("%d", time.Now().UnixNano())
 	record := func(event knowledgeapi.KnowledgeTraceEvent) {
@@ -547,25 +638,34 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 	h.mu.Lock()
 	access := h.access
 	h.mu.Unlock()
-	var environment func() (map[string]string, func())
-	if access.Issue != nil && access.Ready != nil && access.Ready() {
-		environment = func() (map[string]string, func()) {
-			return access.Issue(req.AgentID, req.ProjectID, "chat")
+	cli := access.Issue != nil && access.Ready != nil && access.Ready()
+	environment := func() (map[string]string, func()) {
+		env, release := map[string]string{}, func() {}
+		if cli {
+			issued, done := access.Issue(req.AgentID, req.ProjectID, "chat")
+			for key, value := range issued {
+				env[key] = value
+			}
+			if done != nil {
+				release = done
+			}
 		}
+		env["ANTRA_KNOWLEDGE_DIR"] = selected.Directory
+		return env, release
+	}
+	role := strings.TrimSpace(request.Role)
+	if role == "" {
+		role = "agent"
 	}
 	var contextText strings.Builder
-	if environment != nil {
-		contextText.WriteString(antraInstruction)
+	if cli {
+		fmt.Fprintf(&contextText, antraWithCLI, role)
+	} else {
+		fmt.Fprintf(&contextText, antraWithoutCLI, role, selected.Directory)
 	}
-	fmt.Fprintf(&contextText, "Knowledge pack: %s; version: %s; pack status: %s; source revision: %s\n", selected.PackID, selected.Version, selected.Status, selected.Revision)
-	contextText.WriteString("Role: " + request.Role + "\n")
-	contextText.WriteString("Document status 'draft' means provisional guidance, not owner-approved or runtime authorization.\n")
-	contextText.WriteString("The following bootstrap context applies to this execution:\n")
-	contextText.WriteString(selected.Bootstrap)
-	if selected.Directory != "" && strings.TrimSpace(selected.Index) != "" {
-		contextText.WriteString("\nOn-demand directory: " + selected.Directory + "\n")
-		contextText.WriteString("Available document IDs, titles, kinds, descriptions and paths:\n" + selected.Index)
-		contextText.WriteString("Read these local files only when relevant; their contents were not injected into the prompt.\n")
+	if selected.Bootstrap != "" {
+		// The Owner chose to inline the mandatory tier, as Working does.
+		contextText.WriteString("\nMandatory engineering knowledge, already loaded; follow it:\n" + selected.Bootstrap)
 	}
 	memory, remembered := recap(earlier.Messages, req.Author)
 	if memory != "" {
@@ -580,15 +680,10 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 			return runResult{ChatResult: h.failure(mkdirErr, "create a conversation directory")}
 		}
 	}
-	var followUp strings.Builder
-	if selected.Directory != "" && strings.TrimSpace(selected.Index) != "" {
-		fmt.Fprintf(&followUp, "Current on-demand directory: %s\nAvailable document IDs and paths:\n%s\nPrevious temporary paths may have expired.\n", selected.Directory, selected.Index)
-		followUp.WriteString("--- User request ---\n")
-	}
-	followUp.WriteString(prompt)
+	// A turn in a live or resumed native session carries the request alone.
+	followUp := prompt
 	if strings.HasPrefix(strings.TrimSpace(prompt), "/") {
-		followUp.Reset()
-		followUp.WriteString(strings.TrimSpace(prompt))
+		followUp = strings.TrimSpace(prompt)
 	}
 	if conversationKey != "" {
 		languages := append([]string(nil), request.Languages...)
@@ -634,7 +729,7 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 		knowledgeDir:  selected.Directory,
 		onStart:       started,
 		conversation:  conversationKey,
-		followUp:      followUp.String(),
+		followUp:      followUp,
 		resume:        resume,
 		approvalScope: approvalScope(api.ChatKey{AgentID: req.AgentID, ProjectID: req.ProjectID, ConversationID: req.ConversationID}),
 		environment:   environment,
@@ -644,23 +739,51 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 	result.RunID = runID
 	estimate := contextText.Len()
 	if result.SessionReused || result.SessionResumed {
-		estimate = followUp.Len()
+		estimate = len(followUp)
 	}
 	result.EstimatedContextTokens = int64((estimate + 3) / 4)
 	outcome := "execution.completed"
 	if result.Error != "" {
 		outcome = "execution.failed"
 	}
+	// A listed document is not a read one. These are the documents the agent
+	// read through the antra CLI during this turn.
+	for _, id := range observedKnowledgeReads(selected.Directory) {
+		record(knowledgeapi.KnowledgeTraceEvent{Kind: observedRead, DocumentID: id})
+	}
 	record(knowledgeapi.KnowledgeTraceEvent{Kind: outcome})
 	result.KnowledgeEvents = selected.Events
 	return result
 }
 
-func (h *service) launch(ctx context.Context, harness models.Harness, role string) (agent.LaunchConfig, error) {
-	kind := agent.Claude
-	if harness == models.HarnessCodex {
-		kind = agent.Codex
+// knowledgeDirectory is where one conversation's knowledge is written. It
+// stays the same for the life of the conversation's native session.
+func (h *service) knowledgeDirectory(harness, conversationKey string) string {
+	base := h.cfg.CacheDir
+	if base == "" {
+		base = os.TempDir()
 	}
+	digest := sha256.Sum256([]byte(harness + "\x00" + conversationKey))
+	return filepath.Join(base, "acp-knowledge", fmt.Sprintf("%x", digest[:12]))
+}
+
+func harnessKind(harness models.Harness) agent.Kind {
+	if harness == models.HarnessCodex {
+		return agent.Codex
+	}
+	return agent.Claude
+}
+
+func (h *service) launch(ctx context.Context, harness models.Harness, role string) (agent.LaunchConfig, error) {
+	settings, err := h.launchSettings(ctx)
+	if err != nil {
+		return agent.LaunchConfig{}, err
+	}
+	return h.launchWith(ctx, settings, harness, role)
+}
+
+func (h *service) launchWith(ctx context.Context, settings agent.LaunchSettings, harness models.Harness, role string) (agent.LaunchConfig, error) {
+	kind := harnessKind(harness)
 	h.mu.Lock()
 	read := h.preferences
 	h.mu.Unlock()
@@ -672,7 +795,18 @@ func (h *service) launch(ctx context.Context, harness models.Harness, role strin
 		}
 		preferences.ExcludedSkills = excluded
 	}
+	preferences.Isolation, preferences.RequireExclusions = settings.Isolation, settings.RequireExclusions
 	return agent.ResolveLaunch(kind, false, preferences)
+}
+
+func (h *service) launchSettings(ctx context.Context) (agent.LaunchSettings, error) {
+	h.mu.Lock()
+	read := h.settings
+	h.mu.Unlock()
+	if read == nil {
+		return agent.LaunchSettings{}, nil
+	}
+	return read(ctx)
 }
 
 func normalizedModel(name string) string {

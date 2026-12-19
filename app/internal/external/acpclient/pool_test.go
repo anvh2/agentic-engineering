@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -189,6 +190,7 @@ func (a *fakeAdapter) Prompt(ctx context.Context, request acp.PromptRequest) (ac
 }
 
 func TestACPSessionResume(t *testing.T) {
+	needsProcessTable(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +254,7 @@ func TestACPSessionResume(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if text != tc.want || result.SessionResumed != tc.resumed || started.Resumed != tc.resumed || started.Reused {
+			if text != tc.want || result.SessionResumed != tc.resumed || started.Resumed != tc.resumed || started.Reused || started.SessionID == "" || started.SessionID != result.SessionID {
 				t.Fatalf("sent %q, resumed=%t, start=%+v", text, result.SessionResumed, started)
 			}
 			text = ""
@@ -303,7 +305,12 @@ func TestCancelledPromptReturnsWhenTheAdapterIgnoresItsInput(t *testing.T) {
 	}
 }
 
-const excludedMeta = `|meta={"claudeCode":{"options":{"settings":{"skillOverrides":{"comfy":"off"}}}}}`
+const (
+	strictOptions = `"disallowedTools":["Agent","ListAgents","ReportFindings","ScheduleWakeup"],` +
+		`"settings":{"autoMemoryEnabled":false,"disableClaudeAiConnectors":true,"skillListingBudgetFraction":0.0001,"skillListingMaxDescChars":120`
+	strictMeta   = `|meta={"claudeCode":{"options":{` + strictOptions + `}}}}`
+	excludedMeta = `|meta={"claudeCode":{"options":{` + strictOptions + `,"skillOverrides":{"comfy":"off"}}}}}`
+)
 
 func runLaunch(t *testing.T, pool *Pool, dir, harness, resume string, launch agent.LaunchConfig) (string, error) {
 	t.Helper()
@@ -334,6 +341,7 @@ func excluding(t *testing.T, skills ...string) agent.LaunchConfig {
 }
 
 func TestACPLaunchCarriesSkillOverrides(t *testing.T) {
+	needsProcessTable(t)
 	dir := fakeAdapterDir(t, "CLAUDE", "")
 	text, err := runLaunch(t, newTestPool(t), dir, "CLAUDE", "", excluding(t, "comfy"))
 	if err != nil || text != "fresh|go"+excludedMeta {
@@ -343,13 +351,18 @@ func TestACPLaunchCarriesSkillOverrides(t *testing.T) {
 	if err != nil || text != "old|again"+excludedMeta {
 		t.Fatalf("resumed session: %q, %v", text, err)
 	}
+	text, err = runLaunch(t, newTestPool(t), dir, "CLAUDE", "", excluding(t))
+	if err != nil || text != "fresh|go"+strictMeta {
+		t.Fatalf("a role without exclusions still gets the strict isolation: %q, %v", text, err)
+	}
 	text, err = runLaunch(t, newTestPool(t), dir, "CLAUDE", "", agent.LaunchConfig{})
 	if err != nil || text != "fresh|go" {
-		t.Fatalf("native defaults must send no overrides: %q, %v", text, err)
+		t.Fatalf("an unresolved launch must send no overrides: %q, %v", text, err)
 	}
 }
 
 func TestACPLaunchChangeStartsANewSession(t *testing.T) {
+	needsProcessTable(t)
 	dir := fakeAdapterDir(t, "CLAUDE", "")
 	pool := newTestPool(t)
 	if text, err := runLaunch(t, pool, dir, "CLAUDE", "", agent.LaunchConfig{}); err != nil || text != "fresh|go" {
@@ -419,5 +432,65 @@ func TestACPPermissionDenialIsScopedToThePrompt(t *testing.T) {
 	next, err := pool.Run(ctx, prompt, nil, nil)
 	if err != nil || !next.SessionReused || next.Approval.Requested != 0 || next.StopReason != "end_turn" {
 		t.Fatalf("blocked permission carried over to the next turn: %+v, %v", next, err)
+	}
+}
+
+// needsProcessTable skips a test that tracks native process trees. Antra reads
+// the process table only on macOS, its one supported platform; elsewhere the
+// table is unavailable and these tests cannot run.
+func needsProcessTable(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("needs the macOS process table")
+	}
+}
+
+// What reaches claude-agent-acp is what the Owner's choice resolves to: the
+// last hop between the Settings page and a native Claude session.
+func TestSessionMetaCarriesTheOwnersIsolationToTheAdapter(t *testing.T) {
+	resolve := func(choice agent.IsolationChoice) agent.LaunchConfig {
+		t.Helper()
+		launch, err := agent.ResolveLaunch(agent.Claude, false, agent.LaunchPreferences{Isolation: choice})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return launch
+	}
+	options := func(meta map[string]any) map[string]any {
+		t.Helper()
+		code, _ := meta["claudeCode"].(map[string]any)
+		out, _ := code["options"].(map[string]any)
+		return out
+	}
+
+	meta, err := sessionMeta("CLAUDE", resolve(agent.IsolationChoice{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	optimized := options(meta)
+	if _, ok := optimized["settings"]; !ok || len(optimized["disallowedTools"].([]string)) != 4 {
+		t.Fatalf("Optimized must send the strict settings and denied tools: %+v", optimized)
+	}
+
+	meta, err = sessionMeta("CLAUDE", resolve(agent.IsolationChoice{Mode: agent.IsolationNativeDefaults}))
+	if err != nil || meta != nil {
+		t.Fatalf("Native defaults must send the adapter nothing: %+v %v", meta, err)
+	}
+
+	meta, err = sessionMeta("CLAUDE", resolve(agent.IsolationChoice{Mode: agent.IsolationCustom, Levers: []agent.Lever{agent.LeverSubagents}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom := options(meta)
+	if _, ok := custom["settings"]; ok || len(custom["disallowedTools"].([]string)) != 1 {
+		t.Fatalf("Custom with one lever must send that lever only: %+v", custom)
+	}
+
+	codex, err := agent.ResolveLaunch(agent.Codex, false, agent.LaunchPreferences{Isolation: agent.IsolationChoice{Mode: agent.IsolationOptimized}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta, err := sessionMeta("CODEX", codex); err != nil || meta != nil {
+		t.Fatalf("Codex has no isolation levers: %+v %v", meta, err)
 	}
 }

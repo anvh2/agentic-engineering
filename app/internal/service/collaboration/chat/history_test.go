@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -76,7 +77,29 @@ func (m *memoryHistory) ChatUsage(context.Context) ([]api.ChatUsageRow, int64, e
 	return nil, 0, nil
 }
 
-func (m *memoryHistory) LastSessionCost(context.Context, int64) (int64, error) {
+func (m *memoryHistory) ConversationUsage(context.Context, int64) ([]models.Usage, error) {
+	var rows []models.Usage
+	for i, usage := range m.usage {
+		if usage != nil {
+			row := *usage
+			id := m.messages[i].ID
+			row.MessageID = &id
+			rows = append(rows, row)
+		}
+	}
+	return rows, nil
+}
+
+func (m *memoryHistory) ChatTraceRows(context.Context, *int64, int) ([]api.ChatTraceRow, error) {
+	return nil, nil
+}
+
+func (m *memoryHistory) LastSessionCost(_ context.Context, _ int64, sessionID string) (int64, error) {
+	for i := len(m.usage) - 1; i >= 0; i-- {
+		if u := m.usage[i]; u != nil && u.Metadata.SessionID == sessionID && u.Metadata.Cumulative != nil && u.Metadata.Cumulative.CostMicroUSD != nil {
+			return *u.Metadata.Cumulative.CostMicroUSD, nil
+		}
+	}
 	return 0, store.ErrMissing
 }
 
@@ -244,7 +267,8 @@ func TestReplyUsageKeepsWhatTheHarnessReportedAndNothingElse(t *testing.T) {
 					TotalTokens:      1280,
 					CachedReadTokens: &cacheRead,
 				},
-				ACPContext: &acpclient.ContextUsage{Cost: &acp.Cost{Amount: 0.0123, Currency: "USD"}},
+				ACPContext:     &acpclient.ContextUsage{Cost: &acp.Cost{Amount: 0.0123, Currency: "USD"}},
+				ACPCostCurrent: true,
 			},
 		})
 		if usage == nil || usage.Harness != models.HarnessClaude ||
@@ -277,6 +301,114 @@ func TestReplyUsageKeepsWhatTheHarnessReportedAndNothingElse(t *testing.T) {
 			}
 		}
 	})
+	t.Run("a cost left over from an earlier prompt is not this turn's total", func(t *testing.T) {
+		usage, cumulative := reportedUsage(runResult{
+			harness: "CLAUDE",
+			ChatResult: api.ChatResult{
+				ACPUsage:   &acpclient.Usage{InputTokens: 3, OutputTokens: 1, TotalTokens: 4},
+				ACPContext: &acpclient.ContextUsage{Used: 11570, Size: 1000000, Cost: &acp.Cost{Amount: 0.05, Currency: "USD"}},
+			},
+		})
+		if usage == nil || cumulative != nil || usage.Metadata.Cumulative != nil || !counted(3, usage.UncachedInput) {
+			t.Fatalf("usage = %+v, cumulative = %v", usage, cumulative)
+		}
+	})
+	t.Run("the reply records the model the adapter reported, and no model when none was", func(t *testing.T) {
+		claude, _ := reportedUsage(runResult{harness: "CLAUDE", ChatResult: api.ChatResult{
+			ACPUsage:   &acpclient.Usage{InputTokens: 2, OutputTokens: 218, TotalTokens: 220},
+			ACPContext: &acpclient.ContextUsage{Used: 11570, Size: 1000000, Meta: map[string]any{"_claude/model": "claude-opus-5[1m]"}},
+		}})
+		if claude == nil || claude.Model != "claude-opus-5[1m]" {
+			t.Fatalf("claude = %+v", claude)
+		}
+		codex, _ := reportedUsage(runResult{harness: "CODEX", ChatResult: api.ChatResult{
+			ACPUsage:   &acpclient.Usage{InputTokens: 2, OutputTokens: 1, TotalTokens: 3},
+			ACPContext: &acpclient.ContextUsage{Used: 10, Size: 258400},
+		}})
+		if codex == nil || codex.Model != "" {
+			t.Fatalf("a model nobody reported must not be guessed: %+v", codex)
+		}
+	})
+	t.Run("a cached and an uncached request keep their own token counts", func(t *testing.T) {
+		read, write := 9000, 2350
+		cached, _ := reportedUsage(runResult{harness: "CLAUDE", ChatResult: api.ChatResult{ACPUsage: &acpclient.Usage{
+			InputTokens: 2, OutputTokens: 218, TotalTokens: 11570, CachedReadTokens: &read, CachedWriteTokens: &write,
+		}}})
+		if cached == nil || !counted(2, cached.UncachedInput) || !counted(9000, cached.CacheRead) ||
+			!counted(2350, cached.CacheWrite) || !counted(218, cached.Output) {
+			t.Fatalf("cached = %+v", cached)
+		}
+		zero := 0
+		uncached, _ := reportedUsage(runResult{harness: "CODEX", ChatResult: api.ChatResult{ACPUsage: &acpclient.Usage{
+			InputTokens: 4000, OutputTokens: 30, TotalTokens: 4030, CachedReadTokens: &zero,
+		}}})
+		if uncached == nil || !counted(4000, uncached.UncachedInput) || !counted(0, uncached.CacheRead) || uncached.CacheWrite != nil {
+			t.Fatalf("uncached = %+v", uncached)
+		}
+	})
+}
+
+// The adapter reports the session's cumulative cost, so each reply's share
+// is attributed per native session and never guessed.
+func TestReplyUsageAttributesCostPerNativeSession(t *testing.T) {
+	s := New(Config{Timeout: 1}, logr.Discard(), nil, knowledge.BuildKnowledgeContext).(*service)
+	reply := func(session string, reused, resumed bool, total float64) runResult {
+		return runResult{harness: "CLAUDE", ChatResult: api.ChatResult{
+			SessionID: session, SessionReused: reused, SessionResumed: resumed,
+			ACPUsage:       &acpclient.Usage{InputTokens: 1, OutputTokens: 1, TotalTokens: 2},
+			ACPContext:     &acpclient.ContextUsage{Cost: &acp.Cost{Amount: total, Currency: "USD"}},
+			ACPCostCurrent: true,
+		}}
+	}
+	share := func(t *testing.T, history *memoryHistory, result runResult) *int64 {
+		t.Helper()
+		usage := s.replyUsage(context.Background(), history, 1, result)
+		if usage == nil || usage.Metadata.SessionID != result.SessionID {
+			t.Fatalf("usage = %+v", usage)
+		}
+		history.usage = append(history.usage, usage)
+		if usage.CostMicroUSD != nil && usage.CostKind != models.UsageCostKindEstimated {
+			t.Fatalf("a known share must be marked as the harness's estimate: %+v", usage)
+		}
+		return usage.CostMicroUSD
+	}
+
+	t.Run("a fresh session's first reply spends its whole total", func(t *testing.T) {
+		history := &memoryHistory{}
+		if got := share(t, history, reply("s1", false, false, 0.0468597)); !counted(46860, got) {
+			t.Fatalf("share = %v", got)
+		}
+		if got := share(t, history, reply("s1", true, false, 0.0500)); !counted(3140, got) {
+			t.Fatalf("second share = %v", got)
+		}
+	})
+	t.Run("another session's total is never subtracted", func(t *testing.T) {
+		history := &memoryHistory{}
+		share(t, history, reply("s1", false, false, 0.04))
+		if got := share(t, history, reply("s2", false, false, 0.01)); !counted(10000, got) {
+			t.Fatalf("share = %v", got)
+		}
+		if got := share(t, history, reply("s1", true, false, 0.05)); !counted(10000, got) {
+			t.Fatalf("back on s1 share = %v", got)
+		}
+	})
+	t.Run("a reused or resumed session with no recorded total is unknown", func(t *testing.T) {
+		for name, result := range map[string]runResult{
+			"reused":  reply("s9", true, false, 0.2),
+			"resumed": reply("s9", false, true, 0.2),
+		} {
+			if got := share(t, &memoryHistory{}, result); got != nil {
+				t.Fatalf("%s: share = %v, want unknown", name, *got)
+			}
+		}
+	})
+	t.Run("a total that went down is unknown", func(t *testing.T) {
+		history := &memoryHistory{}
+		share(t, history, reply("s1", false, false, 0.5))
+		if got := share(t, history, reply("s1", true, false, 0.1)); got != nil {
+			t.Fatalf("share = %v, want unknown", *got)
+		}
+	})
 }
 
 func TestRecordedReplyCarriesItsUsage(t *testing.T) {
@@ -296,5 +428,55 @@ func TestRecordedReplyCarriesItsUsage(t *testing.T) {
 	if len(history.messages) != 2 || history.usage[0] != nil || history.usage[1] == nil ||
 		!counted(10, history.usage[1].UncachedInput) {
 		t.Fatalf("messages = %+v", history.messages)
+	}
+}
+
+// The stored conversation records each permission and Decision card and what
+// the Owner chose, without the values typed into a form.
+func TestTranscriptRecordsWhatTheOwnerApprovedOrAnswered(t *testing.T) {
+	event := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	var stream transcript
+	stream.add("text", "Running the tests.")
+	stream.add("permission", event(acpclient.PermissionRequest{ID: "p1", Title: "Bash: go test ./...", ToolKind: "execute"}))
+	stream.add("permission-resolved", event(acpclient.PermissionResolution{ID: "p1", Outcome: acpclient.ApprovalSelected, OptionKind: "allow_once"}))
+	stream.add("permission", event(acpclient.PermissionRequest{ID: "p2", Title: "Edit README.md"}))
+	stream.add("permission-resolved", event(acpclient.PermissionResolution{ID: "p2", Outcome: acpclient.ApprovalSelected, OptionKind: "reject_once"}))
+	stream.add("decision", event(acpclient.DecisionRequest{ID: "d1", Title: "Release target", Message: "Pick one",
+		Fields: []acpclient.DecisionField{{Key: "token", Title: "API token"}}}))
+	stream.add("decision-resolved", event(acpclient.DecisionResolution{ID: "d1", Outcome: acpclient.ApprovalSelected, Action: acpclient.DecisionAccept}))
+	stream.add("permission", event(acpclient.PermissionRequest{ID: "p3", Title: "Write go.mod"}))
+	stream.add("permission-resolved", event(acpclient.PermissionResolution{ID: "p3", Outcome: acpclient.ApprovalStopped}))
+	stream.add("permission", event(acpclient.PermissionRequest{ID: "p4", Title: "Delete build/"}))
+
+	want := []struct {
+		id     string
+		label  string
+		status models.MessageBlockStatus
+		output string
+	}{
+		{"permission:p1", "Permission: Bash: go test ./... (execute)", models.MessageBlockStatusCompleted, "allowed it once"},
+		{"permission:p2", "Permission: Edit README.md", models.MessageBlockStatusFailed, "declined it"},
+		{"decision:d1", "Decision: Release target", models.MessageBlockStatusCompleted, "answered the form"},
+		{"permission:p3", "Permission: Write go.mod", models.MessageBlockStatusFailed, "stopped before an answer"},
+		{"permission:p4", "Permission: Delete build/", models.MessageBlockStatusPending, "No answer was recorded"},
+	}
+	var approvals []models.MessageBlock
+	for _, block := range stream.blocks {
+		if block.Kind == models.MessageBlockKindApproval {
+			approvals = append(approvals, block)
+		}
+	}
+	if len(approvals) != len(want) {
+		t.Fatalf("approval blocks = %+v", approvals)
+	}
+	for i, w := range want {
+		got := approvals[i]
+		if got.ID != w.id || got.Label != w.label || got.Status != w.status || !strings.Contains(got.Output, w.output) {
+			t.Errorf("block %d = %+v, want %+v", i, got, w)
+		}
+	}
+	stored, _ := json.Marshal(stream.blocks)
+	if strings.Contains(string(stored), "API token") || strings.Contains(string(stored), "token") {
+		t.Fatalf("a Decision field was stored: %s", stored)
 	}
 }

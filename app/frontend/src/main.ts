@@ -14,6 +14,7 @@ import { describeStartupFailure, openWithin, renderStartup } from "./bootstrap";
 const root = document.querySelector<HTMLElement>("#root");
 if (!root) throw new Error("Missing application root");
 import { syncWorkingProjects } from "./services/working-projects";
+import { notify } from "./services/dialogs";
 const state: AppState = { projects: [], repos: [], roles: {}, knowledge: {}, settings: { budgetCents: 0 } };
 const navigation = createNavigation();
 async function openTeam() {
@@ -29,7 +30,7 @@ async function openTeam() {
     if (String(error).includes("desktop is not ready")) throw error;
     console.error("Load persisted knowledge source", error);
     state.knowledgePack = undefined;
-    window.alert("Could not restore the selected knowledge source. " + String(error));
+    notify("Could not restore the selected knowledge source. " + String(error));
   }
   await syncWorkingProjects(state, {});
   await loadBoard();

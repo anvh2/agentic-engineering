@@ -19,7 +19,8 @@ func isCLI(args []string) bool {
 		return false
 	}
 	name := strings.TrimSuffix(filepath.Base(args[0]), ".exe")
-	return name == cli.BinaryName || len(args) > 1 && slices.Contains(cli.Commands, args[1])
+	// --help prints the CLI usage instead of opening the desktop app.
+	return name == cli.BinaryName || len(args) > 1 && (slices.Contains(cli.Commands, args[1]) || slices.Contains([]string{"help", "--help", "-h"}, args[1]))
 }
 
 // runCLI runs one CLI command without opening the store or starting Wails.

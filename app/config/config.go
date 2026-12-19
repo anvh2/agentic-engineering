@@ -17,6 +17,7 @@ type Config struct {
 	CacheDir                string
 	ACPIdle                 time.Duration
 	ChatTimeout             time.Duration
+	ChatSilence             time.Duration
 	GitTimeout              time.Duration
 	GitRefsTimeout          time.Duration
 	ShutdownTimeout         time.Duration
@@ -40,7 +41,8 @@ type Config struct {
 func Load() (Config, error) {
 	cfg := Config{
 		ACPIdle:                 DefaultACPIdle,
-		ChatTimeout:             20 * time.Minute,
+		ChatTimeout:             60 * time.Minute,
+		ChatSilence:             10 * time.Minute,
 		GitTimeout:              120 * time.Second,
 		GitRefsTimeout:          30 * time.Second,
 		ShutdownTimeout:         30 * time.Second,
@@ -113,6 +115,8 @@ func Load() (Config, error) {
 		{"AE_PROBE_TIMEOUT", &cfg.ProbeTimeout, time.Second, time.Minute},
 		{"AE_MODEL_CATALOG_TIMEOUT", &cfg.ModelCatalogTimeout, time.Second, 5 * time.Minute},
 		{"AE_WORKSPACE_COMMAND_TIMEOUT", &cfg.WorkspaceCommandTimeout, 5 * time.Second, time.Hour},
+		{"AE_CHAT_TIMEOUT", &cfg.ChatTimeout, time.Minute, 4 * time.Hour},
+		{"AE_CHAT_SILENCE", &cfg.ChatSilence, time.Minute, 4 * time.Hour},
 		{"AE_TURN_TIMEOUT", &cfg.TurnTimeout, time.Minute, 4 * time.Hour},
 		{"AE_TURN_SILENCE", &cfg.TurnSilence, time.Minute, 4 * time.Hour},
 	} {

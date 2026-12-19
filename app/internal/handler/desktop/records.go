@@ -75,6 +75,21 @@ func (r *IssueRuntime) SaveDesktopSettings(desktop models.DesktopSettings) (mode
 	return service.SaveDesktop(ctx, desktop)
 }
 
+// SaveClaudeIsolation stores how far Antra narrows the Claude sessions it
+// starts. It applies to sessions started afterwards; a live session keeps the
+// set it started under.
+func (r *IssueRuntime) SaveClaudeIsolation(mode string, levers []string) (models.Settings, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return models.Settings{}, err
+	}
+	service, err := r.sources.Settings()
+	if err != nil {
+		return models.Settings{}, err
+	}
+	return service.SaveClaudeIsolation(ctx, models.ClaudeIsolation(mode), levers)
+}
+
 func (r *IssueRuntime) SaveHarnessPaths(paths map[models.Harness]string) (models.Settings, error) {
 	ctx, err := r.session.get()
 	if err != nil {
@@ -349,6 +364,35 @@ func (r *IssueRuntime) PreviewExecutionContext(agentID, projectID int64) (exemod
 	}
 	result, err := previews.Context(ctx, agentID, projectID)
 	return result, workflow.PublicError(err)
+}
+
+// SaveLaunchPolicy stores whether saved skill exclusions are requirements and
+// whether a chat session's first message carries the mandatory knowledge.
+func (r *IssueRuntime) SaveLaunchPolicy(requireExclusions, inlineChatKnowledge bool) (models.Settings, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return models.Settings{}, err
+	}
+	service, err := r.sources.Settings()
+	if err != nil {
+		return models.Settings{}, err
+	}
+	return service.SaveLaunchPolicy(ctx, requireExclusions, inlineChatKnowledge)
+}
+
+// NativeHarnessSettings describes what Antra changes in the harness's native
+// launch under the stored choice: every lever, the fixed changes and the
+// effective launch.
+func (r *IssueRuntime) NativeHarnessSettings(harness string) (exemodels.HarnessSettings, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return exemodels.HarnessSettings{}, err
+	}
+	launcher, err := r.sources.Launcher()
+	if err != nil {
+		return exemodels.HarnessSettings{}, err
+	}
+	return launcher.HarnessSettings(ctx, models.Harness(harness))
 }
 
 func (r *IssueRuntime) PreviewRoleLaunch(harness string, names []string) (exemodels.LaunchPreview, error) {

@@ -22,6 +22,8 @@ const (
 type Client struct {
 	token string
 	http  *http.Client
+	// unavailable, when set, is the answer to every request.
+	unavailable *Error
 }
 
 // NewClient returns a client for the socket, authenticated by token.
@@ -40,6 +42,9 @@ func NewClient(socket, token string) *Client {
 // do sends one request and decodes the JSON result into out. Every failure
 // is returned as an *Error with a stable code.
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, in, out any) error {
+	if c.unavailable != nil {
+		return c.unavailable
+	}
 	var body io.Reader
 	if in != nil {
 		encoded, err := json.Marshal(in)

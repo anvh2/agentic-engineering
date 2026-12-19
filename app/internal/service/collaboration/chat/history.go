@@ -10,6 +10,7 @@ import (
 	"time"
 
 	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
@@ -34,6 +35,12 @@ func (h *service) UsePreferences(read RolePreferences) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.preferences = read
+}
+
+func (h *service) UseLaunchSettings(read LaunchSettingsReader) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.settings = read
 }
 
 func (h *service) store(key api.ChatKey) (Store, error) {
@@ -242,7 +249,7 @@ func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt 
 			SenderType: models.SenderTypeAgent,
 			Sender:     author,
 			Content:    bounded(result.Output),
-			Metadata:   models.MessageMetadata{Blocks: transcript.blocks, Error: result.Error},
+			Metadata:   models.MessageMetadata{Blocks: transcript.blocks, Error: result.Error, Run: messageRun(result, stopped)},
 		},
 		Usage: h.replyUsage(replyCtx, history, conversation.ID, result),
 	}
@@ -259,6 +266,26 @@ func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt 
 		result.Error = errors.Join(errors.New("the reply could not be saved"), errorOf(result.Error)).Error()
 	}
 	return result.ChatResult
+}
+
+// messageRun keeps what Antra observed about a turn with its reply. A turn
+// that never reached an agent records nothing.
+func messageRun(result runResult, stopped bool) *models.MessageRun {
+	if result.harness == "" {
+		return nil
+	}
+	run := &models.MessageRun{
+		Harness:        result.harness,
+		SessionID:      result.SessionID,
+		SessionReused:  result.SessionReused,
+		SessionResumed: result.SessionResumed,
+		Stopped:        stopped,
+		PeakContext:    result.PeakContextTokens,
+	}
+	if result.ACPContext != nil {
+		run.ContextUsed, run.ContextSize = int64(result.ACPContext.Used), int64(result.ACPContext.Size)
+	}
+	return run
 }
 
 func latestSession(result runResult) *models.LatestSession {
@@ -307,7 +334,12 @@ func (t *transcript) add(kind, body string) {
 		t.blocks[len(t.blocks)-1].Text = t.text.String()
 		return
 	}
-	if kind != "tool" {
+	switch kind {
+	case "permission", "permission-resolved", "decision", "decision-resolved":
+		t.approval(kind, body)
+		return
+	case "tool":
+	default:
 		return
 	}
 	var tool models.MessageBlock
@@ -334,6 +366,108 @@ func (t *transcript) add(kind, body string) {
 	t.append(tool)
 }
 
+// approval records a permission or Decision card and its outcome, so the
+// stored conversation shows what the Owner allowed or answered. A card the
+// turn ended without resolving is recorded as unanswered.
+func (t *transcript) approval(kind, body string) {
+	switch kind {
+	case "permission":
+		var request acpclient.PermissionRequest
+		if json.Unmarshal([]byte(body), &request) != nil || request.ID == "" {
+			return
+		}
+		label := "Permission: " + request.Title
+		if request.ToolKind != "" {
+			label += " (" + request.ToolKind + ")"
+		}
+		t.append(models.MessageBlock{Kind: models.MessageBlockKindApproval, ID: "permission:" + request.ID,
+			Label: clip(label), Status: models.MessageBlockStatusPending, Output: "No answer was recorded."})
+	case "decision":
+		var request acpclient.DecisionRequest
+		if json.Unmarshal([]byte(body), &request) != nil || request.ID == "" {
+			return
+		}
+		title := request.Title
+		if title == "" {
+			title = request.Message
+		}
+		t.append(models.MessageBlock{Kind: models.MessageBlockKindApproval, ID: "decision:" + request.ID,
+			Label: clip("Decision: " + title), Status: models.MessageBlockStatusPending, Output: "No answer was recorded."})
+	case "permission-resolved":
+		var resolved acpclient.PermissionResolution
+		if json.Unmarshal([]byte(body), &resolved) != nil {
+			return
+		}
+		outcome := approvalOutcome(resolved.Outcome)
+		if resolved.Outcome == acpclient.ApprovalSelected {
+			outcome = permissionChoice(resolved.OptionKind)
+		}
+		t.resolve("permission:"+resolved.ID, resolved.Outcome == acpclient.ApprovalSelected && !resolved.Rejected(), outcome)
+	case "decision-resolved":
+		var resolved acpclient.DecisionResolution
+		if json.Unmarshal([]byte(body), &resolved) != nil {
+			return
+		}
+		outcome := approvalOutcome(resolved.Outcome)
+		accepted := resolved.Outcome == acpclient.ApprovalSelected && resolved.Action == acpclient.DecisionAccept
+		switch {
+		case accepted:
+			outcome = "The Owner answered the form."
+		case resolved.Outcome == acpclient.ApprovalSelected && resolved.Action == acpclient.DecisionDecline:
+			outcome = "The Owner declined the form."
+		}
+		t.resolve("decision:"+resolved.ID, accepted, outcome)
+	}
+}
+
+func (t *transcript) resolve(id string, accepted bool, outcome string) {
+	for i := range t.blocks {
+		if t.blocks[i].Kind == models.MessageBlockKindApproval && t.blocks[i].ID == id {
+			t.blocks[i].Status = models.MessageBlockStatusFailed
+			if accepted {
+				t.blocks[i].Status = models.MessageBlockStatusCompleted
+			}
+			t.blocks[i].Output = outcome
+			return
+		}
+	}
+}
+
+func permissionChoice(kind string) string {
+	switch kind {
+	case acpclient.OptionAllowOnce:
+		return "The Owner allowed it once."
+	case acpclient.OptionAllowAlways:
+		return "The Owner always allowed it."
+	case acpclient.OptionRejectOnce:
+		return "The Owner declined it."
+	case acpclient.OptionRejectAlways:
+		return "The Owner always declined it."
+	}
+	return "The Owner chose an option."
+}
+
+func approvalOutcome(outcome string) string {
+	switch outcome {
+	case acpclient.ApprovalStopped:
+		return "The turn was stopped before an answer."
+	case acpclient.ApprovalTimedOut:
+		return "No answer came in time."
+	case acpclient.ApprovalDisconnected:
+		return "The agent disconnected before an answer."
+	case acpclient.ApprovalUnattended:
+		return "Nobody was there to answer."
+	}
+	return "Ended: " + outcome + "."
+}
+
+func clip(text string) string {
+	if len(text) <= 300 {
+		return text
+	}
+	return strings.ToValidUTF8(text[:300], "") + "…"
+}
+
 func (t *transcript) append(block models.MessageBlock) {
 	if len(t.blocks) < maxStoredBlocks {
 		t.blocks = append(t.blocks, block)
@@ -358,28 +492,37 @@ func (h *service) Usage(ctx context.Context) (api.ChatUsageSummary, error) {
 	return none, nil
 }
 
+// replyUsage is what one reply spent. Tokens are the prompt response's own
+// count for the turn. Cost is reported only as the session's cumulative
+// cost, so the reply's share is that total less the total last recorded for
+// the same native session. A session that ran before without a recorded
+// total (reused or resumed), a total that went down, or a cost not reported
+// during this turn leaves the share unknown rather than guessed.
 func (h *service) replyUsage(ctx context.Context, history Store, conversationID int64, result runResult) *models.Usage {
 	logger := h.log.WithName("Chat.replyUsage")
 	usage, cumulative := reportedUsage(result)
 	if usage == nil || cumulative == nil {
 		return usage
 	}
+	usage.Metadata.SessionID = result.SessionID
 	share := *cumulative
-	if result.SessionReused {
-		previous, err := history.LastSessionCost(ctx, conversationID)
-		if errors.Is(err, store.ErrMissing) {
+	previous, err := history.LastSessionCost(ctx, conversationID, result.SessionID)
+	switch {
+	case errors.Is(err, store.ErrMissing):
+		if result.SessionReused || result.SessionResumed {
 			return usage
 		}
-		if err != nil {
-			logger.Error(err, "Store.LastSessionCost", "conversation_id", conversationID)
-			return usage
-		}
-		if previous > *cumulative {
-			return usage
-		}
+	case err != nil:
+		logger.Error(err, "Store.LastSessionCost", "conversation_id", conversationID)
+		return usage
+	case previous > *cumulative:
+		return usage
+	default:
 		share = *cumulative - previous
 	}
-	usage.CostMicroUSD, usage.CostKind = &share, models.UsageCostKindReported
+	// The harness reports Claude Code's API-price estimate, not a bill, so
+	// it is an estimate here as on the issue path.
+	usage.CostMicroUSD, usage.CostKind = &share, models.UsageCostKindEstimated
 	return usage
 }
 
@@ -404,8 +547,13 @@ func reportedUsage(result runResult) (*models.Usage, *int64) {
 		usage.CacheRead, usage.CacheWrite = optional(u.CachedReadTokens), optional(u.CachedWriteTokens)
 		reported = true
 	}
+	if c := result.ACPContext; c != nil {
+		if model, ok := c.Meta["_claude/model"].(string); ok {
+			usage.Model = model
+		}
+	}
 	var cumulative *int64
-	if c := result.ACPContext; c != nil && c.Cost != nil && c.Cost.Currency == "USD" && c.Cost.Amount >= 0 {
+	if c := result.ACPContext; result.ACPCostCurrent && c != nil && c.Cost != nil && c.Cost.Currency == "USD" && c.Cost.Amount >= 0 {
 		cost := int64(math.Round(c.Cost.Amount * microUSD))
 		cumulative = &cost
 		usage.Metadata.Cumulative = &models.UsageCounters{CostMicroUSD: cumulative}
@@ -413,6 +561,9 @@ func reportedUsage(result runResult) (*models.Usage, *int64) {
 	}
 	if !reported {
 		return nil, nil
+	}
+	if peak := result.PeakContextTokens; peak > 0 {
+		usage.PeakContext = &peak
 	}
 	return usage, cumulative
 }

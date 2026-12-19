@@ -6,6 +6,7 @@ import {models} from '../models';
 import {team} from '../models';
 import {collaboration} from '../models';
 import {project} from '../models';
+import {agent} from '../models';
 import {delivery} from '../models';
 import {desktop} from '../models';
 
@@ -43,17 +44,23 @@ export function ListTeamAgents():Promise<Array<team.Agent>>;
 
 export function ListWorkingIssues():Promise<Array<work.Issue>>;
 
+export function NativeHarnessSettings(arg1:string):Promise<agent.HarnessSettingsView>;
+
 export function PreviewDelivery(arg1:number,arg2:string):Promise<delivery.PlanView>;
 
 export function PreviewExecutionContext(arg1:number,arg2:number):Promise<models.ContextPreview>;
 
 export function PreviewRoleLaunch(arg1:string,arg2:Array<string>):Promise<models.LaunchPreview>;
 
+export function SaveClaudeIsolation(arg1:string,arg2:Array<string>):Promise<models.Settings>;
+
 export function SaveDesktopSettings(arg1:models.DesktopSettings):Promise<models.Settings>;
 
 export function SaveHarnessPaths(arg1:Record<models.Harness, string>):Promise<models.Settings>;
 
 export function SaveKnowledge(arg1:string,arg2:Record<string, string>):Promise<Array<models.Knowledge>>;
+
+export function SaveLaunchPolicy(arg1:boolean,arg2:boolean):Promise<models.Settings>;
 
 export function SaveProject(arg1:project.Project):Promise<project.Project>;
 
