@@ -19,6 +19,7 @@ import {resizeChatPrompt} from "./components/chat-composer";
 import { saveIssue,statuses,priorities,issues,projectPrefix,setProjectPrefix } from "./services/work-board";
 import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole, respondPermission, respondDecision, editDecisionField } from "./services/harness-console";
 import { installAdapter, scanAgent, scanAgents } from "./services/agent-connection";
+import { loadNativeHarness, chooseIsolationMode, toggleIsolationLever, resetIsolationDraft, saveIsolation, saveLaunchPolicy } from "./services/native-harness-bridge";
 import { adapterConsentModal } from "./components/dialog";
 import type { Agent, DeliveryPolicyValue } from "./types";
 import {issueChatDrafts,issueChatSending,issueChatRequests,issueMentionQuery,issueSlashQuery,renderIssueMentions, issueCommandResults, renderDirectCommands, renderSessionMonitor } from "./pages/chat";
@@ -81,7 +82,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const prompt=root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt");
       if(prompt&&selection){prompt.focus({preventScroll:true});prompt.setSelectionRange(selection[0],selection[1]);const options=root.querySelector("#issue-mention-options");if(options)options.innerHTML=renderIssueMentions(detail.slice(6),prompt.value,prompt.selectionStart);}
     }
-    keepSelection();loadHistory();loadVisibleModels();loadVisibleActivity();
+    keepSelection();loadHistory();loadVisibleModels();loadVisibleActivity();loadVisibleHarness();
+  };
+  const loadVisibleHarness=()=>{
+    if(page!=="Settings")return;
+    void loadNativeHarness().then(loaded=>{if(loaded&&page==="Settings")render();});
   };
   const loadVisibleActivity=()=>{
     if(page!=="Team"||tab||detail)return;
@@ -448,10 +453,22 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       }
       modal="";
     }
+    else if(data.projectUnlinkFolder&&project){
+      const folder=data.projectUnlinkFolder;
+      const keep=new Set(Object.entries(project.sources??{}).filter(([path])=>path!==folder).flatMap(([,list])=>list));
+      const drop=(project.sources?.[folder]??[]).filter(id=>!keep.has(id));
+      const noun=drop.length===1?"repository":"repositories";
+      if(!await confirmAction(`Unlink ${drop.length} ${noun} found in ${folder} from this project? Nothing is deleted from disk.`,"Unlink"))return;
+      project.repos=project.repos.filter(id=>!drop.includes(id));
+      delete project.sources?.[folder];
+      if(!await persistProjects())return;
+    }
     else if(data.unlink&&project){project.repos=project.repos.filter((id)=>id!==data.unlink);for(const path of Object.keys(project.sources??{})){project.sources![path]=project.sources![path].filter(id=>id!==data.unlink);}if(!await persistProjects())return;}
     else if("saveRole" in data){if(roleReadOnly(state,roleSelected))return;try{const instructions=value("role-knowledge");await syncRoles(state,{[roleSelected]:instructions});state.roles[roleSelected]=instructions;}catch(error){notify(String(error));return;}}
     else if("saveBudget" in data){try{await syncDesktopSettings(state,{budgetCents:budgetCentsFrom(value("budget")),budgetEnforcement:value("budget-enforcement")==="HARD"?"HARD":"WARN",nativeProfile:state.settings.nativeProfile??"NATIVE",knowledgeLoading:state.settings.knowledgeLoading??"MANIFEST_FIRST"},true);}catch(error){const field=document.getElementById("budget"),note=document.getElementById("budget-error");if(!field||!note){notify(String(error));return;}field.setAttribute("aria-invalid","true");note.textContent="Not saved. "+String(error).replace(/^Error:\s*/,"");note.hidden=false;field.focus();return;}}
     else if("saveRuntime" in data){try{await syncDesktopSettings(state,{...state.settings,knowledgeLoading:value("knowledge-loading")==="FULL_BOOTSTRAP"?"FULL_BOOTSTRAP":"MANIFEST_FIRST"},true);}catch(error){notify(String(error));return;}}
+    else if("saveIsolation" in data){await saveIsolation();}
+    else if("resetIsolation" in data){resetIsolationDraft();}
     else if("saveProfile" in data){try{await syncDesktopSettings(state,{...state.settings,nativeProfile:value("native-profile")==="LEAN"?"LEAN":"NATIVE"},true);}catch(error){notify(String(error));return;}}
     else return;
     render();
@@ -515,6 +532,14 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       workspace.query=event.target.value.toLowerCase();filterRows(root);return;
     }
     if(page!=="Chat"||!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement))return;const c=consoles[detail==="CLAUDE"?"CLAUDE":"CODEX"];if(c.running)return;if(event.target.id==="console-dir")c.dir=event.target.value;if(event.target.id==="console-prompt")c.prompt=event.target.value;});
+  root.addEventListener("change",event=>{
+    const field=event.target;
+    if(page!=="Settings"||!(field instanceof HTMLInputElement))return;
+    if(field.hasAttribute("data-isolation-mode")){chooseIsolationMode(field.value);render();}
+    else if(field.hasAttribute("data-isolation-lever")){toggleIsolationLever(field.value,field.checked);render();}
+    else if(field.hasAttribute("data-exclusion-policy")){void saveLaunchPolicy({requireExclusions:field.checked}).then(render);}
+    else if(field.hasAttribute("data-inline-knowledge")){void saveLaunchPolicy({inlineChatKnowledge:field.checked}).then(render);}
+  });
   root.addEventListener("change",async (event)=>{const field=event.target;if(page==="Chat"&&detail.startsWith("issue:")&&field instanceof HTMLSelectElement&&field.id==="issue-chat-attempt"){tab=field.value;render();return;}if(page==="Team"&&field instanceof HTMLSelectElement&&(field.id==="new-agent-harness"||field.id==="profile-harness")){syncModelFields(root,true);loadVisibleModels();return;}if(page==="Chat"&&field instanceof HTMLInputElement&&field.id==="console-dir"){keepRepository(consoleKey(detail==="CLAUDE"?"CLAUDE":"CODEX"),field.value.trim());return;}if(page==="Projects"&&field instanceof HTMLInputElement&&field.dataset.projectTool){const p=getProject(detail);if(p){p.tools??={};const name=field.dataset.projectTool;p.tools[name]={enabled:field.checked,notes:p.tools[name]?.notes||""};await persistProjects();}return;}if(page==="Objectives"&&(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement)){const issue=issues().find(x=>x.id===detail&&x.project===projectFilter);const keys={"issue-title":"title","issue-description":"description","issue-status":"status","issue-assignee":"assignee","issue-reviewer":"reviewer","issue-repo":"repository","issue-priority":"priority","issue-workspace-policy":"workspacePolicy","issue-base-branch":"baseBranch","issue-repositories":"repositories"} as const;const key=keys[field.id as keyof typeof keys];if(issue&&key){const status=root.querySelector<HTMLElement>(".mc-save-status");try{if(key==="title"&&!field.value.trim())throw new Error("Title is required");
       if(key==="status"){const next=statuses.find(s=>s===field.value);if(!next)throw new Error("Invalid status");queueMicrotask(()=>moveIssue(issue.id,next,state));if(status)status.textContent="";return;}
       if((key==="assignee"||key==="reviewer")&&execution(issue.id)?.active)throw new Error("Stop the execution before changing agents.");

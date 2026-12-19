@@ -37,6 +37,12 @@ func (h *service) UsePreferences(read RolePreferences) {
 	h.preferences = read
 }
 
+func (h *service) UseLaunchSettings(read LaunchSettingsReader) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.settings = read
+}
+
 func (h *service) store(key api.ChatKey) (Store, error) {
 	if !key.Valid() {
 		return nil, erp.InvalidArgument

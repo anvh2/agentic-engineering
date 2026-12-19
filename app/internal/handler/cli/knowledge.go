@@ -123,6 +123,7 @@ func runKnowledge(args []string, env IO) int {
 		}
 		documents = append(documents, knowledgeDocument{IndexedDocument: document, Body: withoutFrontMatter(raw)})
 	}
+	noteKnowledgeReads(root, documents)
 	if *jsonOut {
 		writeResult(env.Stdout, documents)
 		return ExitOK
@@ -131,6 +132,22 @@ func runKnowledge(args []string, env IO) int {
 		fmt.Fprintf(env.Stdout, "--- %s (%s, %s) ---\n%s\n", document.Title, document.ID, document.Status, strings.TrimSpace(document.Body))
 	}
 	return ExitOK
+}
+
+// noteKnowledgeReads records which documents were read, so the session's trace
+// can show reads that happened. It is best effort: a read is never refused
+// because the note could not be written.
+func noteKnowledgeReads(root *os.Root, documents []knowledgeDocument) {
+	file, err := root.OpenFile(knowledgeapi.ReadsFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	for _, document := range documents {
+		if _, err := fmt.Fprintln(file, document.ID); err != nil {
+			return
+		}
+	}
 }
 
 func readKnowledgeIndex(root *os.Root) (knowledgeapi.KnowledgeIndex, *Error) {

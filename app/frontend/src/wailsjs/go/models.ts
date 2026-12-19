@@ -162,10 +162,10 @@ export namespace acpclient {
 export namespace agent {
 	
 	export class ClaudeContext {
-	    autoMemoryEnabled: boolean;
-	    disableClaudeAiConnectors: boolean;
-	    skillListingMaxDescChars: number;
-	    skillListingBudgetFraction: number;
+	    autoMemoryEnabled?: boolean;
+	    disableClaudeAiConnectors?: boolean;
+	    skillListingMaxDescChars?: number;
+	    skillListingBudgetFraction?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ClaudeContext(source);
@@ -177,6 +177,24 @@ export namespace agent {
 	        this.disableClaudeAiConnectors = source["disableClaudeAiConnectors"];
 	        this.skillListingMaxDescChars = source["skillListingMaxDescChars"];
 	        this.skillListingBudgetFraction = source["skillListingBudgetFraction"];
+	    }
+	}
+	export class FixedChange {
+	    label: string;
+	    detail: string;
+	    reason: string;
+	    scope: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new FixedChange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.detail = source["detail"];
+	        this.reason = source["reason"];
+	        this.scope = source["scope"];
 	    }
 	}
 	export class NativeLaunch {
@@ -219,6 +237,85 @@ export namespace agent {
 		    return a;
 		}
 	}
+	export class LeverState {
+	    id: string;
+	    label: string;
+	    native: string;
+	    antra: string;
+	    mechanism: string;
+	    reason: string;
+	    impact: string;
+	    limitation: string;
+	    applied: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new LeverState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.native = source["native"];
+	        this.antra = source["antra"];
+	        this.mechanism = source["mechanism"];
+	        this.reason = source["reason"];
+	        this.impact = source["impact"];
+	        this.limitation = source["limitation"];
+	        this.applied = source["applied"];
+	    }
+	}
+	export class HarnessSettingsView {
+	    kind: string;
+	    label: string;
+	    mode: string;
+	    selectable: boolean;
+	    levers: LeverState[];
+	    fixed: FixedChange[];
+	    effective: NativeLaunch;
+	    fingerprint: string;
+	    requireExclusions: boolean;
+	    inlineChatKnowledge: boolean;
+	    note?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HarnessSettingsView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.label = source["label"];
+	        this.mode = source["mode"];
+	        this.selectable = source["selectable"];
+	        this.levers = this.convertValues(source["levers"], LeverState);
+	        this.fixed = this.convertValues(source["fixed"], FixedChange);
+	        this.effective = this.convertValues(source["effective"], NativeLaunch);
+	        this.fingerprint = source["fingerprint"];
+	        this.requireExclusions = source["requireExclusions"];
+	        this.inlineChatKnowledge = source["inlineChatKnowledge"];
+	        this.note = source["note"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 
 }
 
@@ -1930,6 +2027,10 @@ export namespace models {
 	    budget_enforcement: string;
 	    native_profile: string;
 	    knowledge_loading: string;
+	    claude_isolation?: string;
+	    claude_isolation_levers?: string[];
+	    require_skill_exclusions?: boolean;
+	    inline_chat_knowledge?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new DesktopSettings(source);
@@ -1942,6 +2043,10 @@ export namespace models {
 	        this.budget_enforcement = source["budget_enforcement"];
 	        this.native_profile = source["native_profile"];
 	        this.knowledge_loading = source["knowledge_loading"];
+	        this.claude_isolation = source["claude_isolation"];
+	        this.claude_isolation_levers = source["claude_isolation_levers"];
+	        this.require_skill_exclusions = source["require_skill_exclusions"];
+	        this.inline_chat_knowledge = source["inline_chat_knowledge"];
 	    }
 	}
 	export class ExecutionFile {
@@ -2403,6 +2508,7 @@ export namespace models {
 	    profile: string;
 	    fingerprint?: string;
 	    native: agent.NativeLaunch;
+	    unenforced?: string[];
 	    refusal?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -2414,6 +2520,7 @@ export namespace models {
 	        this.profile = source["profile"];
 	        this.fingerprint = source["fingerprint"];
 	        this.native = this.convertValues(source["native"], agent.NativeLaunch);
+	        this.unenforced = source["unenforced"];
 	        this.refusal = source["refusal"];
 	    }
 	

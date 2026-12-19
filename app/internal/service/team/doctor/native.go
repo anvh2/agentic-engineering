@@ -69,12 +69,14 @@ func (d *Discoverer) MCP(ctx context.Context, req Request) doctorapi.MCPInventor
 			Warnings: []string{"Native MCP discovery is not implemented for this harness"},
 		}
 	}
-	declared := provider.declared(req)
 	key := strings.Join([]string{"mcp", req.Harness, req.Project, req.Home, req.CodexHome}, "\x00")
+	// The shared run and a caller that leaves each read the declared files for
+	// themselves: they run on different goroutines and must not share a slice.
 	result, err := flightDo(ctx, &d.flights, key, func(ctx context.Context) doctorapi.MCPInventory {
-		return d.nativeMCP(ctx, req, provider, declared)
+		return d.nativeMCP(ctx, req, provider, provider.declared(req))
 	})
 	if err != nil {
+		declared := provider.declared(req)
 		declared.Warnings = append(declared.Warnings, "Native discovery was cancelled; showing declared configuration only")
 		return declared
 	}
@@ -232,25 +234,37 @@ type flightGroup struct {
 }
 
 type flightCall struct {
-	done  chan struct{}
-	value any
+	done    chan struct{}
+	value   any
+	waiters int
+	cancel  context.CancelFunc
 }
 
-// flightDo runs fn once per key at a time. Every caller waits for the shared
-// result or for its own ctx, whichever ends first.
+// flightDo runs fn once per key at a time. The run belongs to the group, not
+// to the caller that started it: a caller that leaves does not cancel it for
+// the callers still waiting. When the last waiting caller leaves, the run is
+// cancelled so its native process does not outlive the listing, and the next
+// call starts a new run. Every caller waits for the shared result or for its
+// own ctx, whichever ends first.
 func flightDo[T any](ctx context.Context, g *flightGroup, key string, fn func(context.Context) T) (T, error) {
 	g.mu.Lock()
 	if g.calls == nil {
 		g.calls = map[string]*flightCall{}
 	}
 	call, running := g.calls[key]
-	if !running {
-		call = &flightCall{done: make(chan struct{})}
+	if running {
+		call.waiters++
+	} else {
+		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		call = &flightCall{done: make(chan struct{}), waiters: 1, cancel: cancel}
 		g.calls[key] = call
 		go func() {
-			call.value = fn(ctx)
+			defer cancel()
+			call.value = fn(runCtx)
 			g.mu.Lock()
-			delete(g.calls, key)
+			if g.calls[key] == call {
+				delete(g.calls, key)
+			}
 			g.mu.Unlock()
 			close(call.done)
 		}()
@@ -260,6 +274,15 @@ func flightDo[T any](ctx context.Context, g *flightGroup, key string, fn func(co
 	case <-call.done:
 		return call.value.(T), nil
 	case <-ctx.Done():
+		g.mu.Lock()
+		call.waiters--
+		if call.waiters == 0 {
+			call.cancel()
+			if g.calls[key] == call {
+				delete(g.calls, key)
+			}
+		}
+		g.mu.Unlock()
 		var zero T
 		return zero, ctx.Err()
 	}

@@ -20,6 +20,12 @@ type KnowledgeContextRequest struct {
 	// marked required, is written to MaterializeDir with an index.json that
 	// the antra knowledge command reads.
 	OnDemand bool `json:"-"`
+	// InlineMandatory, with OnDemand, still injects the mandatory tier
+	// Working injects (Engineering DNA, the role and approved standards that
+	// fit the bootstrap limit); every other document stays on demand. The
+	// session then follows the mandatory rules without relying on the agent
+	// to read them.
+	InlineMandatory bool `json:"-"`
 }
 
 type KnowledgeTraceEvent struct {
@@ -58,6 +64,11 @@ type Loader func(context.Context, KnowledgeContextRequest) (KnowledgeContext, er
 // IndexFile is the name of the document index written beside on-demand
 // knowledge. The antra knowledge command reads it.
 const IndexFile = "index.json"
+
+// ReadsFile is where `antra knowledge show` notes, one id per line, each
+// document an agent read from the directory. It is evidence that the agent
+// read a document, which an available or listed document is not.
+const ReadsFile = "reads.log"
 
 // KnowledgeIndex describes the knowledge one agent may read on demand.
 type KnowledgeIndex struct {

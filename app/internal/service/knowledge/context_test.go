@@ -468,3 +468,53 @@ func TestBuildKnowledgeContextOnDemandInjectsNothing(t *testing.T) {
 		}
 	}
 }
+
+// Inlining the mandatory tier gives a chat session what Working injects: the
+// Engineering DNA, the role and approved bootstrap standards. Everything else
+// stays on demand, and the default still injects nothing.
+func TestBuildKnowledgeContextInlineMandatoryInjectsTheTierWorkingInjects(t *testing.T) {
+	root := writeKnowledgeFixture(t, []knowledgeapi.KnowledgeEntry{
+		{ID: "dna", Path: "dna.md", Kind: "engineering", Load: "bootstrap", Status: "approved", Title: "DNA"},
+		{ID: "role.developer", Path: "roles/developer.md", Kind: "roles", Load: "bootstrap", Status: "approved", Roles: []string{"developer"}},
+		{ID: "std.security", Path: "security.md", Kind: "standards", Load: "bootstrap", Status: "approved", Title: "Security"},
+		{ID: "std.draft", Path: "draft.md", Kind: "standards", Load: "bootstrap", Status: "draft", Title: "Draft"},
+		{ID: "std.go", Path: "go.md", Kind: "standards", Load: "on-demand", Status: "approved", Languages: []string{"go"}},
+	}, map[string]string{"dna.md": "DNA-BODY", "roles/developer.md": "ROLE-BODY", "security.md": "SECURITY-BODY", "draft.md": "DRAFT-BODY", "go.md": "GO-BODY"})
+	build := func(inline bool) knowledgeapi.KnowledgeContext {
+		t.Helper()
+		got, err := BuildKnowledgeContext(context.Background(), knowledgeapi.KnowledgeContextRequest{
+			Root: root, Role: "developer", Languages: []string{"go"}, OnDemand: true, InlineMandatory: inline, MaterializeDir: filepath.Join(t.TempDir(), "knowledge"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	plain := build(false)
+	if plain.Bootstrap != "" {
+		t.Fatalf("the default on-demand context injects nothing: %q", plain.Bootstrap)
+	}
+	inline := build(true)
+	for _, want := range []string{"DNA-BODY", "ROLE-BODY", "SECURITY-BODY"} {
+		if !strings.Contains(inline.Bootstrap, want) {
+			t.Errorf("the mandatory tier lacks %s:\n%s", want, inline.Bootstrap)
+		}
+	}
+	for _, left := range []string{"DRAFT-BODY", "GO-BODY"} {
+		if strings.Contains(inline.Bootstrap, left) {
+			t.Errorf("%s must stay on demand", left)
+		}
+	}
+	if loaded := slices.Sorted(slices.Values(inline.Loaded)); !slices.Equal(loaded, []string{"dna", "role.developer", "std.security"}) {
+		t.Fatalf("loaded = %v", inline.Loaded)
+	}
+	for _, id := range []string{"std.draft", "std.go"} {
+		if !slices.Contains(inline.Available, id) {
+			t.Errorf("%s must be listed as available on demand: %v", id, inline.Available)
+		}
+	}
+	if inline.EstimatedTokens < int64(len(inline.Bootstrap))/4 {
+		t.Fatalf("the estimate must cover the injected text: %d for %d bytes", inline.EstimatedTokens, len(inline.Bootstrap))
+	}
+}

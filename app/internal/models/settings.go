@@ -30,6 +30,17 @@ const (
 	NativeProfileLean   NativeProfile = "LEAN"
 )
 
+// ClaudeIsolation is how far Antra narrows the native context of a Claude
+// session it starts. Empty means Optimized, so settings saved before the
+// choice existed keep the behavior they always had.
+type ClaudeIsolation string
+
+const (
+	ClaudeIsolationOptimized      ClaudeIsolation = "OPTIMIZED"
+	ClaudeIsolationNativeDefaults ClaudeIsolation = "NATIVE_DEFAULTS"
+	ClaudeIsolationCustom         ClaudeIsolation = "CUSTOM"
+)
+
 type KnowledgeLoading string
 
 const (
@@ -62,6 +73,20 @@ type DesktopSettings struct {
 	BudgetEnforcement BudgetEnforcement `json:"budget_enforcement"`
 	NativeProfile     NativeProfile     `json:"native_profile"`
 	KnowledgeLoading  KnowledgeLoading  `json:"knowledge_loading"`
+	// ClaudeIsolation and its levers are changed only through
+	// SaveClaudeIsolation; saving the desktop settings keeps them.
+	ClaudeIsolation       ClaudeIsolation `json:"claude_isolation,omitempty"`
+	ClaudeIsolationLevers []string        `json:"claude_isolation_levers,omitempty"`
+	// RequireSkillExclusions makes a role's saved skill exclusions required:
+	// a turn on a harness that cannot enforce them is refused. Unset, they
+	// are preferences, reported as not applied. Changed only through
+	// SaveLaunchPolicy.
+	RequireSkillExclusions bool `json:"require_skill_exclusions,omitempty"`
+	// InlineChatKnowledge puts the mandatory knowledge (Engineering DNA, the
+	// role and approved standards, the tier Working injects) into the first
+	// message of a Direct Chat session. Unset, a chat lists it and the agent
+	// reads it on demand. Changed only through SaveLaunchPolicy.
+	InlineChatKnowledge bool `json:"inline_chat_knowledge,omitempty"`
 }
 
 type KnowledgeSource struct {

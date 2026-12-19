@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	doctorapi "github.com/anvh2/agentic-engineering/app/api/team"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 )
 
@@ -22,6 +23,7 @@ type fakeCLI struct {
 	calls     []string
 	responses map[string]fakeResponse
 	release   chan struct{}
+	active    int
 }
 
 type fakeResponse struct {
@@ -40,6 +42,14 @@ func (f *fakeCLI) run(ctx context.Context, dir, path string, args ...string) ([]
 	if !ok {
 		return nil, errors.New("unexpected invocation: " + key)
 	}
+	f.mu.Lock()
+	f.active++
+	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		f.active--
+		f.mu.Unlock()
+	}()
 	if response.block {
 		select {
 		case <-ctx.Done():
@@ -48,6 +58,12 @@ func (f *fakeCLI) run(ctx context.Context, dir, path string, args ...string) ([]
 		}
 	}
 	return []byte(response.out), response.err
+}
+
+func (f *fakeCLI) running() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.active
 }
 
 func (f *fakeCLI) callCount() int {
@@ -162,6 +178,72 @@ func TestMCPCoalescesIdenticalInFlightRequests(t *testing.T) {
 	d.MCP(context.Background(), req)
 	if got := cli.callCount(); got != 2 {
 		t.Fatalf("a later refresh must run again, not read a cache; got %d runs", got)
+	}
+}
+
+// One caller leaving must not turn the run another caller still waits for
+// into a "cancelled" result: the waiting caller gets the native answer.
+func TestMCPOneCallerLeavingDoesNotCancelTheSharedRun(t *testing.T) {
+	cli := &fakeCLI{
+		release:   make(chan struct{}),
+		responses: map[string]fakeResponse{"codex mcp list --json": {out: `[{"name":"docs","enabled":true,"transport":{"type":"streamable_http","url":"https://example.invalid/mcp"}}]`, block: true}},
+	}
+	d := newTestDiscoverer(cli)
+	req := Request{Harness: "CODEX", CodexHome: t.TempDir()}
+	leaver, leave := context.WithCancel(context.Background())
+	var left, stayed doctorapi.MCPInventory
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); left = d.MCP(leaver, req) }()
+	time.Sleep(20 * time.Millisecond)
+	go func() { defer wg.Done(); stayed = d.MCP(context.Background(), req) }()
+	time.Sleep(20 * time.Millisecond)
+	leave()
+	time.Sleep(20 * time.Millisecond)
+	close(cli.release)
+	wg.Wait()
+	if !strings.Contains(strings.Join(left.Warnings, "|"), "cancelled") {
+		t.Fatalf("the caller that left must be told: %v", left.Warnings)
+	}
+	if strings.Contains(strings.Join(stayed.Warnings, "|"), "cancelled") || len(stayed.Servers) != 1 {
+		t.Fatalf("the caller that stayed must get the native result, got %+v", stayed)
+	}
+	if got := cli.callCount(); got != 1 {
+		t.Fatalf("the callers must have shared one CLI run, got %d", got)
+	}
+}
+
+// When every caller has left, the native process is stopped and a later call
+// starts a fresh run instead of joining the abandoned one.
+func TestMCPRunIsStoppedWhenEveryCallerLeaves(t *testing.T) {
+	cli := &fakeCLI{
+		release:   make(chan struct{}),
+		responses: map[string]fakeResponse{"codex mcp list --json": {block: true}},
+	}
+	d := newTestDiscoverer(cli)
+	d.Timeout = time.Minute // only the callers' departure may stop the run
+	req := Request{Harness: "CODEX", CodexHome: t.TempDir()}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); d.MCP(ctx, req) }()
+	deadline := time.Now().Add(time.Second)
+	for cli.running() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	for cli.running() != 0 && time.Now().Before(deadline.Add(time.Second)) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if cli.running() != 0 {
+		t.Fatal("the native CLI run kept going after its only caller left")
+	}
+	cli.mu.Lock()
+	cli.responses["codex mcp list --json"] = fakeResponse{out: `[]`}
+	cli.mu.Unlock()
+	result := d.MCP(context.Background(), req)
+	if strings.Contains(strings.Join(result.Warnings, "|"), "cancelled") || cli.callCount() != 2 {
+		t.Fatalf("a later call must start its own run: calls %d, %+v", cli.callCount(), result)
 	}
 }
 

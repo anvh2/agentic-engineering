@@ -444,3 +444,53 @@ func needsProcessTable(t *testing.T) {
 		t.Skip("needs the macOS process table")
 	}
 }
+
+// What reaches claude-agent-acp is what the Owner's choice resolves to: the
+// last hop between the Settings page and a native Claude session.
+func TestSessionMetaCarriesTheOwnersIsolationToTheAdapter(t *testing.T) {
+	resolve := func(choice agent.IsolationChoice) agent.LaunchConfig {
+		t.Helper()
+		launch, err := agent.ResolveLaunch(agent.Claude, false, agent.LaunchPreferences{Isolation: choice})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return launch
+	}
+	options := func(meta map[string]any) map[string]any {
+		t.Helper()
+		code, _ := meta["claudeCode"].(map[string]any)
+		out, _ := code["options"].(map[string]any)
+		return out
+	}
+
+	meta, err := sessionMeta("CLAUDE", resolve(agent.IsolationChoice{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	optimized := options(meta)
+	if _, ok := optimized["settings"]; !ok || len(optimized["disallowedTools"].([]string)) != 4 {
+		t.Fatalf("Optimized must send the strict settings and denied tools: %+v", optimized)
+	}
+
+	meta, err = sessionMeta("CLAUDE", resolve(agent.IsolationChoice{Mode: agent.IsolationNativeDefaults}))
+	if err != nil || meta != nil {
+		t.Fatalf("Native defaults must send the adapter nothing: %+v %v", meta, err)
+	}
+
+	meta, err = sessionMeta("CLAUDE", resolve(agent.IsolationChoice{Mode: agent.IsolationCustom, Levers: []agent.Lever{agent.LeverSubagents}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom := options(meta)
+	if _, ok := custom["settings"]; ok || len(custom["disallowedTools"].([]string)) != 1 {
+		t.Fatalf("Custom with one lever must send that lever only: %+v", custom)
+	}
+
+	codex, err := agent.ResolveLaunch(agent.Codex, false, agent.LaunchPreferences{Isolation: agent.IsolationChoice{Mode: agent.IsolationOptimized}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta, err := sessionMeta("CODEX", codex); err != nil || meta != nil {
+		t.Fatalf("Codex has no isolation levers: %+v %v", meta, err)
+	}
+}

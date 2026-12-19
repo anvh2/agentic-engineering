@@ -119,3 +119,48 @@ func TestKnowledgeShowStaysInsideItsDirectory(t *testing.T) {
 		t.Fatalf("escape: %d %q", exit, stdout)
 	}
 }
+
+// Reading a document leaves a note; listing, a missing id and a refused read do not.
+func TestKnowledgeShowNotesWhatWasRead(t *testing.T) {
+	dir := knowledgeDir(t)
+	note := func() string {
+		raw, err := os.ReadFile(filepath.Join(dir, knowledgeapi.ReadsFile))
+		if err != nil {
+			return ""
+		}
+		return string(raw)
+	}
+	runKnowledgeWith(dir, "list")
+	runKnowledgeWith(dir, "show", "nope")
+	if note() != "" {
+		t.Fatalf("nothing was read, yet the note says %q", note())
+	}
+	if exit, _, _ := runKnowledgeWith(dir, "show", "--required"); exit != ExitOK || note() != "dna\n" {
+		t.Fatalf("show --required: exit %d, note %q", exit, note())
+	}
+	runKnowledgeWith(dir, "show", "go.guide", "--json")
+	if note() != "dna\ngo.guide\n" {
+		t.Fatalf("note = %q", note())
+	}
+	if info, err := os.Stat(filepath.Join(dir, knowledgeapi.ReadsFile)); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the note must be private: %v %v", info, err)
+	}
+	// A directory the CLI cannot write to still lets the agent read.
+	if err := os.Remove(filepath.Join(dir, knowledgeapi.ReadsFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if probe, err := os.Create(filepath.Join(dir, "probe")); err == nil {
+		probe.Close()
+		t.Skip("the directory is writable here (running as root), so the read-only case cannot be shown")
+	}
+	if exit, stdout, _ := runKnowledgeWith(dir, "show", "dna"); exit != ExitOK || !strings.Contains(stdout, "Keep it simple.") {
+		t.Fatalf("an unwritable note must not refuse the read: %d %q", exit, stdout)
+	}
+	if _, err := os.Stat(filepath.Join(dir, knowledgeapi.ReadsFile)); err == nil {
+		t.Fatal("no note could have been written")
+	}
+}

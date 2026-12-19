@@ -2,6 +2,16 @@
 
 Current architecture: [system baseline](../architecture/system-baseline.md). Decisions: [decisions.md](decisions.md). Dated entries follow, newest first; each describes the state at its date. The 2026-11-26 consolidation checkpoint is in [evidence](evidence/progress-checkpoint-2026-11-26.md).
 
+> **Native harness settings and acceptance — 2026-12-19 (PR #220 staging, ADR-008 amendment, pending Owner acceptance).** Evidence: [m1-final-hardening-2026-12-19](evidence/m1-final-hardening-2026-12-19.md). Built in an isolated worktree; nothing is committed or applied to the Owner's checkout.
+>
+> - **Owner control:** Claude's `STRICT/1` is now the *Optimized* mode of three (*Native defaults*, *Optimized*, *Custom* with five levers). Default and fingerprint are unchanged, so an upgrade changes nothing and live sessions keep their set. The Settings page lists every lever's reason, impact, limit and "new session" timing, the fixed changes Antra makes, and the effective launch. Permissions, sandbox, sign-in and approvals are not options.
+> - **Policy change:** an optional skill exclusion Codex cannot enforce is reported as not applied; it no longer refuses the role's Codex turns.
+> - **Fixes:** a shared native MCP listing is no longer cancelled for everyone when one caller leaves (and a data race behind it); `go.work` names resolved paths (closes the macOS `TestGoWorkBuildsOneWorktreeAgainstAnother` failure).
+> - **Verified, not re-implemented:** repository unlink guard (P-05), folder discovery, worktree retire/preserve, usage nullability. Jira/GitHub issue sync is not in M1 and stays backlog.
+> - **Not done:** no native inference or authenticated E2E; per-role MCP/plugin exclusion is deferred (Codex mechanism verified by probe); Optimized quality is still unverified by an independent graded run.
+>
+---
+
 > **Native context isolation — 2026-12-18 (PR #220, ADR-008 amendment).** Real API usage on the Owner's Mac, Claude Opus, this repository. Every Claude session Antra starts gets the strict isolation set `STRICT/1`: auto-memory off, claude.ai connectors off, short skill listing, `Agent`/`ScheduleWakeup`/`ListAgents`/`ReportFindings` denied. Permissions, sandbox, setting sources, project instructions and project MCP servers are unchanged. Direct Chat "Hi" went from 26,000 to 11,458 input tokens, the follow-up turn from about 61k to 11.7k, and execution's `claude -p` from 24,195 to 9,653. Direct Chat misses the 10,000-token target because `AskUserQuestion` (Decision cards) is kept. See [the evidence](evidence/native-context-isolation-2026-12-18.md).
 
 > **Target persisted models — 2026-12-13 (PR #207 checkpoint).** The Owner approved and froze the SQLite models, recorded in the [Owner Decision Baseline](owner-baseline-pr207.md). They exist as Go code with generated query sets in `app/internal/models/`; migrations, services, frontend and the DuckDB simplification are not implemented, and nothing uses the package yet. Executed checks: `gofmt`, `go vet` and the layering test in `app/tools`, and a clean-state regeneration of the query sets that gave identical files. No full regression, CI run or native run was done for this checkpoint.

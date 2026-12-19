@@ -13,7 +13,6 @@ import (
 	"time"
 
 	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
-	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
@@ -53,20 +52,46 @@ func TestChatLaunchResolvesRolePreferences(t *testing.T) {
 	}
 }
 
-func TestChatRefusesUnenforceableExclusions(t *testing.T) {
-	pool := &scriptedACP{}
-	service := New(Config{Timeout: 5e9}, logr.Discard(), pool, knowledge.BuildKnowledgeContext).(*service)
-	service.UseHistory(&memoryHistory{})
+func TestChatReportsUnenforceableExclusionsInsteadOfRefusing(t *testing.T) {
+	service := New(Config{}, logr.Discard(), &scriptedACP{}, knowledge.BuildKnowledgeContext).(*service)
 	service.UsePreferences(preferenceStore{"Developer/CODEX": {"comfy"}}.read)
-	result := service.RunAgentPrompt(context.Background(), api.ChatAgentPrompt{
-		AgentID:   1,
-		Harness:   "CODEX",
-		Author:    "Dev",
-		Text:      "hello",
-		Knowledge: knowledgeapi.KnowledgeContextRequest{Role: "Developer"},
-	}, api.ChatEvents{})
-	if !strings.Contains(result.Error, "cannot enforce") || pool.got.Harness != "" {
-		t.Fatalf("result %+v, adapter asked %+v", result, pool.got)
+	launch, err := service.launch(context.Background(), models.HarnessCodex, "Developer")
+	if err != nil {
+		t.Fatalf("an exclusion Codex cannot enforce must not refuse the chat: %v", err)
+	}
+	if !slices.Equal(launch.UnenforcedSkills, []string{"comfy"}) || len(launch.ExcludedSkills) != 0 || launch.Fingerprint() != agent.LaunchNative {
+		t.Fatalf("the exclusion must be recorded as not applied and change nothing in the session: %+v", launch)
+	}
+}
+
+func TestChatRefusesUnenforceableExclusionsWhenTheOwnerRequiresThem(t *testing.T) {
+	service := New(Config{}, logr.Discard(), &scriptedACP{}, knowledge.BuildKnowledgeContext).(*service)
+	service.UsePreferences(preferenceStore{"Developer/CODEX": {"comfy"}}.read)
+	service.UseLaunchSettings(func(context.Context) (agent.LaunchSettings, error) {
+		return agent.LaunchSettings{RequireExclusions: true}, nil
+	})
+	if _, err := service.launch(context.Background(), models.HarnessCodex, "Developer"); !errors.Is(err, agent.ErrLaunchOverrideUnsupported) {
+		t.Fatalf("a required exclusion Codex cannot enforce must refuse the chat: %v", err)
+	}
+	if launch, err := service.launch(context.Background(), models.HarnessClaude, "Developer"); err != nil || len(launch.ExcludedSkills) != 0 {
+		t.Fatalf("Claude chat is unaffected by the policy: %+v %v", launch, err)
+	}
+}
+
+func TestChatLaunchFollowsTheOwnersIsolationChoice(t *testing.T) {
+	service := New(Config{}, logr.Discard(), &scriptedACP{}, knowledge.BuildKnowledgeContext).(*service)
+	service.UseLaunchSettings(func(context.Context) (agent.LaunchSettings, error) {
+		return agent.LaunchSettings{Isolation: agent.IsolationChoice{Mode: agent.IsolationNativeDefaults}}, nil
+	})
+	launch, err := service.launch(context.Background(), models.HarnessClaude, "Developer")
+	if err != nil || launch.Isolation != "" || launch.Fingerprint() != agent.LaunchNative {
+		t.Fatalf("native defaults must reach the chat launch: %+v %v", launch, err)
+	}
+	service.UseLaunchSettings(func(context.Context) (agent.LaunchSettings, error) {
+		return agent.LaunchSettings{}, errors.New("database is locked")
+	})
+	if _, err := service.launch(context.Background(), models.HarnessClaude, "Developer"); err == nil {
+		t.Fatal("an unreadable choice must not fall back to a guess")
 	}
 }
 
