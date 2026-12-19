@@ -109,7 +109,7 @@ func Run() error {
 	managed := acpclient.NewManaged(adapters)
 	pool := acpclient.New(cfg.ACPIdle, log)
 	pool.SetResolver(managed)
-	chatConfig := chat.Config{Timeout: cfg.ChatTimeout, CacheDir: cfg.CacheDir}
+	chatConfig := chat.Config{Timeout: cfg.ChatTimeout, Silence: cfg.ChatSilence, CacheDir: cfg.CacheDir}
 	chatConfig, transport := chatRuntime(chatConfig, pool)
 	app := &application{
 		cfg:      cfg,
@@ -162,7 +162,7 @@ func Run() error {
 		}),
 		Issues:     desktop.NewIssueRuntime(app.session, issueSources, log),
 		Deliveries: desktop.NewDeliveryRuntime(app.session, app.readyDeliveries),
-		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),
+		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer, app.chat),
 	}
 	settings := &options.App{
 		Title:            "Antra",

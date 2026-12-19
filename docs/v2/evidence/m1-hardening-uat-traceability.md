@@ -122,6 +122,25 @@ The engineering audit in #215 (`docs/research/2026-12-cycle-2/audit/findings.csv
 | QA-017 | P2 | Fixed: secrets left out and named; a repository without a commit is offered the first commit again | `701cd09`, `17083c0` | `init_test.go`, `project_discovery_test.go`, `folder-link.test.mjs`; reproducer untagged |
 | QA-018 | P1 | Option 1 (remove after delivery) fixed; option 2 (worktrees outside the repository) is the Owner's | `e8fdab5` | `workspace_test.go`, `tests/execution/worktree_retire_test.go`; reproducer untagged |
 
+## QA round 4 findings and Owner additions (PR #220), developer response
+
+Round 4 was audited by QA at `ce58240`. The fixes below were merged with `hardening/m1-alpha3` after the Owner merged PR #224 (`3ef7361`); nothing was rebased, so each SHA is on the branch as listed. Native acceptance on macOS is UNVERIFIED-needs-mac for every row.
+
+| ID | Severity | Response | Commit | Test evidence |
+| --- | --- | --- | --- | --- |
+| QA-019 | P2 | Fixed: no issue `go.work` is written when a joined module vendors its dependencies or `GOFLAGS` sets `-mod`; the sibling links still repair relative `replace` paths | `2608990` | `workspace/gowork_test.go`; `tests/qa` `TestQA019IssueGoWorkKeepsVendoredModulesBuilding` untagged and passing |
+| QA-009 (rest) | P1 | Fixed: each sibling folder that a relative `go.mod` `replace` or a `package.json` `file:`/`link:` dependency points at is linked beside the worktree to its canonical checkout (agents read it; the sandbox keeps writes in their worktrees), or to its issue worktree when the sibling is in scope too | `b49068c` | `workspace/siblings_test.go`; `TestQA009SiblingReferenceBuildsWhenOnlyOneRepositoryIsInScope` untagged and passing |
+| QA-018 (rest) | P1 | Fixed within M1 scope: the Execution Log names Jest or Vitest and the setting that keeps `.worktrees/` out, unless the repository's config already names it; moving worktrees stays D-6 | `f76143c` | `workspace/testrunners_test.go`, `tests/execution/issue_worktree_tests_note_test.go` |
+| QA-017 (P3) | P3 | Fixed: a plain `.npmrc` without credentials is kept; generated folders stay out of the first commit; a failed first commit no longer stops the rest of a folder link | `e4709ba`, `98173ad` | `workspace/init_test.go`, `frontend/tests/folder-link.test.mjs` |
+| P3 temp files | P3 | Fixed: per-session `go.work` folders unused for a week are removed at start | `185d29f` | `tests/execution/workspace_gocache_test.go` |
+| QA-005 | P3 | Passing at this head | n/a | `TestQA005NestedAndSymlinkedRepositoriesAreDiscovered` untagged and passing |
+| Owner: chat timeout | P1 | Chat limit 20 to 60 minutes, `AE_CHAT_TIMEOUT` sets 1 minute to 4 hours; `AE_CHAT_SILENCE` (default 10 minutes) stops a silent turn and pauses while a permission or decision waits; the error tells apart the time limit, the limit reached while waiting for approval, silence, an unanswered request and Antra closing, and says when the next message resumes the same session | `4372253` | `config/config_test.go`, `chat/watchdog_test.go`, `chat/service_test.go` |
+| Owner: Session monitor | P2 | Partly fixed here: the running session ID and only reported figures; the rest moved to the telemetry task (`antra-lab/telemetry/HANDOFF-from-m1.md`) | `b808d8e` | `frontend/tests/session-monitor.test.mjs`, `chat/service_test.go` |
+| Owner: Direct Chat Tracer (comment 7845823687) | P1 | Fixed: direct conversations appear in the Tracer with origin `CHAT`, projected read-only from stored messages and usage; no issue record or DuckDB row is created; tool labels and errors are redacted; prompts, reply text and reasoning are not copied; a trace resolves only in its own project, agent and conversation; the Session monitor has View trace | `c51b9d0`, `c12ccc6` | `chat/trace_test.go`, `sqlite/messages_test.go` `TestChatTraceRowsListDirectConversationsWithTheirRecordedUsageOnly`, `tests/chat/trace_test.go`, `frontend/tests/chat-trace-ref.test.mjs`, `frontend/tests/trace-source-chat.test.mjs` |
+| PR #224 follow-up | P2 | The macOS tests job failed on `3ef7361`: `TestChatLaunchMatchesWorkingForTheRole` still expected the bare `NATIVE` fingerprint. The test now compares with the resolver's default and checks `STRICT/1`; the launch code is unchanged | `91e42d1` | `tests/mockisolation` with `-tags agentmock` |
+
+Not done in this round: per-execution network approval (D-1), folder discovery (P3), macOS packaging, migration safety and release documentation.
+
 ## Owner decisions raised by this matrix
 
 - **D-1 Network and private dependencies.** Options: (a) keep runs offline and rely on dependency seeding (R4.4) and the Owner's caches; (b) a per-project, off-by-default allowlist of registry hosts passed to Claude's sandbox; Codex cannot scope hosts, so it would get network only when the Owner turns it on for that project. Recommendation: (a) now, (b) only if a real project needs it.

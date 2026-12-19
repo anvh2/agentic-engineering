@@ -40,6 +40,7 @@ func New(reader Reader, source IssueSource) *Service {
 
 func (s *Service) GetExecutionTrace(ctx context.Context, issueID int64, attempt int) (tracerapi.View, error) {
 	view := tracerapi.View{
+		Origin:        tracerapi.OriginIssue,
 		SchemaVersion: tracerapi.SchemaVersion,
 		Attempts:      []tracerapi.AttemptSummary{},
 		Issue:         tracerapi.IssueInfo{ID: issueID},

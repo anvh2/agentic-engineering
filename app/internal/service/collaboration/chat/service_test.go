@@ -124,7 +124,7 @@ func TestRunACPPassesTheConfiguredModel(t *testing.T) {
 func TestRunACPExplainsWhyATurnStopped(t *testing.T) {
 	prompt := acpclient.Prompt{Harness: "CODEX"}
 	pool := &scriptedACP{}
-	svc := New(Config{Timeout: time.Minute}, logr.Discard(), pool, knowledge.BuildKnowledgeContext).(*service)
+	svc := New(Config{Timeout: time.Minute, Silence: 2 * time.Minute}, logr.Discard(), pool, knowledge.BuildKnowledgeContext).(*service)
 	run := func(ctx context.Context, result acpclient.Result, err error) string {
 		pool.result, pool.err = result, err
 		return svc.runACP(ctx, prompt, &chatStream{name: "CODEX"}, nil).Error
@@ -136,6 +136,9 @@ func TestRunACPExplainsWhyATurnStopped(t *testing.T) {
 		ctx, cancel := context.WithCancelCause(t.Context())
 		cancel(cause)
 		return ctx
+	}
+	waiting := func(ctx context.Context) context.Context {
+		return context.WithValue(ctx, watchdogKey{}, &watchdog{open: 1, done: true})
 	}
 	cases := []struct {
 		name   string
@@ -154,7 +157,11 @@ func TestRunACPExplainsWhyATurnStopped(t *testing.T) {
 		{"unattended", t.Context(), cancelled(acpclient.ApprovalUnattended, ""), nil, "Working issue", ""},
 		{"stopped while waiting", stopped(errStopped), cancelled(acpclient.ApprovalStopped, ""), nil, "Stopped while waiting", ""},
 		{"stopped", stopped(errStopped), acpclient.Result{StopReason: "cancelled"}, nil, "at your request", "approval"},
-		{"time limit", stopped(errTimeLimit), acpclient.Result{}, context.DeadlineExceeded, "time limit (1m0s)", ""},
+		{"time limit", stopped(errTimeLimit), acpclient.Result{}, context.DeadlineExceeded, "time limit (1m0s) and was stopped. Send the message again", "approval"},
+		{"time limit in a session", stopped(errTimeLimit), acpclient.Result{SessionID: "s1"}, context.DeadlineExceeded, "continue in the same session", "approval"},
+		{"time limit while waiting", waiting(stopped(errTimeLimit)), acpclient.Result{SessionID: "s1"}, context.DeadlineExceeded, "while waiting for your approval and was stopped. Nothing was approved.", ""},
+		{"silent", stopped(errSilent), acpclient.Result{SessionID: "s1"}, context.Canceled, "Codex sent nothing for 2m0s, so the turn was stopped. Send a message to continue in the same session.", "time limit"},
+		{"closing", stopped(errClosing), acpclient.Result{SessionID: "s1"}, context.Canceled, "Antra closed while this turn was running", ""},
 		{"caller cancelled", stopped(context.Canceled), acpclient.Result{}, context.Canceled, "cancelled or timed out", "approval"},
 		{"sign in", t.Context(), acpclient.Result{}, &acp.RequestError{Code: -32000, Message: "Authentication required"}, "sign in again", ""},
 		{"adapter error", t.Context(), acpclient.Result{}, &acp.RequestError{Code: -32603, Message: "tool crashed"}, "code -32603): tool crashed", ""},
@@ -167,6 +174,36 @@ func TestRunACPExplainsWhyATurnStopped(t *testing.T) {
 		if tc.want == "" && got != "" || tc.want != "" && !strings.Contains(got, tc.want) || tc.reject != "" && strings.Contains(got, tc.reject) {
 			t.Errorf("%s: %q", tc.name, got)
 		}
+	}
+}
+
+func TestATurnStopsWhenTheAgentGoesSilentButNotWhileWaitingForTheOwner(t *testing.T) {
+	svc := New(Config{Timeout: time.Minute, Silence: 50 * time.Millisecond}, logr.Discard(), &scriptedACP{}, knowledge.BuildKnowledgeContext).(*service)
+	ctx, end, err := svc.beginRun(t.Context(), "CODEX")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dog := watchdogFrom(ctx)
+	dog.observe(acpclient.Update{Permission: &acpclient.PermissionRequest{ID: "p1"}})
+	select {
+	case <-ctx.Done():
+		t.Fatalf("a turn waiting for the Owner was stopped: %v", context.Cause(ctx))
+	case <-time.After(200 * time.Millisecond):
+	}
+	dog.observe(acpclient.Update{PermissionResolved: &acpclient.PermissionResolution{ID: "p1"}})
+	select {
+	case <-ctx.Done():
+		if !errors.Is(context.Cause(ctx), errSilent) {
+			t.Fatalf("cause = %v", context.Cause(ctx))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a silent turn was not stopped")
+	}
+	end()
+	if _, again, err := svc.beginRun(t.Context(), "CODEX"); err != nil {
+		t.Fatalf("the harness stayed busy after a silent turn: %v", err)
+	} else {
+		again()
 	}
 }
 
@@ -266,5 +303,51 @@ func TestChatNamesAnUnavailableWorkingFolder(t *testing.T) {
 				t.Fatalf("error exposes the private path: %q", result.Error)
 			}
 		})
+	}
+}
+
+type startingACP struct{ scriptedACP }
+
+func (s *startingACP) Run(ctx context.Context, req acpclient.Prompt, emit func(acpclient.Update), onStart func(acpclient.Start)) (acpclient.Result, error) {
+	onStart(acpclient.Start{SessionID: "session-7"})
+	emit(acpclient.Update{Text: "hello"})
+	return acpclient.Result{SessionID: "session-7", StopReason: "end_turn"}, nil
+}
+
+func TestTheSessionIDReachesTheMonitorBeforeTheTurnEnds(t *testing.T) {
+	svc := New(Config{Timeout: time.Minute}, logr.Discard(), &startingACP{}, knowledge.BuildKnowledgeContext).(*service)
+	var kinds []string
+	stream := &chatStream{name: "CODEX", emit: func(kind, body string) {
+		kinds = append(kinds, kind+"="+body)
+	}}
+	svc.runACP(t.Context(), acpclient.Prompt{Harness: "CODEX"}, stream, nil)
+	session, text := slices.Index(kinds, "acp-session=session-7"), slices.Index(kinds, "text=hello")
+	if session < 0 || text < 0 || session > text {
+		t.Fatalf("events %q", kinds)
+	}
+}
+
+type peakingACP struct{ scriptedACP }
+
+func (p *peakingACP) Run(ctx context.Context, req acpclient.Prompt, emit func(acpclient.Update), onStart func(acpclient.Start)) (acpclient.Result, error) {
+	onStart(acpclient.Start{SessionID: "session-9"})
+	emit(acpclient.Update{Usage: &acp.SessionUsageUpdate{Used: 1200, Size: 200000}})
+	emit(acpclient.Update{Usage: &acp.SessionUsageUpdate{Used: 9800, Size: 200000}})
+	emit(acpclient.Update{Usage: &acp.SessionUsageUpdate{Used: 3000, Size: 200000}})
+	return acpclient.Result{SessionID: "session-9", StopReason: "end_turn", Context: &acpclient.ContextUsage{Used: 3100, Size: 200000}}, nil
+}
+
+func TestThePeakContextIsTheLargestReportedDuringTheTurn(t *testing.T) {
+	svc := New(Config{Timeout: time.Minute}, logr.Discard(), &peakingACP{}, knowledge.BuildKnowledgeContext).(*service)
+	result := svc.runACP(t.Context(), acpclient.Prompt{Harness: "CLAUDE"}, &chatStream{name: "CLAUDE"}, nil)
+	if result.PeakContextTokens != 9800 {
+		t.Fatalf("peak = %d", result.PeakContextTokens)
+	}
+	run := messageRun(runResult{ChatResult: result, harness: models.HarnessClaude}, false)
+	if run == nil || run.PeakContext != 9800 || run.ContextUsed != 3100 || run.ContextSize != 200000 || run.SessionID != "session-9" {
+		t.Fatalf("run = %+v", run)
+	}
+	if usage, _ := reportedUsage(runResult{harness: models.HarnessClaude, ChatResult: api.ChatResult{PeakContextTokens: 9800}}); usage != nil {
+		t.Fatalf("a peak alone is not reported usage: %+v", usage)
 	}
 }

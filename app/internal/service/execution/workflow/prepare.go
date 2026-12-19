@@ -227,6 +227,7 @@ func (s *service) createWorktrees(ctx context.Context, e *execution) error {
 				if repository.BaseBranch == "" {
 					s.noteUncommitted(ctx, e, repository, checkout.Base)
 				}
+				s.noteTestRunners(ctx, e, repository)
 			}
 		}
 		if err != nil {
@@ -438,4 +439,15 @@ func (s *service) noteUncommitted(ctx context.Context, e *execution, repository 
 	s.notice(ctx, e, "uncommitted-canonical", fmt.Sprintf(
 		"%s has uncommitted changes in its own checkout (%s%s). The issue worktree starts from commit %s and does not include them; commit them first if the agent needs them.",
 		repository.Name, strings.Join(shown, ", "), more, base[:min(12, len(base))]))
+}
+
+// noteTestRunners tells the Director when a test runner in the canonical
+// checkout would also collect the issue worktree's tests (QA-018): Jest and
+// Vitest do not skip .worktrees/ by default.
+func (s *service) noteTestRunners(ctx context.Context, e *execution, repository workspace.Repository) {
+	for _, runner := range workspace.WorktreeCollectors(repository.Path) {
+		s.notice(ctx, e, "worktree-tests-"+strings.ToLower(runner.Name), fmt.Sprintf(
+			"%s runs %s. Run in its own checkout while this issue's worktree exists, %s also collects the tests under .worktrees/. To keep them out, %s.",
+			repository.Name, runner.Name, runner.Name, runner.Ignore))
+	}
 }

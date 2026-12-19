@@ -14,11 +14,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
+	tracerapi "github.com/anvh2/agentic-engineering/app/api/tracer"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
@@ -62,7 +64,12 @@ const (
 )
 
 type Config struct {
-	Timeout  time.Duration
+	// Timeout bounds one chat turn from start to end.
+	Timeout time.Duration
+	// Silence stops a turn when the agent sends nothing for this long. Time
+	// spent waiting for the Owner's approval does not count. Zero turns it
+	// off.
+	Silence  time.Duration
 	CacheDir string
 }
 
@@ -85,6 +92,8 @@ type Service interface {
 	Note(ctx context.Context, key api.ChatKey, prompt, reply string) error
 	ChooseRepository(ctx context.Context, key api.ChatKey, directory string) error
 	Usage(ctx context.Context) (api.ChatUsageSummary, error)
+	Trace(ctx context.Context, key api.ChatKey) (tracerapi.View, error)
+	Traces(ctx context.Context, projectID int64) ([]tracerapi.ChatTraceSummary, error)
 	Close() error
 }
 
@@ -99,6 +108,8 @@ type Store interface {
 	AppendChatMessages(ctx context.Context, conversationID int64, entries []api.ChatEntry) error
 	ChatUsage(ctx context.Context) ([]api.ChatUsageRow, int64, error)
 	LastSessionCost(ctx context.Context, conversationID int64, sessionID string) (int64, error)
+	ConversationUsage(ctx context.Context, conversationID int64) ([]models.Usage, error)
+	ChatTraceRows(ctx context.Context, projectID *int64, limit int) ([]api.ChatTraceRow, error)
 }
 
 type RolePreferences func(ctx context.Context, role string, harness models.Harness) ([]string, error)
@@ -189,7 +200,10 @@ func (h *service) RunPrompt(ctx context.Context, req api.ChatPrompt, events api.
 func (h *service) beginRun(ctx context.Context, name models.Harness) (context.Context, func(), error) {
 	ctx, cancelTimeout := context.WithTimeoutCause(ctx, h.cfg.Timeout, errTimeLimit)
 	ctx, cancelCause := context.WithCancelCause(ctx)
+	dog := startWatchdog(h.cfg.Silence, cancelCause)
+	ctx = context.WithValue(ctx, watchdogKey{}, dog)
 	cancel := func(cause error) {
+		dog.stop()
 		cancelCause(cause)
 		cancelTimeout()
 	}
@@ -312,7 +326,13 @@ func (h *service) runHarness(ctx context.Context, req runParams, emit func(strin
 
 func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chatStream, onStart func(acpclient.Start)) api.ChatResult {
 	stream.activity("Connecting to " + req.Harness + " ACP…")
+	dog := watchdogFrom(ctx)
+	var peak atomic.Int64
 	updates := func(update acpclient.Update) {
+		dog.observe(update)
+		if update.Usage != nil {
+			raise(&peak, int64(update.Usage.Used))
+		}
 		stream.text(update.Text)
 		stream.tool(update.ToolID, update.Label, update.Status, update.Output)
 		stream.permission(update.Permission, update.PermissionResolved)
@@ -327,6 +347,10 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 		}
 	}
 	started := func(state acpclient.Start) {
+		dog.touch()
+		if state.SessionID != "" && stream.emit != nil {
+			stream.emit("acp-session", state.SessionID)
+		}
 		switch {
 		case state.Reused:
 			stream.activity("ACP session reused")
@@ -352,8 +376,30 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 		ACPContext:     outcome.Context,
 		ACPCostCurrent: outcome.CostCurrent,
 	}
+	if outcome.Context != nil {
+		raise(&peak, int64(outcome.Context.Used))
+	}
+	result.PeakContextTokens = peak.Load()
 	result.Error = h.turnError(ctx, req.Harness, outcome, err)
 	return result
+}
+
+func raise(peak *atomic.Int64, value int64) {
+	for {
+		current := peak.Load()
+		if value <= current || peak.CompareAndSwap(current, value) {
+			return
+		}
+	}
+}
+
+// resumeHint says how the Owner picks a stopped turn back up. The session's
+// ID is kept with the conversation, so the next message resumes it.
+func resumeHint(outcome acpclient.Result) string {
+	if outcome.SessionID == "" {
+		return " Send the message again to retry."
+	}
+	return " Send a message to continue in the same session."
 }
 
 // turnError explains why a turn did not end normally. It keeps the first
@@ -368,8 +414,14 @@ func (h *service) turnError(ctx context.Context, harness string, outcome acpclie
 			return "Stopped while waiting for your approval. Nothing was approved."
 		case errors.Is(cause, errStopped):
 			return "Stopped. The turn was cancelled at your request."
+		case errors.Is(cause, errTimeLimit) && watchdogFrom(ctx).waiting():
+			return fmt.Sprintf("The turn reached the chat time limit (%s) while waiting for your approval and was stopped. Nothing was approved.", h.cfg.Timeout) + resumeHint(outcome)
 		case errors.Is(cause, errTimeLimit):
-			return fmt.Sprintf("The turn reached the chat time limit (%s) and was stopped.", h.cfg.Timeout)
+			return fmt.Sprintf("The turn reached the chat time limit (%s) and was stopped.", h.cfg.Timeout) + resumeHint(outcome)
+		case errors.Is(cause, errSilent):
+			return fmt.Sprintf("%s sent nothing for %s, so the turn was stopped.", label, h.cfg.Silence) + resumeHint(outcome)
+		case errors.Is(cause, errClosing):
+			return "Antra closed while this turn was running." + resumeHint(outcome)
 		default:
 			return "ACP prompt cancelled or timed out"
 		}
@@ -460,7 +512,7 @@ func (h *service) Close() error {
 	h.mu.Lock()
 	h.closed = true
 	for _, cancel := range h.active {
-		cancel(errors.New("Antra is closing"))
+		cancel(errClosing)
 	}
 	h.mu.Unlock()
 	err := h.acp.Close()

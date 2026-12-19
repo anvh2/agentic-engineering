@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -91,50 +92,100 @@ func CommitInitial(ctx context.Context, root, message string) (string, error) {
 }
 
 // FirstCommitPending reports whether the repository at root has no commit
-// yet, and if so how many files a first commit would record and which files
-// it would leave out because they look like secrets. It changes nothing.
+// yet, and if so how many files a first commit would record and what it
+// would leave out (see leftOut). It changes nothing.
 func FirstCommitPending(ctx context.Context, root string) (files int, secrets []string, pending bool, err error) {
 	if _, err := run(ctx, nil, "-C", root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err == nil {
 		return 0, nil, false, nil
 	}
-	if secrets, err = secretFiles(ctx, root); err != nil {
+	names, err := untrackedNames(ctx, root)
+	if err != nil {
 		return 0, nil, false, err
 	}
-	if files, err = untrackedFiles(ctx, root); err != nil {
-		return 0, nil, false, err
+	secrets = leftOut(root, names)
+	for _, name := range names {
+		if !slices.ContainsFunc(secrets, func(out string) bool {
+			return name == out || strings.HasPrefix(name, out) && strings.HasSuffix(out, "/")
+		}) {
+			files++
+		}
 	}
-	return files - len(secrets), secrets, true, nil
+	return files, secrets, true, nil
 }
 
 func untrackedFiles(ctx context.Context, root string) (int, error) {
-	out, err := run(ctx, nil, "-C", root, "ls-files", "--others", "--exclude-standard", "-z")
-	if err != nil {
-		return 0, fmt.Errorf("list the files of %s: %w", root, err)
-	}
-	return strings.Count(out, "\x00"), nil
+	names, err := untrackedNames(ctx, root)
+	return len(names), err
 }
 
-// secretName matches file names that usually hold credentials. Example and
-// template files (.env.example) are meant to be committed and do not match.
-var secretName = regexp.MustCompile(`^(\.env(\..+)?|.*\.(pem|key|p12|pfx|keystore|jks)|id_(rsa|dsa|ecdsa|ed25519)|\.npmrc|\.pypirc|\.netrc|credentials\.json|service-account.*\.json)$`)
-
-var secretTemplate = regexp.MustCompile(`\.(example|sample|template|dist)$`)
-
-// secretFiles lists the files a first commit would record that look like
-// secrets. It changes nothing.
-func secretFiles(ctx context.Context, root string) ([]string, error) {
+func untrackedNames(ctx context.Context, root string) ([]string, error) {
 	out, err := run(ctx, nil, "-C", root, "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
 		return nil, fmt.Errorf("list the files of %s: %w", root, err)
 	}
-	var secrets []string
+	var names []string
 	for _, name := range strings.Split(out, "\x00") {
-		base := path.Base(name)
-		if name != "" && secretName.MatchString(base) && !secretTemplate.MatchString(base) {
-			secrets = append(secrets, name)
+		if name != "" {
+			names = append(names, name)
 		}
 	}
-	return secrets, nil
+	return names, nil
+}
+
+// secretName matches file names that usually hold credentials. Example and
+// template files (.env.example) are meant to be committed and do not match.
+var secretName = regexp.MustCompile(`^(\.env(\..+)?|.*\.(pem|key|p12|pfx|keystore|jks)|id_(rsa|dsa|ecdsa|ed25519)|\.netrc|credentials\.json|service-account.*\.json)$`)
+
+var secretTemplate = regexp.MustCompile(`\.(example|sample|template|dist)$`)
+
+// configWithCredentials matches the package manager configs that hold a
+// registry setting or a credential; only the second makes them secret.
+var configWithCredentials = map[string]*regexp.Regexp{
+	".npmrc":  regexp.MustCompile(`(?im)(_auth|_authtoken|_password|username|email)\s*=`),
+	".pypirc": regexp.MustCompile(`(?im)^\s*(password|username)\s*[=:]`),
+}
+
+// generatedFolders are dependency and build output folders that a project
+// without a .gitignore would otherwise put in its first commit.
+var generatedFolders = []string{"node_modules", "dist", ".next", ".nuxt", ".turbo", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", "coverage"}
+
+// leftOut lists what a first commit leaves out of names (the untracked files
+// of root): files that look like secrets, and, when root has no .gitignore,
+// generated folders at its top, each named with a trailing slash.
+func leftOut(root string, names []string) []string {
+	var out []string
+	for _, name := range names {
+		base := path.Base(name)
+		if secretTemplate.MatchString(base) {
+			continue
+		}
+		if pattern, ok := configWithCredentials[base]; ok {
+			if body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name))); err == nil && pattern.Match(body) {
+				out = append(out, name)
+			}
+			continue
+		}
+		if secretName.MatchString(base) {
+			out = append(out, name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, ".gitignore")); errors.Is(err, os.ErrNotExist) {
+		for _, folder := range generatedFolders {
+			if slices.ContainsFunc(names, func(name string) bool { return strings.HasPrefix(name, folder+"/") }) {
+				out = append(out, folder+"/")
+			}
+		}
+	}
+	return out
+}
+
+// secretFiles lists what a first commit would leave out. It changes nothing.
+func secretFiles(ctx context.Context, root string) ([]string, error) {
+	names, err := untrackedNames(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	return leftOut(root, names), nil
 }
 
 // excludeSecrets lists the secret-looking files in .git/info/exclude. Once
@@ -156,8 +207,12 @@ func excludeSecrets(ctx context.Context, root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	lines := "\n# Left out of the first commit by Antra: these look like secrets.\n"
+	lines := "\n# Left out of the first commit by Antra: secrets and generated folders.\n"
 	for _, name := range secrets {
+		if folder, ok := strings.CutSuffix(name, "/"); ok {
+			lines += "/" + escapeExclude(folder) + "/\n"
+			continue
+		}
 		lines += "/" + escapeExclude(name) + "\n"
 	}
 	_, werr := file.WriteString(lines)

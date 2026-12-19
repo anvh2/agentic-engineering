@@ -122,7 +122,14 @@ func TestChatLaunchMatchesWorkingForTheRole(t *testing.T) {
 
 	ask("Developer")
 	native := pool.got
-	if len(native.Launch.ExcludedSkills) != 0 || native.Launch.Fingerprint() != agent.LaunchNative {
+	// A role without preferences gets the NATIVE profile under the strict
+	// isolation every Claude session starts with (ADR-008 amendment).
+	defaults, err := agent.ResolveLaunch(agent.Claude, false, agent.LaunchPreferences{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(native.Launch.ExcludedSkills) != 0 || native.Launch.Fingerprint() != defaults.Fingerprint() ||
+		native.Launch.Isolation != agent.IsolationStrict {
 		t.Fatalf("native defaults changed: %+v", native.Launch)
 	}
 	ask("Developer")

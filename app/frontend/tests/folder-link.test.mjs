@@ -14,7 +14,7 @@ try{
  const deps=(scan,answers=[])=>{
   const calls=[];
   return {calls,messages:[],scan:async()=>scan,confirm:async function(message,label){calls.push(label);this.messages.push(message);return answers.shift()??false},
-   initialize:async path=>{calls.push("init:"+path);return {root:path,files:3,excluded:path==="/keys"?[".env","id_rsa"]:[]}},commit:async root=>{calls.push("commit:"+root);return "abc"}};
+   initialize:async path=>{calls.push("init:"+path);return {root:path,files:3,excluded:path==="/keys"?[".env","id_rsa","node_modules/"]:[]}},commit:async root=>{calls.push("commit:"+root);return "abc"}};
  };
 
  let d=deps({repositories:["/src/api","/src/web"],enclosing:"",skipped:["/src/locked"],truncated:false});
@@ -35,6 +35,13 @@ try{
  link=await folderRepositories("/notes",d);
  assert.deepEqual(d.calls,["Commit files"],"declining commits nothing");
  assert.match(link.notes.at(-1),/no commit yet/);
+ // A first commit that fails again leaves the other repositories linked.
+ d=deps({repositories:["/src/a","/src/b"],enclosing:"",skipped:[],truncated:false,uncommitted:[{root:"/src/a",files:1,excluded:[]},{root:"/src/b",files:1,excluded:[]}]},[true,true]);
+ d.commit=async root=>{d.calls.push("commit:"+root);if(root==="/src/a")throw new Error("Git has no identity");return "abc"};
+ link=await folderRepositories("/src",d);
+ assert.deepEqual(link.paths,["/src/a","/src/b"]);
+ assert.deepEqual(d.calls,["Commit files","commit:/src/a","Commit files","commit:/src/b"],"the second repository is still offered its commit");
+ assert.match(link.notes.at(-1),/first commit of \/src\/a failed: Git has no identity/);
 
  d=deps({repositories:["/big/a"],enclosing:"",skipped:[],truncated:true});
  link=await folderRepositories("/big",d);
@@ -68,6 +75,7 @@ try{
  d=deps({repositories:[],enclosing:"",skipped:[],truncated:false},[true,false]);
  await folderRepositories("/keys",d);
  assert.match(d.messages[1],/Left out because they look like secrets .*: \.env, id_rsa\./,"the first-commit question names the secret-looking files it leaves out");
+ assert.match(d.messages[1],/Left out as dependency or build output .*: node_modules\/\./,"generated folders are named apart from secrets");
  assert.doesNotMatch(deps({}).messages.join(""),/secrets/);
 
  assert.deepEqual(vanished(["/src/a","/src/b"],["/src/b","/src/c"]),["/src/a"]);

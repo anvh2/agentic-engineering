@@ -36,14 +36,24 @@ type Completeness struct {
 	Reasons []string `json:"reasons"`
 }
 
+const (
+	OriginIssue = "ISSUE"
+	OriginChat  = "CHAT"
+)
+
 type View struct {
-	SchemaVersion int              `json:"schemaVersion"`
-	Available     bool             `json:"available"`
-	Reason        string           `json:"reason"`
-	Issue         IssueInfo        `json:"issue"`
-	Attempts      []AttemptSummary `json:"attempts"`
-	Attempt       *Attempt         `json:"attempt"`
-	Pipeline      *Observability   `json:"pipeline"`
+	SchemaVersion int `json:"schemaVersion"`
+	// Origin says what the trace records: an issue attempt or a direct chat
+	// conversation. Chat is set only for a chat trace; its Issue is empty
+	// apart from the conversation title, and no issue exists for it.
+	Origin    string           `json:"origin"`
+	Chat      *ChatInfo        `json:"chat,omitempty"`
+	Available bool             `json:"available"`
+	Reason    string           `json:"reason"`
+	Issue     IssueInfo        `json:"issue"`
+	Attempts  []AttemptSummary `json:"attempts"`
+	Attempt   *Attempt         `json:"attempt"`
+	Pipeline  *Observability   `json:"pipeline"`
 }
 
 type IssueInfo struct {
@@ -161,4 +171,20 @@ type Budget struct {
 	LimitMicroUSD *int64 `json:"limitMicroUsd"`
 	Coverage      string `json:"coverage"`
 	Enforcement   string `json:"enforcement"`
+}
+
+// ChatInfo identifies the direct conversation a chat trace records.
+type ChatInfo struct {
+	ProjectID      int64  `json:"projectId"`
+	AgentID        int64  `json:"agentId"`
+	ConversationID int64  `json:"conversationId"`
+	Agent          string `json:"agent"`
+	Harness        string `json:"harness"`
+	Title          string `json:"title"`
+}
+
+// ChatTraceSummary is one direct conversation in the trace explorer.
+type ChatTraceSummary struct {
+	Chat    ChatInfo       `json:"chat"`
+	Summary AttemptSummary `json:"summary"`
 }

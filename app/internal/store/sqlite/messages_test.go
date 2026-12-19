@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 
 	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
@@ -158,5 +159,69 @@ func TestChatMessagesAreBoundedAndTheirUsageIsStoredOncePerReply(t *testing.T) {
 	}
 	if err := db.AppendChatMessages(ctx, 404, entries[:1]); err == nil {
 		t.Fatal("appended to a conversation that does not exist")
+	}
+}
+
+func TestChatTraceRowsListDirectConversationsWithTheirRecordedUsageOnly(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	project := seedProject(t, db, "ONE")
+	other := seedProject(t, db, "TWO")
+	agent := seedAgent(t, db, "dev")
+	ref := strconv.FormatInt(agent.ID, 10)
+	direct, err := db.CreateConversation(ctx, models.Conversation{Type: models.ConversationTypeAgent, RefID: ref, ProjectID: &project,
+		Metadata: models.ConversationMetadata{Title: "Fix the README"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	elsewhere, err := db.CreateConversation(ctx, models.Conversation{Type: models.ConversationTypeAgent, RefID: ref, ProjectID: &other})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateConversation(ctx, models.Conversation{Type: models.ConversationTypeAgent, RefID: ref, ProjectID: &project}); err != nil {
+		t.Fatal(err)
+	}
+	human := func(text string) api.ChatEntry {
+		return api.ChatEntry{Message: models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeHuman, Sender: "human", Content: text}}
+	}
+	reply := func(usage *models.Usage) api.ChatEntry {
+		return api.ChatEntry{Message: models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeAgent, Sender: "dev", Content: "done"}, Usage: usage}
+	}
+	input, cost := int64(40), int64(2500)
+	for _, entries := range [][]api.ChatEntry{
+		{human("one")},
+		{reply(&models.Usage{Harness: models.HarnessClaude, UncachedInput: &input, CostMicroUSD: &cost, CostKind: models.UsageCostKindReported,
+			Coverage: models.UsageCoverageComplete, NormalizationVersion: 1})},
+		{human("two")},
+		{reply(nil)},
+	} {
+		if err := db.AppendChatMessages(ctx, direct.ID, entries); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.AppendChatMessages(ctx, elsewhere.ID, []api.ChatEntry{human("hi"), reply(nil)}); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := db.ChatTraceRows(ctx, &project, 10)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("rows = %+v, %v", rows, err)
+	}
+	row := rows[0]
+	if row.ConversationID != direct.ID || row.AgentID != agent.ID || row.ProjectID == nil || *row.ProjectID != project ||
+		row.Metadata.Title != "Fix the README" || row.Prompts != 2 || row.Replies != 2 || row.Recorded != 1 ||
+		row.Input == nil || *row.Input != 40 || row.Output != nil || row.CostReplies != 1 || *row.CostMicroUSD != 2500 {
+		t.Fatalf("row = %+v", row)
+	}
+	if row.StartedAt.IsZero() || row.EndedAt.Before(row.StartedAt) {
+		t.Fatalf("times = %v .. %v", row.StartedAt, row.EndedAt)
+	}
+	all, err := db.ChatTraceRows(ctx, nil, 10)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("every project = %+v, %v", all, err)
+	}
+	usage, err := db.ConversationUsage(ctx, direct.ID)
+	if err != nil || len(usage) != 1 || *usage[0].UncachedInput != 40 {
+		t.Fatalf("usage = %+v, %v", usage, err)
 	}
 }

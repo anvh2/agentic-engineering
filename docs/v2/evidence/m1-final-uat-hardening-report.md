@@ -2,13 +2,83 @@
 
 - Role: Independent Staff QA/QC
 - Pull request: #220, branch `hardening/m1-alpha3`
-- Exact head verified: `b2621f33` ("Give the folder Git test its own identity", 2026-12-18 14:30 UTC). QA reproducers and regressions were rerun on it; exact-head CI is all green, including `package`.
+- Exact head verified: `ce582408` (round 4, "cite the QA-003 commit in the traceability matrix", 2026-12-18 16:10 UTC). QA regressions and reproducers were rerun on it in a fresh worktree; see section 0.
+- Earlier rounds verified: `f4df5aa6` (round 3), `701cd092` (round 2).
+- Previous head: `b2621f33` (round 1), exact-head CI all green including `package`.
 - Earlier rounds: `13366aa` (repository scope, base branch) and `be0315b` (DMG sizing). `b2621f3` differs from `be0315b` only in `internal/handler/desktop/project_discovery_test.go`.
 - First pass: `6943ccf257f0a570688afe3a57cabc97eb112aba` (the overnight handover head).
 - Environment: Linux cloud machine, Go and Node toolchains, AgentMock fixtures (`app/tests/helpers/execfixture`). No macOS, no Antra.app, no Claude or Codex credentials, no inference budget.
 - Mission: the Owner's "GLOBAL MISSION: ANTRA M1 HARDENING" (2026-12-18), scope items 1 to 6 and QA items 1 to 9.
 
-## 1. Verdict
+## 0. Rounds 2 to 4 (`701cd09`, `f4df5aa`, `ce58240`)
+
+### Round 4 at `ce58240`
+
+QA reran everything at `ce58240`: 19 QA regressions pass; 2 reproducers fail (QA-009 with a one-repository scope, QA-019).
+
+| ID | Fix | QA check |
+|---|---|---|
+| QA-003 | `67a6c76`: the worktree records the branch it started from and delivery targets it; a detached start falls back to the current branch, still guarded by the base check from `54989aa` | The Developer changed the QA test to read `checkout.StartBranch`; it passes. QA keeps `TestQA003PullRequestTargetWithoutTheIssueBaseIsDetected` as a guard for the fallback. Fixed. |
+| QA-017 | `17083c0`: discovery offers the first commit again for a repository that has none | Frontend and desktop tests pass; the retry itself needs the desktop app |
+
+
+### Round 3 at `f4df5aa`
+
+Seven more commits. QA reran everything at `f4df5aa`: 19 QA regressions pass; 2 reproducers fail (QA-009 with a one-repository scope, QA-019). Touched packages pass locally (`external/workspace`, `handler/cli`, `handler/desktop`, `store/sqlite`, `runtime/environment`, `tools`, related `tests/execution`).
+
+| ID | Fix | QA check |
+|---|---|---|
+| QA-005 | `9bb4886`: discovery finds a repository inside another and one behind a symlink | Reproducer passes unchanged |
+| QA-009 | `7b901fc`: each worktree sits in its own folder, and the workflow links the issue's sibling worktrees beside it | The Developer added the `LinkSiblings` call to the QA test (the step `prepare.go:246` takes), which is fair. Removal deletes only symlinks, never a file or folder (`removeContainer`), so a sibling worktree survives. Still fails when lib is not in the issue's scope: no link is made, and `../lib` points at nothing. |
+| QA-011 | `bc71cc9`: a native notice per set-aside database, and environment health lists it | Package tests pass; the notice itself needs the desktop app (UNVERIFIED here) |
+| QA-012 | `8fc5967`, `f4df5aa`: argument errors before connection errors, `--help` prints usage, in-page form instead of `window.prompt` | CLI package tests pass |
+| QA-014 | `5465fb8`: the package script waits for the smoke-launched watcher before `hdiutil` | Needs the macOS `package` job on this head |
+| QA-015 | `65b7050`: one shared Go build cache; the old per-session caches are removed once | Code read; package tests pass. Each session's `go.work` stays under `sessions/<id>` (small files, P3) |
+
+### Round 2 at `701cd09`
+
+The Developer pushed 10 commits after `b2621f3` and took the QA tests into PR #220. QA checked that the promoted tests only lost their `qarepro` tag (no assertion changed), then reran everything at `701cd09`:
+
+- QA regressions (untagged): 17 pass, including 9 findings fixed in this round: QA-001 sub-projects, QA-002, QA-003 (blocked, see below), QA-007, QA-008 warnings, QA-009 for issues that span both repositories, QA-016, QA-017, QA-018.
+- QA reproducers (`qarepro`): 3 fail: QA-005 (P3), QA-009 narrowed to a one-repository scope, and the new QA-019.
+- Touched packages run locally with an empty `HOME`: `external/workspace`, `service/delivery`, `runtime/environment`, `handler/desktop`, `tools`, and the related `tests/execution` tests pass; `frontend/tests/folder-link.test.mjs` passes.
+
+How each fix was checked:
+
+| ID | Fix | QA check |
+|---|---|---|
+| QA-002, QA-016 | `e7cde18` follows npm's range forms | Reproducers pass unchanged |
+| QA-001 | `e7cde18`: nested sub-projects warn when the root has a manifest | Reproducer passes; a repository whose only manifest is nested still fails, as intended |
+| QA-003 | `54989aa`: a pull request is blocked when the target branch does not hold the issue base | `TargetBranch` still follows the checkout by design, so the old reproducer was replaced by `TestQA003PullRequestTargetWithoutTheIssueBaseIsDetected`, which runs the new `workspace.Contains` against real Git in the switched-branch case. Local commits and patches are not blocked, which is right because they target no branch. |
+| QA-007 | `5547969`: the Execution Log names uncommitted tracked files | Reproducer passes |
+| QA-008 | `979e3b2`: preflight warns about remote Buf plugins and Go modules missing from the cache; the network stays closed | Reproducer passes; opening the network is still Owner decision D-1 |
+| QA-009 | `a6ff715`: each turn gets a `go.work` joining the issue's Go worktrees | `TestQA009SiblingReferenceUsesTheIssueWorktreeOfTheOtherRepository` builds app against lib's issue worktree, with the issue's change. Still fails when only app is in scope (no `go.work`, `../lib` points at nothing), and it introduced QA-019. |
+| QA-017 | `701cd09`: secret-looking files go to `.git/info/exclude` and are named in the dialog | Reproducer passes. `.npmrc` is on the list; a project `.npmrc` with registry settings and no token is then missing from worktrees (P3). Build output (`node_modules`, `dist`) still goes in when there is no `.gitignore`, and a failed first commit still cannot be retried in the app (P3). |
+| QA-018 | `e8fdab5`: the worktree is removed after a delivery completes, only when it holds exactly the reviewed snapshot | Reproducer passes; removal refuses a worktree with other changes, and seeded `node_modules` are copies, not links, so nothing outside the worktree is removed. Still open (P2): while an issue runs, and after plain Accept or Keep isolated, the worktree stays in `.worktrees` and Jest or Vitest in the Owner's checkout run it. |
+
+### QA-019 (P2, regression from `a6ff715`) The issue `go.work` breaks vendored modules
+
+- Reproducer: `TestQA019IssueGoWorkKeepsVendoredModulesBuilding`. When an issue spans two Go repositories, every turn runs with `GOWORK` set. In workspace mode Go ignores each module's `vendor/` directory, so a vendored repository that built offline in its worktree now needs the module cache or the network, which the sandbox does not give: `module lookup disabled by GOPROXY=off`.
+- Same root cause: `GOFLAGS=-mod=mod` in the Owner's environment makes every Go command fail ("-mod may only be set to readonly or vendor when in workspace mode").
+- The turn prompt tells the agent it can set `GOWORK=off`, which recovers the build but loses the cross-repository link.
+- Expected: no `go.work` when a joined module has `vendor/modules.txt` or `GOFLAGS` sets `-mod`; or say so in the preflight warning.
+
+## 1. Verdict at `ce58240`
+
+**CONDITIONAL GO, once exact-head CI is green.** At the time of writing, `macOS tests`, `macOS vet` and `package` had not finished on `ce58240`; every earlier round's macOS jobs were cancelled by the next push. If any of them fails, the verdict is NO-GO until it is fixed.
+
+Every P1 finding QA filed is fixed and verified by QA's own tests: QA-002, QA-016, QA-006, QA-009 (for issues that span the sibling repositories), QA-013, QA-018 (once delivered), and QA-008 now warns before a turn.
+
+Conditions:
+
+1. Exact-head CI green on `ce58240` or the final head, including `macOS tests` and `package` (QA-014 fix `5465fb8` not yet proven).
+2. QA-019 (P2, a regression from this PR's own `go.work`): fix, or the Owner accepts it as a known limit in writing.
+3. Owner decision D-1 on network access in runs (QA-008); the warnings are in, the approval path is not.
+4. Native acceptance stays UNVERIFIED (no Mac, credentials or budget here) and must be listed as such in the release notes.
+
+Known limits that do not block: QA-009 when the sibling is not in the issue's scope, QA-018 while an issue runs and after plain Accept or Keep isolated, QA-010 docs #214/#215, and the P3 notes in section 0.
+
+## 1a. Verdict (round 1, `b2621f3`)
 
 **NO-GO** at `b2621f3`. Close to CONDITIONAL GO: exact-head CI is now green, and what remains is four P1 product findings and one Owner decision.
 
@@ -55,26 +125,27 @@ go test -tags qarepro -count=1 -v -run '<TestName>' ./tests/qa/
 
 A fix makes the test pass; the fix then removes the `qarepro` tag so the test becomes a regression.
 
-| ID | Sev | State at `b2621f3` | Summary |
-|---|---|---|---|
-| QA-001 | P2 (was P1) | Partly fixed | Scope fixed (verified). A sub-project inside a scoped repository still fails preflight hard. |
-| QA-002 | P1 | Open | Valid Node constraints fail preflight |
-| QA-003 | P2 (was P1) | Narrowed | Without an explicit base branch, delivery still targets whatever is checked out at delivery time |
-| QA-004 | P2 | Fixed, verified | One broken checkout hid every repository |
-| QA-005 | P3 | Open | Nested and symlinked repositories not discovered |
-| QA-006 | P1 | Fixed, verified | Unlink stranded reviewed work |
-| QA-007 | P2 | Open | Uncommitted canonical changes left out without notice |
-| QA-008 | P1 | Owner decision D-1 | No warning or approval path for network, private modules, remote Buf plugins |
-| QA-009 | P1 | Open | Sibling-repository references break inside issue worktrees |
-| QA-010 | P2 (was P1) | Mostly done | Only the #214/#215 docs consolidation remains |
-| QA-011 | P2 | Open | Pre-057 database set aside with no in-app notice |
-| QA-012 | P3 | Open | CLI and binary polish |
-| QA-013 | P1 | Fixed, verified | Exact-head CI red: Git-init test depended on a global Git identity |
-| QA-014 | P2 (was P1) | Passed once, watch | Package job produced no DMG from #217 to `be0315b`; passed at `b2621f3` |
-| QA-015 | P2 | Open, new, by code reading | Each native session gets an empty Go build cache that is never removed |
-| QA-016 | P1 | Open, new | More valid Node constraints fail preflight: partial upper bounds (`<=24`, `>=18 <=24`, `<=24.x`) and `~24` |
-| QA-017 | P2 | Open, new | First commit of a newly initialized folder records `.env` and private keys without naming them; a failed first commit cannot be retried in the app |
-| QA-018 | P1 (JS/TS repositories) | Open, new, may need the Owner | Issue worktrees stay in `<repository>/.worktrees` forever; Jest and Vitest in the Owner's checkout run them |
+| ID | Sev | State at `b2621f3` | State at `ce58240` | Summary |
+|---|---|---|---|---|
+| QA-001 | P2 (was P1) | Partly fixed | Fixed, verified (`e7cde18`: nested sub-projects warn) | Scope fixed (verified). A sub-project inside a scoped repository still fails preflight hard. |
+| QA-002 | P1 | Open | Fixed, verified | Valid Node constraints fail preflight |
+| QA-003 | P2 (was P1) | Narrowed | Fixed, verified (`67a6c76`, guard `54989aa`) | Without an explicit base branch, delivery still targets whatever is checked out at delivery time |
+| QA-004 | P2 | Fixed, verified | Fixed, verified | One broken checkout hid every repository |
+| QA-005 | P3 | Open | Fixed, verified (`9bb4886`) | Nested and symlinked repositories not discovered |
+| QA-006 | P1 | Fixed, verified | Fixed, verified | Unlink stranded reviewed work |
+| QA-007 | P2 | Open | Fixed, verified (`5547969`) | Uncommitted canonical changes left out without notice |
+| QA-008 | P1 | Owner decision D-1 | Warnings in, verified; approval path needs D-1 | No warning or approval path for network, private modules, remote Buf plugins |
+| QA-009 | P1 | Open | Fixed when both repositories are in scope; open (P2) with one | Sibling-repository references break inside issue worktrees |
+| QA-010 | P2 (was P1) | Mostly done | Mostly done; #214/#215 remain | Only the #214/#215 docs consolidation remains |
+| QA-011 | P2 | Open | Fixed, verified (`bc71cc9`) | Pre-057 database set aside with no in-app notice |
+| QA-012 | P3 | Open | Fixed, verified (`8fc5967`, `f4df5aa`) | CLI and binary polish |
+| QA-013 | P1 | Fixed, verified | Fixed, verified | Exact-head CI red: Git-init test depended on a global Git identity |
+| QA-014 | P2 (was P1) | Passed once, watch | Fix `5465fb8`; not yet proven on an exact-head macOS run | Package job produced no DMG from #217 to `be0315b`; passed at `b2621f3` |
+| QA-015 | P2 | Open, new, by code reading | Fixed, verified (`65b7050`) | Each native session gets an empty Go build cache that is never removed |
+| QA-016 | P1 | Open, new | Fixed, verified | More valid Node constraints fail preflight: partial upper bounds (`<=24`, `>=18 <=24`, `<=24.x`) and `~24` |
+| QA-017 | P2 | Open, new | Fixed (`e8fdab5`, `17083c0`); desktop retry not run here | First commit of a newly initialized folder records `.env` and private keys without naming them; a failed first commit cannot be retried in the app |
+| QA-018 | P1 (JS/TS repositories) | Open, new, may need the Owner | Fixed after delivery (`e8fdab5`); open (P2) while running and after plain Accept | Issue worktrees stay in `<repository>/.worktrees` forever; Jest and Vitest in the Owner's checkout run them |
+| QA-019 | P2 | n/a | Open, new (P2, regression from `a6ff715`) | The issue `go.work` breaks Go repositories that vendor their modules |
 
 ### QA-001 (P2) Sub-projects still fail preflight hard
 
