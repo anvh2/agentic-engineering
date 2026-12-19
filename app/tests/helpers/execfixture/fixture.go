@@ -25,6 +25,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
@@ -334,6 +335,21 @@ func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement models.Budget
 func (f *Fixture) SetNativeProfile(t *testing.T, profile models.NativeProfile) {
 	t.Helper()
 	f.saveDesktop(t, func(desktop *models.DesktopSettings) { desktop.NativeProfile = profile })
+}
+
+// SetClaudeIsolation stores the Owner's native harness choice through the
+// configuration service, the same path the Settings page uses.
+func (f *Fixture) SetClaudeIsolation(t *testing.T, mode models.ClaudeIsolation, levers ...string) {
+	t.Helper()
+	_, err := configuration.New(f.DB, testr.New(t)).SaveClaudeIsolation(context.Background(), mode, levers)
+	must(t, "save native harness choice", err)
+}
+
+// SetLaunchPolicy stores the Owner's launch policies through the configuration service.
+func (f *Fixture) SetLaunchPolicy(t *testing.T, requireExclusions, inlineChatKnowledge bool) {
+	t.Helper()
+	_, err := configuration.New(f.DB, testr.New(t)).SaveLaunchPolicy(context.Background(), requireExclusions, inlineChatKnowledge)
+	must(t, "save launch policy", err)
 }
 
 func (f *Fixture) saveDesktop(t *testing.T, change func(*models.DesktopSettings)) {

@@ -76,6 +76,10 @@ type Config struct {
 type Service interface {
 	UseHistory(store Store)
 	UsePreferences(read RolePreferences)
+	// UseLaunchSettings sets how the Owner's native harness settings are
+	// read. Without it every Claude session runs under the Optimized default
+	// and saved exclusions are preferences.
+	UseLaunchSettings(read LaunchSettingsReader)
 	RunPrompt(ctx context.Context, req api.ChatPrompt, events api.ChatEvents) api.ChatResult
 	RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, events api.ChatEvents) api.ChatResult
 	StopPrompt(harness models.Harness)
@@ -114,6 +118,9 @@ type Store interface {
 
 type RolePreferences func(ctx context.Context, role string, harness models.Harness) ([]string, error)
 
+// LaunchSettingsReader returns the Owner's choices that shape a launch.
+type LaunchSettingsReader func(ctx context.Context) (agent.LaunchSettings, error)
+
 type service struct {
 	log       logr.Logger
 	cfg       Config
@@ -124,6 +131,7 @@ type service struct {
 	mu          sync.Mutex
 	history     Store
 	preferences RolePreferences
+	settings    LaunchSettingsReader
 	access      AgentAccess
 	active      map[models.Harness]context.CancelCauseFunc
 	busy        map[int64]bool
@@ -186,7 +194,11 @@ func (h *service) RunPrompt(ctx context.Context, req api.ChatPrompt, events api.
 	}
 	// The console has no role, so it gets the harness's launch without role
 	// preferences: the same isolation as every other session Antra starts.
-	launch, err := agent.ResolveLaunch(harnessKind(req.Harness), false, agent.LaunchPreferences{})
+	settings, err := h.launchSettings(ctx)
+	if err != nil {
+		return api.ChatResult{Error: err.Error()}
+	}
+	launch, err := agent.ResolveLaunch(harnessKind(req.Harness), false, agent.LaunchPreferences{Isolation: settings.Isolation, RequireExclusions: settings.RequireExclusions})
 	if err != nil {
 		return api.ChatResult{Error: err.Error()}
 	}
@@ -572,20 +584,30 @@ func (h *service) RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, e
 
 func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, conversationKey string, earlier api.ChatConversation, events api.ChatEvents) runResult {
 	name, path, modelName, request, prompt := string(req.Harness), req.BinaryPath, req.Model, req.Knowledge, req.Text
-	launch, err := h.launch(ctx, req.Harness, request.Role)
+	// One read of the Owner's settings decides this turn's launch and its
+	// knowledge, so a change made meanwhile cannot mix two configurations.
+	settings, err := h.launchSettings(ctx)
+	if err != nil {
+		return runResult{ChatResult: h.failure(err, "read the native harness settings")}
+	}
+	launch, err := h.launchWith(ctx, settings, req.Harness, request.Role)
 	if errors.Is(err, agent.ErrLaunchOverrideUnsupported) {
 		h.log.Error(err, "refuse chat prompt", "harness", name)
 		return runResult{
 			ChatResult: api.ChatResult{
-				Error: "This role has skill exclusions that " + agent.Kind(name).Label() + " cannot enforce. Remove them in the role's native capabilities, or chat through Claude.",
+				Error: "This role has skill exclusions that " + agent.Kind(name).Label() + " cannot enforce, and Settings requires saved exclusions. Remove them in the role's native capabilities, treat them as preferences in Settings, or chat through Claude.",
 			},
 		}
 	} else if err != nil {
 		return runResult{ChatResult: h.failure(err, "resolve the role's launch configuration")}
 	}
+	if len(launch.UnenforcedSkills) > 0 && events.Chat != nil {
+		events.Chat(name, "activity", fmt.Sprintf("%d saved skill exclusion(s) of this role are not applied: %s cannot enforce them.", len(launch.UnenforcedSkills), agent.Kind(name).Label()))
+	}
 	// Knowledge is written to one directory per conversation, so a live
 	// native session keeps reading the same paths and no turn re-sends them.
 	request.OnDemand = true
+	request.InlineMandatory = settings.InlineChatKnowledge
 	request.MaterializeDir = h.knowledgeDirectory(name, conversationKey)
 	if err := os.RemoveAll(request.MaterializeDir); err != nil {
 		return runResult{ChatResult: h.failure(err, "refresh the knowledge directory")}
@@ -640,6 +662,10 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 		fmt.Fprintf(&contextText, antraWithCLI, role)
 	} else {
 		fmt.Fprintf(&contextText, antraWithoutCLI, role, selected.Directory)
+	}
+	if selected.Bootstrap != "" {
+		// The Owner chose to inline the mandatory tier, as Working does.
+		contextText.WriteString("\nMandatory engineering knowledge, already loaded; follow it:\n" + selected.Bootstrap)
 	}
 	memory, remembered := recap(earlier.Messages, req.Author)
 	if memory != "" {
@@ -720,6 +746,11 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 	if result.Error != "" {
 		outcome = "execution.failed"
 	}
+	// A listed document is not a read one. These are the documents the agent
+	// read through the antra CLI during this turn.
+	for _, id := range observedKnowledgeReads(selected.Directory) {
+		record(knowledgeapi.KnowledgeTraceEvent{Kind: observedRead, DocumentID: id})
+	}
 	record(knowledgeapi.KnowledgeTraceEvent{Kind: outcome})
 	result.KnowledgeEvents = selected.Events
 	return result
@@ -744,6 +775,14 @@ func harnessKind(harness models.Harness) agent.Kind {
 }
 
 func (h *service) launch(ctx context.Context, harness models.Harness, role string) (agent.LaunchConfig, error) {
+	settings, err := h.launchSettings(ctx)
+	if err != nil {
+		return agent.LaunchConfig{}, err
+	}
+	return h.launchWith(ctx, settings, harness, role)
+}
+
+func (h *service) launchWith(ctx context.Context, settings agent.LaunchSettings, harness models.Harness, role string) (agent.LaunchConfig, error) {
 	kind := harnessKind(harness)
 	h.mu.Lock()
 	read := h.preferences
@@ -756,7 +795,18 @@ func (h *service) launch(ctx context.Context, harness models.Harness, role strin
 		}
 		preferences.ExcludedSkills = excluded
 	}
+	preferences.Isolation, preferences.RequireExclusions = settings.Isolation, settings.RequireExclusions
 	return agent.ResolveLaunch(kind, false, preferences)
+}
+
+func (h *service) launchSettings(ctx context.Context) (agent.LaunchSettings, error) {
+	h.mu.Lock()
+	read := h.settings
+	h.mu.Unlock()
+	if read == nil {
+		return agent.LaunchSettings{}, nil
+	}
+	return read(ctx)
 }
 
 func normalizedModel(name string) string {

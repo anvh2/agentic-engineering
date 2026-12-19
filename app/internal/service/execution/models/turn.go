@@ -94,9 +94,18 @@ type TurnOutcome struct {
 
 type RolePreferences func(ctx context.Context, role string, harness models.Harness) ([]string, error)
 
+// HarnessSettings is what the Settings page shows about one harness: the
+// Owner's choice, each lever, the fixed changes and the effective launch.
+type HarnessSettings = agent.HarnessSettingsView
+
 type LaunchPreview struct {
 	Profile     string             `json:"profile"`
 	Fingerprint string             `json:"fingerprint,omitempty"`
 	Native      agent.NativeLaunch `json:"native"`
-	Refusal     string             `json:"refusal,omitempty"`
+	// Unenforced are saved skill exclusions the harness cannot enforce. The
+	// turn runs without them and says so.
+	Unenforced []string `json:"unenforced,omitempty"`
+	// Refusal is set when the Owner requires saved exclusions and the harness
+	// cannot enforce them, so the role's turns are refused.
+	Refusal string `json:"refusal,omitempty"`
 }

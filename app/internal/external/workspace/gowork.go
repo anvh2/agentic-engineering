@@ -33,6 +33,14 @@ func GoWork(dirs []string) []byte {
 	var modules []module
 	contributing := 0
 	for _, root := range dirs {
+		// A process started here sees the resolved directory, not a symlinked
+		// name for it, so go.work must name the resolved one or Go finds the
+		// working directory outside every module of the workspace.
+		resolved, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			return nil
+		}
+		root = resolved
 		if _, err := os.Stat(filepath.Join(root, "go.work")); err == nil {
 			return nil
 		}

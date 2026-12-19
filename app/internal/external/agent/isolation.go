@@ -24,37 +24,23 @@ const (
 	IsolationStrict = "STRICT/1"
 )
 
-// strictDisallowedTools are native tools a strict Claude session does not
-// get. ScheduleWakeup (the /loop pacer), ListAgents (messaging other local
-// sessions) and ReportFindings (a host review panel) serve hosts Antra is
-// not. Agent (native subagents) is off because Antra owns orchestration.
-// Denying a tool only narrows what the session may do.
-var strictDisallowedTools = []string{"Agent", "ListAgents", "ReportFindings", "ScheduleWakeup"}
-
 // ClaudeContext holds the settings that decide what a Claude session loads
 // into its context. Each is a documented Claude Code setting applied as
 // flag settings for one session; the Owner's settings files are not read
 // for them and not changed.
 type ClaudeContext struct {
 	// AutoMemoryEnabled false stops the session reading or writing the
-	// auto-memory directory. Antra's approved knowledge replaces it.
-	AutoMemoryEnabled bool `json:"autoMemoryEnabled"`
+	// auto-memory directory. Antra's approved knowledge replaces it. Nil
+	// leaves the native default, so the key is not sent.
+	AutoMemoryEnabled *bool `json:"autoMemoryEnabled,omitempty"`
 	// DisableClaudeAiConnectors keeps the account's claude.ai connectors
 	// (mail, calendar, documents) out of the session.
-	DisableClaudeAiConnectors bool `json:"disableClaudeAiConnectors"`
+	DisableClaudeAiConnectors bool `json:"disableClaudeAiConnectors,omitempty"`
 	// SkillListingMaxDescChars and SkillListingBudgetFraction shorten the
 	// skill listing. Every skill stays listed and invocable; only the
 	// descriptions are cut to fit the budget.
-	SkillListingMaxDescChars   int     `json:"skillListingMaxDescChars"`
-	SkillListingBudgetFraction float64 `json:"skillListingBudgetFraction"`
-}
-
-func strictClaudeContext() *ClaudeContext {
-	return &ClaudeContext{
-		DisableClaudeAiConnectors:  true,
-		SkillListingMaxDescChars:   120,
-		SkillListingBudgetFraction: 0.0001,
-	}
+	SkillListingMaxDescChars   int     `json:"skillListingMaxDescChars,omitempty"`
+	SkillListingBudgetFraction float64 `json:"skillListingBudgetFraction,omitempty"`
 }
 
 const maxExcludedSkills = 1024
@@ -68,19 +54,37 @@ var (
 
 type LaunchPreferences struct {
 	ExcludedSkills []string
+	// Isolation is the Owner's choice for Claude. The zero value is
+	// Optimized, which keeps the STRICT/1 set. Codex ignores it.
+	Isolation IsolationChoice
+	// RequireExclusions refuses a launch whose harness cannot enforce a saved
+	// exclusion, instead of recording it as not applied.
+	RequireExclusions bool
 }
 
 type LaunchConfig struct {
 	Kind           Kind     `json:"kind"`
 	Profile        string   `json:"profile"`
 	ExcludedSkills []string `json:"excludedSkills,omitempty"`
-	Isolation      string   `json:"isolation,omitempty"`
+	// UnenforcedSkills are saved exclusions the harness cannot enforce. They
+	// change nothing in the session and are kept only so the preview, the
+	// turn record and the chat can say they were not applied.
+	UnenforcedSkills []string `json:"unenforcedSkills,omitempty"`
+	Isolation        string   `json:"isolation,omitempty"`
+	// IsolationLevers are the levers Isolation applies, so Native can rebuild
+	// the settings from a stored configuration.
+	IsolationLevers []Lever `json:"isolationLevers,omitempty"`
 }
 
 func ResolveLaunch(kind Kind, lean bool, preferences LaunchPreferences) (LaunchConfig, error) {
 	config := LaunchConfig{Kind: kind, Profile: LaunchProfileFor(lean)}
 	if kind == Claude {
-		config.Isolation = IsolationStrict
+		levers, err := preferences.Isolation.resolve()
+		if err != nil {
+			return LaunchConfig{}, err
+		}
+		config.Isolation = isolationToken(levers)
+		config.IsolationLevers = levers
 	}
 	if len(preferences.ExcludedSkills) > maxExcludedSkills {
 		return LaunchConfig{}, fmt.Errorf("%w: more than %d excluded skills", ErrInvalidLaunchOverride, maxExcludedSkills)
@@ -91,9 +95,17 @@ func ResolveLaunch(kind Kind, lean bool, preferences LaunchPreferences) (LaunchC
 		}
 	}
 	if len(preferences.ExcludedSkills) > 0 {
-		config.ExcludedSkills = slices.Compact(slices.Sorted(slices.Values(preferences.ExcludedSkills)))
-		if kind != Claude {
+		names := slices.Compact(slices.Sorted(slices.Values(preferences.ExcludedSkills)))
+		// An exclusion the harness cannot enforce is a preference by default:
+		// reported, never pretended and not a reason to refuse the turn. The
+		// Owner can make it a requirement.
+		if kind != Claude && preferences.RequireExclusions {
 			return LaunchConfig{}, fmt.Errorf("%w: %s skill exclusions", ErrLaunchOverrideUnsupported, kind.Label())
+		}
+		if kind == Claude {
+			config.ExcludedSkills = names
+		} else {
+			config.UnenforcedSkills = names
 		}
 	}
 	return config, nil
@@ -142,10 +154,14 @@ func (c LaunchConfig) Native() NativeLaunch {
 	var launch NativeLaunch
 	if c.Kind == Claude {
 		launch.AlwaysLoadCollaborationTools = c.Lean()
-		if c.Isolation == IsolationStrict {
+		if c.Isolation != "" {
+			levers := c.IsolationLevers
+			if c.Isolation == IsolationStrict && len(levers) == 0 {
+				// A configuration stored before levers existed: STRICT/1 is the full set.
+				levers = allLevers
+			}
 			launch.Isolation = c.Isolation
-			launch.Context = strictClaudeContext()
-			launch.DisallowedTools = slices.Clone(strictDisallowedTools)
+			launch.Context, launch.DisallowedTools = claudeIsolation(levers)
 		}
 		if len(c.ExcludedSkills) > 0 {
 			launch.SkillOverrides = make(map[string]string, len(c.ExcludedSkills))

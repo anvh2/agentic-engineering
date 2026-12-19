@@ -321,8 +321,14 @@ func (s *service) preflightMember(ctx context.Context, e *execution, m *member) 
 		return failure
 	}
 	kind := harnessKind(m.agent.Harness)
-	if _, err := s.launcher.Config(ctx, m.agent, kind, models.NativeProfileNative); err != nil {
+	launch, err := s.launcher.Config(ctx, m.agent, kind, models.NativeProfileNative)
+	if err != nil {
 		return err
+	}
+	if len(launch.UnenforcedSkills) > 0 {
+		// A saved exclusion is the Owner's choice, so a harness that cannot
+		// enforce it says so on the issue before any turn runs.
+		s.notice(ctx, e, "preflight", fmt.Sprintf("%s: %d saved skill exclusion(s) are not applied because %s cannot enforce them: %s. Settings can make saved exclusions required.", label, len(launch.UnenforcedSkills), product, strings.Join(launch.UnenforcedSkills, ", ")))
 	}
 	searchPath, probeErr := agent.HarnessSearchPath(ctx, kind, s.probe)
 	if ctx.Err() != nil {

@@ -13,7 +13,12 @@ import (
 // checkouts, so inside a worktree the build fails without a workspace.
 func goRepos(t *testing.T) (api, lib string) {
 	t.Helper()
-	base := t.TempDir()
+	// The temporary directory is resolved because go.work names resolved
+	// directories; on macOS t.TempDir() is under the /var symlink.
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	api = filepath.Join(base, "api", ".worktrees", "ae-fix-1")
 	lib = filepath.Join(base, "lib", ".worktrees", "ae-fix-1")
 	writeFiles(t, api, map[string]string{
@@ -99,5 +104,30 @@ func TestGoWorkLeavesVendoredModulesAndModFlagsAlone(t *testing.T) {
 	writeFiles(t, api, map[string]string{"vendor/modules.txt": "# example.com/lib v0.0.0 => ../lib\n"})
 	if GoWork([]string{api, lib}) != nil {
 		t.Fatal("a module that vendors its dependencies must keep building from vendor/")
+	}
+}
+
+// A repository reached through a symlink must still get a go.work that names
+// the directory a process started there sees.
+func TestGoWorkNamesResolvedDirectoriesForSymlinkedWorktrees(t *testing.T) {
+	api, lib := goRepos(t)
+	links := t.TempDir()
+	apiLink, libLink := filepath.Join(links, "api"), filepath.Join(links, "lib")
+	for link, target := range map[string]string{apiLink: api, libLink: lib} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	text := string(GoWork([]string{apiLink, libLink}))
+	for _, want := range []string{`"` + api + `"`, `"` + lib + `"`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("go.work lacks the resolved %s:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, links) {
+		t.Fatalf("go.work names a symlink:\n%s", text)
+	}
+	if GoWork([]string{filepath.Join(links, "missing"), libLink}) != nil {
+		t.Fatal("a directory that cannot be resolved leaves nothing to join")
 	}
 }

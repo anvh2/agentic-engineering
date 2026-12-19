@@ -142,7 +142,7 @@ func TestLeanClaudeLoadsCollaborationSchemasUpFront(t *testing.T) {
 	}
 }
 
-func TestExplicitSkillExclusionsAreEnforcedOrRefused(t *testing.T) {
+func TestExplicitSkillExclusionsAreEnforcedOrReportedNotApplied(t *testing.T) {
 	input := []string{"ui-ux-pro-max", "comfy", "ui-ux-pro-max"}
 	backend := mustLaunch(t, Claude, false, input...)
 	if !slices.Equal(backend.ExcludedSkills, []string{"comfy", "ui-ux-pro-max"}) || !slices.Equal(input, []string{"ui-ux-pro-max", "comfy", "ui-ux-pro-max"}) {
@@ -167,8 +167,20 @@ func TestExplicitSkillExclusionsAreEnforcedOrRefused(t *testing.T) {
 		t.Fatal("a role without exclusions keeps every native skill")
 	}
 
-	if _, err := ResolveLaunch(Codex, true, LaunchPreferences{ExcludedSkills: []string{"comfy"}}); !errors.Is(err, ErrLaunchOverrideUnsupported) {
-		t.Fatalf("Codex has no verified skill exclusion and must refuse it: %v", err)
+	// An exclusion Codex cannot enforce is reported as not applied. It does
+	// not refuse the turn and it never reaches the Codex arguments.
+	unenforced, err := ResolveLaunch(Codex, true, LaunchPreferences{ExcludedSkills: []string{"pdf", "comfy", "pdf"}})
+	if err != nil {
+		t.Fatalf("an optional exclusion Codex cannot enforce must not refuse the launch: %v", err)
+	}
+	if len(unenforced.ExcludedSkills) != 0 || !slices.Equal(unenforced.UnenforcedSkills, []string{"comfy", "pdf"}) {
+		t.Fatalf("Codex exclusions must be recorded as unenforced: %+v", unenforced)
+	}
+	if unenforced.Fingerprint() != LaunchLean {
+		t.Fatalf("an unenforced exclusion changes nothing in the session, so the fingerprint stays %s: %s", LaunchLean, unenforced.Fingerprint())
+	}
+	if _, err := CodexArgs(codexSpecWith(unenforced)); err != nil {
+		t.Fatalf("Codex must launch with an unenforced exclusion recorded: %v", err)
 	}
 	codex := goldenSpec(Codex)
 	codex.Launch = LaunchConfig{Kind: Codex, Profile: LaunchNative, ExcludedSkills: []string{"comfy"}}
@@ -208,4 +220,10 @@ func TestLaunchFingerprintCoversTheEffectiveConfiguration(t *testing.T) {
 		}
 		seen[config.Fingerprint()] = config
 	}
+}
+
+func codexSpecWith(launch LaunchConfig) TurnSpec {
+	spec := goldenSpec(Codex)
+	spec.Launch = launch
+	return spec
 }

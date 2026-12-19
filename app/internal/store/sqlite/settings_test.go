@@ -21,7 +21,7 @@ func TestSettingsStartWithDefaultsAndPersistTypedMetadataAcrossReopen(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if initial.Metadata.Desktop != models.DefaultDesktopSettings() || initial.ProjectID != nil {
+	if !reflect.DeepEqual(initial.Metadata.Desktop, models.DefaultDesktopSettings()) || initial.ProjectID != nil {
 		t.Fatalf("initial settings = %+v", initial)
 	}
 	project, err := db.SaveProject(ctx, api.Project{Project: models.Project{Name: "P", Key: "P", DeliveryPolicy: models.DeliveryPolicyKeepIsolated}})

@@ -198,6 +198,7 @@ func (a *application) start(ctx context.Context) {
 	}
 	a.chat.UseHistory(started.collaboration.store)
 	a.chat.UsePreferences(chat.RolePreferences(started.preferences))
+	a.chat.UseLaunchSettings(started.launcher.Settings)
 	a.mu.Lock()
 	if a.stopped {
 		a.mu.Unlock()

@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -51,6 +52,13 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 		logger.Error(err, "Launcher.Config")
 		return none, fmt.Errorf("%s: %w", m.agent.Name, err)
 	}
+	// The effective launch is evidence of what Antra changed in this native
+	// session, and an exclusion the harness cannot enforce is said, not hidden.
+	launchEvent := map[string]string{"fingerprint": launch.Fingerprint(), "isolation": cmp.Or(launch.Isolation, "NATIVE_DEFAULTS")}
+	if len(launch.UnenforcedSkills) > 0 {
+		launchEvent["unenforced_skill_exclusions"] = strconv.Itoa(len(launch.UnenforcedSkills))
+	}
+	turnSpan.Event("launch.effective", launchEvent)
 	budgetCap, err := s.budgetGate(ctx, e, trace, turnSpan, m.agent.Harness)
 	if err != nil {
 		return none, err

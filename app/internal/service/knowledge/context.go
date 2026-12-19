@@ -54,8 +54,8 @@ func BuildKnowledgeContext(ctx context.Context, request knowledgeapi.KnowledgeCo
 		return knowledgeapi.KnowledgeContext{}, errors.New("on-demand knowledge needs a stable directory")
 	}
 	inBootstrap := map[string]bool{}
-	if !request.OnDemand {
-		inBootstrap, err = fitBootstrap(docs, request.ManifestFirst)
+	if !request.OnDemand || request.InlineMandatory {
+		inBootstrap, err = fitBootstrap(docs, request.ManifestFirst || request.InlineMandatory)
 		if err != nil {
 			return knowledgeapi.KnowledgeContext{}, err
 		}

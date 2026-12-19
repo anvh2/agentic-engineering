@@ -82,7 +82,7 @@ experience, performance, efficiency; P2 engineering quality.
 |---|---|---|---|
 | C-02 | P1 | One chat turn per harness at a time, across all agents | Design limit of the ACP pool; needs M2 pool work. Demo: chat with one agent at a time. |
 | C-05 | P1 | CLI not available inside issue executions | Needs per-execution grants; M2 (Lead delegation). Demo: the Lead works from Direct Chat. |
-| P-05 | P1 | Unlinking a repository is not guarded against executions that use it | M-size; workaround: do not unlink a repository while its issues run. |
+| P-05 | P1 | Unlinking a repository is not guarded against executions that use it | **Fixed later in `cf1404c1`** (unfinished executions and incomplete deliveries refuse the unlink); verified 2026-12-19, see [round 5](m1-final-hardening-2026-12-19.md). |
 | D-02 | P1 | Hardened runtime without entitlements in signed builds | Fix exists on `claude/macos-notarize-app` (`bab5857a`), not landed here. Owner decision. |
 | QA-04 | P2 | Repositories linked with `~/` before this build keep the old path | Unlink and link again with the folder picker. |
 | C-07..C-12, D-07, D-09, D-10, P-07..P-16, U-06, U-08, U-09, U-11, U-13..U-15 | P2/context | See the audit files | Not demo-breaking. |
