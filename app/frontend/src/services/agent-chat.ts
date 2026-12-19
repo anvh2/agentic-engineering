@@ -1,6 +1,7 @@
 import type {ChatMessage} from "./chat-conversation";
 import type {AppState,Agent} from "../types";
 import type {NativeResult} from "./native-result";
+import {contextLabel,costLabel,turnCacheLabel,turnInputOutputLabel} from "./acp-usage";
 import {runPrompt,consoles,stopPrompt} from "./harness-console";
 import {agentKey,archiveConversation,listConversations,readConversation,recordNote,renameConversation,restoreConversation,startConversation,type ConversationSummary} from "./chat-history";
 export const profiles=(state:AppState)=>Object.entries(state.agentProfiles??{}).map(([id,profile])=>({...profile,id,name:profile.name||profile.username||id}));
@@ -110,7 +111,7 @@ export async function sendAgentChat(state:AppState,id:string,prompt:string,updat
  };
  if(command==="/help")return local(["/help — Available commands","/usage — Last reported session usage","/status — Last session details",...(c.lastResult?.commands??[]).filter(x=>!["help","usage","status","btw"].includes(x.name)).map(x=>"/"+x.name+" — "+x.description)].join("\n"));
  if(command==="/status")return local("Last session: "+(c.lastResult?.sessionId??"Not initialized")+"\nRepository: "+(repositoryDir||"Default workspace")+"\nSession may expire while idle.");
- if(command==="/usage"){const u=c.lastResult?.acpUsage,w=c.lastResult?.acpContext;return local([u?"Input: "+u.inputTokens+" · Output: "+u.outputTokens+" · Total: "+u.totalTokens:"Token usage unavailable",w?"Context: "+w.used+" / "+w.size:"Context usage unavailable",w?.cost?"Reported cost: "+w.cost.amount+" "+w.cost.currency:"Cost unavailable"].join("\n"));}
+ if(command==="/usage"){const u=c.lastResult?.acpUsage,w=c.lastResult?.acpContext;return local(["Last turn input / output: "+turnInputOutputLabel(u),"Last turn cache read / write: "+turnCacheLabel(u),"Context: "+contextLabel(w),"Session cost (reported): "+costLabel(w?.cost)].join("\n"));}
  if(command==="/btw")return local("Isolated side questions are not supported yet.");
  if(command.startsWith("/")&&!(c.lastResult?.commands??[]).some(x=>"/"+x.name===command))return local("Command unavailable. Use /help.");
  const pack=state.knowledgePack;if(!pack){c.error="Connect knowledge first.";update();return;}

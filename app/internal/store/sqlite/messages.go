@@ -115,7 +115,7 @@ func (s *Store) AppendChatMessages(ctx context.Context, conversationID int64, en
 func (s *Store) ChatUsage(ctx context.Context) ([]api.ChatUsageRow, int64, error) {
 	var rows []api.ChatUsageRow
 	err := s.orm.WithContext(ctx).Raw(`SELECT harness, count(*) AS replies,
-		coalesce(sum(uncached_input), 0) AS input, coalesce(sum(cache_read), 0) AS cache_read,
+		count(uncached_input) AS token_replies, coalesce(sum(uncached_input), 0) AS input, coalesce(sum(cache_read), 0) AS cache_read,
 		coalesce(sum(cache_write), 0) AS cache_write, coalesce(sum(output), 0) AS output,
 		count(cost_micro_usd) AS cost_replies, coalesce(sum(cost_micro_usd), 0) AS cost_micro_usd
 		FROM usage WHERE message_id IS NOT NULL GROUP BY harness ORDER BY harness`).Scan(&rows).Error

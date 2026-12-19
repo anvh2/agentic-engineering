@@ -98,7 +98,7 @@ type Store interface {
 	ChatMessages(ctx context.Context, conversationID int64, limit int) ([]models.Message, error)
 	AppendChatMessages(ctx context.Context, conversationID int64, entries []api.ChatEntry) error
 	ChatUsage(ctx context.Context) ([]api.ChatUsageRow, int64, error)
-	LastSessionCost(ctx context.Context, conversationID int64) (int64, error)
+	LastSessionCost(ctx context.Context, conversationID int64, sessionID string) (int64, error)
 }
 
 type RolePreferences func(ctx context.Context, role string, harness models.Harness) ([]string, error)
@@ -350,6 +350,7 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 		Commands:       outcome.Commands,
 		ACPUsage:       outcome.Usage,
 		ACPContext:     outcome.Context,
+		ACPCostCurrent: outcome.CostCurrent,
 	}
 	result.Error = h.turnError(ctx, req.Harness, outcome, err)
 	return result

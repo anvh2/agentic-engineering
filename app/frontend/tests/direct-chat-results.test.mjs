@@ -55,7 +55,13 @@ try{
  await chat.sendAgentChat(state,agent,"/compact",render,project);
  check("U-02 a native slash command the harness advertised reaches the harness",()=>assert.equal(calls.run.at(-1),"/compact",`RunAgentContextChat got ${JSON.stringify(calls.run)}; local note: ${JSON.stringify(calls.note.at(-1))}`));
  await chat.sendAgentChat(state,agent,"/usage",render,project);
- check("U-02 /usage shows the usage the last turn reported",()=>assert.match(calls.note.at(-1)?.[1]??"",/Input: 1200/,`note was: ${JSON.stringify(calls.note.at(-1))}`));
+ check("U-02 /usage shows the usage the last turn reported",()=>{
+  const note=calls.note.at(-1)?.[1]??"";
+  // No cache counts were reported, so input is labelled uncached and the cache is unavailable, not 0.
+  assert.match(note,/Last turn input \/ output: 1,200 uncached \/ 300/,`note was: ${JSON.stringify(calls.note.at(-1))}`);
+  assert.match(note,/cache read \/ write: Unavailable \/ Unavailable/);
+  assert.match(note,/Session cost \(reported\): \$0\.0200/);
+ });
  await chat.sendAgentChat(state,agent,"/help",render,project);
  check("U-02 /help lists the harness's commands",()=>assert.match(calls.note.at(-1)?.[1]??"",/\/compact/,`note was: ${JSON.stringify(calls.note.at(-1))}`));
 

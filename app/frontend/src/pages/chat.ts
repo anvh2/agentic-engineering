@@ -9,6 +9,7 @@ import {agentChatAvatar,systemChatMessage,type ChatAvatar} from "../services/cha
 import {renderChatComposer} from "../components/chat-composer";
 import {escapeHTML} from "../components/primitives";
 import {consoles} from "../services/harness-console";
+import {contextLabel,costLabel,reportedModel,turnCacheLabel,turnInputOutputLabel} from "../services/acp-usage";
 import type { ConversationMessage, Execution, Run } from "../services/views";
 import type { ViewContext } from "../view-context";
 import { renderConsole } from "../components/harness-console";
@@ -26,7 +27,7 @@ export function renderSessionMonitor(ctx:ViewContext):string {
  const pct=w&&w.size>0?Math.max(0,Math.min(100,Math.round(w.used/w.size*100))):undefined;
  const status=c.running?"Running":c.lastResult?.sessionId?"Last session":"Ready";
  const line=(label:string,value:string)=>'<div style="display:flex;justify-content:space-between;gap:12px"><span>'+escapeHTML(label)+'</span><span>'+escapeHTML(value)+'</span></div>';
- return '<details open id="agent-session-monitor" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12px"><summary style="cursor:pointer">Session monitor · '+status+(pct===undefined?"":" · "+pct+"% context used")+'</summary><div style="display:grid;gap:6px;padding-top:8px">'+(pct===undefined?"":'<progress style="width:100%" max="100" value="'+pct+'"></progress>')+line("Provider",a.harness)+line("Model preference",a.model)+(!c.running&&!c.lastResult?'<small class="chat-session-hint">Session metrics will appear after the first message.</small>':line("Context",w?w.used.toLocaleString()+" / "+w.size.toLocaleString():"Unavailable")+line("Input / output",u?u.inputTokens.toLocaleString()+" / "+u.outputTokens.toLocaleString():"Unavailable")+line("Reported cost",w?.cost?String(w.cost.amount)+" "+w.cost.currency:"Unavailable")+sessionIDLine("Last session ID",c.lastResult?.sessionId))+'</div></details>';
+ return '<details open id="agent-session-monitor" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12px"><summary style="cursor:pointer">Session monitor · '+status+(pct===undefined?"":" · "+pct+"% context used")+'</summary><div style="display:grid;gap:6px;padding-top:8px">'+(pct===undefined?"":'<progress style="width:100%" max="100" value="'+pct+'"></progress>')+line("Provider",a.harness)+line("Model preference",a.model)+(!c.running&&!c.lastResult?'<small class="chat-session-hint">Session metrics will appear after the first message.</small>':line("Reported model",reportedModel(w))+line("Context",contextLabel(w))+line("Last turn input / output",turnInputOutputLabel(u))+line("Last turn cache read / write",turnCacheLabel(u))+line("Session cost (reported)",costLabel(w?.cost))+sessionIDLine("Last session ID",c.lastResult?.sessionId))+'</div></details>';
 }
 export function renderDeliveries(run:Execution,m:ConversationMessage,archived:boolean):string {
  const name=(username:string)=>escapeHTML([run.assignee,run.reviewer].find(p=>p?.username===username)?.name||username);

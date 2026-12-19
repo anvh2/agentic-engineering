@@ -73,6 +73,9 @@ type ChatResult struct {
 	Commands               []acpclient.Command                `json:"commands"`
 	ACPUsage               *acpclient.Usage                   `json:"acp_usage,omitempty"`
 	ACPContext             *acpclient.ContextUsage            `json:"acp_context,omitempty"`
+	// ACPCostCurrent tells whether ACPContext's cumulative cost was reported
+	// during this turn (see acpclient.Result.CostCurrent).
+	ACPCostCurrent bool `json:"-"`
 }
 
 type ChatEvents struct {
