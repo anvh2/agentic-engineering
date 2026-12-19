@@ -133,21 +133,24 @@ func TestChatMessagesAreBoundedAndTheirUsageIsStoredOncePerReply(t *testing.T) {
 		{Message: models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeHuman, Sender: "human", Content: "hi"}},
 		{Message: reply, Usage: &models.Usage{Harness: models.HarnessClaude, Model: "sonnet", UncachedInput: &input, CostMicroUSD: &cost,
 			CostKind: models.UsageCostKindReported, Coverage: models.UsageCoverageComplete, NormalizationVersion: 1}},
+		{Message: models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeAgent, Sender: "Claude", Content: "cost only"},
+			Usage: &models.Usage{Harness: models.HarnessClaude, CostMicroUSD: &cost,
+				CostKind: models.UsageCostKindReported, Coverage: models.UsageCoverageComplete, NormalizationVersion: 1}},
 		{Message: models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeAgent, Sender: "Claude", Content: "no usage reported"}},
 	}
 	if err := db.AppendChatMessages(ctx, conversation.ID, entries); err != nil {
 		t.Fatal(err)
 	}
 	messages, err := db.ChatMessages(ctx, conversation.ID, 2)
-	if err != nil || len(messages) != 2 || messages[0].Content != "hello" || messages[1].Content != "no usage reported" {
+	if err != nil || len(messages) != 2 || messages[0].Content != "cost only" || messages[1].Content != "no usage reported" {
 		t.Fatalf("messages = %+v, %v", messages, err)
 	}
-	if messages[0].Metadata.Blocks[0].ID != "b1" || messages[0].Metadata.Error != "late" {
-		t.Fatalf("typed metadata = %+v", messages[0].Metadata)
+	if all, err := db.ChatMessages(ctx, conversation.ID, 4); err != nil || all[1].Metadata.Blocks[0].ID != "b1" || all[1].Metadata.Error != "late" {
+		t.Fatalf("typed metadata = %+v, %v", all, err)
 	}
 	rows, unrecorded, err := db.ChatUsage(ctx)
-	if err != nil || len(rows) != 1 || rows[0].Harness != models.HarnessClaude || rows[0].Replies != 1 || rows[0].Input != 40 ||
-		rows[0].CostReplies != 1 || rows[0].CostMicroUSD != 2500 || unrecorded != 1 {
+	if err != nil || len(rows) != 1 || rows[0].Harness != models.HarnessClaude || rows[0].Replies != 2 || rows[0].TokenReplies != 1 ||
+		rows[0].Input != 40 || rows[0].CostReplies != 2 || rows[0].CostMicroUSD != 5000 || unrecorded != 1 {
 		t.Fatalf("chat usage = %+v, unrecorded %d, %v", rows, unrecorded, err)
 	}
 	refreshed, err := db.Conversation(ctx, models.ConversationTypeHarness, "CLAUDE", nil)

@@ -76,6 +76,9 @@ type ChatResult struct {
 	// PeakContextTokens is the largest context the agent reported during the
 	// turn; zero when it reported none.
 	PeakContextTokens int64 `json:"peak_context_tokens,omitempty"`
+	// ACPCostCurrent tells whether ACPContext's cumulative cost was reported
+	// during this turn (see acpclient.Result.CostCurrent).
+	ACPCostCurrent bool `json:"-"`
 }
 
 type ChatEvents struct {

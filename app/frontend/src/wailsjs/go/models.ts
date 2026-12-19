@@ -359,6 +359,7 @@ export namespace collaboration {
 	export class ChatUsageRow {
 	    harness: string;
 	    replies: number;
+	    token_replies: number;
 	    input: number;
 	    cache_read: number;
 	    cache_write: number;
@@ -374,6 +375,7 @@ export namespace collaboration {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.harness = source["harness"];
 	        this.replies = source["replies"];
+	        this.token_replies = source["token_replies"];
 	        this.input = source["input"];
 	        this.cache_read = source["cache_read"];
 	        this.cache_write = source["cache_write"];
@@ -992,6 +994,22 @@ export namespace delivery {
 
 export namespace desktop {
 	
+	export class GitInit {
+	    root: string;
+	    files: number;
+	    excluded: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new GitInit(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.root = source["root"];
+	        this.files = source["files"];
+	        this.excluded = source["excluded"];
+	    }
+	}
 	export class FolderScan {
 	    repositories: string[];
 	    enclosing: string;
@@ -1030,22 +1048,7 @@ export namespace desktop {
 		    return a;
 		}
 	}
-	export class GitInit {
-	    root: string;
-	    files: number;
-	    excluded: string[];
 	
-	    static createFrom(source: any = {}) {
-	        return new GitInit(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.root = source["root"];
-	        this.files = source["files"];
-	        this.excluded = source["excluded"];
-	    }
-	}
 	export class GitRef {
 	    name: string;
 	    kind: string;
@@ -2791,6 +2794,7 @@ export namespace models {
 	}
 	export class UsageMetadata {
 	    cumulative?: UsageCounters;
+	    session_id?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new UsageMetadata(source);
@@ -2799,6 +2803,7 @@ export namespace models {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.cumulative = this.convertValues(source["cumulative"], UsageCounters);
+	        this.session_id = source["session_id"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

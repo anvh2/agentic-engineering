@@ -23,7 +23,13 @@ type desktopACPClient struct {
 	updates       func(Update)
 	promptSession acp.SessionId
 	commands      []acp.AvailableCommand
-	usage         *acp.SessionUsageUpdate
+	// usage is the session's latest context report, merged across updates
+	// (see mergeUsage). session is the adapter session this client serves,
+	// known from its first prompt; costFresh tells whether the cost in usage
+	// was reported during the current prompt.
+	usage     *acp.SessionUsageUpdate
+	session   acp.SessionId
+	costFresh bool
 
 	// Interactive approval: approvals routes Owner decisions, scope names the
 	// conversation allowed to answer, and turn closes when the prompt ends or
@@ -186,8 +192,8 @@ func (c *desktopACPClient) SessionUpdate(_ context.Context, n acp.SessionNotific
 	if n.Update.AvailableCommandsUpdate != nil {
 		c.commands = n.Update.AvailableCommandsUpdate.AvailableCommands
 	}
-	if n.Update.UsageUpdate != nil {
-		c.usage = n.Update.UsageUpdate
+	if n.Update.UsageUpdate != nil && (c.session == "" || n.SessionId == c.session) {
+		c.mergeUsage(*n.Update.UsageUpdate)
 		c.emitUsage()
 	}
 	if c.updates == nil {
@@ -256,6 +262,20 @@ type Update struct {
 	DecisionResolved   *DecisionResolution
 }
 
+// mergeUsage keeps the newest context report. Used and Size are the
+// occupancy and window as of this update. Cost is the session's cumulative
+// cost and is optional: Claude's adapter sends it only with the update at a
+// turn's result, and Codex's never, so an update without it keeps the last
+// reported cost instead of erasing it.
+func (c *desktopACPClient) mergeUsage(update acp.SessionUsageUpdate) {
+	if update.Cost != nil {
+		c.costFresh = c.promptSession != ""
+	} else if c.usage != nil {
+		update.Cost = c.usage.Cost
+	}
+	c.usage = &update
+}
+
 func (c *desktopACPClient) emitUsage() {
 	if c.updates != nil && c.usage != nil {
 		c.updates(Update{Usage: c.usage})
@@ -267,6 +287,8 @@ func (c *desktopACPClient) beginPrompt(session acp.SessionId, emit func(Update),
 	defer c.mu.Unlock()
 	c.updates = emit
 	c.promptSession = session
+	c.session = session
+	c.costFresh = false
 	c.scope = scope
 	c.turn = make(chan struct{})
 	c.turnOnce = &sync.Once{}
@@ -323,10 +345,17 @@ func (c *desktopACPClient) supports(name string) bool {
 	return false
 }
 
-func (c *desktopACPClient) metadata() ([]acp.AvailableCommand, *acp.SessionUsageUpdate) {
+// metadata returns the session's commands, its latest context report and
+// whether that report's cost was reported during the last prompt.
+func (c *desktopACPClient) metadata() ([]acp.AvailableCommand, *acp.SessionUsageUpdate, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return append([]acp.AvailableCommand{}, c.commands...), c.usage
+	var usage *acp.SessionUsageUpdate
+	if c.usage != nil {
+		copied := *c.usage
+		usage = &copied
+	}
+	return append([]acp.AvailableCommand{}, c.commands...), usage, c.costFresh
 }
 
 func (c *desktopACPClient) WriteTextFile(_ context.Context, _ acp.WriteTextFileRequest) (acp.WriteTextFileResponse, error) {

@@ -2,9 +2,12 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"testing"
 
+	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 func usageOf(turn int64, harness models.Harness, cost *int64) models.Usage {
@@ -92,5 +95,33 @@ func TestSessionUsageReturnsOnlyEarlierTurnsOfTheSameSessionAndHarness(t *testin
 	}
 	if none, err := db.SessionUsage(ctx, live.Turn, models.HarnessCodex, "m"); err != nil || len(none) != 0 {
 		t.Fatalf("the first turn has no earlier turns: %+v, %v", none, err)
+	}
+}
+
+func TestLastSessionCostIsTheSameNativeSessionsLatestTotal(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	conversation, err := db.EnsureConversation(ctx, models.Conversation{Type: models.ConversationTypeHarness, RefID: "CLAUDE"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := func(session string, total int64) api.ChatEntry {
+		usage := &models.Usage{Harness: models.HarnessClaude, CostKind: models.UsageCostKindUnknown,
+			Coverage: models.UsageCoverageComplete, NormalizationVersion: 1}
+		usage.Metadata.SessionID = session
+		usage.Metadata.Cumulative = &models.UsageCounters{CostMicroUSD: &total}
+		return api.ChatEntry{Message: models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeAgent, Sender: "Claude", Content: session}, Usage: usage}
+	}
+	if err := db.AppendChatMessages(ctx, conversation.ID, []api.ChatEntry{reply("s1", 100), reply("s2", 7), reply("s1", 250)}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.LastSessionCost(ctx, conversation.ID, "s1"); err != nil || got != 250 {
+		t.Fatalf("s1 = %d, %v", got, err)
+	}
+	if got, err := db.LastSessionCost(ctx, conversation.ID, "s2"); err != nil || got != 7 {
+		t.Fatalf("s2 = %d, %v", got, err)
+	}
+	if _, err := db.LastSessionCost(ctx, conversation.ID, "s3"); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("an unseen session = %v", err)
 	}
 }

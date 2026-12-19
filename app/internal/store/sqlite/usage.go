@@ -17,12 +17,15 @@ func (s *Store) SaveUsage(ctx context.Context, usage models.Usage) error {
 	return usage.Create(s.orm.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}))
 }
 
-func (s *Store) LastSessionCost(ctx context.Context, conversationID int64) (int64, error) {
+// LastSessionCost returns the cumulative cost last recorded for the native
+// session sessionID in the conversation.
+func (s *Store) LastSessionCost(ctx context.Context, conversationID int64, sessionID string) (int64, error) {
 	var cost int64
 	err := s.db.QueryRowContext(ctx, `SELECT json_extract(u.metadata, '$.cumulative.cost_micro_usd') FROM usage u
 		JOIN messages m ON m.id = u.message_id
-		WHERE m.conversation_id = ? AND json_extract(u.metadata, '$.cumulative.cost_micro_usd') IS NOT NULL
-		ORDER BY m.id DESC LIMIT 1`, conversationID).Scan(&cost)
+		WHERE m.conversation_id = ? AND json_extract(u.metadata, '$.session_id') = ?
+		AND json_extract(u.metadata, '$.cumulative.cost_micro_usd') IS NOT NULL
+		ORDER BY m.id DESC LIMIT 1`, conversationID, sessionID).Scan(&cost)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, store.ErrMissing
 	}

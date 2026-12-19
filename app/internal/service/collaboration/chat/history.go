@@ -486,25 +486,32 @@ func (h *service) Usage(ctx context.Context) (api.ChatUsageSummary, error) {
 	return none, nil
 }
 
+// replyUsage is what one reply spent. Tokens are the prompt response's own
+// count for the turn. Cost is reported only as the session's cumulative
+// cost, so the reply's share is that total less the total last recorded for
+// the same native session. A session that ran before without a recorded
+// total (reused or resumed), a total that went down, or a cost not reported
+// during this turn leaves the share unknown rather than guessed.
 func (h *service) replyUsage(ctx context.Context, history Store, conversationID int64, result runResult) *models.Usage {
 	logger := h.log.WithName("Chat.replyUsage")
 	usage, cumulative := reportedUsage(result)
 	if usage == nil || cumulative == nil {
 		return usage
 	}
+	usage.Metadata.SessionID = result.SessionID
 	share := *cumulative
-	if result.SessionReused {
-		previous, err := history.LastSessionCost(ctx, conversationID)
-		if errors.Is(err, store.ErrMissing) {
+	previous, err := history.LastSessionCost(ctx, conversationID, result.SessionID)
+	switch {
+	case errors.Is(err, store.ErrMissing):
+		if result.SessionReused || result.SessionResumed {
 			return usage
 		}
-		if err != nil {
-			logger.Error(err, "Store.LastSessionCost", "conversation_id", conversationID)
-			return usage
-		}
-		if previous > *cumulative {
-			return usage
-		}
+	case err != nil:
+		logger.Error(err, "Store.LastSessionCost", "conversation_id", conversationID)
+		return usage
+	case previous > *cumulative:
+		return usage
+	default:
 		share = *cumulative - previous
 	}
 	usage.CostMicroUSD, usage.CostKind = &share, models.UsageCostKindReported
@@ -533,7 +540,7 @@ func reportedUsage(result runResult) (*models.Usage, *int64) {
 		reported = true
 	}
 	var cumulative *int64
-	if c := result.ACPContext; c != nil && c.Cost != nil && c.Cost.Currency == "USD" && c.Cost.Amount >= 0 {
+	if c := result.ACPContext; result.ACPCostCurrent && c != nil && c.Cost != nil && c.Cost.Currency == "USD" && c.Cost.Amount >= 0 {
 		cost := int64(math.Round(c.Cost.Amount * microUSD))
 		cumulative = &cost
 		usage.Metadata.Cumulative = &models.UsageCounters{CostMicroUSD: cumulative}
