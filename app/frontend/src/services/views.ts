@@ -5,7 +5,7 @@ export const dbId=(id:string|null|undefined):number=>id&&/^\d+$/.test(id)?Number
 
 export interface UsageView {
  model:string;uncachedInput?:number;reasoning?:number;costKind:string;inputTokens?:number;cacheRead?:number;
- cacheWrite?:number;outputTokens?:number;costUsd?:number;peakContext?:number;partial?:boolean;
+ cacheWrite?:number;outputTokens?:number;costUsd?:number;peakContext?:number;partial?:boolean;contextWindow?:number;
 }
 export interface ContextView {
  roleBytes?:number;knowledgeBytes?:number;indexBytes?:number;availableDocuments?:number;injectedDocuments?:number;
@@ -53,6 +53,7 @@ export function toUsage(usage:models.Usage):UsageView{
   model:usage.model,costKind:usage.cost_kind,uncachedInput:optional(uncached),cacheRead:optional(read),cacheWrite:optional(write),
   outputTokens:optional(usage.output),reasoning:optional(usage.reasoning),peakContext:optional(usage.peak_context),
   inputTokens:input,costUsd:usage.cost_micro_usd==null?undefined:usage.cost_micro_usd/1e6,partial:usage.coverage!=="COMPLETE",
+  contextWindow:optional(usage.metadata?.context_window),
  };
 }
 

@@ -494,7 +494,9 @@ func (h *service) replyUsage(ctx context.Context, history Store, conversationID 
 	default:
 		share = *cumulative - previous
 	}
-	usage.CostMicroUSD, usage.CostKind = &share, models.UsageCostKindReported
+	// The harness reports Claude Code's API-price estimate, not a bill, so
+	// it is an estimate here as on the issue path.
+	usage.CostMicroUSD, usage.CostKind = &share, models.UsageCostKindEstimated
 	return usage
 }
 
@@ -518,6 +520,11 @@ func reportedUsage(result runResult) (*models.Usage, *int64) {
 		usage.UncachedInput, usage.Output = count(u.InputTokens), count(u.OutputTokens)
 		usage.CacheRead, usage.CacheWrite = optional(u.CachedReadTokens), optional(u.CachedWriteTokens)
 		reported = true
+	}
+	if c := result.ACPContext; c != nil {
+		if model, ok := c.Meta["_claude/model"].(string); ok {
+			usage.Model = model
+		}
 	}
 	var cumulative *int64
 	if c := result.ACPContext; result.ACPCostCurrent && c != nil && c.Cost != nil && c.Cost.Currency == "USD" && c.Cost.Amount >= 0 {

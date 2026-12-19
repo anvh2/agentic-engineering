@@ -296,6 +296,22 @@ func TestReplyUsageKeepsWhatTheHarnessReportedAndNothingElse(t *testing.T) {
 			t.Fatalf("usage = %+v, cumulative = %v", usage, cumulative)
 		}
 	})
+	t.Run("the reply records the model the adapter reported, and no model when none was", func(t *testing.T) {
+		claude, _ := reportedUsage(runResult{harness: "CLAUDE", ChatResult: api.ChatResult{
+			ACPUsage:   &acpclient.Usage{InputTokens: 2, OutputTokens: 218, TotalTokens: 220},
+			ACPContext: &acpclient.ContextUsage{Used: 11570, Size: 1000000, Meta: map[string]any{"_claude/model": "claude-opus-5[1m]"}},
+		}})
+		if claude == nil || claude.Model != "claude-opus-5[1m]" {
+			t.Fatalf("claude = %+v", claude)
+		}
+		codex, _ := reportedUsage(runResult{harness: "CODEX", ChatResult: api.ChatResult{
+			ACPUsage:   &acpclient.Usage{InputTokens: 2, OutputTokens: 1, TotalTokens: 3},
+			ACPContext: &acpclient.ContextUsage{Used: 10, Size: 258400},
+		}})
+		if codex == nil || codex.Model != "" {
+			t.Fatalf("a model nobody reported must not be guessed: %+v", codex)
+		}
+	})
 	t.Run("a cached and an uncached request keep their own token counts", func(t *testing.T) {
 		read, write := 9000, 2350
 		cached, _ := reportedUsage(runResult{harness: "CLAUDE", ChatResult: api.ChatResult{ACPUsage: &acpclient.Usage{
@@ -334,8 +350,8 @@ func TestReplyUsageAttributesCostPerNativeSession(t *testing.T) {
 			t.Fatalf("usage = %+v", usage)
 		}
 		history.usage = append(history.usage, usage)
-		if usage.CostMicroUSD != nil && usage.CostKind != models.UsageCostKindReported {
-			t.Fatalf("a known share must be marked reported: %+v", usage)
+		if usage.CostMicroUSD != nil && usage.CostKind != models.UsageCostKindEstimated {
+			t.Fatalf("a known share must be marked as the harness's estimate: %+v", usage)
 		}
 		return usage.CostMicroUSD
 	}

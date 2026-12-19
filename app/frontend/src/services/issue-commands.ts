@@ -79,7 +79,7 @@ export function inspectIssueCommand(run:Execution|undefined,body:string):Command
   return {command,title:command+" · "+scope,notes,rows:[...common,
    sum.runs?(sum.input==null?unavailable("Input tokens","the provider reported none"):recorded("Input tokens",tokens(sum.input)+" ("+coverage(sum.inputRuns)+")")):unavailable("Input tokens",none),
    sum.runs?(sum.output==null?unavailable("Output tokens","the provider reported none"):recorded("Output tokens",tokens(sum.output)+" ("+coverage(sum.outputRuns)+")")):unavailable("Output tokens",none),
-   sum.runs?(sum.cost==null?unavailable("Reported cost","the provider reported none"):recorded("Reported cost",money(sum.cost)+" ("+coverage(sum.costRuns)+")")):unavailable("Reported cost",none)]};
+   sum.runs?(sum.cost==null?unavailable("Estimated cost","the provider reported none"):recorded("Estimated cost",money(sum.cost)+" ("+coverage(sum.costRuns)+")")):unavailable("Estimated cost",none)]};
  }
  default:{
   const c=last?.context;

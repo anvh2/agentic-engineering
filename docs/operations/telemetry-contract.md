@@ -52,7 +52,8 @@ that request's input plus its output. The figures agree; the old label
 | `uncached_input`, `cache_read`, `cache_write`, `output` | Reported | From the prompt response; NULL when not sent. |
 | `metadata.session_id` | Reported | The native ACP session id. |
 | `metadata.cumulative.cost_micro_usd` | Reported | The session's cumulative cost, rounded to micro-USD, only if it was reported during this prompt and is in USD. |
-| `cost_micro_usd` | Derived | This reply's share: cumulative less the last cumulative recorded **for the same native session**. Unknown (NULL, `cost_kind` UNKNOWN) when: no cost arrived this prompt; the session was reused or resumed and no earlier total is recorded for it; the total went down. A fresh session's first reply takes the whole cumulative. |
+| `model` | Reported | `_meta["_claude/model"]` of the last context report; empty for Codex, which reports none. |
+| `cost_micro_usd` | Derived | This reply's share: cumulative less the last cumulative recorded **for the same native session**. `cost_kind` ESTIMATED, as on the issue path (see Cost policy). Unknown (NULL, `cost_kind` UNKNOWN) when: no cost arrived this prompt; the session was reused or resumed and no earlier total is recorded for it; the total went down. A fresh session's first reply takes the whole cumulative. |
 
 A cancelled or stopped turn: Antra stops waiting for the prompt response when
 the turn is cancelled, so its token counts are usually not received and the
@@ -61,13 +62,14 @@ received before the stop is kept.
 
 ## Issue executions (process path)
 
-Unchanged in this round. `internal/service/observability/usage.go` normalizes
+`internal/service/observability/usage.go` normalizes
 Claude stream-json and Codex rollouts per turn into the same `usage` columns
 (with `turn_id`), using the turn's own count or the delta of session
 cumulative counters, and `peak_context` as the largest single-request input.
-The Issue Session Monitor's "Context window" shows Unavailable: the harness
-does report a window (Claude `modelUsage.contextWindow`, Codex
-`model_context_window`) but Antra does not store it yet (known gap).
+The context window the harness reports (Claude result `modelUsage[model].contextWindow`,
+Codex rollout `token_count.info.model_context_window`) is stored per turn in
+`usage.metadata.context_window`; the Issue Session Monitor shows the latest
+one, or Unavailable when no turn reported it.
 
 ## Where each surface reads it
 
@@ -76,11 +78,19 @@ does report a window (Claude `modelUsage.contextWindow`, Codex
 | Direct Chat Session Monitor | Context | latest `usage_update` used / size |
 | | Last turn input / output | prompt response: total input (derived) / output |
 | | Last turn cache read / write | prompt response |
-| | Session cost (reported) | latest reported cumulative cost, shown as `$0.0469` (display rounding only) |
+| | Session cost (API estimate) | latest reported cumulative cost, shown as `$0.0469` (display rounding only) |
 | | Reported model | `_meta["_claude/model"]`, else Unavailable |
 | `/usage` command | same as the monitor | same |
 | Insights, Usage & Cost, Director Chat | Uncached input, cache read, cache write, output | sums of stored reply rows; replies that reported no tokens are counted apart ("n reported tokens"), and a harness with none shows "Not reported" |
-| | Reported cost | sum of known reply shares; "n of m replies reported a cost" when some are unknown |
+| | Estimated cost | sum of known reply shares; "n of m replies reported a cost" when some are unknown |
 | Tracer (issue executions) | uncached / cache read / cache creation | harness OTLP spans stored in DuckDB, kept as separate fields; the Direct Chat tracer is M1's work and not in this branch |
+
+## Cost policy
+
+Claude Code's `total_cost_usd` (and its per-model `costUSD`) is Claude Code's
+own estimate at API prices, not a bill. Antra stores it as `cost_kind`
+ESTIMATED on every path (chat and issues) and labels it "Estimated cost" or
+"API estimate" everywhere. It is reported by the harness, so a missing figure
+is "Not reported", never 0. Codex reports no cost.
 
 Display rounding never changes stored values: cost is stored in micro-USD.

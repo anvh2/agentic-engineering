@@ -59,6 +59,7 @@ type RolloutScan struct {
 	TurnStarted      time.Time
 	Aborted          bool
 	Usage            json.RawMessage
+	ContextWindow    *int64
 	Requests         []RolloutRequest
 	RequestsComplete bool
 }
@@ -156,7 +157,8 @@ type rolloutLine struct {
 		Model      string          `json:"model"`
 		Effort     string          `json:"effort"`
 		Info       struct {
-			TotalTokenUsage json.RawMessage `json:"total_token_usage"`
+			TotalTokenUsage    json.RawMessage `json:"total_token_usage"`
+			ModelContextWindow *int64          `json:"model_context_window"`
 		} `json:"info"`
 		ResponseID     string           `json:"response_id"`
 		Usage          *rolloutCounters `json:"usage"`
@@ -202,6 +204,7 @@ func scanRollout(r io.Reader) RolloutScan {
 	scan := RolloutScan{Found: true}
 	var model, effort string
 	var usage json.RawMessage
+	var window *int64
 	var started time.Time
 	aborted := false
 	calls := map[string]string{}
@@ -217,7 +220,7 @@ func scanRollout(r io.Reader) RolloutScan {
 				(entry.Payload.RootTurnID == "" || entry.Payload.RootTurnID == entry.Payload.TurnID) {
 				calls, order, results = map[string]string{}, nil, map[string]json.RawMessage{}
 				records = requestRecords{turnID: entry.Payload.TurnID}
-				model, effort, usage = "", "", nil
+				model, effort, usage, window = "", "", nil, nil
 				aborted = false
 				started, _ = time.Parse(time.RFC3339Nano, entry.Timestamp)
 			}
@@ -232,6 +235,9 @@ func scanRollout(r io.Reader) RolloutScan {
 			if json.Unmarshal(line, &entry) == nil && entry.Type == "event_msg" && entry.Payload.Type == "token_count" &&
 				len(entry.Payload.Info.TotalTokenUsage) > 0 && string(entry.Payload.Info.TotalTokenUsage) != "null" {
 				usage = append(json.RawMessage(nil), entry.Payload.Info.TotalTokenUsage...)
+			}
+			if entry.Type == "event_msg" && entry.Payload.Type == "token_count" && positive(entry.Payload.Info.ModelContextWindow) != nil {
+				window = entry.Payload.Info.ModelContextWindow
 			}
 		} else if len(line) > 0 && bytes.Contains(line, []byte(`"token_usage_record"`)) {
 			var entry rolloutLine
@@ -272,7 +278,7 @@ func scanRollout(r io.Reader) RolloutScan {
 		}
 	}
 	scan.Model, scan.Effort = model, effort
-	scan.TurnStarted, scan.Aborted, scan.Usage = started, aborted, usage
+	scan.TurnStarted, scan.Aborted, scan.Usage, scan.ContextWindow = started, aborted, usage, window
 	scan.Requests, scan.RequestsComplete = records.requests, len(records.requests) > 0 && !records.broken
 	for _, id := range order {
 		scan.Batches++
@@ -506,6 +512,7 @@ const maxReconciledOutput = 8 << 10
 
 type commandReconciliation struct {
 	Model, Effort    string
+	ContextWindow    *int64
 	Usage            *Usage
 	Missing          []RolloutCommand
 	State            string
@@ -548,6 +555,7 @@ func reconcileRollout(homes []string, threadID string, streamed []string, scope 
 		State:            CommandTelemetryState(scan, len(missing)),
 		Model:            scan.Model,
 		Effort:           scan.Effort,
+		ContextWindow:    scan.ContextWindow,
 		Requests:         scan.Requests,
 		RequestsComplete: scan.RequestsComplete,
 	}
@@ -581,7 +589,7 @@ func interruptedUsage(scan RolloutScan) *Usage {
 	if err != nil {
 		return nil
 	}
-	usage.Partial, usage.Model = true, scan.Model
+	usage.Partial, usage.Model, usage.ContextWindow = true, scan.Model, scan.ContextWindow
 	return &usage
 }
 
@@ -626,6 +634,13 @@ func (s *codexStream) reconcileCommands(scope turnScope) {
 		for i := range s.result.Usage {
 			if s.result.Usage[i].Model == "" {
 				s.result.Usage[i].Model = r.Model
+			}
+		}
+	}
+	if r.ContextWindow != nil {
+		for i := range s.result.Usage {
+			if s.result.Usage[i].ContextWindow == nil {
+				s.result.Usage[i].ContextWindow = r.ContextWindow
 			}
 		}
 	}

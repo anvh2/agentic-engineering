@@ -47,6 +47,9 @@ type UsageMetadata struct {
 	// SessionID is the native session a chat reply's cumulative counters
 	// belong to, so the next reply of the same session subtracts them.
 	SessionID string `json:"session_id,omitempty"`
+	// ContextWindow is the model's context window as the harness reported
+	// it for this turn; absent when not reported.
+	ContextWindow *int64 `json:"context_window,omitempty"`
 }
 
 type UsageCounters struct {

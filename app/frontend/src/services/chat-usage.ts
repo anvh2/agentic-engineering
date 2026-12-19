@@ -42,6 +42,6 @@ export function renderChatUsage():string{
   return "<tr><td>"+e(agentLabel(p.provider))+"</td><td>"+count(p.replies)+(p.tokenReplies<p.replies?" ("+p.tokenReplies+" reported tokens)":"")+"</td><td>"+tokens(p.inputTokens)+"</td><td>"+tokens(p.cacheReadTokens)+"</td><td>"+
   tokens(p.cacheWriteTokens)+"</td><td>"+tokens(p.outputTokens)+"</td><td>"+e(chatCostLabel(p))+"</td></tr>";}).join("");
  const note=summary.unrecorded>0?" "+summary.unrecorded+(summary.unrecorded===1?" chat reply has":" chat replies have")+" no usage record: it was sent before usage was kept, or the harness reported none.":"";
- return '<section class="home-section" data-chat-usage><h2>Director Chat</h2><div class="overflow"><table><thead><tr><th>Harness</th><th>Replies</th><th>Uncached input</th><th>Cache read</th><th>Cache write</th><th>Output</th><th>Reported cost</th></tr></thead><tbody>'+
+ return '<section class="home-section" data-chat-usage><h2>Director Chat</h2><div class="overflow"><table><thead><tr><th>Harness</th><th>Replies</th><th>Uncached input</th><th>Cache read</th><th>Cache write</th><th>Output</th><th>Estimated cost</th></tr></thead><tbody>'+
   rows+'</tbody></table></div><p class="note">Chat replies are counted here once and apart from issue executions; they are never added to execution totals. Tokens are as the harness reported them.'+note+'</p></section>';
 }

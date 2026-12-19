@@ -80,3 +80,20 @@ frontend `npm run typecheck`, `npm test` (40/40), `npm run build`.
 - Compaction: `used` drops to the post-compaction size per adapter source;
   cumulative cost is unaffected. Not run natively.
 - No native Claude or Codex run, no macOS run.
+
+## Round 2 (2026-12-19): QA round 1 findings
+
+Mock, unit and build evidence only; no real Claude Code or Codex run (Owner's
+constraint). Cancelled-turn tokens (TEL-QA-005) stay open by the Owner's
+default: not in this change.
+
+| QA ID | Root cause | Fix | Test |
+|---|---|---|---|
+| TEL-QA-007 | `reportedUsage` never set `Model`, so chat usage rows had an empty model. | Store `_meta["_claude/model"]` from the last context report; Codex reports none and stays empty. | `TestReplyUsageKeepsWhatTheHarnessReportedAndNothingElse` (model subtest) |
+| TEL-QA-010 | Chat stored Claude Code's `total_cost_usd` as REPORTED while the issue path stored the same figure as ESTIMATED; labels differed ("Reported cost", "API estimate", "Estimated"). | One policy: it is Claude Code's API-price estimate, stored ESTIMATED on both paths and labelled "Estimated cost" / "API estimate" everywhere. | `TestReplyUsageAttributesCostPerNativeSession`, `tests/issue-commands.test.mjs`, `tests/direct-chat-results.test.mjs` |
+| TEL-QA-009 | Go parsed neither Claude's `modelUsage[].contextWindow` nor Codex's `model_context_window`; the issue monitor hardcoded "Unavailable". | Parse both into `agent.Usage.ContextWindow`, store in `usage.metadata.context_window`, show the latest reported window. A turn that reports none stays Unavailable. | `TestClaudeModelUsageIsInvocationScoped`, `TestScanRolloutKeepsTheReportedContextWindowOfTheLatestTurn`, `tests/usage-totals.test.mjs` |
+
+UNVERIFIED: that real Claude Code results carry `contextWindow` in
+`modelUsage` and real Codex rollouts carry `model_context_window` for the
+installed versions (shapes taken from the pinned adapters' sources and QA's
+contract); needs one real run per harness on the Owner's Mac.

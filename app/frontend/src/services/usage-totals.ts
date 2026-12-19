@@ -47,6 +47,15 @@ export function cacheShare(sum:Totals):string{
  if(!sum.cacheShareAvailable||sum.cacheRead==null||!sum.input)return "Unavailable";
  return Math.round(sum.cacheRead/sum.input*100)+"%";
 }
+/** The context window the harness reported most recently across the runs, oldest first; undefined when none did. */
+export function reportedContextWindow(runs:{usage?:{contextWindow?:number|null}[]}[]):number|undefined{
+ for(let i=runs.length-1;i>=0;i--){
+  const window=(runs[i].usage??[]).map(u=>u.contextWindow).filter((n):n is number=>n!=null&&n>0);
+  if(window.length)return Math.max(...window);
+ }
+ return undefined;
+}
+
 export const tokens=(n:number|null|undefined)=>n==null?"Unavailable":n.toLocaleString();
 export const money=(n:number|null|undefined)=>n==null?"Unavailable":"$"+n.toFixed(4);
 export const nonCacheReadTokens=(sum:Totals)=>sum.nonCacheRead==null?"Unavailable":(sum.nonCacheReadPartial?"≥":"")+sum.nonCacheRead.toLocaleString();

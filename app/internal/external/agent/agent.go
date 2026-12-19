@@ -161,7 +161,11 @@ type Usage struct {
 	SessionStart         bool            `json:"session_start,omitempty"`
 	Turn                 *TurnTokens     `json:"turn,omitempty"`
 	PeakContext          *int64          `json:"peak_context,omitempty"`
-	Partial              bool            `json:"partial,omitempty"`
+	// ContextWindow is the model's context window as the harness reported
+	// it (Claude result modelUsage contextWindow, Codex token_count
+	// model_context_window); nil when not reported.
+	ContextWindow *int64 `json:"context_window,omitempty"`
+	Partial       bool   `json:"partial,omitempty"`
 }
 
 type TurnTokens struct {
