@@ -2795,6 +2795,7 @@ export namespace models {
 	export class UsageMetadata {
 	    cumulative?: UsageCounters;
 	    session_id?: string;
+	    context_window?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new UsageMetadata(source);
@@ -2804,6 +2805,7 @@ export namespace models {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.cumulative = this.convertValues(source["cumulative"], UsageCounters);
 	        this.session_id = source["session_id"];
+	        this.context_window = source["context_window"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

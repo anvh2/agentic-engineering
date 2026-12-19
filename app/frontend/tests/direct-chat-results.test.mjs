@@ -60,7 +60,7 @@ try{
   // No cache counts were reported, so input is labelled uncached and the cache is unavailable, not 0.
   assert.match(note,/Last turn input \/ output: 1,200 uncached \/ 300/,`note was: ${JSON.stringify(calls.note.at(-1))}`);
   assert.match(note,/cache read \/ write: Unavailable \/ Unavailable/);
-  assert.match(note,/Session cost \(reported\): \$0\.0200/);
+  assert.match(note,/Session cost \(API estimate\): \$0\.0200/);
  });
  await chat.sendAgentChat(state,agent,"/help",render,project);
  check("U-02 /help lists the harness's commands",()=>assert.match(calls.note.at(-1)?.[1]??"",/\/compact/,`note was: ${JSON.stringify(calls.note.at(-1))}`));

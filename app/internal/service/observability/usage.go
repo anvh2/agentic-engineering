@@ -237,6 +237,6 @@ func (s *service) record(ctx context.Context, turnID int64, u agent.Usage, claud
 		CostKind:             kind,
 		Coverage:             coverage,
 		NormalizationVersion: u.NormalizationVersion,
-		Metadata:             models.UsageMetadata{Cumulative: cumulative},
+		Metadata:             models.UsageMetadata{Cumulative: cumulative, ContextWindow: u.ContextWindow},
 	})
 }

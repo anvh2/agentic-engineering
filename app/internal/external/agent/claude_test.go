@@ -268,6 +268,14 @@ func TestClaudeModelUsageIsInvocationScoped(t *testing.T) {
 	if first.Model != "model-a" || first.SessionCumulative || *first.CostUSDEstimate != 0.1 || first.CacheRead != nil {
 		t.Fatalf("model usage %+v", first)
 	}
+	if first.ContextWindow != nil {
+		t.Fatalf("an unreported window must stay unknown: %v", *first.ContextWindow)
+	}
+	window := &claudeStream{resumed: true}
+	window.line([]byte(`{"type":"result","subtype":"success","session_id":"s","modelUsage":{"claude-sonnet":{"inputTokens":2,"outputTokens":5,"contextWindow":200000,"costUSD":0.01}}}`))
+	if usage := window.result.Usage; len(usage) != 1 || usage[0].ContextWindow == nil || *usage[0].ContextWindow != 200000 {
+		t.Fatalf("the reported context window must be kept: %+v", usage)
+	}
 	fallback := &claudeStream{resumed: true}
 	fallback.line([]byte(`{"type":"result","subtype":"success","session_id":"s","total_cost_usd":0.5,"usage":{"input_tokens":1}}`))
 	if usage := fallback.result.Usage; len(usage) != 1 || usage[0].CostUSDEstimate == nil || usage[0].SessionCumulative {

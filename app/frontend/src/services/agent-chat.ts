@@ -111,7 +111,7 @@ export async function sendAgentChat(state:AppState,id:string,prompt:string,updat
  };
  if(command==="/help")return local(["/help — Available commands","/usage — Last reported session usage","/status — Last session details",...(c.lastResult?.commands??[]).filter(x=>!["help","usage","status","btw"].includes(x.name)).map(x=>"/"+x.name+" — "+x.description)].join("\n"));
  if(command==="/status")return local("Last session: "+(c.lastResult?.sessionId??"Not initialized")+"\nRepository: "+(repositoryDir||"Default workspace")+"\nSession may expire while idle.");
- if(command==="/usage"){const u=c.lastResult?.acpUsage,w=c.lastResult?.acpContext;return local(["Last turn input / output: "+turnInputOutputLabel(u),"Last turn cache read / write: "+turnCacheLabel(u),"Context: "+contextLabel(w),"Session cost (reported): "+costLabel(w?.cost)].join("\n"));}
+ if(command==="/usage"){const u=c.lastResult?.acpUsage,w=c.lastResult?.acpContext;return local(["Last turn input / output: "+turnInputOutputLabel(u),"Last turn cache read / write: "+turnCacheLabel(u),"Context: "+contextLabel(w),"Session cost (API estimate): "+costLabel(w?.cost)].join("\n"));}
  if(command==="/btw")return local("Isolated side questions are not supported yet.");
  if(command.startsWith("/")&&!(c.lastResult?.commands??[]).some(x=>"/"+x.name===command))return local("Command unavailable. Use /help.");
  const pack=state.knowledgePack;if(!pack){c.error="Connect knowledge first.";update();return;}
