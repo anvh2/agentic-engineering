@@ -98,12 +98,6 @@ func WithEnvironmentHealth(a *AgentConnection, health func() []doctorapi.Check, 
 }
 
 func (a *AgentConnection) DiscoverUserMCP(name string) doctorapi.MCPInventory {
-	if name != "CLAUDE" && name != "CODEX" {
-		return doctorapi.MCPInventory{
-			Servers:  []doctorapi.MCPServer{},
-			Warnings: []string{"Native MCP discovery is not implemented for this harness"},
-		}
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return doctorapi.MCPInventory{
@@ -111,10 +105,9 @@ func (a *AgentConnection) DiscoverUserMCP(name string) doctorapi.MCPInventory {
 			Warnings: []string{"Unable to resolve user home directory"},
 		}
 	}
-	if name == "CODEX" {
-		return doctor.DiscoverCodexMCP(codexHome(home), "")
-	}
-	return doctor.DiscoverClaudeMCP(home, "")
+	return nativeDiscoverer.MCP(discoveryContext(a.session), doctor.Request{
+		Harness: name, Home: home, CodexHome: codexHome(home),
+	})
 }
 
 func codexHome(home string) string {
@@ -125,12 +118,6 @@ func codexHome(home string) string {
 }
 
 func (a *AgentConnection) DiscoverUserPlugins(name string) doctorapi.PluginInventory {
-	if name != "CLAUDE" {
-		return doctorapi.PluginInventory{
-			Plugins:  []doctorapi.Plugin{},
-			Warnings: []string{"Plugin discovery is not implemented for this harness"},
-		}
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return doctorapi.PluginInventory{
@@ -138,5 +125,7 @@ func (a *AgentConnection) DiscoverUserPlugins(name string) doctorapi.PluginInven
 			Warnings: []string{"Unable to resolve user home directory"},
 		}
 	}
-	return doctor.DiscoverClaudePlugins(home)
+	return nativeDiscoverer.Plugins(discoveryContext(a.session), doctor.Request{
+		Harness: name, Home: home, CodexHome: codexHome(home),
+	})
 }

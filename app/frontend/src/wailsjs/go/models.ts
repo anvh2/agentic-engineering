@@ -2435,6 +2435,32 @@ export namespace models {
 		    return a;
 		}
 	}
+	export class MessageRun {
+	    harness: string;
+	    session_id?: string;
+	    session_reused?: boolean;
+	    session_resumed?: boolean;
+	    stopped?: boolean;
+	    context_used?: number;
+	    context_size?: number;
+	    peak_context?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MessageRun(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.harness = source["harness"];
+	        this.session_id = source["session_id"];
+	        this.session_reused = source["session_reused"];
+	        this.session_resumed = source["session_resumed"];
+	        this.stopped = source["stopped"];
+	        this.context_used = source["context_used"];
+	        this.context_size = source["context_size"];
+	        this.peak_context = source["peak_context"];
+	    }
+	}
 	export class MessageBlock {
 	    kind: string;
 	    text?: string;
@@ -2494,6 +2520,7 @@ export namespace models {
 	    deliveries?: MessageDelivery[];
 	    blocks?: MessageBlock[];
 	    error?: string;
+	    run?: MessageRun;
 	
 	    static createFrom(source: any = {}) {
 	        return new MessageMetadata(source);
@@ -2505,6 +2532,7 @@ export namespace models {
 	        this.deliveries = this.convertValues(source["deliveries"], MessageDelivery);
 	        this.blocks = this.convertValues(source["blocks"], MessageBlock);
 	        this.error = source["error"];
+	        this.run = this.convertValues(source["run"], MessageRun);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2587,6 +2615,7 @@ export namespace models {
 		    return a;
 		}
 	}
+	
 	
 	
 	
@@ -3110,6 +3139,9 @@ export namespace team {
 	    name: string;
 	    source: string;
 	    scope: string;
+	    enabled: string;
+	    connection: string;
+	    origin: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new MCPServer(source);
@@ -3120,6 +3152,9 @@ export namespace team {
 	        this.name = source["name"];
 	        this.source = source["source"];
 	        this.scope = source["scope"];
+	        this.enabled = source["enabled"];
+	        this.connection = source["connection"];
+	        this.origin = source["origin"];
 	    }
 	}
 	export class MCPInventory {
@@ -3158,6 +3193,9 @@ export namespace team {
 	export class Plugin {
 	    name: string;
 	    scope: string;
+	    version?: string;
+	    enabled: string;
+	    origin: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Plugin(source);
@@ -3167,6 +3205,9 @@ export namespace team {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
 	        this.scope = source["scope"];
+	        this.version = source["version"];
+	        this.enabled = source["enabled"];
+	        this.origin = source["origin"];
 	    }
 	}
 	export class PluginInventory {
@@ -3228,28 +3269,6 @@ export namespace team {
 
 export namespace tracer {
 	
-	export class ChatInfo {
-	    projectId: number;
-	    agentId: number;
-	    conversationId: number;
-	    agent: string;
-	    harness: string;
-	    title: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ChatInfo(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.projectId = source["projectId"];
-	        this.agentId = source["agentId"];
-	        this.conversationId = source["conversationId"];
-	        this.agent = source["agent"];
-	        this.harness = source["harness"];
-	        this.title = source["title"];
-	    }
-	}
 	export class Completeness {
 	    status: string;
 	    reasons: string[];
@@ -3565,10 +3584,28 @@ export namespace tracer {
 		}
 	}
 	
+	export class ChatInfo {
+	    projectId: number;
+	    agentId: number;
+	    conversationId: number;
+	    agent: string;
+	    harness: string;
+	    title: string;
 	
+	    static createFrom(source: any = {}) {
+	        return new ChatInfo(source);
+	    }
 	
-	
-	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectId = source["projectId"];
+	        this.agentId = source["agentId"];
+	        this.conversationId = source["conversationId"];
+	        this.agent = source["agent"];
+	        this.harness = source["harness"];
+	        this.title = source["title"];
+	    }
+	}
 	export class ChatTraceSummary {
 	    chat: ChatInfo;
 	    summary: AttemptSummary;
@@ -3601,6 +3638,10 @@ export namespace tracer {
 		    return a;
 		}
 	}
+	
+	
+	
+	
 	export class IssueInfo {
 	    id: number;
 	    key: string;

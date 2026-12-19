@@ -6,6 +6,7 @@ import type { ViewContext } from "../view-context";
 import { escapeHTML, action, panel, line, emptyState } from "../components/primitives";
 import { agentNames, agentProduct, stateLabel, agentStatus, configuredPath, harnessLabel, harnessReady, installErrors } from "../services/agent-connection";
 import { modelCatalog } from "../services/agent-models";
+import { mcpStateLabel, pluginStateLabel, inventoryNote } from "../services/capability-state";
 import { agentActivity, inactiveAgents } from "../services/team-registry";
 import type { Agent } from "../types";
 import { knowledgeForAgent, knowledgeDisplayName, knowledgeRoleName, knowledgeApplicable } from "../services/knowledge-source";
@@ -300,7 +301,7 @@ document.addEventListener("click",event=>{
  for(const button of Array.from(root.querySelectorAll<HTMLElement>("[data-capability-tab]")))button.setAttribute("aria-pressed",String(button===tab));
 });
 
-type MCPInventory={servers:{name:string;source:string;scope:string}[];warnings:string[]};
+type MCPInventory={servers:{name:string;source:string;scope:string;enabled:string;connection:string;origin:string}[];warnings:string[]};
 const mcpRequests=new WeakMap<HTMLElement,object>();
 
 async function refreshRoleMCP(root:HTMLElement,_force=false):Promise<void>{
@@ -316,7 +317,7 @@ async function refreshRoleMCP(root:HTMLElement,_force=false):Promise<void>{
   const result=await api.DiscoverSelectedWorkspaceMCP(harness);
   if(mcpRequests.get(root)!==request||!root.isConnected)return;
   const esc=escapeHTML;
-  output.innerHTML=`<p class="team-note">${result.servers.length} declared servers · Connection status unverified</p><div class="overflow cap-table"><table><thead><tr><th>Server</th><th>Source / Scope</th><th>Connection</th><th>Configuration</th></tr></thead><tbody>${result.servers.map(server=>`<tr><td>${esc(server.name)}</td><td>${esc(server.source)} / ${esc(server.scope)}</td><td>Not verified</td><td>Native managed</td></tr>`).join("")}</tbody></table></div>${result.servers.length?"":'<p class="team-note">No server declarations discovered.</p>'}${result.warnings.map(w=>`<p class="team-note">${esc(w)}</p>`).join("")}`;
+  output.innerHTML=`<p class="team-note">${inventoryNote(result.servers.length,"servers",result.servers)}</p><div class="overflow cap-table"><table><thead><tr><th>Server</th><th>Source / Scope</th><th>Connection</th><th>Configuration</th></tr></thead><tbody>${result.servers.map(server=>`<tr><td>${esc(server.name)}</td><td>${esc(server.source)} / ${esc(server.scope)}</td><td>${esc(mcpStateLabel(server))}</td><td>Native managed</td></tr>`).join("")}</tbody></table></div>${result.servers.length?"":'<p class="team-note">No server declarations discovered.</p>'}${result.warnings.map(w=>`<p class="team-note">${esc(w)}</p>`).join("")}`;
  }catch{
   if(mcpRequests.get(root)===request&&root.isConnected)output.textContent="MCP discovery failed. Retry Refresh.";
  }
@@ -334,9 +335,11 @@ document.addEventListener("change",event=>{
  if(root&&root.querySelector('[data-capability-tab="mcp"][aria-pressed="true"]'))void refreshRoleMCP(root);
 });
 
-type PluginInventory={plugins:{name:string;scope:string}[];warnings:string[]};
+type PluginInventory={plugins:{name:string;scope:string;version?:string;enabled:string;origin:string}[];warnings:string[]};
 const pluginRequests=new WeakMap<HTMLElement,object>();
-const pluginCache=new Map<string,Promise<PluginInventory>>();
+// A tab revisit within this window reuses the last listing; Refresh always asks again.
+const pluginCacheMs=30_000;
+const pluginCache=new Map<string,{at:number;pending:Promise<PluginInventory>}>();
 async function refreshRolePlugins(root:HTMLElement,force=false):Promise<void>{
  const output=root.querySelector<HTMLElement>("[data-plugin-results]");
  const harness=root.querySelector<HTMLSelectElement>("[data-skill-harness]")?.value;
@@ -347,12 +350,13 @@ async function refreshRolePlugins(root:HTMLElement,force=false):Promise<void>{
  if(!api?.DiscoverUserPlugins){output.textContent="Plugin discovery requires an updated desktop build.";return;}
  output.textContent="Discovering installed plugins…";
  try{
-  let pending=force?undefined:pluginCache.get(harness);
-  if(!pending){pending=Promise.resolve().then(()=>api.DiscoverUserPlugins(harness));pluginCache.set(harness,pending);}
-  const result=await pending;
+  let cached=force?undefined:pluginCache.get(harness);
+  if(cached&&Date.now()-cached.at>pluginCacheMs)cached=undefined;
+  if(!cached){cached={at:Date.now(),pending:Promise.resolve().then(()=>api.DiscoverUserPlugins(harness))};pluginCache.set(harness,cached);}
+  const result=await cached.pending;
   if(pluginRequests.get(root)!==request||!root.isConnected)return;
   const esc=escapeHTML;
-  output.innerHTML=`<p class="team-note">${result.plugins.length} installed declarations · Enabled state unverified</p><div class="overflow cap-table"><table><thead><tr><th>Plugin</th><th>Scope</th><th>Enabled state</th><th>Configuration</th></tr></thead><tbody>${result.plugins.map(plugin=>`<tr><td>${esc(plugin.name)}</td><td>${esc(plugin.scope)}</td><td>Not verified</td><td>Native managed</td></tr>`).join("")}</tbody></table></div>${result.plugins.length?"":'<p class="team-note">No installed plugin declarations discovered.</p>'}${result.warnings.map(w=>`<p class="team-note">${esc(w)}</p>`).join("")}`;
+  output.innerHTML=`<p class="team-note">${inventoryNote(result.plugins.length,"plugins",result.plugins)}</p><div class="overflow cap-table"><table><thead><tr><th>Plugin</th><th>Scope</th><th>Enabled state</th><th>Configuration</th></tr></thead><tbody>${result.plugins.map(plugin=>`<tr><td>${esc(plugin.name)}${plugin.version&&plugin.version!=="unknown"?" <small>"+esc(plugin.version)+"</small>":""}</td><td>${esc(plugin.scope)}</td><td>${esc(pluginStateLabel(plugin))}</td><td>Native managed</td></tr>`).join("")}</tbody></table></div>${result.plugins.length?"":'<p class="team-note">No installed plugin declarations discovered.</p>'}${result.warnings.map(w=>`<p class="team-note">${esc(w)}</p>`).join("")}`;
  }catch{
   pluginCache.delete(harness);
   if(pluginRequests.get(root)===request&&root.isConnected)output.textContent="Plugin discovery failed. Retry Refresh.";

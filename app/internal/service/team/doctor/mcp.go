@@ -15,6 +15,20 @@ import (
 	doctorapi "github.com/anvh2/agentic-engineering/app/api/team"
 )
 
+const (
+	claudeDeclaredWarning = "Declared servers only; connection status, account connectors, managed settings and effective precedence are not verified"
+	codexDeclaredWarning  = "Declared servers only; connection status, profiles, trust of project configuration and effective precedence are not verified"
+)
+
+// declaredMCP describes a server found only in a configuration file: it is
+// configured, but neither its enabled state nor its connection was observed.
+func declaredMCP(name, source, scope string) doctorapi.MCPServer {
+	return doctorapi.MCPServer{
+		Name: name, Source: source, Scope: scope,
+		Enabled: doctorapi.StateUnverified, Connection: doctorapi.ConnectionUnverified, Origin: doctorapi.OriginFile,
+	}
+}
+
 func DiscoverClaudeMCP(home, project string) doctorapi.MCPInventory {
 	result := doctorapi.MCPInventory{Servers: []doctorapi.MCPServer{}, Warnings: []string{}}
 	read := func(path, source, scope string) {
@@ -42,12 +56,12 @@ func DiscoverClaudeMCP(home, project string) doctorapi.MCPInventory {
 		if source == "User" && project != "" {
 			if entry, ok := config.Projects[filepath.Clean(project)]; ok {
 				for name := range entry.Servers {
-					result.Servers = append(result.Servers, doctorapi.MCPServer{Name: name, Source: "User project configuration", Scope: "Local"})
+					result.Servers = append(result.Servers, declaredMCP(name, "User project configuration", "Local"))
 				}
 			}
 		}
 		for name := range config.Servers {
-			result.Servers = append(result.Servers, doctorapi.MCPServer{Name: name, Source: source, Scope: scope})
+			result.Servers = append(result.Servers, declaredMCP(name, source, scope))
 		}
 	}
 	if home != "" {
@@ -57,7 +71,7 @@ func DiscoverClaudeMCP(home, project string) doctorapi.MCPInventory {
 		read(filepath.Join(project, ".mcp.json"), "Project", "Local")
 	}
 	sortServers(result.Servers)
-	result.Warnings = append(result.Warnings, "Declared servers only; connection status, account connectors, managed settings and effective precedence are not verified")
+	result.Warnings = append(result.Warnings, claudeDeclaredWarning)
 	return result
 }
 
@@ -121,7 +135,7 @@ func DiscoverCodexMCP(codexHome, project string) doctorapi.MCPInventory {
 				continue
 			}
 			seen[name] = true
-			result.Servers = append(result.Servers, doctorapi.MCPServer{Name: name, Source: source, Scope: scope})
+			result.Servers = append(result.Servers, declaredMCP(name, source, scope))
 		}
 		if lines.Err() != nil {
 			result.Warnings = append(result.Warnings, "Invalid or oversized "+source+" MCP configuration")
@@ -134,6 +148,6 @@ func DiscoverCodexMCP(codexHome, project string) doctorapi.MCPInventory {
 		read(filepath.Join(project, ".codex", "config.toml"), "Project", "Local")
 	}
 	sortServers(result.Servers)
-	result.Warnings = append(result.Warnings, "Declared servers only; connection status, profiles, trust of project configuration and effective precedence are not verified")
+	result.Warnings = append(result.Warnings, codexDeclaredWarning)
 	return result
 }
