@@ -11,7 +11,7 @@ working board, chat, execution tracer, backend schemas or native provider setup.
 | Playbooks | Eight versioned templates, project/repository scope, description preview/copy, owner-confirmed unassigned backlog issue creation | Custom template storage and automated orchestration |
 | Global quick actions | Cmd/Ctrl+K or title-bar search; keyboard navigation of local pages, projects, issues and agents | Native global hotkey outside the app, full-text/repository search |
 | Quick issue capture | Cmd/Ctrl+K → Create issue opens the existing manual issue composer, scoped to the active project or an explicitly selected project in All projects. No separate creation form or persistence path. | None for manual creation |
-| Workspace | Repository-first Files / Changes / Worktrees; live read-only folder and UTF-8 file preview via scoped native API, captured diffs, recorded checkout paths and issue navigation | Native macOS acceptance, editor writes, live Git status and terminal integration |
+| Workspace | Compact repository activity table with active/changes/worktree filters, diff and trace links, checkout copy, and a separate full-width file browser with on-demand read-only preview/search | Native macOS acceptance, editor writes, live Git status and terminal integration |
 | Context Handoff | Existing project profile/knowledge, issue and observed attempt metadata, owner-edited notes and preview/copy; drafts scoped to project/issue during the app session | Durable memory store, session transfer, reviewed context injection |
 
 Status unavailable means unavailable, not zero. The UI does not infer provider
@@ -31,7 +31,7 @@ authoritative attempt/session-targeted stop API for stronger concurrency guarant
 - `npm run typecheck`: PASS.
 - `npm run build`: PASS (non-blocking Radix directive and bundle-size warnings).
 - `npm test`: 48/48 PASS, including `tests/daily-ui.test.mjs`, `tests/productivity-ui.test.mjs` against mocked Wails, and shared typography contract tests.
-- Workspace: scoped list/read mock, cross-project/repository isolation, delayed preview discard, and recorded diff/checkout navigation exercised by the productivity test. Native Go workspace tests were added but not run here (Go/Wails toolchain unavailable).
+- Workspace: activity-first layout, scoped list/read mock, file preview/search/copy, cross-project/repository isolation, delayed preview discard, and recorded diff/checkout navigation exercised by the productivity test. Native Go workspace tests were added but not run here (Go/Wails toolchain unavailable).
 - Native macOS/Wails visual acceptance, real provider quota and process lifecycle
   are not verified here. Browser screenshot attempt was blocked by a missing
   Chromium executable in the test environment.
