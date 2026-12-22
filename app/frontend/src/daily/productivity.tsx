@@ -1,10 +1,9 @@
-import {useEffect,useRef,useState,type ReactNode} from "react";
-import {ArrowUpRight,Clipboard,FolderGit2,GitCompare,FileText,CheckCircle2} from "lucide-react";
+import {useEffect,useState,type ReactNode} from "react";
+import {ArrowUpRight,Clipboard,FolderGit2,GitCompare,CheckCircle2} from "lucide-react";
 import type {ViewContext} from "../view-context";
 import type {Issue} from "../services/work-board";
-import {issues,enumLabel,priorities,projectPrefix,saveIssue} from "../services/work-board";
-import {execution,nativeRuntime} from "../services/issue-runtime";
-import {confirmAction} from "../services/dialogs";
+import {issues,enumLabel} from "../services/work-board";
+import {execution} from "../services/issue-runtime";
 import {ReviewChanges} from "../work/ReviewChanges";
 import {navigateProductivity} from "./navigation";
 import {buildHandoff,type HandoffNotes} from "./handoff";
@@ -20,46 +19,9 @@ function IssueSelect({rows,value,onChange,optional=false}:{rows:readonly Issue[]
  return <label>Issue<select aria-label="Select issue" value={value} onChange={e=>onChange(e.currentTarget.value)}><option value="">{optional?"Project-level handoff":"Select issue"}</option>{rows.map(i=><option key={i.id} value={i.id}>{i.issueKey} · {i.title}</option>)}</select></label>;
 }
 const defaultProject=(ctx:ViewContext)=>ctx.getProject(ctx.nav.projectFilter)?.id??ctx.state.projects[0]?.id??"";
-const err=(e:unknown)=>e instanceof Error?e.message:String(e);
 const copy=async(text:string,setFeedback:(s:string)=>void)=>{try{await navigator.clipboard.writeText(text);setFeedback("Copied.")}catch{setFeedback("Clipboard unavailable. Select and copy the text manually.")}};
 function OpenIssue({issue,label="Open issue"}:{issue:Issue;label?:string}){
  return <button type="button" onClick={()=>navigateProductivity({kind:"issue",id:issue.id,project:issue.project})}>{label}<ArrowUpRight size={13}/></button>;
-}
-export function QuickTask({ctx}:{ctx:ViewContext}){
- const [project,setProject]=useState(defaultProject(ctx)),[repo,setRepo]=useState("");
- const [title,setTitle]=useState(""),[description,setDescription]=useState("");
- const [priority,setPriority]=useState<typeof priorities[number]>("NO_PRIORITY"),[status,setStatus]=useState<"BACKLOG"|"TODO">("TODO");
- const [busy,setBusy]=useState(false),[feedback,setFeedback]=useState(""),[saved,setSaved]=useState<Issue|null>(null);
- const saving=useRef(false);
- const p=ctx.getProject(project),repos=ctx.state.repos.filter(r=>p?.repos.includes(r.id));
- const submit=async()=>{
-  if(saving.current||!nativeRuntime()||!p||!title.trim())return;
-  saving.current=true;setBusy(true);setFeedback("");setSaved(null);
-  try{
-   if(!await confirmAction("Create this task in "+(status==="TODO"?"Working / Todo":"Backlog")+"? No agent will start.","Create task"))return;
-   const current=ctx.getProject(project);
-   if(!current||(repo&&!current.repos.includes(repo)))throw Error("Project or repository scope changed. Review the task before saving.");
-   const record=await saveIssue({
-    id:crypto.randomUUID(),revision:0,issueKey:projectPrefix(current.id,current.name,current.issuePrefix),project:current.id,
-    title:title.trim(),description:description.trim(),createdAt:new Date().toISOString(),comments:[],
-    assignee:"Unassigned",reviewer:"Unassigned",repository:"",repositories:repo?[repo]:[],
-    priority,status,workspacePolicy:"ISOLATED",commitPolicy:"NO_COMMITS",
-   });
-   setSaved(record);setTitle("");setDescription("");setFeedback("Created "+record.issueKey);
-  }catch(e){setFeedback(err(e))}finally{saving.current=false;setBusy(false)}
- };
- return <div className="daily-productivity-grid"><Panel title="Create task">
- <form className="daily-productivity-form" onSubmit={e=>{e.preventDefault();void submit()}}>
-  <ProjectSelect ctx={ctx} value={project} onChange={id=>{setProject(id);setRepo("");setSaved(null);setFeedback("")}}/>
-  <label>Task title<input aria-label="Task title" required maxLength={200} value={title} onChange={e=>setTitle(e.currentTarget.value)} placeholder="What needs to be done?"/></label>
-  <label>Description<textarea rows={5} value={description} onChange={e=>setDescription(e.currentTarget.value)} placeholder="Objective, constraints, acceptance criteria…"/></label>
-  <label>Repository<select value={repo} onChange={e=>setRepo(e.currentTarget.value)}><option value="">All linked repositories</option>{repos.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
-  <div className="daily-productivity-grid"><label>Priority<select value={priority} onChange={e=>setPriority(e.currentTarget.value as typeof priority)}>{priorities.map(p=><option key={p} value={p}>{enumLabel(p)}</option>)}</select></label><label>Create in<select value={status} onChange={e=>setStatus(e.currentTarget.value==="BACKLOG"?"BACKLOG":"TODO")}><option value="TODO">Working / Todo</option><option value="BACKLOG">Backlog</option></select></label></div>
-  <div className="daily-actions"><button type="submit" className="primary" disabled={!p||!title.trim()||busy||!nativeRuntime()}>{busy?"Creating…":"Create task"}</button><button type="button" disabled={!p||busy} onClick={async()=>{if((title.trim()||description.trim())&&!await confirmAction("Open the full composer and discard the unsaved quick task?","Open composer"))return;navigateProductivity({kind:"new-issue",project,status})}}>Full issue composer</button></div>
-  {feedback&&<small role="status">{feedback}</small>}{saved&&<OpenIssue issue={saved}/>}
- </form>
- <p className="daily-note">Tasks are unassigned, use isolated workspaces and do not start execution. The full composer supports advanced properties; this form is not transferred to it.</p>
- </Panel><Panel title="Recent project work">{issues().filter(i=>i.project===project).slice(-8).reverse().map(i=><div key={i.id} className="daily-row"><FileText size={16}/><div className="daily-grow"><b>{i.issueKey} · {i.title}</b><small>{enumLabel(i.status)}</small></div><OpenIssue issue={i}/></div>)}{!issues().some(i=>i.project===project)&&<small>No issues recorded for this project.</small>}<div className="daily-actions"><button data-page="Playbooks">Use a playbook <ArrowUpRight size={13}/></button></div></Panel></div>;
 }
 export function DeveloperWorkspace({ctx}:{ctx:ViewContext}){
  const [project,setProject]=useState(defaultProject(ctx)),[id,setId]=useState(""),[review,setReview]=useState(false),[feedback,setFeedback]=useState("");

@@ -18,7 +18,7 @@ import { renderChatAvatar } from "./chat-view";
 import { consoles } from "../services/harness-console";
 const groups = [
  {name:"Home", pages:["Overview","Today","Projects","Context Handoff"]},
- {name:"Work", pages:["Objectives","Quick Task","Developer Workspace","Pull Requests","Playbooks"]},
+ {name:"Work", pages:["Objectives","Developer Workspace","Pull Requests","Playbooks"]},
  {name:"Team", pages:["Team"]},
  {name:"Chat", pages:["Chat"]},
  {name:"Knowledge", pages:["Engineering DNA"]},
@@ -32,7 +32,6 @@ const pageLabels:Record<string,string> = {
 function pageLabel(name:string){return pageLabels[name]||name;}
 const settingsPath='<path d="M12 2h1l1 3 2 1 3-1 2 3-2 2v3l2 2-2 3-3-1-2 1-1 3h-3l-1-3-2-1-3 1-2-3 2-2v-3L2 8l2-3 3 1 2-1 1-3z"/><circle cx="12" cy="12" r="3"/>';
 const paths:Record<string,string> = {
- "Quick Task":'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 8v8m-4-4h8"/>',
  "Developer Workspace":'<path d="M3 6h7l2 3h9v11H3zM8 13l-2 2 2 2m8-4 2 2-2 2"/>',
  "Context Handoff":'<path d="M5 3h11l3 3v15H5zM15 3v4h4M8 11h8m-8 4h8"/>',
  Search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',

@@ -40,17 +40,35 @@ try{
  await change(search(),"OPS-42");assert.match(app.doc.querySelector("#quick-results").textContent,/Review database change/);
  await enter();assert.equal(search(),null);assert.match(app.doc.querySelector("#work-root").textContent,/OPS-42/);
  assert.equal(app.doc.querySelector(".native-command-label").textContent,"Operations","command center reflects project context");
- // Quick task uses a real project-scoped save, with confirm and no start.
- await palette("Quick Task");assert.match(view().textContent,/Create task/);
- // Palette remains non-destructive and restores focus when dismissed.
- const title=view().querySelector('[aria-label="Task title"]');title.focus();await change(title,"Add regression case");
- await shortcut();search().dispatchEvent(new app.w.KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));await settle(10);
- assert.equal(app.doc.activeElement,title);assert.equal(title.value,"Add regression case");
- await change(view().querySelector('[aria-label="Select project"]'),"2");
- await change([...view().querySelectorAll("select")][1],"6");
- await click(button("Create task"));assert.equal(saved,undefined);
- confirmAnswer=true;await click(button("Create task"));assert.equal(saved.project_id,2);assert.deepEqual(saved.scope.repository_ids,[6]);assert.equal(saved.status,"TODO");assert.equal(saved.assignee_id,null);
- assert.match(view().textContent,/Created OPS-43/);
+ // Capture into the original Manual composer rather than a duplicate page.
+ assert.equal(app.doc.querySelector('[data-page="Quick Task"]'),null);
+ await palette("Create issue");
+ const dialog=()=>app.doc.querySelector('[role="dialog"][aria-label="Create issue"]');
+ assert.ok(dialog(),"palette opens the existing issue composer");
+ assert.match(dialog().textContent,/Operations.*Create issue/s);
+ const title=dialog().querySelector("#issue-title");
+ assert.equal(app.doc.activeElement,title);
+ assert.equal(dialog().querySelector("#issue-status").value,"TODO");
+ await change(title,"Add regression case");
+ assert.equal(saved,undefined,"opening the composer does not persist an issue");
+ // Do not interrupt an unsaved composer with another palette.
+ await shortcut();assert.equal(search(),null);assert.equal(title.value,"Add regression case");
+ await click(dialog().querySelector('[data-board-close]'));
+ assert.ok(dialog(),"declining the existing draft discard preserves it");
+ title.dispatchEvent(new app.w.KeyboardEvent("keydown",{key:"Enter",metaKey:true,bubbles:true,cancelable:true}));await settle(30);
+ assert.equal(dialog(),null);
+ assert.equal(saved.project_id,2);assert.equal(saved.title,"Add regression case");assert.equal(saved.status,"TODO");assert.equal(saved.assignee_id,null);
+ assert.match(app.doc.querySelector("#work-root").textContent,/Add regression case/);
+ // All-projects scope provides explicit project choices, not an arbitrary
+ // default that could accidentally create an issue in the wrong project.
+ await click(app.doc.querySelector('[data-switch-project="all"]'));
+ await shortcut();await change(search(),"Create issue");
+ const choices=[...app.doc.querySelectorAll("#quick-results [role=option]")];
+ assert.equal(choices.length,2);
+ const antra=choices.find(el=>el.textContent.includes("Antra"));assert.ok(antra);await click(antra);
+ assert.ok(dialog());assert.match(dialog().textContent,/Antra.*Create issue/s);
+ assert.equal(app.doc.activeElement,dialog().querySelector("#issue-title"));
+ await click(dialog().querySelector('[data-board-close]'));assert.equal(dialog(),null);
  // Developer workspace reads only captured repository evidence.
  await palette("Developer Workspace");await change(view().querySelector('[aria-label="Select project"]'),"1");await change(view().querySelector('[aria-label="Select issue"]'),"41");
  assert.match(view().textContent,/def456/);
@@ -74,5 +92,5 @@ try{
  await click(button("Clear draft"));assert.doesNotMatch(preview(),/Reproduced the failure/);
  assert.equal(backend.calls["IssueRuntime.StartIssue"]??0,0);
  assert.equal(backend.calls["HarnessConsole.RunAgentContextChat"]??0,0);
- console.log("Productivity UI: global navigation, scoped task creation, captured diff, and isolated handoff passed");
+ console.log("Productivity UI: global navigation, shared issue composer, captured diff, and isolated handoff passed");
 }finally{await cleanup()}

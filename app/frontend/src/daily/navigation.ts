@@ -1,6 +1,6 @@
 // Navigation only. Palette actions never execute agents or mutate a project.
 export const productivityPages = [
- "Overview","Today","Projects","Objectives","Quick Task","Developer Workspace",
+ "Overview","Today","Projects","Objectives","Developer Workspace",
  "Pull Requests","Playbooks","Context Handoff","Team","Chat","Engineering DNA",
  "Sessions","Execution Tracer","Usage & Cost","Runtime Control","Settings",
 ] as const;

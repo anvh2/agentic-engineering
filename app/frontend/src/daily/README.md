@@ -1,6 +1,6 @@
 # Daily engineering UI
 
-This UI-first increment adds seven views and a global quick-action overlay to the existing shell without changing the
+This UI-first increment adds six views and a global quick-action overlay to the existing shell without changing the
 working board, chat, execution tracer, backend schemas or native provider setup.
 
 | View | Existing data and actions | Backend integration still required |
@@ -9,8 +9,8 @@ working board, chat, execution tracer, backend schemas or native provider setup.
 | Runtime Control | Current issue attempts and active direct chats, reported usage, configured app budget, owner-confirmed individual stop | Authoritative process registry, orphan/heartbeat/retry monitoring, actual subscription quota, atomic attempt-targeted and global emergency stop |
 | Pull Requests | Project delivery records, manual read-only GitHub status, PR and issue links | External PR discovery, CI logs, review threads and authorized remediation |
 | Playbooks | Eight versioned templates, project/repository scope, description preview/copy, owner-confirmed unassigned backlog issue creation | Custom template storage and automated orchestration |
-| Global quick actions | Cmd/Ctrl+K or rail search; keyboard navigation of local pages, projects, issues and agents | Native global hotkey outside the app, full-text/repository search |
-| Quick Task | Compact project/repository-scoped Todo or Backlog creation with owner confirmation; full composer link | Optional templates and explicitly authorized execution shortcuts |
+| Global quick actions | Cmd/Ctrl+K or title-bar search; keyboard navigation of local pages, projects, issues and agents | Native global hotkey outside the app, full-text/repository search |
+| Quick issue capture | Cmd/Ctrl+K → Create issue opens the existing manual issue composer, scoped to the active project or an explicitly selected project in All projects. No separate creation form or persistence path. | None for manual creation |
 | Developer Workspace | Linked repository paths, issue scope, captured repository snapshots, existing read-only diff/evidence, conversation and trace navigation | Scoped live repository file APIs, editor and terminal integration |
 | Context Handoff | Existing project profile/knowledge, issue and observed attempt metadata, owner-edited notes and preview/copy; drafts scoped to project/issue during the app session | Durable memory store, session transfer, reviewed context injection |
 

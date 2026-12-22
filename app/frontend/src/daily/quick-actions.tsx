@@ -12,9 +12,17 @@ interface Action {key:string;label:string;detail:string;group:string;target:Prod
 const labels:Record<string,string>={Objectives:"Working",Sessions:"Executions","Engineering DNA":"Engineering DNA & skills",Team:"Agents"};
 function actions(ctx:ViewContext):Action[]{
  const project=(id:string)=>ctx.getProject(id)?.name||"Unknown project";
- const preferred=["Quick Task","Today","Developer Workspace","Context Handoff","Runtime Control","Pull Requests","Playbooks"];
+ const preferred=["Today","Developer Workspace","Context Handoff","Runtime Control","Pull Requests","Playbooks"];
+ const selected=ctx.getProject(ctx.nav.projectFilter);
+ // The broad project scope has no implicit default: choose an explicitly
+ // named project action. In a selected project, the single action inherits it.
+ const createActions:Action[]=(selected?[selected]:ctx.state.projects).map(p=>({
+  key:"create-issue:"+p.id,label:selected?"Create issue":"Create issue · "+p.name,
+  detail:"New issue in "+p.name,group:"Actions",target:{kind:"new-issue",project:p.id,status:"TODO"},
+ }));
  const pages=[...productivityPages].sort((a,b)=>(preferred.indexOf(a)<0?100:preferred.indexOf(a))-(preferred.indexOf(b)<0?100:preferred.indexOf(b)));
  return [
+  ...createActions,
   ...pages.map(page=>({key:"page:"+page,label:labels[page]||page,detail:"Open page",group:"Pages",target:{kind:"page" as const,page}})),
   ...ctx.state.projects.map(p=>({key:"project:"+p.id,label:p.name,detail:p.issuePrefix||"Project settings",group:"Projects",target:{kind:"project" as const,id:p.id}})),
   ...issues().map(i=>({key:"issue:"+i.id,label:i.issueKey+" · "+i.title,detail:project(i.project)+" · "+enumLabel(i.status),group:"Issues",target:{kind:"issue" as const,id:i.id,project:i.project}})),
@@ -39,7 +47,7 @@ function Palette({ctx,onClose}:{ctx:ViewContext;onClose:(restore:boolean)=>void}
      else if(e.key==="Enter"&&e.target===input.current&&!e.nativeEvent.isComposing){e.preventDefault();pick(shown[index])}
      else if(e.key==="Tab"){e.preventDefault();input.current?.focus()}
     }}>
-   <div className="quick-search"><Search size={16}/><input ref={input} value={query} onChange={e=>{setQuery(e.currentTarget.value);setActive(0)}} placeholder="Search pages, issues, projects or agents…" aria-label="Search quick actions" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="quick-results" aria-activedescendant={shown.length?"quick-option-"+index:undefined}/><button onClick={()=>onClose(true)} aria-label="Close quick actions">Esc</button></div>
+   <div className="quick-search"><Search size={16}/><input ref={input} value={query} onChange={e=>{setQuery(e.currentTarget.value);setActive(0)}} placeholder="Search or create an issue…" aria-label="Search quick actions" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="quick-results" aria-activedescendant={shown.length?"quick-option-"+index:undefined}/><button onClick={()=>onClose(true)} aria-label="Close quick actions">Esc</button></div>
    <div ref={list} id="quick-results" role="listbox" aria-label="Matching actions" className="quick-results">
    {shown.length?shown.map((a,i)=><button key={a.key} id={"quick-option-"+i} role="option" aria-selected={index===i} tabIndex={-1} onMouseEnter={()=>setActive(i)} onClick={()=>pick(a)}>
     <span className="daily-grow"><span>{a.label}</span><small>{a.detail}</small></span><small>{a.group}</small><ArrowRight size={13}/>
