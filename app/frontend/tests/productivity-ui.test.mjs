@@ -70,7 +70,7 @@ try{
  assert.equal(app.doc.activeElement,dialog().querySelector("#issue-title"));
  await click(dialog().querySelector('[data-board-close]'));assert.equal(dialog(),null);
  // Developer workspace reads only captured repository evidence.
- await palette("Developer Workspace");await change(view().querySelector('[aria-label="Select project"]'),"1");await change(view().querySelector('[aria-label="Select issue"]'),"41");
+ await palette("Workspace");assert.equal(view().querySelector("h1").textContent,"Workspace");assert.ok(app.doc.querySelector('.section-sidebar [data-page="Workspace"]'));await change(view().querySelector('[aria-label="Select project"]'),"1");await change(view().querySelector('[aria-label="Select issue"]'),"41");
  assert.match(view().textContent,/def456/);
  await click(button("Open read-only diff & evidence"));assert.match(view().querySelector(".wk-changes").textContent,/src\/import.ts/);
  assert.match(view().querySelector(".wk-changes").textContent,/\+fixed/);

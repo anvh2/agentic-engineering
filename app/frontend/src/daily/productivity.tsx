@@ -23,7 +23,7 @@ const copy=async(text:string,setFeedback:(s:string)=>void)=>{try{await navigator
 function OpenIssue({issue,label="Open issue"}:{issue:Issue;label?:string}){
  return <button type="button" onClick={()=>navigateProductivity({kind:"issue",id:issue.id,project:issue.project})}>{label}<ArrowUpRight size={13}/></button>;
 }
-export function DeveloperWorkspace({ctx}:{ctx:ViewContext}){
+export function Workspace({ctx}:{ctx:ViewContext}){
  const [project,setProject]=useState(defaultProject(ctx)),[id,setId]=useState(""),[review,setReview]=useState(false),[feedback,setFeedback]=useState("");
  const p=ctx.getProject(project),repos=ctx.state.repos.filter(r=>p?.repos.includes(r.id));
  const rows=issues().filter(i=>i.project===project),issue=rows.find(i=>i.id===id);
@@ -39,7 +39,7 @@ export function DeveloperWorkspace({ctx}:{ctx:ViewContext}){
   {feedback&&<small role="status">{feedback}</small>}
  </Panel>
  <Panel title="Issue & execution" action={issue?<OpenIssue issue={issue}/>:undefined}>
-  {issue?<><b>{issue.issueKey} · {issue.title}</b><small>{enumLabel(issue.status)}{run?" · Attempt "+run.attempt+" · "+enumLabel(run.phase):" · No execution captured"}</small>{issue.description&&<p className="daily-description">{issue.description}</p>}<div className="daily-actions">{run&&<><button onClick={()=>navigateProductivity({kind:"issue-chat",id:issue.id,project})}>Conversation</button><button onClick={()=>navigateProductivity({kind:"trace",id:issue.id,project})}>Execution trace</button></>}{run&&<button onClick={()=>setReview(true)}><GitCompare size={15}/> View changes</button>}</div></>:<small>Select an issue to inspect its captured execution and repository changes.</small>}
+  {issue?<><b>{issue.issueKey} · {issue.title}</b><small>{enumLabel(issue.status)}{run?" · Attempt "+run.attempt+" · "+enumLabel(run.phase):" · No execution captured"}</small>{issue.description&&<p className="daily-description">{issue.description}</p>}<div className="daily-actions">{run&&<><button onClick={()=>navigateProductivity({kind:"issue-chat",id:issue.id,project})}>Conversation</button><button onClick={()=>navigateProductivity({kind:"trace",id:issue.id,project})}>Execution trace</button></>}{run&&<button onClick={()=>setReview(true)}><GitCompare size={15}/> View changes</button>}</div></>:<small>Choose an issue above to review its execution, captured diff, conversation and trace.</small>}
  </Panel>
  <Panel title="Captured changes">
  {run?.repositories.length?run.repositories.map(r=><div className="daily-row" key={r.path}><GitCompare size={16}/><div className="daily-grow"><b>{r.name} · {r.files.length} changed files</b><small>Base: {r.baseCommit||"Unavailable"} · Snapshot: {r.snapshotCommit||"Unavailable"}</small>{r.patchTruncated&&<small className="daily-warn">Patch preview truncated</small>}{r.files.length>0&&!r.patch&&<small className="daily-warn">Patch unavailable; no diff inferred.</small>}</div></div>):<small>No repository snapshot captured.</small>}
