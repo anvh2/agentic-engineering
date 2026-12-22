@@ -1,0 +1,46 @@
+/* Match Antra's existing UI type, spacing and surface tokens. */
+.workspace-view{max-width:none;gap:var(--space-12)}
+.ws-project{display:flex;align-items:center;gap:var(--space-8);color:var(--subtle)}
+.ws-project select{max-width:220px}
+.ws-shell{display:flex;min-height:440px;height:clamp(440px,calc(100vh - 185px),1080px);border:var(--border-default);background:var(--surface);border-radius:var(--radius-panel);overflow:hidden;min-width:0}
+.ws-repositories{flex:0 0 190px;border-right:var(--border-default);overflow:auto;min-width:0}
+.ws-main,.ws-source,.ws-file-nav,.ws-review{display:flex;flex-direction:column;min-width:0;min-height:0}
+.ws-main{flex:1}
+.ws-toolbar,.ws-repo-header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);padding:var(--space-8) var(--space-12);border-bottom:var(--border-default);min-width:0;flex-shrink:0}
+.ws-repo-header{padding:var(--space-12)}
+.ws-record-main{display:grid;gap:var(--space-4);flex:1;min-width:0}
+.ws-record-main strong{display:flex;align-items:center;gap:var(--space-6);overflow-wrap:anywhere}
+.ws-record-main svg{flex-shrink:0}
+.ws-path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-view .ws-repo-row,.workspace-view .ws-file-row{width:100%;min-height:var(--control-height);justify-content:flex-start;text-align:left;background:transparent;border:0;border-radius:0;padding:var(--space-6) var(--space-10);font-size:var(--type-control);font-weight:var(--weight-medium);color:var(--ink)}
+.ws-repo-row span,.ws-file-row span,.ws-file-title span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.ws-repo-row svg,.ws-file-row svg{color:var(--subtle)}
+.workspace-view .ws-repo-row:hover,.workspace-view .ws-file-row:hover,.workspace-view button[aria-pressed=true]{background:var(--selection)}
+.ws-tabs{display:flex;align-items:center;gap:var(--space-4);padding:0 var(--space-8);border-bottom:var(--border-default);flex-shrink:0}
+.workspace-view .ws-tabs button{border:0;background:transparent;border-radius:0;border-bottom:2px solid transparent;padding:var(--space-8) var(--space-10);color:var(--subtle)}
+.workspace-view .ws-tabs button[aria-pressed=true]{border-bottom-color:var(--ink);color:var(--ink);background:transparent}
+.ws-tabs button small{padding:0 var(--space-4);border-radius:var(--radius-small);background:var(--raised)}
+.ws-browser{display:flex;flex:1;min-height:0;min-width:0}
+.ws-file-nav{flex:0 0 clamp(190px,30%,300px);border-right:var(--border-default)}
+.ws-crumbs{display:flex;align-items:center;gap:var(--space-4);min-width:0;overflow:auto}
+.ws-crumbs span{display:inline-flex;align-items:center;gap:var(--space-4);flex-shrink:0}
+.workspace-view .ws-crumbs button{border:0;background:transparent;padding:var(--space-4);font-size:var(--type-meta);color:var(--subtle);min-height:var(--control-height)}
+.workspace-view .ws-icon-button{padding:var(--space-4);flex-shrink:0}
+.ws-filter{display:flex;align-items:center;gap:var(--space-6);padding:var(--space-6) var(--space-10);color:var(--subtle);border-bottom:var(--border-default)}
+.ws-filter input{width:100%;min-width:0;border:0;background:transparent;padding:var(--space-4)}
+.ws-file-list{overflow:auto;flex:1;min-height:0}
+.ws-inline{display:block;padding:var(--space-12)}
+.ws-inline button{margin-top:var(--space-8)}
+.ws-source{flex:1}
+.ws-file-title{display:flex;align-items:center;gap:var(--space-6);min-width:0;flex:1}
+.ws-code{margin:0;padding:var(--space-16);flex:1;overflow:auto;min-height:0;white-space:pre;font-size:var(--type-control);line-height:1.6;tab-size:4;background:var(--surface);color:var(--ink);font-family:ui-monospace,SFMono-Regular,monospace}
+.ws-code code{font:inherit}
+.ws-empty{display:flex;flex-direction:column;gap:var(--space-8);align-items:center;justify-content:center;text-align:center;padding:var(--space-24);min-height:180px;flex:1}
+.ws-empty small{max-width:340px}
+.ws-records{overflow:auto;flex:1;min-height:0}
+.ws-record{display:flex;align-items:center;gap:var(--space-12);padding:var(--space-12);border-bottom:var(--border-default)}
+.ws-record>svg{color:var(--subtle);flex-shrink:0}
+.ws-review{flex:1;overflow:hidden}
+.ws-review>.wk-changes{flex:1;min-height:0}
+@media(max-width:1000px){.ws-repositories{flex-basis:150px}.ws-file-nav{flex-basis:40%}.ws-record{flex-wrap:wrap}.ws-record-main{min-width:120px}}
+@media(max-width:750px){.ws-shell{height:auto;min-height:440px;flex-direction:column}.ws-repositories{flex-basis:auto;max-height:150px;border-right:0;border-bottom:var(--border-default)}.ws-browser{min-height:440px;max-height:65vh}.workspace-view .daily-header{flex-wrap:wrap}.ws-toolbar{flex-wrap:wrap}.ws-review{min-height:500px}}

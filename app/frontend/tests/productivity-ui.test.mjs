@@ -4,10 +4,14 @@ import {boot,cleanup,defaultBackend,settle} from "./harness/app-harness.mjs";
 const first={id:41,key:"ANT-41",project_id:1,title:"Fix import reliability",description:"Reproduce the failure",status:"IN_PROGRESS",priority:"NO_PRIORITY",version:1,workspace_policy:"ISOLATED",commit_policy:"NO_COMMITS",assignee_id:7,reviewer_id:8};
 const other={...first,id:42,key:"OPS-42",project_id:2,title:"Review database change",status:"IN_REVIEW"};
 const patch="diff --git a/src/import.ts b/src/import.ts\n@@ -1,1 +1,1 @@\n-old\n+fixed";
-const run={issue_id:41,issue_key:"ANT-41",project_id:1,title:first.title,phase:"IMPLEMENTING",active:true,attempt:2,metadata:{},metrics:{current:{},historical:{}},assignee:{id:7,name:"Emma"},reviewer:{id:8,name:"Rex"},repositories:[{name:"api",path:"/private/dev/api",checkout:{repository_id:5,base:"abc123",snapshot_commit:"def456",files:[{path:"src/import.ts",status:"M",added:1,deleted:1}]},patch}],runs:[],commands:[],updated_at:"2026-12-22T10:00:00Z"};
+const run={issue_id:41,issue_key:"ANT-41",project_id:1,title:first.title,phase:"IMPLEMENTING",active:true,attempt:2,metadata:{},metrics:{current:{},historical:{}},assignee:{id:7,name:"Emma"},reviewer:{id:8,name:"Rex"},repositories:[{name:"api",path:"/private/dev/api",assignee_dir:"/private/dev/api/.worktrees/ANT-41",checkout:{repository_id:5,base:"abc123",snapshot_commit:"def456",files:[{path:"src/import.ts",status:"M",added:1,deleted:1}]},patch}],runs:[],commands:[],updated_at:"2026-12-22T10:00:00Z"};
 let saved,confirmAnswer=false,copied="";
+const fileCalls=[];
+let deferPreview=false,finishPreview;
 const backend=defaultBackend({IssueRuntime:{
- ListProjects:async()=>[{id:1,name:"Antra",key:"ANT",metadata:{profile:{application:"Desktop",architecture:"Modular monolith",instructions:"Internal instructions"}},repositories:[{id:5,name:"api",local_path:"/private/dev/api"}]},{id:2,name:"Operations",key:"OPS",metadata:{},repositories:[{id:6,name:"ops-api",local_path:"/private/ops"}]}],
+ ListProjects:async()=>[{id:1,name:"Antra",key:"ANT",metadata:{profile:{application:"Desktop",architecture:"Modular monolith",instructions:"Internal instructions"}},repositories:[{id:5,name:"api",local_path:"/private/dev/api"},{id:7,name:"client",local_path:"/private/dev/client"}]},{id:2,name:"Operations",key:"OPS",metadata:{},repositories:[{id:6,name:"ops-api",local_path:"/private/ops"}]}],
+ ListWorkspaceFiles:async(project,repo,path)=>{fileCalls.push(["list",project,repo,path]);assert.ok((project===1&&(repo===5||repo===7))||(project===2&&repo===6));return {path,entries:repo===5?(path==="src"?[{name:"import.ts",path:"src/import.ts",directory:false,size:18}]:[{name:"src",path:"src",directory:true,size:0}]):[{name:repo===7?"client.md":"operations.md",path:repo===7?"client.md":"operations.md",directory:false,size:10}],truncated:false}},
+ ReadWorkspaceFile:async(project,repo,path)=>{fileCalls.push(["read",project,repo,path]);assert.deepEqual([project,repo,path],[1,5,"src/import.ts"]);if(deferPreview)return new Promise(resolve=>{finishPreview=()=>resolve({path,content:"stale preview",size:13})});return {path,content:"export const fixed = true;",size:26}},
  ListWorkingIssues:async()=>[first,other,...(saved?[{...saved,id:43,key:"OPS-43",version:1}]:[])],
  ListIssueExecutions:async()=>[run],GetIssueExecution:async()=>run,IssueConversation:async()=>({messages:[],attempts:[],has_more:false}),
  SaveWorkingIssue:async(record)=>{saved=record;return {...record,id:43,key:"OPS-43",version:1}},
@@ -69,15 +73,31 @@ try{
  assert.ok(dialog());assert.match(dialog().textContent,/Antra.*Create issue/s);
  assert.equal(app.doc.activeElement,dialog().querySelector("#issue-title"));
  await click(dialog().querySelector('[data-board-close]'));assert.equal(dialog(),null);
- // Developer workspace reads only captured repository evidence.
- await palette("Workspace");assert.equal(view().querySelector("h1").textContent,"Workspace");assert.ok(app.doc.querySelector('.section-sidebar [data-page="Workspace"]'));await change(view().querySelector('[aria-label="Select project"]'),"1");await change(view().querySelector('[aria-label="Select issue"]'),"41");
- assert.match(view().textContent,/def456/);
- await click(button("Open read-only diff & evidence"));assert.match(view().querySelector(".wk-changes").textContent,/src\/import.ts/);
+ // Repository-first workspace: browse scoped real API results without inference.
+ await palette("Workspace");assert.equal(view().querySelector("h1").textContent,"Workspace");assert.ok(app.doc.querySelector('.section-sidebar [data-page="Workspace"]'));await change(view().querySelector('[aria-label="Select project"]'),"1");
+ assert.ok(!fileCalls.some(c=>c[0]==="read"),"no file is opened automatically");
+ await click(button("src"));await click(button("import.ts"));assert.match(view().querySelector(".ws-code").textContent,/export const fixed/);
+ assert.deepEqual(fileCalls.at(-1),["read",1,5,"src/import.ts"]);
+ await click(button("Copy relative path"));assert.equal(copied,"src/import.ts");
+ await click([...view().querySelectorAll(".ws-tabs button")].find(b=>b.textContent.includes("Changes")));
+ assert.match(view().textContent,/def456/);await click(button("View changes"));
+ assert.match(view().querySelector(".wk-changes").textContent,/src\/import.ts/);
  assert.match(view().querySelector(".wk-changes").textContent,/\+fixed/);
  await click(view().querySelector('[aria-label="Back to issue"]'));
- assert.ok(button("Execution trace"));
+ await click([...view().querySelectorAll(".ws-tabs button")].find(b=>b.textContent.includes("Worktrees")));
+ assert.match(view().textContent,/Active attempt/);assert.match(view().textContent,/\.worktrees\/ANT-41/);
  await change(view().querySelector('[aria-label="Select project"]'),"2");
- assert.doesNotMatch(view().textContent,/def456|\/private\/dev\/api/);
+ assert.match(view().textContent,/operations.md/);
+ assert.doesNotMatch(view().textContent,/def456|\/private\/dev\/api|export const fixed/);
+ assert.deepEqual(fileCalls.at(-1),["list",2,6,""]);
+ // A delayed native preview must never render in another linked repository.
+ await change(view().querySelector('[aria-label="Select project"]'),"1");
+ deferPreview=true;await click(button("src"));await click(button("import.ts"));assert.ok(finishPreview);
+ await click(button("client"));finishPreview();await settle(20);
+ assert.match(view().textContent,/client.md/);
+ assert.doesNotMatch(view().textContent,/stale preview|export const fixed/);
+ assert.deepEqual(fileCalls.at(-1),["list",1,7,""]);
+
  // Context handoff is scoped, truthful, and explicit; no chat or filesystem
  // output is included, and drafts don't leak to another project.
  await palette("Context Handoff");await change(view().querySelector('[aria-label="Select project"]'),"1");await change(view().querySelector('[aria-label="Select issue"]'),"41");
@@ -92,5 +112,5 @@ try{
  await click(button("Clear draft"));assert.doesNotMatch(preview(),/Reproduced the failure/);
  assert.equal(backend.calls["IssueRuntime.StartIssue"]??0,0);
  assert.equal(backend.calls["HarnessConsole.RunAgentContextChat"]??0,0);
- console.log("Productivity UI: global navigation, shared issue composer, captured diff, and isolated handoff passed");
+ console.log("Productivity UI: global navigation, shared issue composer, scoped workspace browsing, captured diff, and isolated handoff passed");
 }finally{await cleanup()}

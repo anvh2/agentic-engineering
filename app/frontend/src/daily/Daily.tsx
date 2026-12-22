@@ -15,7 +15,8 @@ import {checkPullRequest} from "../services/delivery";
 import {pullRequestLines,type PullRequestStatusView} from "../services/pr-status";
 import {playbooks,playbookDescription} from "./playbooks";
 import "./daily.css";
-import {Workspace,ContextHandoff} from "./productivity";
+import {ContextHandoff} from "./productivity";
+import {Workspace} from "./workspace";
 
 export const dailyPages=["Today","Runtime Control","Pull Requests","Playbooks","Workspace","Context Handoff"] as const;
 export const isDailyPage=(page:string)=>dailyPages.some(p=>p===page);
@@ -100,12 +101,13 @@ function Playbooks({ctx}:{ctx:ViewContext}){
  return <div className="daily-playbook-layout"><Section title="Library" action={<small>8 built-in templates</small>}><div className="daily-playbooks">{playbooks.map(item=><button className={"daily-playbook"+(selected===item.id?" selected":"")} key={item.id} onClick={()=>{setSelected(item.id);setFeedback("")}} aria-pressed={selected===item.id}><BookOpen size={18}/><span><strong>{item.title}</strong><small>{item.summary}</small></span></button>)}</div></Section>
  <Section title={p.title} action={<Tag>v1</Tag>}><p>{p.summary}</p><h3>Workflow preview</h3><ol className="daily-steps">{p.steps.map(s=><li key={s}>{s}</li>)}</ol><h3>Expected output</h3><p>{p.output}</p><div className="daily-form"><label>Project<select value={project} onChange={e=>{setProject(e.currentTarget.value);setRepo("");setFeedback("")}}><option value="">Select project</option>{ctx.state.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Repository<select value={repo} onChange={e=>setRepo(e.currentTarget.value)}><option value="">All linked repositories</option>{repos.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label><label>Task scope<textarea rows={4} value={scope} onChange={e=>setScope(e.currentTarget.value)} placeholder="Describe the objective, constraints and acceptance criteria…"/></label><details><summary>Preview generated issue description</summary><pre>{description}</pre></details><div className="daily-actions"><button onClick={async()=>{try{await navigator.clipboard.writeText(description);setFeedback("Copied playbook description.")}catch{setFeedback("Clipboard unavailable. Select the preview text to copy.")}}}>Copy description</button><button className="primary" disabled={!prj||!scope.trim()||busy||!nativeRuntime()} onClick={()=>void create()}>{busy?"Creating…":"Create backlog issue"}</button></div>{feedback&&<small role="status">{feedback}</small>}<p className="daily-note">A template creates an ordinary backlog issue with no assignee and does not start inference. Custom playbook storage and automated workflow execution are pending backend integration.</p></div></Section></div>
 }
-const labels:Record<string,string>={"Today":"Attention and activity across your engineering projects.","Runtime Control":"Observe current activity and request a stop without launching inference.","Pull Requests":"Track delivered pull requests and check their GitHub status.","Playbooks":"Start repeatable engineering work from a reusable template.","Workspace":"Choose an issue to inspect its captured repository changes and execution evidence.","Context Handoff":"Prepare a scoped, reviewable handoff for the next session."};
+const labels:Record<string,string>={"Today":"Attention and activity across your engineering projects.","Runtime Control":"Observe current activity and request a stop without launching inference.","Pull Requests":"Track delivered pull requests and check their GitHub status.","Playbooks":"Start repeatable engineering work from a reusable template.","Context Handoff":"Prepare a scoped, reviewable handoff for the next session."};
 export function Daily({ctx}:{ctx:ViewContext}){
  useSyncExternalStore(subscribe,revision);useChatState();
  const [filter,setFilter]=useState("all");
  const page=ctx.nav.page;
  const pr=usePRRows(ctx,page==="Today"||page==="Pull Requests");
+ if(page==="Workspace")return <Workspace ctx={ctx}/>;
  return <div className="daily-view"><header className="daily-header"><div><h1>{page}</h1><small>{labels[page]}</small></div>{["Today","Runtime Control","Pull Requests"].includes(page)&&<ProjectFilter ctx={ctx} value={filter} onChange={setFilter}/>}</header>
- {page==="Today"?<Today ctx={ctx} filter={filter} {...pr}/>:page==="Runtime Control"?<Runtime ctx={ctx} filter={filter}/>:page==="Pull Requests"?<PullRequests ctx={ctx} filter={filter} {...pr}/>:page==="Workspace"?<Workspace ctx={ctx}/>:page==="Context Handoff"?<ContextHandoff ctx={ctx}/>:<Playbooks ctx={ctx}/>}</div>
+ {page==="Today"?<Today ctx={ctx} filter={filter} {...pr}/>:page==="Runtime Control"?<Runtime ctx={ctx} filter={filter}/>:page==="Pull Requests"?<PullRequests ctx={ctx} filter={filter} {...pr}/>:page==="Context Handoff"?<ContextHandoff ctx={ctx}/>:<Playbooks ctx={ctx}/>}</div>
 }
