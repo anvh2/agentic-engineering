@@ -160,6 +160,8 @@ export function Workspace({ctx}:{ctx:ViewContext}){
  useEffect(()=>{
   const shortcut=(e:KeyboardEvent)=>{
    if(!(e.metaKey||e.ctrlKey)||e.altKey||e.shiftKey||e.repeat||!repo)return;
+   // Ctrl+J, Ctrl+P and Ctrl+K are shell editing keys. Inside the terminal only the Command key is an app shortcut.
+   if(e.ctrlKey&&!e.metaKey&&e.target instanceof Element&&e.target.closest(".ws-terminal-panel"))return;
    const key=e.key.toLowerCase();
    if(key==="j"){e.preventDefault();e.stopPropagation();toggleTerminal()}
    if(key==="p"){e.preventDefault();e.stopPropagation();setQuickOpen(value=>!value)}

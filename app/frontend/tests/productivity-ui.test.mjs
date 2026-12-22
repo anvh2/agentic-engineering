@@ -137,6 +137,9 @@ try{
  assert.ok(terminalPanel());assert.ok(!terminalPanel().hidden);
  const rootStart=terminalCalls.find(c=>c[0]==="start");assert.deepEqual(rootStart.slice(2,6),[1,5,0,0]);
  await change(terminalPanel().querySelector('[aria-label="Mock terminal input"]'),"pwd\n");assert.deepEqual(terminalCalls.find(c=>c[0]==="write"),["write",rootStart[1],"pwd\n"]);
+ // Ctrl+P and Ctrl+J typed in the shell belong to the shell: no file search, no hide.
+ for(const key of ["p","j","k"]){const input=terminalPanel().querySelector('[aria-label="Mock terminal input"]');const event=new app.w.KeyboardEvent("keydown",{key,ctrlKey:true,bubbles:true,cancelable:true});input.dispatchEvent(event);await settle(20);assert.equal(event.defaultPrevented,false,"Ctrl+"+key+" was taken from the terminal");}
+ assert.equal(fileSearch(),null);assert.ok(!terminalPanel().hidden);
  await workspaceShortcut("j");assert.ok(terminalPanel().hidden);assert.equal(terminalCalls.filter(c=>c[0]==="stop").length,0);
  await workspaceShortcut("j");assert.ok(!terminalPanel().hidden);assert.equal(terminalCalls.filter(c=>c[0]==="start").length,1);
  await click(terminalPanel().querySelector('[aria-label="Close terminal"]'));assert.equal(terminalPanel(),null);assert.deepEqual(terminalCalls.at(-1),["stop",rootStart[1]]);

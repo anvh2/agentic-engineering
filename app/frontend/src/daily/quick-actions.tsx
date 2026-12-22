@@ -78,6 +78,7 @@ export function openQuickActions(ctx:ViewContext,root:HTMLElement){
 export function installQuickActions(ctx:ViewContext,root:HTMLElement){
  window.addEventListener("keydown",e=>{
   if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.shiftKey||!(e.metaKey||e.ctrlKey)||e.key.toLowerCase()!=="k")return;
+  if(e.ctrlKey&&!e.metaKey&&e.target instanceof Element&&e.target.closest(".ws-terminal-panel"))return; // Ctrl+K is the shell's kill-line
   if(!overlay&&(ctx.nav.modal||root.querySelector('[role="dialog"][aria-modal="true"]')))return;
   e.preventDefault();openQuickActions(ctx,root);
  });
