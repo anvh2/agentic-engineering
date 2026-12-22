@@ -152,7 +152,7 @@ jobs:
         working-directory: app
         env:
           GOTOOLCHAIN: local
-        run: go test -race -count=1 ./internal/external/agent ./internal/external/acpclient
+        run: go test -race -count=1 ./internal/external/agent ./internal/external/acpclient ./internal/service/project/terminal
       - name: Dependency seeding on APFS
         working-directory: app
         env:

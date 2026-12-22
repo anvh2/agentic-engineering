@@ -16,6 +16,8 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/google/uuid"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 )
 
 const (
@@ -40,6 +42,7 @@ type session struct {
 	id        string
 	master    *os.File
 	cmd       *exec.Cmd
+	tree      *agent.ProcessTree
 	done      chan struct{}
 	stopOnce  sync.Once
 	mu        sync.Mutex
@@ -106,7 +109,10 @@ func (m *Manager) Start(directory string, cols, rows int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s := &session{id: uuid.NewString(), master: master, cmd: cmd, done: make(chan struct{}), exitCode: -1}
+	// Track the shell's descendants so closing the terminal also ends background
+	// jobs ("cmd &"), which a terminal hangup does not reach, and so a crashed
+	// app's process watcher can find them.
+	s := &session{id: uuid.NewString(), master: master, cmd: cmd, tree: agent.TrackProcess(cmd.Process.Pid), done: make(chan struct{}), exitCode: -1}
 	m.active = s
 	go s.read()
 	return s.id, nil
@@ -193,10 +199,14 @@ func (m *Manager) Resize(id string, cols, rows int) error {
 
 func (s *session) stop() {
 	s.stopOnce.Do(func() {
-		// Closing the controlling PTY hangs up its foreground job. Kill and reap
-		// the shell itself as well. Explicitly detached user jobs are not managed.
+		// Closing the controlling PTY hangs up only the foreground job. Record
+		// the shell's descendants first, then kill and reap the shell, then end
+		// what it left behind, background jobs included. A job the Owner moved
+		// to its own session or process group on purpose is not managed.
+		s.tree.Remember()
 		_ = s.master.Close()
 		_ = s.cmd.Process.Kill()
+		s.tree.End()
 	})
 	select {
 	case <-s.done:
@@ -211,9 +221,10 @@ func (m *Manager) Stop(id string) error {
 		m.mu.Unlock()
 		return nil // idempotent; cannot stop a different terminal
 	}
-	s.stop()
 	m.active = nil
 	m.mu.Unlock()
+	// Stopping can wait on the shell and its jobs, so do not hold the manager.
+	s.stop()
 	return nil
 }
 
