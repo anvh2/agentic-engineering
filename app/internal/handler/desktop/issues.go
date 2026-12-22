@@ -5,6 +5,7 @@ import (
 
 	deliveryapi "github.com/anvh2/agentic-engineering/app/api/delivery"
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace/terminal"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
@@ -44,9 +45,10 @@ type IssueSources struct {
 }
 
 type IssueRuntime struct {
-	session *Session
-	sources IssueSources
-	log     logr.Logger
+	session           *Session
+	sources           IssueSources
+	log               logr.Logger
+	workspaceTerminal terminal.Manager
 }
 
 func NewIssueRuntime(session *Session, sources IssueSources, log logr.Logger) *IssueRuntime {

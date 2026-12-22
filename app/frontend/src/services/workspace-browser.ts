@@ -4,6 +4,7 @@ export interface WorkspaceEntry {name:string;path:string;directory:boolean;size:
 export interface WorkspaceDirectory {path:string;entries:WorkspaceEntry[];truncated:boolean}
 export interface WorkspaceFile {path:string;content:string;size:number}
 interface WorkspaceBridge {
+ IndexWorkspaceFiles(project:number,repository:number):Promise<WorkspaceFileIndex>;
  ListWorkspaceFiles(project:number,repository:number,path:string):Promise<WorkspaceDirectory>;
  ReadWorkspaceFile(project:number,repository:number,path:string):Promise<WorkspaceFile>;
 }
@@ -23,5 +24,14 @@ export async function readWorkspaceFile(project:string,repo:string,path:string):
  if(!b?.ReadWorkspaceFile)throw Error("File browsing requires the updated desktop build.");
  const result=await b.ReadWorkspaceFile(dbId(project),dbId(repo),path);
  if(!result||result.path!==path||typeof result.content!=="string")throw Error("File preview unavailable.");
+ return result;
+}
+
+export interface WorkspaceFileIndex {paths:string[];truncated:boolean}
+export async function indexWorkspaceFiles(project:string,repo:string):Promise<WorkspaceFileIndex>{
+ const b=bridge();
+ if(!b?.IndexWorkspaceFiles)throw Error("File search requires the updated desktop build.");
+ const result=await b.IndexWorkspaceFiles(dbId(project),dbId(repo));
+ if(!result||!Array.isArray(result.paths))throw Error("File index unavailable.");
  return result;
 }

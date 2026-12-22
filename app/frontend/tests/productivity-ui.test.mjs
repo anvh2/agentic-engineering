@@ -6,12 +6,19 @@ const other={...first,id:42,key:"OPS-42",project_id:2,title:"Review database cha
 const patch="diff --git a/src/import.ts b/src/import.ts\n@@ -1,1 +1,1 @@\n-old\n+fixed";
 const run={issue_id:41,issue_key:"ANT-41",project_id:1,title:first.title,phase:"IMPLEMENTING",active:true,attempt:2,metadata:{},metrics:{current:{},historical:{}},assignee:{id:7,name:"Emma"},reviewer:{id:8,name:"Rex"},repositories:[{name:"api",path:"/private/dev/api",assignee_dir:"/private/dev/api/.worktrees/ANT-41",checkout:{repository_id:5,base:"abc123",snapshot_commit:"def456",files:[{path:"src/import.ts",status:"M",added:1,deleted:1}]},patch}],runs:[],commands:[],updated_at:"2026-12-22T10:00:00Z"};
 let saved,confirmAnswer=false,copied="";
-const fileCalls=[];
+const fileCalls=[],terminalCalls=[];
+let terminalSequence=0;
 let deferPreview=false,finishPreview;
 const backend=defaultBackend({IssueRuntime:{
  ListProjects:async()=>[{id:1,name:"Antra",key:"ANT",metadata:{profile:{application:"Desktop",architecture:"Modular monolith",instructions:"Internal instructions"}},repositories:[{id:5,name:"api",local_path:"/private/dev/api"},{id:7,name:"client",local_path:"/private/dev/client"}]},{id:2,name:"Operations",key:"OPS",metadata:{},repositories:[{id:6,name:"ops-api",local_path:"/private/ops"}]}],
  ListWorkspaceFiles:async(project,repo,path)=>{fileCalls.push(["list",project,repo,path]);assert.ok((project===1&&(repo===5||repo===7))||(project===2&&repo===6));return {path,entries:repo===5?(path==="src"?[{name:"import.ts",path:"src/import.ts",directory:false,size:18}]:[{name:"src",path:"src",directory:true,size:0}]):[{name:repo===7?"client.md":"operations.md",path:repo===7?"client.md":"operations.md",directory:false,size:10}],truncated:false}},
  ReadWorkspaceFile:async(project,repo,path)=>{fileCalls.push(["read",project,repo,path]);assert.deepEqual([project,repo,path],[1,5,"src/import.ts"]);if(deferPreview)return new Promise(resolve=>{finishPreview=()=>resolve({path,content:"stale preview",size:13})});return {path,content:"export const fixed = true;",size:26}},
+ IndexWorkspaceFiles:async(project,repo)=>{fileCalls.push(["index",project,repo]);return {paths:repo===5?["README.md","src/import.ts","src/other.ts"]:["client.md"],truncated:false}},
+ StartWorkspaceTerminal:async(project,repo,issue,attempt,cols,rows)=>{const id="pty-"+(++terminalSequence);terminalCalls.push(["start",id,project,repo,issue,attempt,cols,rows]);return id},
+ ReadWorkspaceTerminal:async()=>({data:"",truncated:false,ended:false,exit_code:-1}),
+ WriteWorkspaceTerminal:async(id,input)=>{terminalCalls.push(["write",id,input])},
+ ResizeWorkspaceTerminal:async(id,cols,rows)=>{terminalCalls.push(["resize",id,cols,rows])},
+ StopWorkspaceTerminal:async(id)=>{terminalCalls.push(["stop",id])},
  ListWorkingIssues:async()=>[first,other,...(saved?[{...saved,id:43,key:"OPS-43",version:1}]:[])],
  ListIssueExecutions:async()=>[run],GetIssueExecution:async()=>run,IssueConversation:async()=>({messages:[],attempts:[],has_more:false}),
  SaveWorkingIssue:async(record)=>{saved=record;return {...record,id:43,key:"OPS-43",version:1}},
@@ -111,6 +118,31 @@ try{
  assert.doesNotMatch(view().textContent,/stale preview|export const fixed/);
  assert.deepEqual(fileCalls.at(-1),["list",1,7,""]);
 
+ // Workspace-local shortcuts: file quick open never starts a shell or model.
+ deferPreview=false;
+ await change(view().querySelector('[aria-label="Select repository"]'),"5");
+ const workspaceShortcut=async key=>{const event=new app.w.KeyboardEvent("keydown",{key,metaKey:true,bubbles:true,cancelable:true});app.w.dispatchEvent(event);await settle(40);return event.defaultPrevented};
+ assert.equal(terminalCalls.length,0);
+ assert.ok(await workspaceShortcut("p"));
+ const fileSearch=()=>app.doc.querySelector('[aria-label="Search workspace files"][role="dialog"]');
+ assert.ok(fileSearch());assert.deepEqual(fileCalls.at(-1),["index",1,5]);
+ const query=fileSearch().querySelector('[aria-label="Search file by name or path"]');
+ assert.equal(app.doc.activeElement,query);
+ await change(query,"import");assert.equal(fileSearch().querySelectorAll('[role="option"]').length,1);
+ query.dispatchEvent(new app.w.KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));await settle(40);
+ assert.equal(fileSearch(),null);assert.match(view().querySelector(".ws-code").textContent,/export const fixed/);
+ assert.deepEqual(fileCalls.at(-1),["read",1,5,"src/import.ts"]);
+ // Real panel lifecycle and keyboard forwarding, with only the xterm renderer mocked.
+ assert.ok(await workspaceShortcut("j"));await new Promise(r=>setTimeout(r,400));const terminalPanel=()=>view().querySelector('[aria-label="Integrated terminal"]');
+ assert.ok(terminalPanel());assert.ok(!terminalPanel().hidden);
+ const rootStart=terminalCalls.find(c=>c[0]==="start");assert.deepEqual(rootStart.slice(2,6),[1,5,0,0]);
+ await change(terminalPanel().querySelector('[aria-label="Mock terminal input"]'),"pwd\n");assert.deepEqual(terminalCalls.find(c=>c[0]==="write"),["write",rootStart[1],"pwd\n"]);
+ await workspaceShortcut("j");assert.ok(terminalPanel().hidden);assert.equal(terminalCalls.filter(c=>c[0]==="stop").length,0);
+ await workspaceShortcut("j");assert.ok(!terminalPanel().hidden);assert.equal(terminalCalls.filter(c=>c[0]==="start").length,1);
+ await click(terminalPanel().querySelector('[aria-label="Close terminal"]'));assert.equal(terminalPanel(),null);assert.deepEqual(terminalCalls.at(-1),["stop",rootStart[1]]);
+ await tab("Activity");await click(view().querySelector('[aria-label="Open terminal for ANT-41"]'));await new Promise(r=>setTimeout(r,350));await settle(40);
+ const checkoutStart=terminalCalls.filter(c=>c[0]==="start").at(-1);assert.deepEqual(checkoutStart.slice(2,6),[1,5,41,2]);
+ await change(view().querySelector('[aria-label="Select repository"]'),"7");assert.equal(terminalPanel(),null);assert.deepEqual(terminalCalls.at(-1),["stop",checkoutStart[1]]);
  // Context handoff is scoped, truthful, and explicit; no chat or filesystem
  // output is included, and drafts don't leak to another project.
  await palette("Context Handoff");await change(view().querySelector('[aria-label="Select project"]'),"1");await change(view().querySelector('[aria-label="Select issue"]'),"41");

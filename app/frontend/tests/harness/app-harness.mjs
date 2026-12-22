@@ -49,7 +49,7 @@ async function bundle(){
  if(bundled)return bundled;
  const dir=await mkdtemp(join(tmpdir(),"audit-u-app-"));
  const outfile=join(dir,"main.mjs");
- await build({entryPoints:[join(root,"src/main.ts")],bundle:true,platform:"browser",format:"esm",outfile,logLevel:"error",loader:{".css":"empty",".svg":"text",".png":"dataurl",".json":"json"},define:{"import.meta.env.DEV":"false","process.env.NODE_ENV":'"production"'}});
+ await build({entryPoints:[join(root,"src/main.ts")],bundle:true,platform:"browser",format:"esm",outfile,logLevel:"error",plugins:[{name:"mock-terminal-emulator",setup(build){build.onResolve({filter:/^@xterm\/(?:xterm|addon-fit)$/},()=>({path:join(root,"tests/harness/terminal-emulator.mjs")}))}}],loader:{".css":"empty",".svg":"text",".png":"dataurl",".json":"json"},define:{"import.meta.env.DEV":"false","process.env.NODE_ENV":'"production"'}});
  bundled={dir,outfile};
  return bundled;
 }

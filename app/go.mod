@@ -4,6 +4,7 @@ go 1.26.12
 
 require (
 	github.com/coder/acp-go-sdk v0.13.5
+	github.com/creack/pty v1.1.24
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
 	github.com/go-logr/logr v1.4.4
 	github.com/google/uuid v1.6.0

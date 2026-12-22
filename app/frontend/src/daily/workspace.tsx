@@ -1,5 +1,5 @@
-import {useEffect,useMemo,useRef,useState} from "react";
-import {ArrowLeft,ArrowUpRight,ChevronDown,ChevronRight,ChevronUp,Clipboard,FileCode2,Folder,FolderGit2,GitCompare,GitFork,RefreshCw,Search,Settings2,Workflow} from "lucide-react";
+import {lazy,Suspense,useEffect,useMemo,useRef,useState} from "react";
+import {ArrowLeft,ArrowUpRight,ChevronDown,ChevronRight,ChevronUp,Clipboard,FileCode2,Folder,FolderGit2,GitCompare,GitFork,RefreshCw,Search,Settings2,TerminalSquare,Workflow} from "lucide-react";
 import type {ViewContext} from "../view-context";
 import type {Repository} from "../types";
 import {allExecutions,type Execution} from "../services/issue-runtime";
@@ -8,7 +8,11 @@ import {enumLabel} from "../services/work-board";
 import {listWorkspaceFiles,readWorkspaceFile,workspaceBrowserAvailable,type WorkspaceDirectory,type WorkspaceFile} from "../services/workspace-browser";
 import {ReviewChanges} from "../work/ReviewChanges";
 import {navigateProductivity} from "./navigation";
+import {WorkspaceFileSearch} from "./workspace-file-search";
+import type {TerminalTarget} from "../services/workspace-terminal";
 import "./workspace.css";
+
+const WorkspaceTerminal=lazy(()=>import("./workspace-terminal").then(module=>({default:module.WorkspaceTerminal})));
 
 type Capture={run:Execution;repo:RepositoryView};
 const message=(error:unknown)=>error instanceof Error?error.message:String(error);
@@ -63,8 +67,8 @@ function SourcePreview({file,content,error,onBack,onRetry}:{file:string;content:
   </>}
  </section>;
 }
-function FileBrowser({project,repo}:{project:string;repo:Repository}){
- const [directory,setDirectory]=useState(""),[file,setFile]=useState(""),[filter,setFilter]=useState(""),[version,reload]=useState(0);
+function FileBrowser({project,repo,initialFile=""}:{project:string;repo:Repository;initialFile?:string}){
+ const [directory,setDirectory]=useState(initialFile.split("/").slice(0,-1).join("/")),[file,setFile]=useState(initialFile),[filter,setFilter]=useState(""),[version,reload]=useState(0);
  const [listing,setListing]=useState<WorkspaceDirectory|null>(null),[preview,setPreview]=useState<WorkspaceFile|null>(null);
  const [listError,setListError]=useState(""),[fileError,setFileError]=useState("");
  const available=workspaceBrowserAvailable();
@@ -107,7 +111,7 @@ function FileBrowser({project,repo}:{project:string;repo:Repository}){
  </div>;
 }
 type ActivityFilter="All"|"Active"|"Changes"|"Worktrees";
-function Activity({rows}:{rows:Capture[]}){
+function Activity({rows,onOpenCheckout}:{rows:Capture[];onOpenCheckout:(run:Execution,repo:RepositoryView)=>void}){
  const [selected,setSelected]=useState(""),[search,setSearch]=useState(""),[filter,setFilter]=useState<ActivityFilter>("All");
  const row=rows.find(r=>captureKey(r)===selected);
  const matchesFilter=(item:Capture,name:ActivityFilter)=>name==="All"||(name==="Active"&&item.run.active)||(name==="Changes"&&hasChanges(item))||(name==="Worktrees"&&Boolean(item.repo.assigneeDir));
@@ -122,7 +126,7 @@ function Activity({rows}:{rows:Capture[]}){
      <td><div className="ws-cell"><span>{run.assignee.name||"Unassigned"}</span><small>Attempt {run.attempt}</small></div></td>
      <td><div className="ws-cell"><span className="ws-state" data-active={run.active}><i/>{enumLabel(run.phase)}</span><small>{run.active?"Active attempt":"Inactive attempt"}</small></div></td>
      <td>{hasChanges(item)?<button className="ws-quiet ws-change-link" title={repo.patchTruncated?"Patch preview truncated":"View captured changes"} onClick={()=>setSelected(captureKey(item))}><GitCompare size={14}/>{repo.files.length} {repo.files.length===1?"file":"files"}</button>:<small>—</small>}{repo.snapshotCommit&&<small className="ws-commit" title={repo.snapshotCommit}>{repo.snapshotCommit.slice(0,10)}</small>}</td>
-     <td>{checkout?<div className="ws-checkout"><GitFork size={14}/><small title={repo.assigneeDir}>{checkout}</small><Copy key={repo.assigneeDir} compact value={repo.assigneeDir} label="Copy checkout path"/></div>:<small>—</small>}</td>
+     <td>{checkout?<div className="ws-checkout"><GitFork size={14}/><small title={repo.assigneeDir}>{checkout}</small><Copy key={repo.assigneeDir} compact value={repo.assigneeDir} label="Copy checkout path"/><button className="ws-icon-button" title="Open checkout terminal" aria-label={"Open terminal for "+run.issueKey} onClick={()=>onOpenCheckout(run,repo)}><TerminalSquare size={14}/></button></div>:<small>—</small>}</td>
      <td><div className="ws-row-actions"><button className="ws-icon-button" title="Open execution trace" aria-label={"Open trace for "+run.issueKey} onClick={()=>traceLink(run)}><Workflow size={15}/></button></div></td>
     </tr>})}
    </tbody></table>
@@ -137,16 +141,46 @@ export function Workspace({ctx}:{ctx:ViewContext}){
  const p=ctx.getProject(project),repos=ctx.state.repos.filter(r=>p?.repos.includes(r.id));
  const repo=repos.find(r=>r.id===repository)??repos[0];
  const rows=repo?captures(project,repo):[];
+ const [terminalTarget,setTerminalTarget]=useState<TerminalTarget|null>(null),[terminalVisible,setTerminalVisible]=useState(false),[terminalNotice,setTerminalNotice]=useState("");
+ const [quickOpen,setQuickOpen]=useState(false),[fileRequest,setFileRequest]=useState<{path:string;key:number}|null>(null);
+ const scope=project+":"+repo?.id+":"+repo?.path;
+ const scopeRef=useRef(scope);
+ // Never reuse a terminal, file search or preview across repository scopes.
+ useEffect(()=>{if(scopeRef.current!==scope){scopeRef.current=scope;setTerminalTarget(null);setTerminalVisible(false);setTerminalNotice("");setQuickOpen(false);setFileRequest(null)}},[scope]);
+ const openTerminal=(run?:Execution,checkout?:RepositoryView)=>{
+  if(!repo)return;
+  const next:TerminalTarget={project,repo:repo.id,issue:run?.issueId??"",attempt:run?.attempt??0,path:checkout?.assigneeDir||repo.path};
+  if(terminalTarget&&(terminalTarget.project!==next.project||terminalTarget.repo!==next.repo||terminalTarget.issue!==next.issue||terminalTarget.attempt!==next.attempt)){
+   setTerminalNotice("Close the current terminal before opening another checkout.");setTerminalVisible(true);return;
+  }
+  setTerminalNotice("");if(!terminalTarget)setTerminalTarget(next);setTerminalVisible(true);
+ };
+ const toggleTerminal=()=>{if(terminalTarget)setTerminalVisible(v=>!v);else openTerminal()};
+ const closeTerminal=()=>{setTerminalTarget(null);setTerminalVisible(false);setTerminalNotice("")};
+ useEffect(()=>{
+  const shortcut=(e:KeyboardEvent)=>{
+   if(!(e.metaKey||e.ctrlKey)||e.altKey||e.shiftKey||e.repeat||!repo)return;
+   const key=e.key.toLowerCase();
+   if(key==="j"){e.preventDefault();e.stopPropagation();toggleTerminal()}
+   if(key==="p"){e.preventDefault();e.stopPropagation();setQuickOpen(value=>!value)}
+  };
+  window.addEventListener("keydown",shortcut,true);
+  return()=>window.removeEventListener("keydown",shortcut,true);
+ },[repo,terminalTarget,project]);
+ const chooseFile=(path:string)=>{setQuickOpen(false);setFileRequest(prev=>({path,key:(prev?.key??0)+1}));setTab("Files")};
  return <div className="daily-view workspace-view">
   <header className="ws-scope-bar">
    <h1 className="ws-sr-only">Workspace</h1>
-   <div className="ws-scope"><FolderGit2 size={17}/><select aria-label="Select project" value={project} onChange={e=>{setProject(e.currentTarget.value);setRepository("")}}><option value="">Select project</option>{ctx.state.projects.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select><ChevronRight size={14}/><select aria-label="Select repository" title={repo?.path} value={repo?.id??""} onChange={e=>setRepository(e.currentTarget.value)}>{!repo&&<option value="">No repository</option>}{repos.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></div>
-   <div className="ws-scope-actions">{repo&&<Copy key={project+":"+repo.id+":"+repo.path} compact value={repo.path} label="Copy repository path"/>}{p&&<button className="ws-icon-button" title="Manage repositories" aria-label="Manage repositories" onClick={()=>navigateProductivity({kind:"project",id:p.id,tab:"Repositories"})}><Settings2 size={16}/></button>}</div>
+   <div className="ws-scope"><FolderGit2 size={17}/><select aria-label="Select project" value={project} onChange={e=>{closeTerminal();setQuickOpen(false);setFileRequest(null);setProject(e.currentTarget.value);setRepository("")}}><option value="">Select project</option>{ctx.state.projects.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select><ChevronRight size={14}/><select aria-label="Select repository" title={repo?.path} value={repo?.id??""} onChange={e=>{closeTerminal();setQuickOpen(false);setFileRequest(null);setRepository(e.currentTarget.value)}}>{!repo&&<option value="">No repository</option>}{repos.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></div>
+   <div className="ws-scope-actions">{repo&&<><button className="ws-icon-button" title="Search files (⌘P)" aria-label="Search workspace files" aria-keyshortcuts="Meta+P Control+P" onClick={()=>setQuickOpen(true)}><Search size={15}/></button><button className="ws-terminal-toggle" title="Toggle terminal (⌘J)" aria-label="Toggle integrated terminal" aria-keyshortcuts="Meta+J Control+J" aria-pressed={terminalVisible} onClick={toggleTerminal}><TerminalSquare size={16}/><span>Terminal</span><kbd>⌘J</kbd></button></>}{repo&&<Copy key={project+":"+repo.id+":"+repo.path} compact value={repo.path} label="Copy repository path"/>}{p&&<button className="ws-icon-button" title="Manage repositories" aria-label="Manage repositories" onClick={()=>navigateProductivity({kind:"project",id:p.id,tab:"Repositories"})}><Settings2 size={16}/></button>}</div>
   </header>
   {!repo?<Empty title="No linked repositories" detail="Select a project with a linked repository, or link one in project settings."/>:
    <section className="ws-main" key={project+":"+repo.id+":"+repo.path}>
-    <div className="ws-tabs" role="group" aria-label="Workspace views">{(["Activity","Files"] as const).map(name=><button key={name} aria-pressed={tab===name} onClick={()=>setTab(name)}>{name==="Activity"?<Workflow size={15}/>:<Folder size={15}/>}{name}{name==="Activity"&&<small>{rows.length}</small>}</button>)}<small className="ws-local-path" title={repo.path}>{repo.path}</small></div>
-    {tab==="Files"?<FileBrowser project={project} repo={repo}/>:<Activity rows={rows}/>}
+    <div className="ws-tabs" role="group" aria-label="Workspace views">{(["Activity","Files"] as const).map(name=><button key={name} aria-pressed={tab===name} onClick={()=>{setTab(name);setFileRequest(null)}}>{name==="Activity"?<Workflow size={15}/>:<Folder size={15}/>}{name}{name==="Activity"&&<small>{rows.length}</small>}</button>)}<small className="ws-local-path" title={repo.path}>{repo.path}</small></div>
+    {tab==="Files"?<FileBrowser key={fileRequest?.key??0} project={project} repo={repo} initialFile={fileRequest?.path}/>:<Activity rows={rows} onOpenCheckout={openTerminal}/>}
+    {terminalNotice&&<p role="status" className="ws-terminal-notice">{terminalNotice}</p>}
+    {scopeRef.current===scope&&terminalTarget&&terminalTarget.project===project&&terminalTarget.repo===repo.id&&<Suspense fallback={terminalVisible?<div className="ws-inline" role="status">Loading terminal…</div>:null}><WorkspaceTerminal target={terminalTarget} visible={terminalVisible} onHide={()=>setTerminalVisible(false)} onClose={closeTerminal}/></Suspense>}
+    {scopeRef.current===scope&&quickOpen&&<WorkspaceFileSearch project={project} repo={repo.id} onSelect={chooseFile} onClose={()=>setQuickOpen(false)}/>}
    </section>}
  </div>;
 }

@@ -97,6 +97,7 @@ const (
 	RepositoryInUse
 	IssueScopeInvalid
 	IssueBaseBranchMissing
+	WorkspaceTerminalFailed
 	end
 )
 
@@ -190,6 +191,7 @@ var messages = [end]string{
 	RepositoryInUse:              "the repository is still used by an unfinished execution, so it stays linked; accept or cancel that issue's execution, or finish its delivery, then unlink the repository",
 	IssueScopeInvalid:            "choose repositories linked to the issue's project and a base branch name Git accepts; a base branch needs an isolated workspace",
 	IssueBaseBranchMissing:       "a repository has no branch with the issue's base branch name; fetch it or choose another base branch",
+	WorkspaceTerminalFailed:      "integrated terminal operation failed; close the terminal and try again (see the Antra log)",
 }
 
 func (code Code) Error() string {

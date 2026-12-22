@@ -165,11 +165,14 @@ func Run() error {
 		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer, app.chat),
 	}
 	settings := &options.App{
-		Title:            "Antra",
-		ErrorFormatter:   func(err error) any { return erp.Public(err).Error() },
-		Bind:             wailsBindings(handlers),
-		OnStartup:        app.start,
-		OnShutdown:       app.stop,
+		Title:          "Antra",
+		ErrorFormatter: func(err error) any { return erp.Public(err).Error() },
+		Bind:           wailsBindings(handlers),
+		OnStartup:      app.start,
+		OnShutdown: func(ctx context.Context) {
+			desktop.CloseWorkspaceTerminalRuntime(handlers.Issues)
+			app.stop(ctx)
+		},
 		Width:            1200,
 		Height:           850,
 		MinWidth:         760,
