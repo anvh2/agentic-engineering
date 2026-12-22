@@ -34,6 +34,8 @@ import { decisionAnswerable } from "./services/chat-decision";
 import { workspace, resetWorkspace, openDocument, closeDocument, markdown, filterRows, draftKey } from "./pages/knowledge-workspace";
 import { confirmAction, notify } from "./services/dialogs";
 import { askFields } from "./services/ask-fields";
+import {installQuickActions,openQuickActions} from "./daily/quick-actions";
+import {productivityPages,type ProductivityTarget} from "./daily/navigation";
 export function mountController(root: HTMLElement, ctx: ViewContext) {
   const {state,nav,getProject}=ctx;
   let {page,projectFilter,detail,tab,modal,roleSelected}=nav;
@@ -136,6 +138,36 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     void installAdapter(name,consent,refresh).then(refresh);
     refresh();
   };
+  installQuickActions(ctx,root);
+  window.addEventListener("ae:productivity-navigate",event=>{
+    const target=(event as CustomEvent<ProductivityTarget>).detail;
+    if(!target||modal)return;
+    switch(target.kind){
+      case "page":
+        if(!productivityPages.includes(target.page))return;
+        page=target.page;detail=page==="Chat"&&profiles(state).length?"agent:"+profiles(state)[0].id:"";tab="";
+        if(page==="Usage & Cost")void loadChatUsage().then(()=>{if(page==="Usage & Cost"&&!modal)render()});
+        break;
+      case "issue":case "issue-chat":case "trace":{
+        const issue=issues().find(i=>i.id===target.id&&i.project===target.project);
+        if(!issue||!getProject(issue.project)||((target.kind==="trace"||target.kind==="issue-chat")&&!execution(issue.id)))return;
+        projectFilter=issue.project;page=target.kind==="issue"?"Objectives":target.kind==="trace"?"Execution Tracer":"Chat";
+        detail=target.kind==="issue-chat"?"issue:"+issue.id:issue.id;
+        tab=target.kind==="issue"&&issue.status==="BACKLOG"?"Backlog":"";break;
+      }
+      case "project":
+        if(!getProject(target.id))return;
+        projectFilter=target.id;page="Projects";detail=target.id;tab=["General","Profile","Repositories"].includes(target.tab||"")?target.tab!:"General";break;
+      case "agent":
+        if(!profiles(state).some(a=>a.id===target.id))return;
+        page="Chat";detail="agent:"+target.id;tab="";break;
+      case "new-issue":
+        if(!getProject(target.project)||!["TODO","BACKLOG"].includes(target.status))return;
+        projectFilter=target.project;page="Objectives";detail="new-issue:"+target.status;tab=target.status==="BACKLOG"?"Backlog":"";break;
+      default:return;
+    }
+    render();
+  });
   const value=(id: string)=>document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("#"+id)?.value?.trim()||"";
   root.addEventListener("click",async (event)=>{
     if (!(event.target instanceof Element)) return;
@@ -145,6 +177,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     const el=event.target.closest<HTMLElement>("button,[data-project]");
     if(!el)return;
     const data=el.dataset, project=getProject(detail);
+    if("quickActions" in data){openQuickActions(ctx,root);return;}
     if(el.closest("#daily-root")&&!data.dailyIssue&&!data.dailyChat&&!data.page)return;
     if(data.copySessionId!==undefined){
       try{await navigator.clipboard.writeText(data.copySessionId);el.title="Copied";el.setAttribute("aria-label","Session ID copied");}

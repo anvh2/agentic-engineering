@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 const daily=readFileSync(new URL("../src/daily/daily.css",import.meta.url),"utf8");
+const productivity=readFileSync(new URL("../src/daily/productivity.css",import.meta.url),"utf8");
 const shared=readFileSync(new URL("../src/style.css",import.meta.url),"utf8");
 
 test("daily screens inherit shell headings and use shared typography tokens",()=>{
  // Disallow local font shorthand and literal size/weight overrides so future
  // changes to the application typography remain consistent across these views.
- assert.doesNotMatch(daily,/\bfont\s*:/);
- for(const [,value] of daily.matchAll(/\bfont-(?:size|weight|family)\s*:\s*([^;}]+)/g)){
+ assert.doesNotMatch(daily+productivity,/\bfont\s*:(?!\s*inherit\b)/);
+ for(const [,value] of (daily+productivity).matchAll(/\bfont-(?:size|weight|family)\s*:\s*([^;}]+)/g)){
   const trimmed=value.trim();
   if(trimmed==="inherit")continue;
   const token=trimmed.match(/^var\((--(?:type|weight|font)-[\w-]+)\)$/)?.[1];

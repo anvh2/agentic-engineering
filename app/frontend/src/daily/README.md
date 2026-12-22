@@ -1,6 +1,6 @@
 # Daily engineering UI
 
-This UI-first increment adds four views to the existing shell without changing the
+This UI-first increment adds seven views and a global quick-action overlay to the existing shell without changing the
 working board, chat, execution tracer, backend schemas or native provider setup.
 
 | View | Existing data and actions | Backend integration still required |
@@ -9,11 +9,18 @@ working board, chat, execution tracer, backend schemas or native provider setup.
 | Runtime Control | Current issue attempts and active direct chats, reported usage, configured app budget, owner-confirmed individual stop | Authoritative process registry, orphan/heartbeat/retry monitoring, actual subscription quota, atomic attempt-targeted and global emergency stop |
 | Pull Requests | Project delivery records, manual read-only GitHub status, PR and issue links | External PR discovery, CI logs, review threads and authorized remediation |
 | Playbooks | Eight versioned templates, project/repository scope, description preview/copy, owner-confirmed unassigned backlog issue creation | Custom template storage and automated orchestration |
+| Global quick actions | Cmd/Ctrl+K or rail search; keyboard navigation of local pages, projects, issues and agents | Native global hotkey outside the app, full-text/repository search |
+| Quick Task | Compact project/repository-scoped Todo or Backlog creation with owner confirmation; full composer link | Optional templates and explicitly authorized execution shortcuts |
+| Developer Workspace | Linked repository paths, issue scope, captured repository snapshots, existing read-only diff/evidence, conversation and trace navigation | Scoped live repository file APIs, editor and terminal integration |
+| Context Handoff | Existing project profile/knowledge, issue and observed attempt metadata, owner-edited notes and preview/copy; drafts scoped to project/issue during the app session | Durable memory store, session transfer, reviewed context injection |
 
 Status unavailable means unavailable, not zero. The UI does not infer provider
 quota from token usage or start agents on page entry. PR status is a session-local,
 explicitly refreshed snapshot, not an acceptance verdict. No permissions or
-delivery gates have changed.
+delivery gates have changed. The palette is in-app only; handoffs exclude raw
+logs, chat transcripts, local absolute paths and project instructions from
+automatic summaries. The Owner reviews and explicitly copies the handoff; draft
+notes are session-local and are never injected into a model automatically.
 
 The owner-confirmed stop controls reuse existing stop contracts and check the
 currently observed target after confirmation; the backend still needs an
@@ -23,7 +30,7 @@ authoritative attempt/session-targeted stop API for stronger concurrency guarant
 
 - `npm run typecheck`: PASS.
 - `npm run build`: PASS (non-blocking Radix directive and bundle-size warnings).
-- `npm test`: 45/45 PASS, including `tests/daily-ui.test.mjs` against mocked Wails.
+- `npm test`: 48/48 PASS, including `tests/daily-ui.test.mjs`, `tests/productivity-ui.test.mjs` against mocked Wails, and shared typography contract tests.
 - Native macOS/Wails visual acceptance, real provider quota and process lifecycle
   are not verified here. Browser screenshot attempt was blocked by a missing
   Chromium executable in the test environment.
