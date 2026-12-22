@@ -94,7 +94,15 @@ None found by this review at this head. Release itself remains blocked on Owner 
 
 ## 8. Exact-head GitHub Actions
 
-GHA_PLACEHOLDER
+| Head | Workflow | Result |
+|---|---|---|
+| `aae5c260` (before the fix) | CI `50457344234`, DuckDB integration `50457344242` | **failure**, the eight tests above |
+| `a9a4902f` (this fix) | CI `51101903512`, DuckDB integration `51101903492` | **cancelled**, superseded by the Owner's next UI push; not a failure |
+| `65d62d69` (fix + Owner UI commits) | DuckDB integration `51104328356` | **success** (the workflow that runs the eight failing tests) |
+| `65d62d69` | CI `51104328327`, macOS alpha release `51104328419` | **cancelled**, superseded by the next Owner push |
+| `ff1662cb`, `a8d5626f` | CI and DuckDB integration | superseded again while running |
+
+**No head containing the fix has had a complete CI run**: while this was written the branch received a new push roughly every 10 minutes (`d4099af0` to `a8d5626f`, frontend-only UI commits by the Owner), and each push cancels the run in flight. These are cancellations, not failures, and no remediation cycle was spent. The fix commit is an ancestor of every later head. The frontend commits that arrived during this work were not authored or verified here; the frontend job of an uncancelled CI run is their only gate. A full CI result needs a head that stays unchanged for the length of one CI run (the race shards and macOS jobs).
 
 ## 9. Remaining Owner acceptance steps
 
@@ -104,4 +112,7 @@ GHA_PLACEHOLDER
 
 ## 10. Verdict
 
-VERDICT_PLACEHOLDER
+**CONDITIONAL GO** for the M1 hardening scope.
+
+- *Why not NO-GO:* the CI failure is diagnosed to its exact cause (rejected keys and a `+` in a value), fixed in production code without weakening validation, covered by producer, validator and real-DuckDB tests, and all eight failing tests pass locally and in GitHub's DuckDB integration job at `65d62d69`. The full local race suite passes (46 packages, plus `tests/execution` at CI's timeout). No release-blocking finding is open.
+- *Conditions:* (1) a complete green CI run on a settled head (none exists yet, see section 8); (2) the Owner acceptance steps of section 9 and the UNVERIFIED rows of section 7, none of which this review can certify without native inference.
