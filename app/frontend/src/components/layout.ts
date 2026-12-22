@@ -5,6 +5,7 @@ import {profiles,thread,conversationOf} from "../services/agent-chat";
 import type {ConversationSummary} from "../services/chat-history";
 import {renderConversationMenu} from "./conversation-actions";
 import { mountWork, unmountWork } from "../work/mount";
+import { isDailyPage, mountDaily, unmountDaily } from "../daily/mount";
 import { agentLabel, harnessLabel, harnessReady } from "../services/agent-connection";
 import type { ViewContext } from "../view-context";
 import { escapeHTML } from "./primitives";
@@ -16,12 +17,12 @@ import { agentChatAvatar } from "../services/chat-conversation";
 import { renderChatAvatar } from "./chat-view";
 import { consoles } from "../services/harness-console";
 const groups = [
- {name:"Home", pages:["Overview","Projects"]},
- {name:"Work", pages:["Objectives"]},
+ {name:"Home", pages:["Overview","Today","Projects"]},
+ {name:"Work", pages:["Objectives","Pull Requests","Playbooks"]},
  {name:"Team", pages:["Team"]},
  {name:"Chat", pages:["Chat"]},
  {name:"Knowledge", pages:["Engineering DNA"]},
- {name:"Insights", pages:["Sessions","Usage & Cost","Execution Tracer"]},
+ {name:"Insights", pages:["Sessions","Usage & Cost","Execution Tracer","Runtime Control"]},
  {name:"Settings",pages:["Settings"]}
 ];
 const pageLabels:Record<string,string> = {
@@ -31,6 +32,10 @@ const pageLabels:Record<string,string> = {
 function pageLabel(name:string){return pageLabels[name]||name;}
 const settingsPath='<path d="M12 2h1l1 3 2 1 3-1 2 3-2 2v3l2 2-2 3-3-1-2 1-1 3h-3l-1-3-2-1-3 1-2-3 2-2v-3L2 8l2-3 3 1 2-1 1-3z"/><circle cx="12" cy="12" r="3"/>';
 const paths:Record<string,string> = {
+ Today:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 2v4m8-4v4m-9 8h4m-4 3h10"/>',
+ "Runtime Control":'<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11zM7 12h3l2-4 2 8 2-4h2"/>',
+ "Pull Requests":'<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10M18 17V9a4 4 0 0 0-4-4h-3m0 0 3-3m-3 3 3 3"/>',
+ Playbooks:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16m4-11h3m-3 4h3m-3 4h3"/>',
  Harnesses:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/>',
  Roles:'<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11zM9 12l2 2 4-4"/>',
  Agents:'<path d="M12 8V4H8M2 14h2m16 0h2M9 13v2m6-2v2"/><rect x="4" y="8" width="16" height="12" rx="2"/>',
@@ -128,10 +133,11 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  (pack?.groups||[]).map(g=>knowledgeLink(g.title,"Group:"+g.id,String(pack!.entries.filter(e=>e.group===g.id).length))).join("")+
  '<small style="display:block;opacity:.65;margin:20px 10px 6px">Management</small>'+
  knowledgeLink("Sources")+knowledgeLink("Import / Export");
+ unmountDaily();
  unmountWork();
  unmountTracer();
  const nativeDesktop = Boolean((window as unknown as {go?: {cmd?: {IssueRuntime?: unknown}}}).go?.cmd?.IssueRuntime);
- root.innerHTML='<div class="native-dragbar" aria-hidden="true"></div><div class="layout desktop-shell"><nav class="app-rail" aria-label="Primary navigation">'+projectAvatar+''+groups.map(g=>'<button class="rail-item '+(g===group?'active':'')+'" data-page="'+g.pages[0]+'" aria-label="'+g.name+'" title="'+g.name+'" aria-current="'+(g===group?"page":"false")+'">'+railIcon(g.name)+(g.name==="Chat"&&waitsForOwner()?'<span class="rail-waiting" role="status">Needs your approval</span>':'')+'</button>').join('')+'</nav><aside id="context-sidebar" class="section-sidebar'+(group.name==="Chat"?" chat-context-sidebar":"")+'"><div class="section-heading">'+escapeHTML(selectedProject?"Project settings":group.name)+'</div>'+(selectedProject?projectSidebar:group.name==='Chat'?sidebarHeading("Direct messages",true)+agentProfiles.map(a=>'<button class="nav chat-person '+(nav.page==="Chat"&&nav.detail==="agent:"+a.id&&!thread(a.id,nav.projectFilter).selected?"active":"")+'" data-agent-chat="'+a.id+'">'+renderChatAvatar(agentChatAvatar(a.name,a.harness,undefined,a.id),"chat-avatar")+escapeHTML(a.name)+'</button>'+(directAgent===a.id?nested(a.id):"")).join('')+issueSidebar:group.name==='Team'?teamSidebar:group.name==='Knowledge'?knowledgeSidebar:group.name==='Work'?'<button class="nav '+(nav.page==='Objectives'&&nav.tab!=='Backlog'?'active':'')+'" data-page="Objectives"><span class="nav-icon">'+icon('Objectives')+'</span> Working</button><button class="nav '+(nav.page==='Objectives'&&nav.tab==='Backlog'?'active':'')+'" data-board-view="Backlog"><span class="nav-icon">'+icon('Backlog')+'</span> Backlog</button>'+'':group.pages.map(link).join(''))+'<div class="sidebar-foot"><small>Native harnesses</small>'+(["CLAUDE","CODEX"] as const).map(n=>{const label=harnessLabel(n);return '<div class="harness-indicator" title="'+escapeHTML(label)+'" aria-label="'+agentLabel(n)+': '+escapeHTML(label)+'"><i aria-hidden="true" class="'+(harnessReady(n)?"online":label==="Checking"?"checking":"unavailable")+'"></i>'+agentLabel(n)+'</div>';}).join('')+'</div></aside><main class="'+(nav.page==='Chat'?'chat-page':nav.page==='Objectives'?'issues-page':(nav.page==='Execution Tracer'||nav.page==='Sessions')?'tracer-page':'')+'"><div class="app-breadcrumb">'+escapeHTML(group.name)+'<span>/</span>'+escapeHTML(nav.page==='Chat'?(nav.detail==='agent:group'?'Group':profiles(state).find(a=>'agent:'+a.id===nav.detail)?.name||'Chat'):group.name==='Team'?teamTab:group.name==='Knowledge'?knowledgeBreadcrumb:pageLabel(nav.page))+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?'':'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+(nav.page==="Objectives"?'<div id="work-root"></div>':(nav.page==="Execution Tracer"||nav.page==="Sessions")?'<div id="trace-root"></div>':renderPage(ctx))+'</div>'+'</main></div>'+(nav.modal?renderDialog(ctx):'');
+ root.innerHTML='<div class="native-dragbar" aria-hidden="true"></div><div class="layout desktop-shell"><nav class="app-rail" aria-label="Primary navigation">'+projectAvatar+''+groups.map(g=>'<button class="rail-item '+(g===group?'active':'')+'" data-page="'+g.pages[0]+'" aria-label="'+g.name+'" title="'+g.name+'" aria-current="'+(g===group?"page":"false")+'">'+railIcon(g.name)+(g.name==="Chat"&&waitsForOwner()?'<span class="rail-waiting" role="status">Needs your approval</span>':'')+'</button>').join('')+'</nav><aside id="context-sidebar" class="section-sidebar'+(group.name==="Chat"?" chat-context-sidebar":"")+'"><div class="section-heading">'+escapeHTML(selectedProject?"Project settings":group.name)+'</div>'+(selectedProject?projectSidebar:group.name==='Chat'?sidebarHeading("Direct messages",true)+agentProfiles.map(a=>'<button class="nav chat-person '+(nav.page==="Chat"&&nav.detail==="agent:"+a.id&&!thread(a.id,nav.projectFilter).selected?"active":"")+'" data-agent-chat="'+a.id+'">'+renderChatAvatar(agentChatAvatar(a.name,a.harness,undefined,a.id),"chat-avatar")+escapeHTML(a.name)+'</button>'+(directAgent===a.id?nested(a.id):"")).join('')+issueSidebar:group.name==='Team'?teamSidebar:group.name==='Knowledge'?knowledgeSidebar:group.name==='Work'?'<button class="nav '+(nav.page==='Objectives'&&nav.tab!=='Backlog'?'active':'')+'" data-page="Objectives"><span class="nav-icon">'+icon('Objectives')+'</span> Working</button><button class="nav '+(nav.page==='Objectives'&&nav.tab==='Backlog'?'active':'')+'" data-board-view="Backlog"><span class="nav-icon">'+icon('Backlog')+'</span> Backlog</button>'+group.pages.filter(p=>p!=="Objectives").map(link).join(''):group.pages.map(link).join(''))+'<div class="sidebar-foot"><small>Native harnesses</small>'+(["CLAUDE","CODEX"] as const).map(n=>{const label=harnessLabel(n);return '<div class="harness-indicator" title="'+escapeHTML(label)+'" aria-label="'+agentLabel(n)+': '+escapeHTML(label)+'"><i aria-hidden="true" class="'+(harnessReady(n)?"online":label==="Checking"?"checking":"unavailable")+'"></i>'+agentLabel(n)+'</div>';}).join('')+'</div></aside><main class="'+(nav.page==='Chat'?'chat-page':nav.page==='Objectives'?'issues-page':(nav.page==='Execution Tracer'||nav.page==='Sessions')?'tracer-page':'')+'"><div class="app-breadcrumb">'+escapeHTML(group.name)+'<span>/</span>'+escapeHTML(nav.page==='Chat'?(nav.detail==='agent:group'?'Group':profiles(state).find(a=>'agent:'+a.id===nav.detail)?.name||'Chat'):group.name==='Team'?teamTab:group.name==='Knowledge'?knowledgeBreadcrumb:pageLabel(nav.page))+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?'':'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+(nav.page==="Objectives"?'<div id="work-root"></div>':(nav.page==="Execution Tracer"||nav.page==="Sessions")?'<div id="trace-root"></div>' :isDailyPage(nav.page)?'<div id="daily-root"></div>':renderPage(ctx))+'</div>'+'</main></div>'+(nav.modal?renderDialog(ctx):'');
  const shell=root.querySelector<HTMLElement>(".desktop-shell")!;
 
  const sidebar=shell.querySelector<HTMLElement>(".section-sidebar")!;
@@ -198,5 +204,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  }
  if(nav.page==="Execution Tracer") mountTracer(root.querySelector<HTMLElement>("#trace-root")!,nav.detail,Number(nav.tab)||0,nav.projectFilter);
  if(nav.page==="Sessions") mountExecutions(root.querySelector<HTMLElement>("#trace-root")!,nav.projectFilter);
+ if(isDailyPage(nav.page)) mountDaily(root.querySelector<HTMLElement>("#daily-root")!,ctx);
  if(nav.page==="Objectives") mountWork(root.querySelector<HTMLElement>("#work-root")!,ctx);
 }
+

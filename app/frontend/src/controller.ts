@@ -102,7 +102,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     page="Execution Tracer";detail=selected.issueId;tab=String(selected.attempt);render();
   });
   const keepRepository=(key:Parameters<typeof saveRepository>[0],directory:string)=>void saveRepository(key,directory).catch(error=>notify("Could not save the repository choice. "+String(error)));
-  subscribeChat(name=>{if(page!=="Chat")syncOwnerAttention(root);if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
+  subscribeChat(name=>{window.dispatchEvent(new Event("ae:daily-chat"));if(page!=="Chat")syncOwnerAttention(root);if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
   window.addEventListener("ae:context-preview-updated",()=>{if(page==="Team"&&detail)render();});
   const persistProjects=async(rejected?:(reason:string)=>void)=>{
     try{
@@ -145,6 +145,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     const el=event.target.closest<HTMLElement>("button,[data-project]");
     if(!el)return;
     const data=el.dataset, project=getProject(detail);
+    if(el.closest("#daily-root")&&!data.dailyIssue&&!data.dailyChat&&!data.page)return;
     if(data.copySessionId!==undefined){
       try{await navigator.clipboard.writeText(data.copySessionId);el.title="Copied";el.setAttribute("aria-label","Session ID copied");}
       catch{el.title="Copy failed — select the session ID from its tooltip";el.setAttribute("aria-label","Copy failed");}
@@ -160,6 +161,18 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     }
     if(page==="Projects"&&"back" in data){detail="";tab="";render();return;}
     if(data.viewTrace){page="Execution Tracer";detail=data.viewTrace;tab="";render();return;}
+    if(data.dailyIssue){const issue=issues().find(i=>i.id===data.dailyIssue&&i.project===data.dailyProject);if(!issue)return;projectFilter=issue.project;page="Objectives";tab=issue.status==="BACKLOG"?"Backlog":"";detail=issue.id;render();return;}
+    if(data.dailyChat){
+      const harness=data.dailyChat;if(harness!=="CLAUDE"&&harness!=="CODEX")return;
+      const target=data.dailyProject||"all";if(target!=="all"&&!getProject(target))return;
+      const live=consoles[harness].chatKey;
+      const agent=data.dailyAgent||"", conversationId=data.dailyConversation||"";
+      if(agent&&(!live||String(live.agent_id)!==agent||String(live.conversation_id||"")!==conversationId))return;
+      if(agent&&!profiles(state).some(a=>a.id===agent))return;
+      projectFilter=target;page="Chat";tab="";detail=agent?"agent:"+agent:harness;
+      if(agent&&conversationId)selectConversation(agent,target,conversationId,render);else render();
+      return;
+    }
     if(data.homeIssue){page="Objectives";tab="";detail=data.homeIssue==="new"?"new-issue:TODO":data.homeIssue;render();return;}
     if(data.homeTeam){page="Team";tab="";detail=data.homeTeam==="new"?"new-agent":data.homeTeam;render();return;}
     if("homeRepositories" in data){page="Projects";detail=projectFilter;tab="Repositories";render();return;}
@@ -410,7 +423,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(name==="CLAUDE"||name==="CODEX")void respondPermission(name,data.permissionRequest,data.permissionOption,()=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks)});
       return;
     }
-    if("agentSend" in data){const id=detail.slice(6);void sendAgentChat(state,id,value("agent-chat-prompt"),()=>{if(page==="Chat"&&detail==="agent:"+id)render()},projectFilter);return;}
+    if("agentSend" in data){const id=detail.slice(6);void sendAgentChat(state,id,value("agent-chat-prompt"),()=>{window.dispatchEvent(new Event("ae:daily-chat"));if(page==="Chat"&&detail==="agent:"+id)render()},projectFilter);return;}
     if("agentStop" in data){void stopAgentChat(detail.slice(6),projectFilter);return;}
     if(data.harness){detail=detail===data.harness?"":data.harness;if(page==="Team"&&profiles(state).some(a=>a.id===data.harness)){tab="Knowledge Graph";}render();return;}
     if(data.runPrompt||data.stopPrompt||data.terminal){
@@ -418,7 +431,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const c=consoles[name];c.dir=value("console-dir");if(!c.running)c.prompt=value("console-prompt");
       if(data.terminal&&!c.dir){notify("Choose a working directory first.");return;}
       const pending=data.runPrompt?runPrompt(name):data.stopPrompt?stopPrompt(name):openTerminal(name);
-      render();void pending.catch(e=>{c.error=String(e)}).finally(()=>{if(page==="Chat"&&(detail||"CODEX")===name&&!modal)render()});return;
+      render();void pending.catch(e=>{c.error=String(e)}).finally(()=>{window.dispatchEvent(new Event("ae:daily-chat"));if(page==="Chat"&&(detail||"CODEX")===name&&!modal)render()});return;
     }
     if(data.installAdapter){
       const name=data.installAdapter as Agent;
@@ -590,3 +603,4 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   initIssueRuntime(()=>{if((page==="Usage & Cost"||page==="Overview"||(page==="Chat"&&detail.startsWith("issue:")))&&!modal)render();});
   void scanAgents().then(()=>{if((page==="Overview"||page==="Chat"||page==="Team"&&tab!=="Roles")&&!modal)render();});
 }
+
