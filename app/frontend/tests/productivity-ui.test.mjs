@@ -23,6 +23,16 @@ try{
  const search=()=>app.doc.querySelector('[aria-label="Search quick actions"]');
  const enter=async()=>{search().dispatchEvent(new app.w.KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));await settle(30)};
  const palette=async(query)=>{await shortcut();await change(search(),query);await enter()};
+ // The sole search control lives in the native top bar and opens the same
+ // palette as the keyboard shortcut; the drag region itself remains intact.
+ const topSearch=app.doc.querySelector(".native-dragbar [data-quick-actions]");
+ assert.ok(topSearch,"top bar search is present");
+ assert.equal(app.doc.querySelectorAll("[data-quick-actions]").length,1);
+ assert.equal(app.doc.querySelector(".app-rail [data-quick-actions]"),null);
+ assert.equal(topSearch.closest('[aria-hidden="true"]'),null);
+ await click(topSearch);assert.ok(search());
+ search().dispatchEvent(new app.w.KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));await settle(10);
+ assert.equal(search(),null);
  // Opening the global palette does not re-render or execute anything.
  await shortcut();assert.ok(search());assert.equal(app.doc.activeElement,search());
  await change(search(),"OPS-42");assert.match(app.doc.querySelector("#quick-results").textContent,/Review database change/);

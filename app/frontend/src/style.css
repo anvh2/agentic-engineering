@@ -285,7 +285,7 @@ button.primary,.desktop-shell .ae-empty button{min-height:var(--control-height);
 .desktop-shell>.section-sidebar[hidden]{display:none!important}
 .desktop-shell.sidebar-collapsed>main{border-left:var(--border-default);border-radius:12px}
 
-.native-dragbar{display:flex;align-items:center;padding-left:88px;box-sizing:border-box}
+.native-dragbar{display:flex;align-items:center;padding-left:88px;padding-right:var(--space-8);box-sizing:border-box}.native-top-action{--wails-draggable:no-drag;display:grid;place-items:center;margin-left:auto;width:30px;height:28px;flex-shrink:0;padding:0;border:0;border-radius:var(--radius-control);background:transparent;color:var(--subtle)}.native-top-action:hover{background:var(--raised);color:var(--ink)}.native-top-action:focus-visible{outline:1px solid var(--subtle);outline-offset:2px}.native-top-action svg{width:var(--icon-nav);height:var(--icon-nav)}
 .desktop-shell .sidebar-toggle{--wails-draggable:no-drag;display:grid;place-items:center;width:30px;height:28px;flex-shrink:0;padding:0;border:0;border-radius:5px;background:transparent;color:var(--subtle);cursor:pointer}
 .desktop-shell .sidebar-toggle svg{width:17px;height:17px;pointer-events:none}
 .desktop-shell .sidebar-toggle:hover{background:var(--selection);color:var(--ink)}
