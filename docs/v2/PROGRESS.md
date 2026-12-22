@@ -2,6 +2,10 @@
 
 Current architecture: [system baseline](../architecture/system-baseline.md). Decisions: [decisions.md](decisions.md). Dated entries follow, newest first; each describes the state at its date. The 2026-11-26 consolidation checkpoint is in [evidence](evidence/progress-checkpoint-2026-11-26.md).
 
+> **CI fix: DuckDB telemetry — 2026-12-22 (PR #220).** Evidence: [m1-duckdb-telemetry-ci-2026-12-22](evidence/m1-duckdb-telemetry-ci-2026-12-22.md). The `launch.effective` span event added by #236 used attribute keys the DuckDB store does not allow and a `+` fingerprint outside its identifier alphabet, so eight DuckDB-backed execution tests reported `telemetry persistence incomplete`. The event now carries allowlisted keys and a comma-joined `launch_fingerprint`; the store's validation and `LaunchConfig.Fingerprint()` are unchanged. No native inference was run.
+>
+---
+
 > **Native harness settings and acceptance — 2026-12-19 (PR #220 staging, ADR-008 amendment, pending Owner acceptance).** Evidence: [m1-final-hardening-2026-12-19](evidence/m1-final-hardening-2026-12-19.md). Built in an isolated worktree; nothing is committed or applied to the Owner's checkout.
 >
 > - **Owner control:** Claude's `STRICT/1` is now the *Optimized* mode of three (*Native defaults*, *Optimized*, *Custom* with five levers). Default and fingerprint are unchanged, so an upgrade changes nothing and live sessions keep their set. The Settings page lists every lever's reason, impact, limit and "new session" timing, the fixed changes Antra makes, and the effective launch. Permissions, sandbox, sign-in and approvals are not options.
