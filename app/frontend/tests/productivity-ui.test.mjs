@@ -27,6 +27,8 @@ try{
  // palette as the keyboard shortcut; the drag region itself remains intact.
  const topSearch=app.doc.querySelector(".native-dragbar [data-quick-actions]");
  assert.ok(topSearch,"top bar search is present");
+ assert.match(topSearch.querySelector(".native-command-label").textContent,/Antra|Operations/);
+ assert.ok(topSearch.querySelector(".native-command-shortcut"));
  assert.equal(app.doc.querySelectorAll("[data-quick-actions]").length,1);
  assert.equal(app.doc.querySelector(".app-rail [data-quick-actions]"),null);
  assert.equal(topSearch.closest('[aria-hidden="true"]'),null);
@@ -37,6 +39,7 @@ try{
  await shortcut();assert.ok(search());assert.equal(app.doc.activeElement,search());
  await change(search(),"OPS-42");assert.match(app.doc.querySelector("#quick-results").textContent,/Review database change/);
  await enter();assert.equal(search(),null);assert.match(app.doc.querySelector("#work-root").textContent,/OPS-42/);
+ assert.equal(app.doc.querySelector(".native-command-label").textContent,"Operations","command center reflects project context");
  // Quick task uses a real project-scoped save, with confirm and no start.
  await palette("Quick Task");assert.match(view().textContent,/Create task/);
  // Palette remains non-destructive and restores focus when dismissed.
