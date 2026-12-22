@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
-	"github.com/anvh2/agentic-engineering/app/internal/external/workspace/terminal"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/service/project/terminal"
 )
 
 // StartWorkspaceTerminal opens a local interactive shell, never a harness.

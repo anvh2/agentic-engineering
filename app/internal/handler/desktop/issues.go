@@ -5,7 +5,6 @@ import (
 
 	deliveryapi "github.com/anvh2/agentic-engineering/app/api/delivery"
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
-	"github.com/anvh2/agentic-engineering/app/internal/external/workspace/terminal"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
@@ -13,6 +12,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
+	"github.com/anvh2/agentic-engineering/app/internal/service/project/terminal"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/service/work"
 	"github.com/go-logr/logr"
