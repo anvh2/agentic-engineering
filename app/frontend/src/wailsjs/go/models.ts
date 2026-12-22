@@ -1206,6 +1206,89 @@ export namespace desktop {
 		    return a;
 		}
 	}
+	export class WorkspaceEntry {
+	    name: string;
+	    path: string;
+	    directory: boolean;
+	    size: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new WorkspaceEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.directory = source["directory"];
+	        this.size = source["size"];
+	    }
+	}
+	export class WorkspaceDirectory {
+	    path: string;
+	    entries: WorkspaceEntry[];
+	    truncated: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new WorkspaceDirectory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.entries = this.convertValues(source["entries"], WorkspaceEntry);
+	        this.truncated = source["truncated"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class WorkspaceFile {
+	    path: string;
+	    content: string;
+	    size: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new WorkspaceFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.content = source["content"];
+	        this.size = source["size"];
+	    }
+	}
+	export class WorkspaceFileIndex {
+	    paths: string[];
+	    truncated: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new WorkspaceFileIndex(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.paths = source["paths"];
+	        this.truncated = source["truncated"];
+	    }
+	}
 
 }
 
@@ -3369,6 +3452,29 @@ export namespace team {
 	        this.removed = source["removed"];
 	        this.deactivated = source["deactivated"];
 	        this.conflicts = source["conflicts"];
+	    }
+	}
+
+}
+
+export namespace terminal {
+	
+	export class Output {
+	    data: string;
+	    truncated: boolean;
+	    ended: boolean;
+	    exit_code: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Output(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.data = source["data"];
+	        this.truncated = source["truncated"];
+	        this.ended = source["ended"];
+	        this.exit_code = source["exit_code"];
 	    }
 	}
 

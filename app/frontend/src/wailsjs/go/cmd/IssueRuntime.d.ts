@@ -4,11 +4,12 @@ import {execution} from '../models';
 import {work} from '../models';
 import {models} from '../models';
 import {team} from '../models';
+import {desktop} from '../models';
 import {collaboration} from '../models';
 import {project} from '../models';
 import {agent} from '../models';
 import {delivery} from '../models';
-import {desktop} from '../models';
+import {terminal} from '../models';
 
 export function AcceptIssue(arg1:number,arg2:string):Promise<execution.Execution>;
 
@@ -28,6 +29,8 @@ export function DiscoverSelectedWorkspaceSkills(arg1:string):Promise<team.Invent
 
 export function GetIssueExecution(arg1:number):Promise<execution.Execution>;
 
+export function IndexWorkspaceFiles(arg1:number,arg2:number):Promise<desktop.WorkspaceFileIndex>;
+
 export function IssueConversation(arg1:number,arg2:number,arg3:number,arg4:number,arg5:number):Promise<collaboration.ConversationPage>;
 
 export function ListInactiveTeamAgents():Promise<Array<team.Agent>>;
@@ -44,6 +47,8 @@ export function ListTeamAgents():Promise<Array<team.Agent>>;
 
 export function ListWorkingIssues():Promise<Array<work.Issue>>;
 
+export function ListWorkspaceFiles(arg1:number,arg2:number,arg3:string):Promise<desktop.WorkspaceDirectory>;
+
 export function NativeHarnessSettings(arg1:string):Promise<agent.HarnessSettingsView>;
 
 export function PreviewDelivery(arg1:number,arg2:string):Promise<delivery.PlanView>;
@@ -51,6 +56,12 @@ export function PreviewDelivery(arg1:number,arg2:string):Promise<delivery.PlanVi
 export function PreviewExecutionContext(arg1:number,arg2:number):Promise<models.ContextPreview>;
 
 export function PreviewRoleLaunch(arg1:string,arg2:Array<string>):Promise<models.LaunchPreview>;
+
+export function ReadWorkspaceFile(arg1:number,arg2:number,arg3:string):Promise<desktop.WorkspaceFile>;
+
+export function ReadWorkspaceTerminal(arg1:string):Promise<terminal.Output>;
+
+export function ResizeWorkspaceTerminal(arg1:string,arg2:number,arg3:number):Promise<void>;
 
 export function SaveClaudeIsolation(arg1:string,arg2:Array<string>):Promise<models.Settings>;
 
@@ -82,8 +93,14 @@ export function Settings():Promise<models.Settings>;
 
 export function StartIssue(arg1:execution.StartRequest):Promise<execution.Execution>;
 
+export function StartWorkspaceTerminal(arg1:number,arg2:number,arg3:number,arg4:number,arg5:number,arg6:number):Promise<string>;
+
 export function StopIssue(arg1:number):Promise<execution.Execution>;
+
+export function StopWorkspaceTerminal(arg1:string):Promise<void>;
 
 export function SyncKnowledgeSource(arg1:models.KnowledgeSource):Promise<desktop.SourceSync>;
 
 export function TeamAgentActivity():Promise<Array<team.Activity>>;
+
+export function WriteWorkspaceTerminal(arg1:string,arg2:string):Promise<void>;

@@ -38,6 +38,10 @@ export function GetIssueExecution(arg1) {
   return window['go']['cmd']['IssueRuntime']['GetIssueExecution'](arg1);
 }
 
+export function IndexWorkspaceFiles(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['IndexWorkspaceFiles'](arg1, arg2);
+}
+
 export function IssueConversation(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['cmd']['IssueRuntime']['IssueConversation'](arg1, arg2, arg3, arg4, arg5);
 }
@@ -70,6 +74,10 @@ export function ListWorkingIssues() {
   return window['go']['cmd']['IssueRuntime']['ListWorkingIssues']();
 }
 
+export function ListWorkspaceFiles(arg1, arg2, arg3) {
+  return window['go']['cmd']['IssueRuntime']['ListWorkspaceFiles'](arg1, arg2, arg3);
+}
+
 export function NativeHarnessSettings(arg1) {
   return window['go']['cmd']['IssueRuntime']['NativeHarnessSettings'](arg1);
 }
@@ -84,6 +92,18 @@ export function PreviewExecutionContext(arg1, arg2) {
 
 export function PreviewRoleLaunch(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['PreviewRoleLaunch'](arg1, arg2);
+}
+
+export function ReadWorkspaceFile(arg1, arg2, arg3) {
+  return window['go']['cmd']['IssueRuntime']['ReadWorkspaceFile'](arg1, arg2, arg3);
+}
+
+export function ReadWorkspaceTerminal(arg1) {
+  return window['go']['cmd']['IssueRuntime']['ReadWorkspaceTerminal'](arg1);
+}
+
+export function ResizeWorkspaceTerminal(arg1, arg2, arg3) {
+  return window['go']['cmd']['IssueRuntime']['ResizeWorkspaceTerminal'](arg1, arg2, arg3);
 }
 
 export function SaveClaudeIsolation(arg1, arg2) {
@@ -146,8 +166,16 @@ export function StartIssue(arg1) {
   return window['go']['cmd']['IssueRuntime']['StartIssue'](arg1);
 }
 
+export function StartWorkspaceTerminal(arg1, arg2, arg3, arg4, arg5, arg6) {
+  return window['go']['cmd']['IssueRuntime']['StartWorkspaceTerminal'](arg1, arg2, arg3, arg4, arg5, arg6);
+}
+
 export function StopIssue(arg1) {
   return window['go']['cmd']['IssueRuntime']['StopIssue'](arg1);
+}
+
+export function StopWorkspaceTerminal(arg1) {
+  return window['go']['cmd']['IssueRuntime']['StopWorkspaceTerminal'](arg1);
 }
 
 export function SyncKnowledgeSource(arg1) {
@@ -156,4 +184,8 @@ export function SyncKnowledgeSource(arg1) {
 
 export function TeamAgentActivity() {
   return window['go']['cmd']['IssueRuntime']['TeamAgentActivity']();
+}
+
+export function WriteWorkspaceTerminal(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['WriteWorkspaceTerminal'](arg1, arg2);
 }
