@@ -68,7 +68,9 @@ export function initIssueRuntime(changed:()=>void){
  }).catch(e=>console.error("ListIssueExecutions",e));
 }
 
-export async function startIssue(issueId:string,state:AppState,fresh=false){
+/** "continue" keeps the worktrees and the change with the agents the issue has now; "fresh" replaces both. */
+export type StartMode="retry"|"continue"|"fresh";
+export async function startIssue(issueId:string,state:AppState,mode:StartMode="retry"){
  const issue=issues().find(x=>x.id===issueId);
  if(!issue)return;
  notices.delete(issueId);
@@ -76,7 +78,7 @@ export async function startIssue(issueId:string,state:AppState,fresh=false){
   if(!nativeRuntime())throw new Error(needsDesktop);
   const project=state.projects.find(p=>p.id===issue.project);
   if(!project)throw new Error("The issue's project no longer exists.");
-  await keep(await StartIssue(model.StartRequest.createFrom({issue_id:dbId(issue.id),key:crypto.randomUUID(),fresh})));
+  await keep(await StartIssue(model.StartRequest.createFrom({issue_id:dbId(issue.id),key:crypto.randomUUID(),fresh:mode==="fresh",continue:mode==="continue"})));
   await loadBoard();
   publish();
  }catch(e){tell(issueId,String(e));}

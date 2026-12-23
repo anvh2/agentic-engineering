@@ -32,12 +32,18 @@ func (s *service) recoverTurns(ctx context.Context, row models.Execution) {
 	if err != nil {
 		return
 	}
+	// A native session may have gone on in a later execution of the issue, and
+	// a lost turn ends where the session's next turn began.
+	later := turns
+	if all, err := s.issueTurns(ctx, &execution{row: row}); err == nil {
+		later = all
+	}
 	for _, turn := range turns {
 		if turn.Status != models.TurnStatusInterrupted || turn.NativeSessionID == "" {
 			continue
 		}
 		if turn.Participant.Harness == models.HarnessClaude {
-			s.recoverClaudeUsage(ctx, turn, turns)
+			s.recoverClaudeUsage(ctx, turn, later)
 			continue
 		}
 		s.recoverCodexTurn(ctx, row, turn, events)

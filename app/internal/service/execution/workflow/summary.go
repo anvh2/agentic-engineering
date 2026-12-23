@@ -30,6 +30,7 @@ const (
 
 type summaryInputs struct {
 	turns    []executionapi.Turn
+	tests    executionapi.TestState
 	findings string
 	handoff  string
 	dispute  []string
@@ -134,10 +135,15 @@ func (s *service) readSummaryInputs(ctx context.Context, e *execution) summaryIn
 	if err == nil {
 		in.turns = turns
 	}
-	reviews, err := s.reviews(readCtx, e)
+	if lineage, err := s.lineage(readCtx, e.row); err == nil {
+		if recorded, err := s.history(readCtx, lineage); err == nil {
+			in.tests = recorded.checks("").Tests
+		}
+	}
+	review, err := s.openReview(readCtx, e)
 	if err != nil {
 		in.findings = "unavailable, the reviews could not be read"
-	} else if review := blockingReview(reviews); review != nil {
+	} else if review != nil {
 		summary, _ := reviewText(review)
 		in.findings = quote(summary, maxQuotedFindings)
 	}
@@ -175,6 +181,7 @@ func executionSummary(view executionapi.Execution, maxRounds int, in summaryInpu
 	}
 	fmt.Fprintf(&b, "Review rounds: %d of %d. ", view.Metadata.ReviewRounds, maxRounds)
 	b.WriteString(completedWork(view))
+	b.WriteString(observedTests(in.tests))
 	if view.Phase != models.ExecutionPhaseInReview && in.findings != "" {
 		fmt.Fprintf(&b, "Unresolved findings (latest review requesting changes): %s ", sentence(in.findings))
 	}
@@ -232,6 +239,24 @@ func completedWork(view executionapi.Execution) string {
 	return b.String()
 }
 
+// observedTests says what the runtime saw of the tests, which is not what an
+// agent reported about them.
+func observedTests(state executionapi.TestState) string {
+	switch state {
+	case executionapi.TestStatePassed:
+		return "Tests observed by the runtime: the last runs passed. "
+	case executionapi.TestStateFailed:
+		return "Tests observed by the runtime: the last run of a test FAILED. "
+	case executionapi.TestStateStale:
+		return "Tests observed by the runtime: files changed after the last run, so its result is out of date. "
+	case executionapi.TestStateMissing:
+		return "Tests observed by the runtime: none. "
+	case executionapi.TestStateUnknown:
+		return "Tests observed by the runtime: a test ran, its result was not observed. "
+	}
+	return ""
+}
+
 func positions(r models.ExecutionRejection, in summaryInputs) string {
 	if r.Escalated == EscalationDisputed {
 		return fmt.Sprintf("Disagreement. Assignee: %s Reviewer, keeping its findings after weighing the dispute: %s ",
@@ -263,7 +288,7 @@ func nextAction(view executionapi.Execution) string {
 		return "review the approved change, then accept it or comment with guidance"
 	}
 	if view.Phase == models.ExecutionPhaseStopped {
-		return "retry to resume the work, or start fresh"
+		return "retry to resume the work, continue it with other agents, or start fresh"
 	}
 	return cmp.Or(view.Metadata.Error, "read the Execution Log, then retry or start fresh")
 }

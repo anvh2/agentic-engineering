@@ -84,6 +84,36 @@ func ProviderLimited(nativeError string) bool {
 	return strings.Contains(text, "limit reached") && strings.Contains(text, "reset")
 }
 
+// ProviderUnavailable reports whether a native error is an outage on the
+// provider's side or on the way to it, which another run can get past. A limit
+// is not an outage: ProviderLimited names those.
+func ProviderUnavailable(nativeError string) bool {
+	if ProviderLimited(nativeError) {
+		return false
+	}
+	text := strings.ToLower(nativeError)
+	for _, marker := range []string{
+		"overloaded",
+		"api error: 5",
+		"api error: connection error",
+		"api error: request timed out",
+		"internal server error",
+		"bad gateway",
+		"service unavailable",
+		"gateway timeout",
+		"stream disconnected before completion",
+		"error sending request",
+		"econnreset",
+		"etimedout",
+		"enotfound",
+	} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 const MaxNativeErrorBytes = 600
 
 const MCPServerName = "agentic_engineering"
@@ -190,6 +220,9 @@ type TurnResult struct {
 	CommandTelemetry       string  `json:"command_telemetry,omitempty"`
 	CommandTelemetryReason string  `json:"command_telemetry_reason,omitempty"`
 	CommandsReconciled     int     `json:"commands_reconciled,omitempty"`
+	// SessionMissing is set when the harness no longer holds the session the
+	// turn should have resumed, so nothing ran.
+	SessionMissing bool `json:"session_missing,omitempty"`
 	// Stderr is the end of the native process's error output when the turn
 	// did not finish cleanly. It is unredacted and may hold anything the
 	// harness printed, so it goes only to the turn's local evidence file.

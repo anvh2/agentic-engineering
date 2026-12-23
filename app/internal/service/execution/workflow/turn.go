@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,7 +21,20 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 )
 
-func (s *service) turn(ctx context.Context, e *execution, m *member, detail, purpose, prompt, continued string) (result exemodels.TurnReport, resultErr error) {
+// turn runs one native turn. When the harness no longer holds the session it
+// was asked to resume, it refused before any work, so the turn runs once more
+// in a new session, which gets the objective and the checkpoint instead.
+func (s *service) turn(ctx context.Context, e *execution, m *member, detail, purpose, prompt, continued string) (exemodels.TurnReport, error) {
+	report, err := s.nativeTurn(ctx, e, m, detail, purpose, prompt, continued)
+	if err == nil || !report.SessionMissing || ctx.Err() != nil {
+		return report, err
+	}
+	s.notice(ctx, e, "session-replaced-"+strconv.FormatInt(report.TurnID, 10), m.agent.Name+"'s harness no longer holds the session this work was in. "+
+		"The turn runs again in a new session, which receives the objective and a checkpoint of the work so far")
+	return s.nativeTurn(ctx, e, m, detail, purpose, prompt, continued)
+}
+
+func (s *service) nativeTurn(ctx context.Context, e *execution, m *member, detail, purpose, prompt, continued string) (result exemodels.TurnReport, resultErr error) {
 	logger := s.log.WithName("Workflow.turn").WithValues("issue_id", e.row.IssueID, "agent_id", m.agent.ID, "purpose", purpose)
 	var none exemodels.TurnReport
 	if err := s.progress(e, models.ExecutionPhaseRunning, detail); err != nil {
@@ -95,6 +109,12 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 	comments := pending[m.duty]
 	frozen := m.row.Metadata.Context
 	instructionText := m.row.Metadata.ContextText
+	adopts := e.row.Metadata.SessionFrom[m.duty]
+	if adopts != 0 {
+		if err := s.runtime.AdoptSession(ctx, adopts, m.row.ID); err != nil {
+			return none, fmt.Errorf("continue the session of %s: %w", m.agent.Name, err)
+		}
+	}
 	resumes := s.resumesSession(ctx, m, binary, launch)
 	if continued != "" && resumes {
 		prompt = continued
@@ -114,6 +134,8 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 	}
 	if !resumes {
 		appendPart("objective_context", "the objective, for a native session that does not hold it yet", objectiveContext(e))
+	} else if slices.Contains(e.row.Metadata.ObjectiveChangedFor, m.duty) {
+		appendPart("objective_update", "the Director changed the objective this session holds", objectiveUpdate+objectiveContext(e))
 	}
 	request := e.row.Metadata.Request
 	if text := environment.Prompt(m.searchPath, e.checkouts, request.Title, request.Description); text != "" {
@@ -126,15 +148,41 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 	if profile == models.NativeProfileLean {
 		appendPart("lean_read_guidance", "scoped reads", "\n\nUse filtered CLI searches and scoped file ranges. Open only relevant on-demand knowledge.")
 	}
-	if e.attempt.Number > e.firstAttempt() {
+	lineage, err := s.lineage(ctx, e.row)
+	if err != nil {
+		return none, fmt.Errorf("read the earlier executions: %w", err)
+	}
+	var recorded history
+	if !resumes || purpose == purposeReview {
+		if recorded, err = s.history(ctx, lineage); err != nil {
+			return none, fmt.Errorf("read the work so far: %w", err)
+		}
+	}
+	switch {
+	case !resumes && recorded.worked(m.duty):
+		text, err := s.checkpoint(ctx, e, m, lineage, recorded)
+		if err != nil {
+			return none, err
+		}
+		appendPart("recovery_checkpoint", "the work so far, for a session that was not part of it", text)
+	case resumes && adopts != 0:
+		appendPart("recovery_checkpoint", "the same session goes on in a new execution", continuedPrompt(e, m))
+	case e.attempt.Number > e.firstAttempt():
 		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and reviewed state only", recoveryPrompt(e))
+	}
+	if purpose == purposeReview {
+		appendPart("observed_checks", "the runtime's own record of the checks, beside the assignee's claims", verificationText(recorded.checks(e.row.Metadata.Submission)))
 	}
 	if len(comments) > 0 {
 		bodies := make([]string, len(comments))
 		for i, message := range comments {
 			bodies[i] = message.Content
 			if message.ExecutionID != nil && *message.ExecutionID != e.row.ID {
-				bodies[i] = carriedNotice + message.Content
+				notice := carriedNotice
+				if slices.ContainsFunc(lineage, func(row models.Execution) bool { return row.ID == *message.ExecutionID }) {
+					notice = inheritedNotice
+				}
+				bodies[i] = notice + message.Content
 			}
 		}
 		appendPart("director_messages", "Director messages pending for this duty", "\n\nDirector message(s) for you. Address them and reply with send_message to \"human\":\n- "+strings.Join(bodies, "\n- "))
@@ -188,7 +236,7 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 		MaxBudgetUSD:   budgetCap,
 		Launch:         launch,
 		OnStart: func(id, _ int64) error {
-			turnID = id
+			turnID, e.dispatched = id, true
 			s.notify(e.row.IssueID)
 			return nil
 		},
@@ -257,6 +305,8 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 			failure = erp.IssueModelUnavailable
 		} else if report.ProviderLimited {
 			failure = erp.IssueProviderLimited
+		} else if report.ProviderUnavailable {
+			failure = erp.IssueProviderUnavailable
 		} else if report.BudgetReached {
 			failure = erp.TurnBudgetReached
 		}
@@ -276,7 +326,22 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 		}
 	}
 	s.settleDeliveries(ctx, m, comments, models.MessageDeliveryDelivered, turnID, "")
-	return report, captureErr
+	return report, errors.Join(captureErr, s.caughtUp(e, m.duty))
+}
+
+// caughtUp records that the member's session holds the current objective and
+// knows that the work was continued.
+func (s *service) caughtUp(e *execution, duty models.Duty) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	metadata := &e.row.Metadata
+	if !slices.Contains(metadata.ObjectiveChangedFor, duty) && metadata.SessionFrom[duty] == 0 {
+		return nil
+	}
+	metadata.ObjectiveChangedFor = slices.DeleteFunc(slices.Clone(metadata.ObjectiveChangedFor), func(d models.Duty) bool { return d == duty })
+	metadata.SessionFrom = maps.Clone(metadata.SessionFrom)
+	delete(metadata.SessionFrom, duty)
+	return s.persistLocked(e)
 }
 
 func (s *service) checkRequested(ctx context.Context, e *execution, m *member, span *tracing.Span, turnID int64, model, version string, event agent.Event) {

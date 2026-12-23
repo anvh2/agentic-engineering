@@ -98,6 +98,47 @@ func TestSessionUsageReturnsOnlyEarlierTurnsOfTheSameSessionAndHarness(t *testin
 	}
 }
 
+func TestSessionUsageFollowsANativeSessionIntoALaterExecution(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	first := startTurn(t, db)
+	if err := db.SetNativeSession(ctx, first.Turn, "native-1"); err != nil {
+		t.Fatal(err)
+	}
+	cost := int64(10)
+	if err := db.SaveUsage(ctx, usageOf(first.Turn, models.HarnessCodex, &cost)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.FinishTurn(ctx, models.ExecutionTurn{ID: first.Turn, Status: models.TurnStatusSucceeded}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CloseSessions(ctx, first.Execution); err != nil {
+		t.Fatal(err)
+	}
+	for native, want := range map[string]int{"native-1": 1, "native-2": 0, "": 0} {
+		session, err := db.CreateSession(ctx, models.ExecutionSession{ParticipantID: first.Participant, NativeSessionID: native, Workdir: "/work"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if latest, err := db.LatestSession(ctx, first.Participant); err != nil || latest.ID != session {
+			t.Fatalf("latest session = %d %v, want %d", latest.ID, err, session)
+		}
+		turn, err := db.StartTurn(ctx, models.ExecutionTurn{SessionID: session, AttemptID: first.Attempt, Trigger: models.TurnTriggerStart})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if prior, err := db.SessionUsage(ctx, turn, models.HarnessCodex, "m"); err != nil || len(prior) != want {
+			t.Fatalf("session %q: prior = %+v, %v, want %d", native, prior, err, want)
+		}
+		if err := db.FinishTurn(ctx, models.ExecutionTurn{ID: turn, Status: models.TurnStatusSucceeded}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.CloseSessions(ctx, first.Execution); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestLastSessionCostIsTheSameNativeSessionsLatestTotal(t *testing.T) {
 	ctx := context.Background()
 	db := openProjectStore(t)

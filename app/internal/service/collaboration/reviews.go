@@ -38,12 +38,15 @@ func (s *service) HandOff(ctx context.Context, input api.HandoffInput) error {
 		logger.Error(err, "Store.ExecutionConversation")
 		return erp.Internal
 	}
-	key := api.HandoffKeyPrefix + strconv.FormatInt(input.TurnID, 10)
+	key, turn := api.HandoffKeyPrefix+strconv.FormatInt(input.TurnID, 10), &input.TurnID
+	if input.TurnID == 0 {
+		key, turn = api.HandoffKeyPrefix+"carried-"+strconv.FormatInt(input.ExecutionID, 10), nil
+	}
 	message := models.Message{
 		ConversationID: conversation.ID,
 		ExecutionID:    &input.ExecutionID,
 		AttemptID:      &input.AttemptID,
-		TurnID:         &input.TurnID,
+		TurnID:         turn,
 		Key:            &key,
 		Checksum:       checksum(input.Reviewer, input.Body),
 		Type:           models.MessageTypeHandoff,

@@ -67,6 +67,8 @@ type SendMessageInput struct {
 	IdempotencyKey string `json:"idempotency_key"`
 }
 
+// HandoffInput is a change handed over for review. TurnID is the turn that
+// made it, or 0 when the execution took the change over from an earlier one.
 type HandoffInput struct {
 	ExecutionID int64  `json:"execution_id"`
 	AttemptID   int64  `json:"attempt_id"`

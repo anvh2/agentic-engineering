@@ -59,7 +59,7 @@ Headless native editing permissions, compaction survival and live cancellation r
 
 ## ADR-008 — Runtime-provided turn context and the effective launch configuration (M1)
 
-Amended 2026-12-12 by ADR-013: `claim_task` is removed and the runtime also submits and hands off.
+Amended 2026-12-12 by ADR-013: `claim_task` is removed and the runtime also submits and hands off. Amended 2026-12-23 by ADR-019: an updated or moved harness binary no longer ends a session by itself.
 
 Status: implemented on `fix/m0.2-native-telemetry` (PR #153, revised 2026-12-09 after review). Integrated with the Environment Doctor on `fix/m0.1-usage-reliability` (PR #147, 2026-12-09), where Working, preview and direct Chat share the resolver. Native benchmark pending. Evidence: [m1-runtime-efficiency.md](evidence/m1-runtime-efficiency.md).
 
@@ -228,7 +228,7 @@ Before this change, an agent's request for a decision ended the attempt as a fai
   - runtime and native errors;
   - limits, budgets and checkpoint failures.
 - **Persisted model unchanged.** The phase stays `FAILED` and the attempt row stays `FAILED`; no migration. The cause is part of the checkpoint view, and the escalated attempts are listed in `escalatedAttempts`. A `WAITING` phase is deferred to M2 #196.
-- **Retry limit.** The retry limit counts the attempts of the current worktrees minus the escalated ones.
+- **Retry limit.** The retry limit counts the attempts of the current worktrees minus the escalated ones and, since [ADR-019](#adr-019--interrupted-work-continues-only-the-agents-own-failures-use-up-attempts), minus the interrupted ones.
 - **Resuming.**
   - **Authorization.** Resuming an escalation needs the Director's decision: a comment addressed to an agent, waiting for delivery. Without one, `Start` returns `IssueEscalationNeedsDecision` and nothing runs. Nothing resumes an escalation automatically. A fresh start is the Director's other choice and needs no comment.
   - **What a resume keeps.** It continues the same worktree and native sessions. It keeps the review rounds already used, so it gets no new round budget, and it keeps the cumulative spend and the history. It drops the stale rejection, as every retry does, because the Director's decision is new input.
@@ -319,3 +319,46 @@ The execution checkpoint document stays private to `workflow`, although it is pe
 **History from before executions** (Owner decision, 2026-12-13). Turns, messages, reviews and usage recorded before the database had executions have no owner in the schema. They are removed by migration 047 and kept in the pre-upgrade backup, and an upgrade report counts them with their token and cost totals. Only what can be identified exactly is removed: no execution names the generation, it predates migration 008, and no message of it belongs to an issue or an attempt. No legacy table and no optional execution link was added. Every other orphan stops the upgrade. See [sqlite-architecture](sqlite-architecture.md).
 
 **Rollback.** A build from `master` refuses the upgraded database as newer than itself. Going back means restoring the backup taken before the upgrade, and losing what was recorded after it.
+
+## ADR-019 — Interrupted work continues; only the agents' own failures use up attempts
+
+Date: 2026-12-23. Status: implemented on the core stabilization branch, by Owner direction of 2026-12-23 (Execution Continuity). It amends ADR-008, ADR-012 and ADR-016.
+
+Issue executions ended for reasons that had nothing to do with the work: the Owner pressed Stop, the application closed, a provider ran out of quota or was overloaded. Each of them was recorded as one of the three attempts of a worktree, so the third one refused a retry and offered a fresh start, which leaves the partial work and the native sessions behind.
+
+- **Causes.** An attempt records why it ended. `PROVIDER_LIMIT` is a usage or rate limit of the provider and `PROVIDER_ERROR` an outage on its side (HTTP 5xx, overloaded, connection lost), next to the existing `OWNER_STOP`, `APPLICATION_SHUTDOWN`, `TURN_LIMIT`, `BUDGET`, `CHECKPOINT_FAILURE` and `ESCALATION`. The provider's text decides, through a short list of markers; a text that matches none is an ordinary failure, because a wrong "transient" would let a broken run retry forever.
+- **Retry limit.** Three attempts of the current worktrees that the agents failed themselves. An attempt is not counted when the Owner stopped it, the application ended, the provider refused or was unavailable, or no agent turn ever started (a failed preflight). Those attempts are listed in `uncounted_attempt_numbers` of the execution metadata; escalations stay in `escalated_attempt_numbers` with the rules of ADR-016. Turn limits, budgets, exhausted review rounds, unchanged results and native errors still count.
+- **An edited objective continues the work.** A retry used to refuse an issue whose title or description had changed since the execution began. It now takes the edited text as the objective of the same worktrees and sessions. Each agent whose session holds the earlier text is given the new one once, marked as a replacement; it is repeated until a turn of that agent succeeds. A submission made against the earlier text returns to the assignee before a review; an open request for changes stays open. The repositories, the workspace and commit policy and the base branch are still fixed by the worktrees and refuse a retry.
+- **An open request for changes survives an interruption.** A restart or a Stop used to clear the review verdict, so the next turn was told to implement the issue and not to answer the findings, and the snapshot of the last review was only held in memory, so the next review could not say what had changed since. Only an approval is dropped now: it covers the content and the moment it was given for. The last reviewed commits are part of the execution metadata (`last_reviewed`).
+- **A session is given up only for a reason.** Any difference in the harness's path or version string used to replace the native session, so every update of Claude Code or Codex, which they install by themselves, started the work again from an empty context. A session now goes on when the release is the same or a later one of the same major version. The worktree and the launch fingerprint (isolation, exclusions, profile) must still match exactly. Each turn records the release that ran it (`binary_version` in the turn's launch).
+- **A lost session does not end the work.** When the harness says that it no longer holds the session, it refused before any model request. The runtime closes that session, says so in the Execution Log and runs the turn once more in a new session, which gets the objective and the checkpoint. A second refusal is an ordinary failure.
+- **Continue gives the work to the agents the issue has now.** A retry keeps its agents and refuses three failed attempts, and the only other choice was a fresh start in new worktrees, which left the change behind. `Continue` (`StartRequest.continue`) starts a new execution in the worktrees of the stopped one, with a new count of attempts and review rounds. The old execution is cancelled and keeps its turns, evidence and spend; `continued_from` links the two. A participant belongs to one execution, which is why this is a new execution and not another attempt.
+  - **What moves over:** the worktrees with everything in them, the snapshots, the last reviewed commits, an open request for changes, and a change that was handed over and not reviewed, which goes straight to the review. An edited title or description applies as it does on a retry. Repositories can be added to the scope and get a worktree.
+  - **What is refused:** other policies or another base branch, a bound repository that left the scope, a worktree whose Git binding changed or that a process still holds, a reviewer who implemented part of the work, and an escalation that neither a decision nor another agent answers.
+  - **Sessions.** An agent that stays goes on in its native session under the rules above, with the bootstrap that session holds; it is told once who its teammate is now. Its usage is counted against the totals of the same native session, in whichever execution they were recorded. An agent on another harness, or a new agent, gets a new session.
+- **A checkpoint instead of a transcript.** A new session on a duty that another session already worked on gets a bounded checkpoint made from the runtime's records: why the session changed, the state of the work, the changed files against the base (at most 40), the last report of the earlier session (2 KiB, marked as unverified), the observed checks of ADR-020, the open findings, and the last five messages the Director sent to the earlier session. It never contains the earlier conversation. Unread Director messages follow the work to the agent who holds the duty.
+- **Nothing resumes on its own.** A provider limit ends the run and waits. The Owner starts every continuation; the runtime neither retries after a reset nor switches the provider.
+
+Limits: a session that Claude Code or Codex replaces with a summary of its own (compaction) is outside this decision. The checkpoint names what the runtime recorded; reasoning that only the earlier session held is lost with it.
+
+Alternatives rejected: replacing the participants of a running execution (their turns, credentials, sessions and usage are keyed by participant and must stay readable), copying the change into a new worktree (it loses ignored files, installed dependencies and the Git binding), and passing the earlier transcript on (unbounded, provider-specific, and unverified).
+
+Tests: `tests/execution/interruption_test.go`, `tests/execution/objective_change_test.go`, `tests/execution/review_findings_test.go`, `tests/execution/session_continuity_test.go`, `tests/execution/start_continue_test.go`, `internal/external/agent/agent_test.go`, `internal/external/agent/session_test.go`.
+
+## ADR-020 — The runtime's evidence of a check stands beside every claim about it
+
+Date: 2026-12-23. Status: implemented on the core stabilization branch, by Owner direction of 2026-12-23 (Review Integrity).
+
+The runtime recorded every command and its result, and used it for the Evidence tab only. The reviewer's prompt carried the assignee's handoff, so a report of "tests pass" reached the reviewer without the failed run that the runtime had seen.
+
+- **What is evidence.** The last run of every test, build, vet, lint and type-check command in the execution, read from the stored observations of both agents: command, result, exit code, who ran it, and whether files changed afterwards. A text an agent wrote is never a source.
+- **States.** `PASSED`, `FAILED`, `STALE` (files changed after the last run), `MISSING` (no test run was observed) and `UNKNOWN` (a run whose own exit code was not observed: behind a pipe, before `;` or `||`, or in the background, unless its output shows a failure). A failed run decides until the same command, or a later broad run of the same runner in the same folder, passes. A command recovered from the Codex session record has no place among the turn's edits, so it counts as stale when that turn edited files.
+- **Who gets it.** Every review turn, new session or not, receives the record with the state in words, the checks the handoff names in code spans that the runtime did not observe, and a note when the harness's record is incomplete. The Owner sees the same state before accepting, and the execution summary states it.
+- **What it does not do.** It does not reject a change or skip a review. The reviewer still runs what it needs and the Owner still decides.
+- **Findings are complete.** A revision quotes the whole findings and verification of the review; it used to cut both at 1200 bytes.
+
+Limits: files changed by a script the runtime cannot recognise are not seen as a change after a test, and a claim outside a code span is not compared. Both are cases where the evidence says less, never that something passed.
+
+Alternatives rejected: parsing the handoff for pass or fail statements (text is not evidence), and rejecting a handoff whose last test failed (a failure may predate the work or be the subject of the issue).
+
+Tests: `workflow/verification_test.go`, `tests/execution/review_evidence_test.go`, `tests/execution/review_findings_test.go`.

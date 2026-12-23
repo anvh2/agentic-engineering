@@ -39,8 +39,9 @@ type execution struct {
 	leases    []*os.File
 
 	restartRounds bool
-	lastReviewed  []string
 	turnSeq       int
+	// dispatched is set once an agent turn started in this attempt.
+	dispatched bool
 
 	budgetDecisions map[string]bool
 	lastBudget      *models.DesktopSettings
@@ -89,6 +90,16 @@ func (e *execution) transition(phase models.ExecutionPhase, detail string) {
 func (e *execution) setCause(cause models.ExecutionCause) {
 	if e.row.Metadata.Cause == "" {
 		e.row.Metadata.Cause = cause
+	}
+}
+
+// dropApproval forgets an approval, which covers only the content and the
+// moment it was given for. A request for changes stays open: only a newer
+// review answers it.
+func dropApproval(metadata *models.ExecutionMetadata) {
+	metadata.ApprovedReview = ""
+	if metadata.Verdict == models.ReviewVerdictApproved {
+		metadata.Verdict = ""
 	}
 }
 
@@ -240,7 +251,9 @@ func (s *service) interruptStale(ctx context.Context) error {
 		}
 		row.Phase, row.Metadata.Detail = next, detail
 		if next == models.ExecutionPhaseInterrupted {
-			row.Metadata.Cause, row.Metadata.Verdict, row.Metadata.ApprovedReview = "", "", ""
+			row.Metadata.Cause = ""
+			dropApproval(&row.Metadata)
+			discount(&row.Metadata, attempts[len(attempts)-1].Number)
 		}
 		if _, _, err := s.store.SaveExecution(ctx, row, attempts[len(attempts)-1]); err != nil {
 			logger.Error(err, "Store.SaveExecution", "execution_id", row.ID)

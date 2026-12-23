@@ -13,6 +13,27 @@ export const phaseLabel=(phase?:string)=>phase?phaseLabels[phase]??phase:"";
 const time=(at?:string)=>at?new Date(at).toLocaleString():"";
 const short=(commit?:string)=>commit?commit.slice(0,10):"";
 
+const failureLabels:Record<string,string>={ESCALATION:"Waiting for your decision",PROVIDER_LIMIT:"Provider limit reached",PROVIDER_ERROR:"Provider unavailable"};
+// The Owner, the application or the provider ended these attempts, not the agents.
+const interruptedBy=["OWNER_STOP","APPLICATION_SHUTDOWN","PROVIDER_LIMIT","PROVIDER_ERROR"];
+const testLabels:Record<string,string>={
+ PASSED:"The last test runs the runtime observed passed.",
+ FAILED:"The last test run the runtime observed failed.",
+ STALE:"Files changed after the last observed test run, so its result is out of date.",
+ MISSING:"The runtime observed no test run for this change.",
+ UNKNOWN:"A test ran, but its result was not observed.",
+};
+/** What the runtime saw of the tests, for the Owner's decision; the handoff's claims are not part of it. */
+export function ObservedTests({run}:{run:Execution}){
+ const seen=run.verification;
+ if(!seen)return null;
+ const tests=seen.checks.filter(c=>c.test),label=(c:{result:string;stale:boolean})=>c.result.toLowerCase()+(c.stale?", stale":"");
+ return <div data-observed-tests={seen.tests} role={seen.tests==="PASSED"?undefined:"note"} style={{display:"grid",gap:4}}>
+  <small className={seen.tests==="FAILED"?"wk-error":undefined}>{testLabels[seen.tests]??seen.tests}{seen.incomplete?" The harness's record is incomplete.":""}</small>
+  {tests.length>0&&<details><summary><small>{tests.length} test command{tests.length===1?"":"s"} observed</small></summary>{tests.map(c=><small key={c.command} style={{display:"block",overflowWrap:"anywhere"}}><code>{c.command}</code> · {label(c)} · {c.duty.toLowerCase()}</small>)}</details>}
+  {seen.unobserved.length>0&&<small>Named in the handoff but not observed: {seen.unobserved.join("; ")}</small>}
+ </div>;
+}
 const executionButton:React.CSSProperties={display:"inline-flex",flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6,height:32,minHeight:32,padding:"0 10px",whiteSpace:"nowrap"};
 
 export function ExecutionStatus({issue,run,state,notice,onInspectEvidence,onReviewChanges}:{issue:Issue;run?:Execution;state:AppState;notice:string;onInspectEvidence?:()=>void;onReviewChanges?:()=>void}){
@@ -29,22 +50,27 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence,onRevi
  const manual=manualCompletion(issue);
  const retry=issue.status!=="DONE"&&(phase==="FAILED"||phase==="STOPPED"||phase==="INTERRUPTED");
  const reopened=phase==="ACCEPTED"&&issue.status==="TODO";
+ const replaced=retry&&!!run?[{was:run.assignee,now:issue.assignee},{was:run.reviewer,now:issue.reviewer}].filter(a=>a.was.id!==a.now||(state.agentProfiles?.[a.now]?.harness??a.was.harness)!==a.was.harness):[];
+ const continues=retry&&!!run&&run.repositories.some(r=>r.assigneeDir)&&(replaced.length>0||run.attemptsLeft===0);
+ const agentName=(id:string)=>state.agentProfiles?.[id]?.name||state.agentProfiles?.[id]?.username||"The new agent";
  const idle=(!run&&!retry&&(issue.status==="IN_PROGRESS"||issue.status==="TODO"))||reopened;
  const failed=phase==="FAILED"||phase==="QUARANTINED",running=!!run?.active,success=phase==="ACCEPTED"||phase==="IN_REVIEW";
  const exhausted=failed&&!!run&&run.maxReviewRounds>0&&run.reviewRounds>=run.maxReviewRounds;
  const tone=failed?"#ef8589":running?"#78b8de":success?"#72c5a1":"#9999a3";
  const Icon=failed?AlertTriangle:running?LoaderCircle:success?CircleCheck:phase==="STOPPED"?Square:phase==="INTERRUPTED"?AlertTriangle:Activity;
- const retryExecution=async()=>{if(submitting)return;setSubmitting(true);try{if(retry&&guidance.trim()){if(!await commentIssue(issue.id,guidance.trim()))return;setGuidance("")}await startIssue(issue.id,state,reopened)}finally{setSubmitting(false)}};
+ const retryExecution=async()=>{if(submitting)return;setSubmitting(true);try{if(retry&&guidance.trim()){if(!await commentIssue(issue.id,guidance.trim()))return;setGuidance("")}await startIssue(issue.id,state,reopened?"fresh":continues?"continue":"retry")}finally{setSubmitting(false)}};
  const requestChanges=async()=>{if(submitting||!run||!note.trim())return;setSubmitting(true);try{if(await commentIssue(issue.id,"@"+run.assignee.username+" Changes requested by the Director:\n"+note.trim()))setNote("")}finally{setSubmitting(false)}};
  const fieldStyle:React.CSSProperties={width:"100%",boxSizing:"border-box",resize:"vertical",minHeight:58,padding:9,border:"1px solid #ffffff20",borderRadius:6,background:"var(--surface, #19191c)"};
  return <div className="wk-run-status" data-phase={phase||"none"}>
   <div className="wk-run-heading" style={{minHeight:26}}><h3 style={{margin:0}}>Execution</h3>{run&&<small>#{run.attempt}</small>}<span className="wk-phase-badge" style={{marginLeft:"auto",color:tone,border:"1px solid "+tone,borderRadius:20,padding:"2px 8px",display:"inline-flex",alignItems:"center",gap:5,fontSize:11,whiteSpace:"nowrap"}}><Icon size={12} style={{flexShrink:0}}/>{running?"Running":phase==="ACCEPTED"?"Accepted":phase==="IN_REVIEW"?"Ready for review":phaseLabel(phase)||"Not started"}</span></div>
   {run?<><div className="wk-run-metrics"><small style={{display:"flex",alignItems:"center",gap:5}}><ArrowLeftRight size={14}/>{run.metrics?.current.turns??0} turns{(run.metrics?.historical.turns??0)>0&&<span title="Historical turns are kept and not counted in this attempt"> (+{run.metrics.historical.turns} {run.runs?.some(r=>r.attempt===0)?"historical or unattributed":"earlier"})</span>}</small><small style={{color:exhausted?"#d9b95f":"var(--text-secondary, #a0a0a6)"}}>{run.reviewRounds}/{run.maxReviewRounds} review rounds</small></div>
   <div style={{border:"1px solid "+tone+"55",background:tone.startsWith("#")?tone+"0d":"transparent",borderRadius:7,padding:11,minHeight:67,display:"grid",gap:8}}>
-   <div style={{display:"flex",alignItems:"flex-start",gap:8}}><Icon size={15} style={{color:tone,flexShrink:0}}/><div style={{minWidth:0}}><strong>{exhausted?"Review rounds exhausted ("+run.reviewRounds+"/"+run.maxReviewRounds+")":phase==="FAILED"?(run.cause==="ESCALATION"?"Waiting for your decision":"Execution failed"):phase==="IN_REVIEW"?"Independent review complete":phase==="ACCEPTED"?"Execution accepted":phaseLabel(phase)}</strong>{(run.error||run.detail)&&<p style={{margin:"6px 0 0",overflowWrap:"anywhere",lineHeight:1.5}}>{run.error||run.detail}</p>}</div></div>
+   <div style={{display:"flex",alignItems:"flex-start",gap:8}}><Icon size={15} style={{color:tone,flexShrink:0}}/><div style={{minWidth:0}}><strong>{exhausted?"Review rounds exhausted ("+run.reviewRounds+"/"+run.maxReviewRounds+")":phase==="FAILED"?failureLabels[run.cause]??"Execution failed":phase==="IN_REVIEW"?"Independent review complete":phase==="ACCEPTED"?"Execution accepted":phaseLabel(phase)}</strong>{(run.error||run.detail)&&<p style={{margin:"6px 0 0",overflowWrap:"anywhere",lineHeight:1.5}}>{run.error||run.detail}</p>}</div></div>
   </div></>:<p className="wk-unavailable">{issue.status==="DONE"?"No execution is recorded for this issue.":"Start execution to run the assigned agents."}</p>}
   {manual&&<div role="note" data-manual-completion><strong>Moved to Done by your override</strong>{manual.reason&&<p style={{margin:"4px 0",overflowWrap:"anywhere"}}>{manual.reason}</p>}<small>{time(manual.at)} · {phase?"The execution stays "+phaseLabel(phase).toLowerCase():"No execution ran"}; the override accepted, delivered and merged nothing.</small></div>}
   {phase==="INTERRUPTED"&&<p className="wk-unavailable">The previous app session ended while this execution was active.</p>}
+  {retry&&run&&(phase==="INTERRUPTED"||interruptedBy.includes(run.cause))&&<small data-interrupted>The partial work, worktree and session are kept. This attempt does not count towards the retry limit.</small>}
+  {continues&&<small data-continues>{replaced.length>0?replaced.map(a=>agentName(a.now)+(a.was.id===a.now?" continues on another harness":" takes over from "+a.was.name)).join("; ")+". ":"This execution used up its attempts. "}Continue keeps the worktrees, the change so far, the open findings and the evidence.</small>}
   {run?.settlementPending&&<p className="wk-error">Objective settlement is incomplete. {run.phase==="ACCEPTED"?"Retry Accept or restart the application":"Restart the application"} to reconcile its sessions.</p>}
   {Boolean(run?.pendingComments)&&<small>{run!.pendingComments} comment(s) waiting for delivery</small>}
   {budget&&<small className={budget.exceeded?"wk-error":undefined}>{budget.exceeded?"Over budget: ":"Budget: "}{money(budget.spent)} of {money(budget.limit)} estimated{budget.costRuns<budget.runs?` (cost reported by ${budget.costRuns} of ${budget.runs} runs)`:""}</small>}
@@ -52,6 +78,7 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence,onRevi
   {attempt.runs>0&&<small data-attempt-usage title={usageNote}>This attempt · Non-cache-read tokens: {nonCacheReadTokens(attempt)}{partialRuns(attempt.nonCacheReadRuns,attempt.runs)} · Peak request context: {tokens(attempt.peakContext)}{partialRuns(attempt.peakRuns,attempt.runs)} · Cache hit rate: {cacheShare(attempt)} · Est. cost: {money(attempt.cost)}{partialRuns(attempt.costRuns,attempt.runs)}</small>}
   {summary&&<details data-execution-summary><summary>Execution summary</summary><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{summary.body}</p></details>}
   {retry&&<label style={{display:"grid",gap:6}}><small>Retry guidance (optional)</small><textarea aria-label="Retry guidance" placeholder="Add guidance for the next attempt…" rows={2} value={guidance} onChange={event=>setGuidance(event.target.value)} style={fieldStyle}/></label>}
+  {phase==="IN_REVIEW"&&run&&<ObservedTests run={run}/>}
   {phase==="IN_REVIEW"&&(onReviewChanges||onInspectEvidence)&&<button type="button" style={{...executionButton,width:"100%",background:"#28282c",border:"1px solid #39393f",justifyContent:"center"}} onClick={onReviewChanges??onInspectEvidence}><GitBranch size={15}/>{onReviewChanges?"Review changes":"Inspect Evidence first"}{onReviewChanges&&<span aria-hidden="true">↗</span>}</button>}
   {phase==="IN_REVIEW"&&<label style={{display:"grid",gap:6}}><small>Note to the assignee or for acceptance</small><textarea aria-label="Acceptance note" placeholder="Required to request changes; optional when accepting…" rows={2} value={note} onChange={e=>setNote(e.target.value)} style={fieldStyle}/></label>}
   <div className="wk-run-actions" style={{display:"flex",gap:6,alignItems:"center"}}>
@@ -59,7 +86,7 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence,onRevi
    {phase==="IN_REVIEW"&&run&&<button type="button" data-request-changes={issue.id} style={executionButton} disabled={submitting||!note.trim()} title={note.trim()?"Send your note to the assignee as a change request":"Write what must change in the note first"} onClick={()=>void requestChanges()}>Request changes</button>}
    {(run?.active||phase==="IN_REVIEW")&&<button type="button" style={{...executionButton,flex:phase==="IN_REVIEW"?undefined:1}} disabled={phase==="STOPPING"||phase==="ACCEPTING"} onClick={()=>void stopIssue(issue.id)}><Square size={14}/>{phase==="IN_REVIEW"?"Stop":"Stop execution"}</button>}
    {issue.status==="DONE"&&<button type="button" data-reopen-issue={issue.id}>Reopen issue</button>}
-   {(retry||idle)&&<button type="button" style={{...executionButton,flex:1}} disabled={submitting} onClick={()=>void retryExecution()}>{retry?<RotateCw size={14}/>:<Play size={14}/>} {retry?(guidance.trim()?"Retry with guidance":"Retry execution"):"Start execution"}</button>}
+   {(retry||idle)&&<button type="button" style={{...executionButton,flex:1}} disabled={submitting} onClick={()=>void retryExecution()}>{retry?<RotateCw size={14}/>:<Play size={14}/>} {continues?"Continue execution":retry?(guidance.trim()?"Retry with guidance":"Retry execution"):"Start execution"}</button>}
    {retry&&confirmFresh!==issue.id&&<button type="button" style={executionButton} title="Replace the worktrees and native sessions, and apply changes to the agents, scope or description" onClick={()=>setConfirmFresh(issue.id)}>Start fresh…</button>}
   </div>
 
@@ -69,7 +96,7 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence,onRevi
    <small style={{lineHeight:1.6}}>New worktrees and native sessions. Earlier worktrees, runs and evidence are kept; earlier reviews leave this view. Director comments on the issue are carried over to the new Developer with a note that they predate the fresh start.</small>
    <div className="wk-run-actions" style={{display:"flex",justifyContent:"flex-end",alignItems:"center",gap:6}}>
     <button type="button" style={executionButton} onClick={()=>setConfirmFresh("")}>Cancel</button>
-    <button type="button" className="wk-primary" style={executionButton} onClick={()=>{setConfirmFresh("");void startIssue(issue.id,state,true)}}>Start fresh</button>
+    <button type="button" className="wk-primary" style={executionButton} onClick={()=>{setConfirmFresh("");void startIssue(issue.id,state,"fresh")}}>Start fresh</button>
    </div>
   </div>}
   <div className="wk-run-actions" style={{display:"flex",gap:6}}><button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px",background:"transparent",border:"none"}} data-view-trace={issue.id}><Activity size={14}/>View trace</button></div>
