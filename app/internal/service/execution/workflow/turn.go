@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -108,6 +109,12 @@ func (s *service) nativeTurn(ctx context.Context, e *execution, m *member, detai
 	comments := pending[m.duty]
 	frozen := m.row.Metadata.Context
 	instructionText := m.row.Metadata.ContextText
+	adopts := e.row.Metadata.SessionFrom[m.duty]
+	if adopts != 0 {
+		if err := s.runtime.AdoptSession(ctx, adopts, m.row.ID); err != nil {
+			return none, fmt.Errorf("continue the session of %s: %w", m.agent.Name, err)
+		}
+	}
 	resumes := s.resumesSession(ctx, m, binary, launch)
 	if continued != "" && resumes {
 		prompt = continued
@@ -141,22 +148,41 @@ func (s *service) nativeTurn(ctx context.Context, e *execution, m *member, detai
 	if profile == models.NativeProfileLean {
 		appendPart("lean_read_guidance", "scoped reads", "\n\nUse filtered CLI searches and scoped file ranges. Open only relevant on-demand knowledge.")
 	}
-	if e.attempt.Number > e.firstAttempt() {
+	lineage, err := s.lineage(ctx, e.row)
+	if err != nil {
+		return none, fmt.Errorf("read the earlier executions: %w", err)
+	}
+	var recorded history
+	if !resumes || purpose == purposeReview {
+		if recorded, err = s.history(ctx, lineage); err != nil {
+			return none, fmt.Errorf("read the work so far: %w", err)
+		}
+	}
+	switch {
+	case !resumes && recorded.worked(m.duty):
+		text, err := s.checkpoint(ctx, e, m, lineage, recorded)
+		if err != nil {
+			return none, err
+		}
+		appendPart("recovery_checkpoint", "the work so far, for a session that was not part of it", text)
+	case resumes && adopts != 0:
+		appendPart("recovery_checkpoint", "the same session goes on in a new execution", continuedPrompt(e, m))
+	case e.attempt.Number > e.firstAttempt():
 		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and reviewed state only", recoveryPrompt(e))
 	}
 	if purpose == purposeReview {
-		observed, err := s.verification(ctx, e)
-		if err != nil {
-			return none, fmt.Errorf("read the observed checks: %w", err)
-		}
-		appendPart("observed_checks", "the runtime's own record of the checks, beside the assignee's claims", verificationText(observed))
+		appendPart("observed_checks", "the runtime's own record of the checks, beside the assignee's claims", verificationText(recorded.checks(e.row.Metadata.Submission)))
 	}
 	if len(comments) > 0 {
 		bodies := make([]string, len(comments))
 		for i, message := range comments {
 			bodies[i] = message.Content
 			if message.ExecutionID != nil && *message.ExecutionID != e.row.ID {
-				bodies[i] = carriedNotice + message.Content
+				notice := carriedNotice
+				if slices.ContainsFunc(lineage, func(row models.Execution) bool { return row.ID == *message.ExecutionID }) {
+					notice = inheritedNotice
+				}
+				bodies[i] = notice + message.Content
 			}
 		}
 		appendPart("director_messages", "Director messages pending for this duty", "\n\nDirector message(s) for you. Address them and reply with send_message to \"human\":\n- "+strings.Join(bodies, "\n- "))
@@ -300,17 +326,21 @@ func (s *service) nativeTurn(ctx context.Context, e *execution, m *member, detai
 		}
 	}
 	s.settleDeliveries(ctx, m, comments, models.MessageDeliveryDelivered, turnID, "")
-	return report, errors.Join(captureErr, s.objectiveRead(e, m.duty))
+	return report, errors.Join(captureErr, s.caughtUp(e, m.duty))
 }
 
-// objectiveRead records that the member's session holds the current objective.
-func (s *service) objectiveRead(e *execution, duty models.Duty) error {
+// caughtUp records that the member's session holds the current objective and
+// knows that the work was continued.
+func (s *service) caughtUp(e *execution, duty models.Duty) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !slices.Contains(e.row.Metadata.ObjectiveChangedFor, duty) {
+	metadata := &e.row.Metadata
+	if !slices.Contains(metadata.ObjectiveChangedFor, duty) && metadata.SessionFrom[duty] == 0 {
 		return nil
 	}
-	e.row.Metadata.ObjectiveChangedFor = slices.DeleteFunc(slices.Clone(e.row.Metadata.ObjectiveChangedFor), func(d models.Duty) bool { return d == duty })
+	metadata.ObjectiveChangedFor = slices.DeleteFunc(slices.Clone(metadata.ObjectiveChangedFor), func(d models.Duty) bool { return d == duty })
+	metadata.SessionFrom = maps.Clone(metadata.SessionFrom)
+	delete(metadata.SessionFrom, duty)
 	return s.persistLocked(e)
 }
 

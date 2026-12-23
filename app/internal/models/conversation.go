@@ -139,6 +139,9 @@ type MessageDelivery struct {
 	Status    MessageDeliveryStatus `json:"status"`
 	TurnID    *int64                `json:"turn_id,omitempty"`
 	Error     string                `json:"error,omitempty"`
+	// ForwardedTo is the agent who took the recipient's work over before it
+	// received the message, and who has a delivery of its own.
+	ForwardedTo string `json:"forwarded_to,omitempty"`
 }
 
 type MessageBlock struct {

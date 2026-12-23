@@ -1655,6 +1655,7 @@ export namespace execution {
 	    attempt: number;
 	    active: boolean;
 	    max_review_rounds: number;
+	    attempts_left: number;
 	    pending_comments: number;
 	    assignee: AgentRef;
 	    reviewer: AgentRef;
@@ -1684,6 +1685,7 @@ export namespace execution {
 	        this.attempt = source["attempt"];
 	        this.active = source["active"];
 	        this.max_review_rounds = source["max_review_rounds"];
+	        this.attempts_left = source["attempts_left"];
 	        this.pending_comments = source["pending_comments"];
 	        this.assignee = this.convertValues(source["assignee"], AgentRef);
 	        this.reviewer = this.convertValues(source["reviewer"], AgentRef);
@@ -1719,6 +1721,7 @@ export namespace execution {
 	    issue_id: number;
 	    key: string;
 	    fresh: boolean;
+	    continue: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new StartRequest(source);
@@ -1729,6 +1732,7 @@ export namespace execution {
 	        this.issue_id = source["issue_id"];
 	        this.key = source["key"];
 	        this.fresh = source["fresh"];
+	        this.continue = source["continue"];
 	    }
 	}
 	
@@ -2741,6 +2745,7 @@ export namespace models {
 	    status: string;
 	    turn_id?: number;
 	    error?: string;
+	    forwarded_to?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new MessageDelivery(source);
@@ -2752,6 +2757,7 @@ export namespace models {
 	        this.status = source["status"];
 	        this.turn_id = source["turn_id"];
 	        this.error = source["error"];
+	        this.forwarded_to = source["forwarded_to"];
 	    }
 	}
 	export class MessageReview {

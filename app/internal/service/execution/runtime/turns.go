@@ -159,7 +159,7 @@ func (s *service) ResumesSession(ctx context.Context, participantID int64, launc
 // at now reads the sessions of the one that wrote this last.
 func (s *service) stale(ctx context.Context, session models.ExecutionSession, participant models.ExecutionParticipant, launch exemodels.SessionLaunch) (bool, error) {
 	logger := s.log.WithName("Runtime.stale")
-	previous, version := "", session.Metadata.BinaryVersion
+	previous, version := session.Metadata.LaunchProfile, session.Metadata.BinaryVersion
 	latest, err := s.store.LatestTurn(ctx, session.ID)
 	if err != nil && !errors.Is(err, store.ErrMissing) {
 		logger.Error(err, "Store.LatestTurn")
@@ -169,12 +169,90 @@ func (s *service) stale(ctx context.Context, session models.ExecutionSession, pa
 		previous, version = latest.Metadata.Launch.LaunchProfile, cmp.Or(latest.Metadata.Launch.BinaryVersion, version)
 	}
 	// A session that never started a turn was never created by the native CLI,
-	// so it cannot be resumed.
-	return errors.Is(err, store.ErrMissing) ||
+	// so it cannot be resumed, unless it goes on with an earlier one.
+	return errors.Is(err, store.ErrMissing) && session.Metadata.AdoptedFrom == 0 ||
 		session.NativeSessionID == "" ||
+		participant.Harness != models.Harness(launch.Binary.Kind) ||
 		!agent.ResumesAcross(version, launch.Binary.Version) ||
 		session.Workdir != participant.Workdir ||
 		cmp.Or(previous, agent.LaunchNative) != cmp.Or(launch.Fingerprint, agent.LaunchNative), nil
+}
+
+// SessionContinues reports whether the native session a participant used last
+// can go on under the launch. Its execution may have ended since: that closes
+// the record and leaves the harness's session as it was. A failed session
+// never continues.
+func (s *service) SessionContinues(ctx context.Context, participantID int64, launch exemodels.SessionLaunch) (bool, error) {
+	logger := s.log.WithName("Runtime.SessionContinues").WithValues("participant_id", participantID)
+	participant, err := s.store.Participant(ctx, participantID)
+	if errors.Is(err, store.ErrMissing) {
+		return false, nil
+	}
+	if err != nil {
+		logger.Error(err, "Store.Participant")
+		return false, erp.Internal
+	}
+	session, err := s.store.LatestSession(ctx, participantID)
+	if errors.Is(err, store.ErrMissing) || err == nil && session.Status == models.SessionStatusFailed {
+		return false, nil
+	}
+	if err != nil {
+		logger.Error(err, "Store.LatestSession")
+		return false, erp.Internal
+	}
+	stale, err := s.stale(ctx, session, participant, launch)
+	return !stale, err
+}
+
+// AdoptSession lets a participant go on with the native session that the same
+// agent used in an earlier execution. It does nothing when the participant
+// already had a session of its own, or when there is nothing to adopt.
+func (s *service) AdoptSession(ctx context.Context, from, to int64) error {
+	logger := s.log.WithName("Runtime.AdoptSession").WithValues("from", from, "to", to)
+	if _, err := s.store.LatestSession(ctx, to); !errors.Is(err, store.ErrMissing) {
+		if err != nil {
+			logger.Error(err, "Store.LatestSession")
+			return erp.Internal
+		}
+		return nil
+	}
+	session, err := s.store.LatestSession(ctx, from)
+	if errors.Is(err, store.ErrMissing) || err == nil && (session.Status == models.SessionStatusFailed || session.NativeSessionID == "") {
+		return nil
+	}
+	if err != nil {
+		logger.Error(err, "Store.LatestSession")
+		return erp.Internal
+	}
+	adopted := models.SessionMetadata{
+		BinaryPath:    session.Metadata.BinaryPath,
+		BinaryVersion: session.Metadata.BinaryVersion,
+		LaunchProfile: session.Metadata.LaunchProfile,
+		AdoptedFrom:   session.ID,
+	}
+	latest, err := s.store.LatestTurn(ctx, session.ID)
+	if err != nil && !errors.Is(err, store.ErrMissing) {
+		logger.Error(err, "Store.LatestTurn")
+		return erp.Internal
+	}
+	if err == nil {
+		adopted.LaunchProfile = latest.Metadata.Launch.LaunchProfile
+		adopted.BinaryVersion = cmp.Or(latest.Metadata.Launch.BinaryVersion, adopted.BinaryVersion)
+	}
+	if err != nil && session.Metadata.AdoptedFrom == 0 {
+		return nil // it never ran a turn, so the harness never created it
+	}
+	_, err = s.store.CreateSession(ctx, models.ExecutionSession{
+		ParticipantID:   to,
+		NativeSessionID: session.NativeSessionID,
+		Workdir:         session.Workdir,
+		Metadata:        adopted,
+	})
+	if err != nil {
+		logger.Error(err, "Store.CreateSession")
+		return erp.Internal
+	}
+	return nil
 }
 
 func (s *service) RecordNativeSession(ctx context.Context, turnID int64, nativeID string) error {

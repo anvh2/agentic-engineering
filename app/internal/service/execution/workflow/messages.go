@@ -70,7 +70,7 @@ func (s *service) pendingCount(ctx context.Context, e *execution) (int, error) {
 
 func undelivered(message models.Message, username string) bool {
 	return message.SenderType == models.SenderTypeHuman && slices.ContainsFunc(message.Metadata.Deliveries, func(d models.MessageDelivery) bool {
-		return d.Recipient == username && d.Status != models.MessageDeliveryDelivered
+		return d.Recipient == username && d.Status != models.MessageDeliveryDelivered && d.ForwardedTo == ""
 	})
 }
 

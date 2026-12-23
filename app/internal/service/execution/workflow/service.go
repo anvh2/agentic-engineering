@@ -62,6 +62,7 @@ type Store interface {
 	NextAttemptNumber(ctx context.Context, issueID int64) (int, error)
 	StartExecution(ctx context.Context, execution models.Execution, attempt models.ExecutionAttempt, cancelActive bool) (models.Execution, models.ExecutionAttempt, error)
 	SaveExecution(ctx context.Context, execution models.Execution, attempt models.ExecutionAttempt) (models.Execution, models.ExecutionAttempt, error)
+	Participant(ctx context.Context, id int64) (models.ExecutionParticipant, error)
 	Participants(ctx context.Context, executionID int64) ([]models.ExecutionParticipant, error)
 	SaveParticipants(ctx context.Context, participants []models.ExecutionParticipant) error
 	CloseSessions(ctx context.Context, executionID int64) error
@@ -89,6 +90,8 @@ type Mailbox interface {
 
 type Runtime interface {
 	ResumesSession(ctx context.Context, participantID int64, launch exemodels.SessionLaunch) (bool, error)
+	SessionContinues(ctx context.Context, participantID int64, launch exemodels.SessionLaunch) (bool, error)
+	AdoptSession(ctx context.Context, from, to int64) error
 	RecordLostTurnUsage(ctx context.Context, turnID int64, report []agent.Usage) error
 }
 

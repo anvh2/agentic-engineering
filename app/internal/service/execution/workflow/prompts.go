@@ -136,6 +136,8 @@ func reviewChanges(e *execution, previous, commits []string) string {
 	for i, c := range e.checkouts {
 		if previous[i] != "" && previous[i] != commits[i] {
 			fmt.Fprintf(&changes, "- %s: since the previous review run `git diff %s %s`\n", c.Repository.Name, previous[i], commits[i])
+		} else if previous[i] == "" && commits[i] != "" {
+			fmt.Fprintf(&changes, "- %s: not part of the previous review; run `git diff %s %s`\n", c.Repository.Name, c.Base, commits[i])
 		}
 	}
 	return changes.String()

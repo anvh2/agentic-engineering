@@ -302,22 +302,52 @@ func unobserved(handoff string, checks []executionapi.Check) []string {
 	return out
 }
 
-// verification reads the observed checks of the work in the current worktrees.
-func (s *service) verification(ctx context.Context, e *execution) (executionapi.Verification, error) {
-	events, err := s.executionEvents(ctx, e.row.ID)
-	if err != nil {
-		return executionapi.Verification{}, err
+// history is what the runtime recorded of a piece of work, oldest first.
+type history struct {
+	events []models.ExecutionEvent
+	turns  []executionapi.Turn
+}
+
+// history reads the records of the work in the current worktrees, which
+// began in the oldest execution of the lineage.
+func (s *service) history(ctx context.Context, lineage []models.Execution) (history, error) {
+	var out history
+	for _, row := range lineage {
+		events, err := s.executionEvents(ctx, row.ID)
+		if err != nil {
+			return history{}, err
+		}
+		turns, err := s.store.Turns(ctx, row.ID, maxHistoryTurns)
+		if err != nil {
+			s.log.WithName("Workflow.history").Error(err, "Store.Turns", "execution_id", row.ID)
+			return history{}, err
+		}
+		slices.Reverse(turns)
+		out.events, out.turns = append(out.events, events...), append(out.turns, turns...)
 	}
-	turns, err := s.turnHistory(ctx, e)
-	if err != nil {
-		return executionapi.Verification{}, err
-	}
-	s.mu.Lock()
-	submission := e.row.Metadata.Submission
-	s.mu.Unlock()
-	out := verify(events, turns)
-	out.Unobserved = unobserved(submission, out.Checks)
 	return out, nil
+}
+
+// checks returns the observed checks, beside the ones that a submission
+// names and the runtime did not observe.
+func (h history) checks(submission string) executionapi.Verification {
+	out := verify(h.events, h.turns)
+	out.Unobserved = unobserved(submission, out.Checks)
+	return out
+}
+
+func (h history) worked(duty models.Duty) bool {
+	return slices.ContainsFunc(h.turns, func(turn executionapi.Turn) bool { return turn.Participant.Duty == duty })
+}
+
+// lastReport is the final response of the latest turn on a duty that has one.
+func (h history) lastReport(duty models.Duty) string {
+	for _, turn := range slices.Backward(h.turns) {
+		if text := strings.TrimSpace(turn.FinalText); text != "" && turn.Participant.Duty == duty {
+			return text
+		}
+	}
+	return ""
 }
 
 func checkLine(c executionapi.Check) string {

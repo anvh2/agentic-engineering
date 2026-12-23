@@ -133,6 +133,13 @@ type ExecutionMetadata struct {
 	// LastReviewed holds the snapshot commit of every repository at the last
 	// recorded review, so the next review sees what changed since.
 	LastReviewed []string `json:"last_reviewed,omitempty"`
+	// ContinuedFrom is the execution whose worktrees and change this one took
+	// over.
+	ContinuedFrom int64 `json:"continued_from,omitempty"`
+	// SessionFrom maps a duty to the participant of that execution whose
+	// native session its agent goes on with. An entry is dropped once the
+	// agent has read that the work was continued.
+	SessionFrom map[Duty]int64 `json:"session_from,omitempty"`
 	// ObjectiveChangedFor names the duties whose session still holds an
 	// earlier title or description, because the Director edited the issue.
 	ObjectiveChangedFor []Duty                    `json:"objective_changed_for,omitempty"`
@@ -262,6 +269,10 @@ func (ExecutionSession) TableName() string { return "execution_sessions" }
 type SessionMetadata struct {
 	BinaryPath    string `json:"binary_path,omitempty"`
 	BinaryVersion string `json:"binary_version,omitempty"`
+	// AdoptedFrom is the session of an earlier execution whose native session
+	// this one goes on with, and LaunchProfile the launch it last ran under.
+	AdoptedFrom   int64  `json:"adopted_from,omitempty"`
+	LaunchProfile string `json:"launch_profile,omitempty"`
 }
 
 // gen:qs

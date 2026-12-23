@@ -32,10 +32,15 @@ func (s *Store) LastSessionCost(ctx context.Context, conversationID int64, sessi
 	return cost, err
 }
 
+// SessionUsage lists what earlier turns of the same native session reported.
+// A session that went on in a later execution has one row in each, and the
+// harness's running totals cover them all.
 func (s *Store) SessionUsage(ctx context.Context, turnID int64, harness models.Harness, model string) ([]models.Usage, error) {
 	var usage []models.Usage
 	err := s.orm.WithContext(ctx).Raw(`SELECT r.* FROM usage r JOIN execution_turns t ON t.id = r.turn_id
-		WHERE t.session_id = (SELECT session_id FROM execution_turns WHERE id = ?1) AND t.id < ?1
+		WHERE t.session_id IN (SELECT se.id FROM execution_sessions se JOIN execution_sessions own
+			ON se.id = own.id OR (own.native_session_id <> '' AND se.native_session_id = own.native_session_id)
+			WHERE own.id = (SELECT session_id FROM execution_turns WHERE id = ?1)) AND t.id < ?1
 		AND r.harness = ?2 AND r.model = ?3 ORDER BY t.id`, turnID, harness, model).Scan(&usage).Error
 	return usage, err
 }

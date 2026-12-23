@@ -50,12 +50,15 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence,onRevi
  const manual=manualCompletion(issue);
  const retry=issue.status!=="DONE"&&(phase==="FAILED"||phase==="STOPPED"||phase==="INTERRUPTED");
  const reopened=phase==="ACCEPTED"&&issue.status==="TODO";
+ const replaced=retry&&!!run?[{was:run.assignee,now:issue.assignee},{was:run.reviewer,now:issue.reviewer}].filter(a=>a.was.id!==a.now||(state.agentProfiles?.[a.now]?.harness??a.was.harness)!==a.was.harness):[];
+ const continues=retry&&!!run&&run.repositories.some(r=>r.assigneeDir)&&(replaced.length>0||run.attemptsLeft===0);
+ const agentName=(id:string)=>state.agentProfiles?.[id]?.name||state.agentProfiles?.[id]?.username||"The new agent";
  const idle=(!run&&!retry&&(issue.status==="IN_PROGRESS"||issue.status==="TODO"))||reopened;
  const failed=phase==="FAILED"||phase==="QUARANTINED",running=!!run?.active,success=phase==="ACCEPTED"||phase==="IN_REVIEW";
  const exhausted=failed&&!!run&&run.maxReviewRounds>0&&run.reviewRounds>=run.maxReviewRounds;
  const tone=failed?"#ef8589":running?"#78b8de":success?"#72c5a1":"#9999a3";
  const Icon=failed?AlertTriangle:running?LoaderCircle:success?CircleCheck:phase==="STOPPED"?Square:phase==="INTERRUPTED"?AlertTriangle:Activity;
- const retryExecution=async()=>{if(submitting)return;setSubmitting(true);try{if(retry&&guidance.trim()){if(!await commentIssue(issue.id,guidance.trim()))return;setGuidance("")}await startIssue(issue.id,state,reopened)}finally{setSubmitting(false)}};
+ const retryExecution=async()=>{if(submitting)return;setSubmitting(true);try{if(retry&&guidance.trim()){if(!await commentIssue(issue.id,guidance.trim()))return;setGuidance("")}await startIssue(issue.id,state,reopened?"fresh":continues?"continue":"retry")}finally{setSubmitting(false)}};
  const requestChanges=async()=>{if(submitting||!run||!note.trim())return;setSubmitting(true);try{if(await commentIssue(issue.id,"@"+run.assignee.username+" Changes requested by the Director:\n"+note.trim()))setNote("")}finally{setSubmitting(false)}};
  const fieldStyle:React.CSSProperties={width:"100%",boxSizing:"border-box",resize:"vertical",minHeight:58,padding:9,border:"1px solid #ffffff20",borderRadius:6,background:"var(--surface, #19191c)"};
  return <div className="wk-run-status" data-phase={phase||"none"}>
@@ -67,6 +70,7 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence,onRevi
   {manual&&<div role="note" data-manual-completion><strong>Moved to Done by your override</strong>{manual.reason&&<p style={{margin:"4px 0",overflowWrap:"anywhere"}}>{manual.reason}</p>}<small>{time(manual.at)} · {phase?"The execution stays "+phaseLabel(phase).toLowerCase():"No execution ran"}; the override accepted, delivered and merged nothing.</small></div>}
   {phase==="INTERRUPTED"&&<p className="wk-unavailable">The previous app session ended while this execution was active.</p>}
   {retry&&run&&(phase==="INTERRUPTED"||interruptedBy.includes(run.cause))&&<small data-interrupted>The partial work, worktree and session are kept. This attempt does not count towards the retry limit.</small>}
+  {continues&&<small data-continues>{replaced.length>0?replaced.map(a=>agentName(a.now)+(a.was.id===a.now?" continues on another harness":" takes over from "+a.was.name)).join("; ")+". ":"This execution used up its attempts. "}Continue keeps the worktrees, the change so far, the open findings and the evidence.</small>}
   {run?.settlementPending&&<p className="wk-error">Objective settlement is incomplete. {run.phase==="ACCEPTED"?"Retry Accept or restart the application":"Restart the application"} to reconcile its sessions.</p>}
   {Boolean(run?.pendingComments)&&<small>{run!.pendingComments} comment(s) waiting for delivery</small>}
   {budget&&<small className={budget.exceeded?"wk-error":undefined}>{budget.exceeded?"Over budget: ":"Budget: "}{money(budget.spent)} of {money(budget.limit)} estimated{budget.costRuns<budget.runs?` (cost reported by ${budget.costRuns} of ${budget.runs} runs)`:""}</small>}
@@ -82,7 +86,7 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence,onRevi
    {phase==="IN_REVIEW"&&run&&<button type="button" data-request-changes={issue.id} style={executionButton} disabled={submitting||!note.trim()} title={note.trim()?"Send your note to the assignee as a change request":"Write what must change in the note first"} onClick={()=>void requestChanges()}>Request changes</button>}
    {(run?.active||phase==="IN_REVIEW")&&<button type="button" style={{...executionButton,flex:phase==="IN_REVIEW"?undefined:1}} disabled={phase==="STOPPING"||phase==="ACCEPTING"} onClick={()=>void stopIssue(issue.id)}><Square size={14}/>{phase==="IN_REVIEW"?"Stop":"Stop execution"}</button>}
    {issue.status==="DONE"&&<button type="button" data-reopen-issue={issue.id}>Reopen issue</button>}
-   {(retry||idle)&&<button type="button" style={{...executionButton,flex:1}} disabled={submitting} onClick={()=>void retryExecution()}>{retry?<RotateCw size={14}/>:<Play size={14}/>} {retry?(guidance.trim()?"Retry with guidance":"Retry execution"):"Start execution"}</button>}
+   {(retry||idle)&&<button type="button" style={{...executionButton,flex:1}} disabled={submitting} onClick={()=>void retryExecution()}>{retry?<RotateCw size={14}/>:<Play size={14}/>} {continues?"Continue execution":retry?(guidance.trim()?"Retry with guidance":"Retry execution"):"Start execution"}</button>}
    {retry&&confirmFresh!==issue.id&&<button type="button" style={executionButton} title="Replace the worktrees and native sessions, and apply changes to the agents, scope or description" onClick={()=>setConfirmFresh(issue.id)}>Start fresh…</button>}
   </div>
 
@@ -92,7 +96,7 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence,onRevi
    <small style={{lineHeight:1.6}}>New worktrees and native sessions. Earlier worktrees, runs and evidence are kept; earlier reviews leave this view. Director comments on the issue are carried over to the new Developer with a note that they predate the fresh start.</small>
    <div className="wk-run-actions" style={{display:"flex",justifyContent:"flex-end",alignItems:"center",gap:6}}>
     <button type="button" style={executionButton} onClick={()=>setConfirmFresh("")}>Cancel</button>
-    <button type="button" className="wk-primary" style={executionButton} onClick={()=>{setConfirmFresh("");void startIssue(issue.id,state,true)}}>Start fresh</button>
+    <button type="button" className="wk-primary" style={executionButton} onClick={()=>{setConfirmFresh("");void startIssue(issue.id,state,"fresh")}}>Start fresh</button>
    </div>
   </div>}
   <div className="wk-run-actions" style={{display:"flex",gap:6}}><button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px",background:"transparent",border:"none"}} data-view-trace={issue.id}><Activity size={14}/>View trace</button></div>

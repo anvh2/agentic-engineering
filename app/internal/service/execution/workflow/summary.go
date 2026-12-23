@@ -135,13 +135,15 @@ func (s *service) readSummaryInputs(ctx context.Context, e *execution) summaryIn
 	if err == nil {
 		in.turns = turns
 	}
-	if observed, err := s.verification(readCtx, e); err == nil {
-		in.tests = observed.Tests
+	if lineage, err := s.lineage(readCtx, e.row); err == nil {
+		if recorded, err := s.history(readCtx, lineage); err == nil {
+			in.tests = recorded.checks("").Tests
+		}
 	}
-	reviews, err := s.reviews(readCtx, e)
+	review, err := s.openReview(readCtx, e)
 	if err != nil {
 		in.findings = "unavailable, the reviews could not be read"
-	} else if review := blockingReview(reviews); review != nil {
+	} else if review != nil {
 		summary, _ := reviewText(review)
 		in.findings = quote(summary, maxQuotedFindings)
 	}
@@ -286,7 +288,7 @@ func nextAction(view executionapi.Execution) string {
 		return "review the approved change, then accept it or comment with guidance"
 	}
 	if view.Phase == models.ExecutionPhaseStopped {
-		return "retry to resume the work, or start fresh"
+		return "retry to resume the work, continue it with other agents, or start fresh"
 	}
 	return cmp.Or(view.Metadata.Error, "read the Execution Log, then retry or start fresh")
 }

@@ -12,10 +12,17 @@ const (
 	DetailResponding   = "RESPONDING"
 )
 
+// StartRequest starts, retries, continues or replaces the execution of an
+// issue. Without Fresh or Continue it starts a first execution, or retries the
+// stopped one with its own agents and sessions.
 type StartRequest struct {
 	IssueID int64  `json:"issue_id"`
 	Key     string `json:"key"`
-	Fresh   bool   `json:"fresh"`
+	// Fresh replaces the execution with new worktrees.
+	Fresh bool `json:"fresh"`
+	// Continue starts a new execution in the worktrees of the stopped one,
+	// with the agents and the text the issue has now.
+	Continue bool `json:"continue"`
 }
 
 type AgentRef struct {
@@ -123,12 +130,14 @@ type Metrics struct {
 
 type Execution struct {
 	models.Execution
-	IssueKey        string            `json:"issue_key"`
-	ProjectID       int64             `json:"project_id"`
-	Title           string            `json:"title"`
-	Attempt         int               `json:"attempt"`
-	Active          bool              `json:"active"`
-	MaxReviewRounds int               `json:"max_review_rounds"`
+	IssueKey        string `json:"issue_key"`
+	ProjectID       int64  `json:"project_id"`
+	Title           string `json:"title"`
+	Attempt         int    `json:"attempt"`
+	Active          bool   `json:"active"`
+	MaxReviewRounds int    `json:"max_review_rounds"`
+	// AttemptsLeft counts the retries the retry limit still allows.
+	AttemptsLeft    int               `json:"attempts_left"`
 	PendingComments int               `json:"pending_comments"`
 	Assignee        AgentRef          `json:"assignee"`
 	Reviewer        AgentRef          `json:"reviewer"`

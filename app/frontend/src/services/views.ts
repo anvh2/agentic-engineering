@@ -31,7 +31,7 @@ export interface RepositoryView {
 export interface Review {turnId?:string;id:string;reviewer:string;verdict:string;summary:string;verification:string;createdAt:string}
 export interface ConversationMessage {
  attempt:number;seq:number;from:string;to:string;body:string;at:string;requestId?:string;
- fromName?:string;fromHarness?:string;fromDuty?:string;deliveries?:{recipient:string;status:string;error?:string}[];
+ fromName?:string;fromHarness?:string;fromDuty?:string;deliveries?:{recipient:string;status:string;error?:string;forwarded_to?:string}[];
 }
 export interface ConversationAttempt {attempt:number;messages:number;lastSeq:number}
 export interface Aggregate {
@@ -40,7 +40,7 @@ export interface Aggregate {
 }
 export interface Execution {
  issueId:string;issueKey:string;projectId:string;title:string;phase:string;active:boolean;detail:string;error:string;cause:string;
- attempt:number;settlementPending:boolean;firstAttempt:number;escalatedAttempts:number[];reviewRounds:number;maxReviewRounds:number;
+ attempt:number;settlementPending:boolean;firstAttempt:number;escalatedAttempts:number[];reviewRounds:number;maxReviewRounds:number;attemptsLeft:number;
  pendingComments:number;metrics:{current:Aggregate;historical:Aggregate};assignee:AgentRef;reviewer:AgentRef;
  repositories:RepositoryView[];runs:Run[];commands:Command[];verification?:Verification;messages:ConversationMessage[];reviews:Review[];
  submission:string;approvedReview:string;acceptedAt:string;acceptNote:string;updatedAt:string;
@@ -117,7 +117,7 @@ export function toExecution(source:execution.Execution,messages:collaboration.Me
   issueId:viewId(source.issue_id),issueKey:source.issue_key,projectId:viewId(source.project_id),title:source.title,phase:source.phase??"",
   active:source.active,detail:meta.detail??"",error:meta.error??"",cause:meta.cause??"",attempt:source.attempt,
   settlementPending:Boolean(meta.settlement_pending),firstAttempt:meta.first_attempt_number??0,
-  escalatedAttempts:meta.escalated_attempt_numbers??[],reviewRounds:meta.review_rounds??0,maxReviewRounds:source.max_review_rounds,
+  escalatedAttempts:meta.escalated_attempt_numbers??[],reviewRounds:meta.review_rounds??0,maxReviewRounds:source.max_review_rounds,attemptsLeft:source.attempts_left,
   pendingComments:source.pending_comments,
   metrics:{current:toAggregate(source.metrics?.current),historical:toAggregate(source.metrics?.historical)},
   assignee:toRef(source.assignee),reviewer:toRef(source.reviewer),

@@ -34,14 +34,15 @@ export function renderSessionMonitor(ctx:ViewContext):string {
 }
 export function renderDeliveries(run:Execution,m:ConversationMessage,archived:boolean):string {
  const name=(username:string)=>escapeHTML([run.assignee,run.reviewer].find(p=>p?.username===username)?.name||username);
- const deliveries=m.deliveries??[];
+ const deliveries=m.deliveries??[],waiting=deliveries.filter(d=>!d.forwarded_to);
  const chips=deliveries.map(d=>{
+  if(d.forwarded_to)return '<span class="delivery queued">→ Forwarded from '+name(d.recipient)+' to '+name(d.forwarded_to)+'</span>';
   if(d.status==="DELIVERED")return '<span class="delivery delivered">✓ Delivered to '+name(d.recipient)+'</span>';
   if(d.status==="FAILED")return '<span class="delivery failed" role="alert">× Not delivered to '+name(d.recipient)+(d.error?' — '+escapeHTML(d.error):"")+(run.active?" · retrying":"")+'</span>';
   return '<span class="delivery queued">◌ Queued for '+name(d.recipient)+' · delivered on its next turn</span>';
  });
  const retryable=!archived&&!run.active&&["FAILED","STOPPED","INTERRUPTED"].includes(run.phase);
- const retry=retryable&&deliveries.some(d=>d.status==="FAILED"||d.status==="QUEUED")?'<button type="button" data-issue-delivery-retry>'+(deliveries.some(d=>d.status==="FAILED")?"Retry delivery":"Resume to deliver")+'</button>':"";
+ const retry=retryable&&waiting.some(d=>d.status==="FAILED"||d.status==="QUEUED")?'<button type="button" data-issue-delivery-retry>'+(waiting.some(d=>d.status==="FAILED")?"Retry delivery":"Resume to deliver")+'</button>':"";
  return chips.join("")+retry;
 }
 export function conversationNotice(kind:"loading"|"empty"|"error",text:string,action=""):string {

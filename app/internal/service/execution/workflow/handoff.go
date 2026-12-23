@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
@@ -110,12 +111,42 @@ func (s *service) assigneeHandoff(ctx context.Context, e *execution, after int64
 	return quote(latest, maxQuotedFindings), dispute[:min(len(dispute), maxQuotedLines)], nil
 }
 
+// reviewFindings quotes the latest request for changes. An execution that
+// continues earlier work has none of its own before its first review; the
+// request that is still open is then in the execution it came from.
 func (s *service) reviewFindings(ctx context.Context, e *execution) (string, error) {
 	reviews, err := s.reviews(ctx, e)
 	if err != nil {
 		return "", err
 	}
-	return latestFindings(reviews), nil
+	if findings := latestFindings(reviews); findings != "" || len(reviews) > 0 {
+		return findings, nil
+	}
+	review, err := s.openReview(ctx, e)
+	if err != nil || review == nil {
+		return "", err
+	}
+	return latestFindings([]models.Message{*review}), nil
+}
+
+// openReview is the latest review of the work, through the executions it was
+// continued from, when it requested changes.
+func (s *service) openReview(ctx context.Context, e *execution) (*models.Message, error) {
+	lineage, err := s.lineage(ctx, e.row)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range slices.Backward(lineage) {
+		reviews, err := s.store.Reviews(ctx, row.ID)
+		if err != nil {
+			s.log.WithName("Workflow.openReview").Error(err, "Store.Reviews", "execution_id", row.ID)
+			return nil, err
+		}
+		if len(reviews) > 0 {
+			return blockingReview(reviews), nil
+		}
+	}
+	return nil, nil
 }
 
 func actionableRevision(findings string) string {
