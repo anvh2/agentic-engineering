@@ -112,14 +112,4 @@
 }
 .team-view .desk-team-tabs { margin:14px 20px 0; }
 .team-view .team-directory { padding-top:12px; }
-.desk-workspace-explorer { display:grid; grid-template-columns:minmax(190px,27%) minmax(0,1fr); flex:1; min-width:0; min-height:0; overflow:hidden; }
-.desk-workspace-explorer .ws-browser { border-right:1px solid var(--edge); background:var(--antra-shell-sidebar); }
 .desk-explorer-heading { display:flex; align-items:center; justify-content:space-between; padding:6px 12px; border-bottom:1px solid var(--edge); }
-.desk-workspace-explorer .ws-folder-toolbar { flex-wrap:wrap; align-content:start; padding:8px; }
-.desk-workspace-explorer .ws-crumbs { min-width:0; flex:1 1 100%; overflow-x:auto; }
-.desk-workspace-explorer .ws-folder-toolbar .ws-search { flex:1; min-width:0; }
-.desk-workspace-explorer .ws-file-list-header,.workspace-view .desk-workspace-explorer .ws-file-row { grid-template-columns:minmax(0,1fr) 50px 14px; padding:6px 8px; gap:5px; }
-.workspace-view .desk-workspace-explorer .ws-file-row[aria-current=true] { background:var(--antra-shell-selected); color:var(--ink); }
-.desk-workspace-empty { display:grid; place-items:center; min-width:0; min-height:0; background:var(--antra-shell-canvas); }
-.desk-workspace-explorer .ws-source { background:var(--antra-shell-canvas); }
-@media(max-width:700px) { .desk-workspace-explorer { grid-template-columns:1fr; grid-template-rows:minmax(130px,35%) minmax(0,1fr); } .desk-workspace-explorer .ws-browser { border-right:0; border-bottom:1px solid var(--edge); } }

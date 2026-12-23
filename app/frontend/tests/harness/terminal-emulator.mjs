@@ -13,6 +13,7 @@ export class Terminal {
  onData(listener){this.listener=listener;return {dispose:()=>{this.listener=undefined}}}
  write(data){this.out.textContent+=typeof data==="string"?data:new TextDecoder().decode(data)}
  focus(){this.input?.focus()}
+ clear(){if(this.out)this.out.textContent="";this.cleared=(this.cleared??0)+1}
  dispose(){this.host?.replaceChildren()}
 }
 export class FitAddon {fit(){}}
