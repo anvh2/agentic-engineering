@@ -36,7 +36,7 @@ function issueLink(run:Execution){navigateProductivity({kind:"issue",id:run.issu
 function traceLink(run:Execution){navigateProductivity({kind:"trace",id:run.issueId,project:run.projectId})}
 
 // Keep the native path read-only. Preview is opened only on explicit file
-// selection, occupies the content area, and preserves folder/filter state.
+// selection beside the explorer, preserving folder/filter state.
 function SourcePreview({file,content,error,onBack,onRetry}:{file:string;content:WorkspaceFile|null;error:string;onBack:()=>void;onRetry:()=>void}){
  const [search,setSearch]=useState(""),[match,setMatch]=useState(0);
  const codeRef=useRef<HTMLDivElement>(null);
@@ -94,21 +94,21 @@ function FileBrowser({project,repo,initialFile=""}:{project:string;repo:Reposito
  const content=preview?.path===file?preview:null;
  const visible=current?.entries.filter(e=>e.name.toLowerCase().includes(filter.toLowerCase()))??[];
  if(!available)return <Empty title="File browser requires the updated desktop build" detail="Captured execution activity is still available."/>;
- if(file)return <SourcePreview key={file} file={file} content={content} error={fileError} onBack={closePreview} onRetry={refresh}/>;
- return <div className="ws-browser">
+ return <div className={"desk-workspace-explorer"+(file?" has-file":"")}><aside className="ws-browser" aria-label="Explorer">
+  <div className="desk-explorer-heading"><strong>Explorer</strong><button className="ws-icon-button" title="Refresh files" aria-label="Refresh files" onClick={refresh}><RefreshCw size={14}/></button></div>
   <div className="ws-toolbar ws-folder-toolbar"><nav aria-label="Directory path" className="ws-crumbs"><button onClick={()=>goto("")} title={repo.path}><FolderGit2 size={14}/>{repo.name}</button>{parts.map((part,i)=><span key={i}><ChevronRight size={13}/><button onClick={()=>goto(parts.slice(0,i+1).join("/"))}>{part}</button></span>)}</nav>
-   <label className="ws-search"><Search size={14}/><input aria-label="Filter files" placeholder="Filter this folder" value={filter} onChange={e=>setFilter(e.currentTarget.value)}/></label><button className="ws-icon-button" title="Refresh files" aria-label="Refresh files" onClick={refresh}><RefreshCw size={14}/></button>
+   <label className="ws-search"><Search size={14}/><input aria-label="Filter files" placeholder="Filter this folder" value={filter} onChange={e=>setFilter(e.currentTarget.value)}/></label>
   </div>
   <div className="ws-file-list">
    <div className="ws-file-list-header"><span>Name</span><span>Size</span><span/></div>
    {directory&&<button className="ws-file-row" onClick={()=>goto(parts.slice(0,-1).join("/"))}><span><Folder size={15}/> ..</span><small>—</small><ArrowUpRight size={14}/></button>}
    {listError?<div className="ws-inline"><p role="alert" className="daily-error">{listError}</p><button onClick={refresh}>Retry</button></div>:!current?<small className="ws-inline" role="status">Reading folder…</small>:<>
-    {visible.map(e=><button className="ws-file-row" key={e.path} aria-label={e.name} title={e.path} onClick={()=>e.directory?goto(e.path):select(e.path)}><span>{e.directory?<Folder size={15}/>:<FileCode2 size={15}/>}<span>{e.name}</span></span><small>{e.directory?"—":sizeLabel(e.size)}</small><ChevronRight size={14}/></button>)}
+    {visible.map(e=><button className="ws-file-row" key={e.path} aria-current={e.path===file?"true":undefined} aria-label={e.name} title={e.path} onClick={()=>e.directory?goto(e.path):select(e.path)}><span>{e.directory?<Folder size={15}/>:<FileCode2 size={15}/>}<span>{e.name}</span></span><small>{e.directory?"—":sizeLabel(e.size)}</small><ChevronRight size={14}/></button>)}
     {!visible.length&&<small className="ws-inline">{filter?"No matching files.":"No browsable files in this folder."}</small>}
     {current.truncated&&<small className="ws-inline">Listing limited to 500 directory entries.</small>}
    </>}
   </div>
- </div>;
+ </aside>{file?<SourcePreview key={file} file={file} content={content} error={fileError} onBack={closePreview} onRetry={refresh}/>:<div className="desk-workspace-empty"><Empty title="Select a file" detail="Open a file from Explorer, or press ⌘P to find a file."/></div>}</div>;
 }
 type ActivityFilter="All"|"Active"|"Changes"|"Worktrees";
 function Activity({rows,onOpenCheckout}:{rows:Capture[];onOpenCheckout:(run:Execution,repo:RepositoryView)=>void}){
@@ -186,3 +186,4 @@ export function Workspace({ctx}:{ctx:ViewContext}){
    </section>}
  </div>;
 }
+
