@@ -16,6 +16,7 @@ import { knowledgeDisplayName } from "../services/knowledge-source";
 import { agentChatAvatar } from "../services/chat-conversation";
 import { renderChatAvatar } from "./chat-view";
 import { consoles } from "../services/harness-console";
+import "./desktop-shell.css";
 const groups = [
  {name:"Home", pages:["Overview","Today","Projects","Context Handoff"]},
  {name:"Work", pages:["Objectives","Workspace","Pull Requests","Playbooks"]},
@@ -59,20 +60,35 @@ const paths:Record<string,string> = {
  "Usage & Cost":'<path d="M3 3v18h18M7 14l4-4 4 4 6-7M17 7h4v4"/>'
 };
 function icon(name:string){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[name]||paths.Chat)+'</svg>'}
-const railPaths:Record<string,string> = {
- Home:'<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-8h6v8"/>',
- Work:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m9 12 2 2 4-4"/>',
- Team:'<path d="M12 8V4H8M2 14h2m16 0h2M9 13v2m6-2v2"/><rect x="4" y="8" width="16" height="12" rx="2"/>',
- Chat:'<path d="M14 9a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10l4-4h6a2 2 0 0 0 2-2z"/><path d="M8 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10l-4-4h-4"/>',
- Knowledge:'<rect x="3" y="4" width="4" height="16" rx="1"/><rect x="7" y="4" width="4" height="16" rx="1"/><path d="m14 5 4-1 4 15-4 1zM3 8h8"/>',
- Insights:'<path d="M3 3v18h18M7 14l4-4 4 4 6-7M17 7h4v4"/>',
- Settings:settingsPath
-};
-function railIcon(name:string){if(name==="Home")return icon("Home");return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+railPaths[name]+'</svg>'}
+// Every top-level destination is accessible from one navigation surface.
+const navigationSections = [
+ {title:"Workspace", pages:["Overview","Today","Objectives","Backlog","Workspace","Pull Requests"]},
+ {title:"People", pages:["Team","Chat"]},
+ {title:"Context", pages:["Engineering DNA","Context Handoff","Playbooks"]},
+ {title:"Operations", pages:["Sessions","Execution Tracer","Usage & Cost","Runtime Control"]},
+ {title:"Manage", pages:["Projects","Settings"]}
+];
+const navigationLabel=(page:string)=>page==="Engineering DNA"?"Knowledge":pageLabel(page);
+function primaryNavigation(page:string,tab:string):string {
+ return navigationSections.map(section=>'<div class="primary-nav-group"><div class="primary-nav-heading">'+section.title+'</div>'+
+  section.pages.map(name=>{
+   const active=name==="Backlog"?page==="Objectives"&&tab==="Backlog":name===page&&!(name==="Objectives"&&tab==="Backlog");
+   const action=name==="Backlog"?'data-board-view="Backlog"':'data-page="'+escapeHTML(name)+'"';
+   const label=navigationLabel(name);
+   return '<button type="button" class="rail-item'+(active?' active':'')+'" '+action+' aria-label="'+escapeHTML(label)+'" title="'+escapeHTML(label)+'" aria-current="'+(active?"page":"false")+'">'+icon(name)+'<span class="rail-label">'+escapeHTML(label)+'</span>'+(name==="Chat"&&waitsForOwner()?'<span class="rail-waiting" role="status">Needs your approval</span>':'')+'</button>';
+  }).join("")+'</div>').join("");
+}
+function harnessIndicators():string {
+ return '<div class="sidebar-foot primary-nav-foot"><small>Native harnesses</small>'+(['CLAUDE','CODEX'] as const).map(name=>{
+  const label=harnessLabel(name);
+  return '<div class="harness-indicator" title="'+escapeHTML(label)+'" aria-label="'+escapeHTML(agentLabel(name)+": "+label)+'"><i aria-hidden="true" class="'+(harnessReady(name)?"online":label==="Checking"?"checking":"unavailable")+'"></i><span class="harness-name">'+escapeHTML(agentLabel(name))+'</span><small class="harness-state">'+escapeHTML(label)+'</small></div>';
+ }).join("")+'</div>';
+}
 function sidebarHeading(title:string,first=false){
  return '<small style="display:block;opacity:.65;margin:'+(first?14:20)+'px 10px 6px">'+escapeHTML(title)+'</small>';
 }
 let sidebarCollapsed = false;
+let primaryCollapsed: boolean | undefined;
 let sidebarWidth: number | undefined;
 // A chat turn that waits on the Owner's permission or answer times out if
 // nobody sees it, so it shows outside the open conversation too.
@@ -91,9 +107,8 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const project=nav.projectFilter==="all"?undefined:getProject(nav.projectFilter);
  const initial=project?Array.from(project.name.trim())[0]?.toUpperCase()||"?":"";
  const avatarTitle=escapeHTML(project?.name||"All projects");
- const projectAvatar='<details class="project-switcher"><summary class="rail-logo" aria-label="Switch project: '+avatarTitle+'" title="'+avatarTitle+'">'+(project?escapeHTML(initial):icon("Projects"))+'</summary><div class="project-menu"><small>Projects</small>'+[{id:"all",name:"All projects"},...state.projects].map(p=>'<div style="display:flex;align-items:center"><button style="flex:1" class="project-option" data-switch-project="'+escapeHTML(p.id)+'"><span class="project-initial">'+(p.id==="all"?icon("Projects"):escapeHTML(Array.from(p.name.trim())[0]?.toUpperCase()||"?"))+'</span><span>'+escapeHTML(p.name)+'</span>'+(p.id===nav.projectFilter?'<span class="project-check">✓</span>':'')+'</button>'+(p.id==='all'?'':'<button title="Project settings" aria-label="Project settings" data-project-settings="'+escapeHTML(p.id)+'">…</button>')+'</div>').join("")+'<div class="project-menu-divider"></div><button class="project-option" data-open="project">+ Create project</button></div></details>';
+ const projectAvatar='<details class="project-switcher"><summary class="rail-logo" aria-label="Switch project: '+avatarTitle+'" title="'+avatarTitle+'"><span class="project-switcher-icon">'+(project?escapeHTML(initial):icon("Projects"))+'</span><span class="project-switcher-name">'+avatarTitle+'</span><span class="project-switcher-chevron" aria-hidden="true">⌄</span></summary><div class="project-menu"><small>Projects</small>'+[{id:"all",name:"All projects"},...state.projects].map(p=>'<div style="display:flex;align-items:center"><button style="flex:1" class="project-option" data-switch-project="'+escapeHTML(p.id)+'"><span class="project-initial">'+(p.id==="all"?icon("Projects"):escapeHTML(Array.from(p.name.trim())[0]?.toUpperCase()||"?"))+'</span><span>'+escapeHTML(p.name)+'</span>'+(p.id===nav.projectFilter?'<span class="project-check">✓</span>':'')+'</button>'+(p.id==='all'?'':'<button title="Project settings" aria-label="Project settings" data-project-settings="'+escapeHTML(p.id)+'">…</button>')+'</div>').join("")+'<div class="project-menu-divider"></div><button class="project-option" data-open="project">+ Create project</button></div></details>';
  const group=groups.find(g=>g.pages.includes(nav.page))||groups[0];
- const link=(name:string)=>'<button class="nav '+(name===nav.page?'active':'')+'" data-page="'+escapeHTML(name)+'"><span class="nav-icon">'+icon(name)+'</span>'+escapeHTML(pageLabel(name))+'</button>';
  const selectedProject=nav.page==="Projects"?getProject(nav.detail):undefined;
  const settingsTab=nav.tab||"General";
  const settingLink=(name:string)=>'<button class="nav '+(settingsTab===name?'active':'')+'" data-project-setting-tab="'+name+'">'+name+'</button>';
@@ -140,55 +155,95 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  unmountWork();
  unmountTracer();
  const nativeDesktop = Boolean((window as unknown as {go?: {cmd?: {IssueRuntime?: unknown}}}).go?.cmd?.IssueRuntime);
- root.innerHTML='<div class="native-dragbar"><button class="native-top-action" type="button" data-quick-actions aria-label="Quick actions" aria-keyshortcuts="Meta+K Control+K" title="Search pages, projects, issues and agents (⌘K / Ctrl+K)">'+icon("Search")+'<span class="native-command-label">'+escapeHTML(project?.name||"Antra · All projects")+'</span><kbd class="native-command-shortcut">'+(/Mac|iPhone|iPad/i.test(navigator.platform)?"⌘ K":"Ctrl K")+'</kbd></button></div><div class="layout desktop-shell"><nav class="app-rail" aria-label="Primary navigation">'+projectAvatar+''+groups.map(g=>'<button class="rail-item '+(g===group?'active':'')+'" data-page="'+g.pages[0]+'" aria-label="'+g.name+'" title="'+g.name+'" aria-current="'+(g===group?"page":"false")+'">'+railIcon(g.name)+(g.name==="Chat"&&waitsForOwner()?'<span class="rail-waiting" role="status">Needs your approval</span>':'')+'</button>').join('')+'</nav><aside id="context-sidebar" class="section-sidebar'+(group.name==="Chat"?" chat-context-sidebar":"")+'"><div class="section-heading">'+escapeHTML(selectedProject?"Project settings":group.name)+'</div>'+(selectedProject?projectSidebar:group.name==='Chat'?sidebarHeading("Direct messages",true)+agentProfiles.map(a=>'<button class="nav chat-person '+(nav.page==="Chat"&&nav.detail==="agent:"+a.id&&!thread(a.id,nav.projectFilter).selected?"active":"")+'" data-agent-chat="'+a.id+'">'+renderChatAvatar(agentChatAvatar(a.name,a.harness,undefined,a.id),"chat-avatar")+escapeHTML(a.name)+'</button>'+(directAgent===a.id?nested(a.id):"")).join('')+issueSidebar:group.name==='Team'?teamSidebar:group.name==='Knowledge'?knowledgeSidebar:group.name==='Work'?'<button class="nav '+(nav.page==='Objectives'&&nav.tab!=='Backlog'?'active':'')+'" data-page="Objectives"><span class="nav-icon">'+icon('Objectives')+'</span> Working</button><button class="nav '+(nav.page==='Objectives'&&nav.tab==='Backlog'?'active':'')+'" data-board-view="Backlog"><span class="nav-icon">'+icon('Backlog')+'</span> Backlog</button>'+group.pages.filter(p=>p!=="Objectives").map(link).join(''):group.pages.map(link).join(''))+'<div class="sidebar-foot"><small>Native harnesses</small>'+(["CLAUDE","CODEX"] as const).map(n=>{const label=harnessLabel(n);return '<div class="harness-indicator" title="'+escapeHTML(label)+'" aria-label="'+agentLabel(n)+': '+escapeHTML(label)+'"><i aria-hidden="true" class="'+(harnessReady(n)?"online":label==="Checking"?"checking":"unavailable")+'"></i>'+agentLabel(n)+'</div>';}).join('')+'</div></aside><main class="'+(nav.page==='Chat'?'chat-page':nav.page==='Objectives'?'issues-page':(nav.page==='Execution Tracer'||nav.page==='Sessions')?'tracer-page':'')+'"><div class="app-breadcrumb">'+escapeHTML(group.name)+'<span>/</span>'+escapeHTML(nav.page==='Chat'?(nav.detail==='agent:group'?'Group':profiles(state).find(a=>'agent:'+a.id===nav.detail)?.name||'Chat'):group.name==='Team'?teamTab:group.name==='Knowledge'?knowledgeBreadcrumb:pageLabel(nav.page))+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?'':'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+(nav.page==="Objectives"?'<div id="work-root"></div>':(nav.page==="Execution Tracer"||nav.page==="Sessions")?'<div id="trace-root"></div>' :isDailyPage(nav.page)?'<div id="daily-root"></div>':renderPage(ctx))+'</div>'+'</main></div>'+(nav.modal?renderDialog(ctx):'');
+ // Context navigation is intentionally reserved for pages with nested resources.
+ const contextTitle=selectedProject?"Project settings":group.name==="Chat"?"Conversations":group.name==="Team"?"Team":"Knowledge";
+ const contextContent=selectedProject?projectSidebar:group.name==="Chat"?
+  sidebarHeading("Direct messages",true)+agentProfiles.map(a=>'<button class="nav chat-person '+(nav.detail==="agent:"+a.id&&!thread(a.id,nav.projectFilter).selected?"active":"")+'" data-agent-chat="'+escapeHTML(a.id)+'">'+renderChatAvatar(agentChatAvatar(a.name,a.harness,undefined,a.id),"chat-avatar")+escapeHTML(a.name)+'</button>'+(directAgent===a.id?nested(a.id):"")).join("")+issueSidebar:
+  group.name==="Team"?teamSidebar:group.name==="Knowledge"?knowledgeSidebar:"";
+ const hasContext=Boolean(selectedProject)||["Chat","Team","Knowledge"].includes(group.name);
+ const primaryScroll=root.querySelector<HTMLElement>(".primary-nav-scroll")?.scrollTop??0;
+ const shellClass=nav.page==="Chat"?"chat-page":nav.page==="Objectives"?"issues-page":nav.page==="Execution Tracer"||nav.page==="Sessions"?"tracer-page":"";
+ const breadcrumb=nav.page==="Chat"?(nav.detail==="agent:group"?"Group":agentProfiles.find(a=>"agent:"+a.id===nav.detail)?.name||"Chat"):group.name==="Team"?teamTab:group.name==="Knowledge"?knowledgeBreadcrumb:pageLabel(nav.page);
+ const pageContent=nav.page==="Objectives"?'<div id="work-root"></div>':nav.page==="Execution Tracer"||nav.page==="Sessions"?'<div id="trace-root"></div>':isDailyPage(nav.page)?'<div id="daily-root"></div>':renderPage(ctx);
+ const platformShortcut=/Mac|iPhone|iPad/i.test(navigator.platform)?"⌘ K":"Ctrl K";
+ const collapseIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>';
+ const newIssue=project&&nav.page!=="Overview"&&nav.page!=="Objectives"?'<button type="button" class="shell-new-issue" data-home-issue="new">+ New issue</button>':"";
+ // Keep Wails' drag region, existing quick-action handler and real issue composer.
+ root.innerHTML='<div class="native-dragbar antra-titlebar"><div class="shell-brand"><img src="./antra-icon.png" alt="" width="22" height="22"><span>Antra</span><button type="button" class="primary-nav-toggle" aria-controls="primary-navigation">'+collapseIcon+'</button></div><button class="native-top-action" type="button" data-quick-actions aria-label="Quick actions" aria-keyshortcuts="Meta+K Control+K" title="Search pages, projects, issues and agents (⌘K / Ctrl+K)">'+icon("Search")+'<span class="native-command-label">'+escapeHTML(project?.name||"Antra · All projects")+'</span><kbd class="native-command-shortcut">'+platformShortcut+'</kbd></button><div class="shell-title-actions">'+newIssue+'</div></div>'+
+ '<div class="layout desktop-shell antra-shell"><nav id="primary-navigation" class="app-rail" aria-label="Primary navigation">'+projectAvatar+'<div class="primary-nav-scroll">'+primaryNavigation(nav.page,nav.tab)+'</div>'+harnessIndicators()+'</nav>'+
+ (hasContext?'<aside id="context-sidebar" class="section-sidebar'+(group.name==="Chat"?" chat-context-sidebar":"")+'"><div class="section-heading">'+escapeHTML(contextTitle)+'</div><div class="context-nav-scroll">'+contextContent+'</div></aside>':"")+
+ '<main class="'+shellClass+'"><div class="app-breadcrumb">'+escapeHTML(group.name)+'<span>/</span>'+escapeHTML(breadcrumb)+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?"":'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+pageContent+'</div></main></div>'+(nav.modal?renderDialog(ctx):"");
  const shell=root.querySelector<HTMLElement>(".desktop-shell")!;
-
- const sidebar=shell.querySelector<HTMLElement>(".section-sidebar")!;
- sidebar.id="context-sidebar";
- const toggle=document.createElement("button");
- toggle.type="button";
- toggle.className="sidebar-toggle";
- toggle.setAttribute("aria-controls",sidebar.id);
- toggle.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>';
- const heading=sidebar.querySelector<HTMLElement>(".section-heading")!;
- const main=shell.querySelector<HTMLElement>("main")!;
- heading.style.cssText="display:flex;align-items:center;justify-content:space-between";
- const applySidebar=()=>{shell.classList.toggle("sidebar-collapsed",sidebarCollapsed);sidebar.hidden=sidebarCollapsed;if(sidebarCollapsed){main.prepend(toggle);}else{heading.append(toggle);}toggle.setAttribute("aria-expanded",String(!sidebarCollapsed));toggle.title=sidebarCollapsed?"Expand sidebar":"Collapse sidebar";toggle.setAttribute("aria-label",toggle.title);};
- toggle.addEventListener("click",()=>{sidebarCollapsed=!sidebarCollapsed;applySidebar();});
- applySidebar();
- const resizeHandle=document.createElement("div");
- resizeHandle.className="sidebar-resize-handle";
- resizeHandle.tabIndex=0;
- resizeHandle.setAttribute("role","separator");
- resizeHandle.setAttribute("aria-label","Resize sidebar");
- resizeHandle.setAttribute("aria-orientation","vertical");
- const maxWidth=()=>Math.max(150,Math.min(360,shell.clientWidth-420));
- const setWidth=(width:number)=>{
-  sidebarWidth=Math.round(Math.max(150,Math.min(maxWidth(),width)));
-  shell.style.setProperty("--sidebar-user-width",sidebarWidth+"px");
-  resizeHandle.setAttribute("aria-valuenow",String(sidebarWidth));
-  resizeHandle.setAttribute("aria-valuemin","150");
-  resizeHandle.setAttribute("aria-valuemax",String(maxWidth()));
+ const rail=shell.querySelector<HTMLElement>(".app-rail")!;
+ const primaryToggle=root.querySelector<HTMLButtonElement>(".primary-nav-toggle")!;
+ const primaryScrollElement=rail.querySelector<HTMLElement>(".primary-nav-scroll")!;
+ primaryScrollElement.scrollTop=primaryScroll;
+ if(primaryCollapsed===undefined)primaryCollapsed=window.innerWidth<900;
+ const applyPrimary=()=>{
+  shell.classList.toggle("primary-nav-collapsed",Boolean(primaryCollapsed));
+  primaryToggle.setAttribute("aria-expanded",String(!primaryCollapsed));
+  primaryToggle.title=primaryCollapsed?"Expand primary navigation":"Collapse primary navigation";
+  primaryToggle.setAttribute("aria-label",primaryToggle.title);
  };
- if(sidebarWidth!==undefined)setWidth(sidebarWidth);
- else resizeHandle.setAttribute("aria-valuenow",String(Math.round(sidebar.getBoundingClientRect().width)||184));
- sidebar.append(resizeHandle);
- resizeHandle.addEventListener("pointerdown",event=>{
-  if(event.button!==0)return;
-  event.preventDefault();
-  resizeHandle.setPointerCapture(event.pointerId);
-  const startX=event.clientX,startWidth=sidebar.getBoundingClientRect().width;
-  const move=(e:PointerEvent)=>setWidth(startWidth+e.clientX-startX);
-  const finish=()=>{resizeHandle.removeEventListener("pointermove",move);resizeHandle.removeEventListener("lostpointercapture",finish);};
-  resizeHandle.addEventListener("pointermove",move);
-  resizeHandle.addEventListener("lostpointercapture",finish);
- });
- resizeHandle.addEventListener("keydown",event=>{
-  if(event.key!=="ArrowLeft"&&event.key!=="ArrowRight")return;
-  event.preventDefault();
-  setWidth(sidebar.getBoundingClientRect().width+(event.key==="ArrowRight"?12:-12));
- });
- resizeHandle.addEventListener("dblclick",()=>{sidebarWidth=undefined;shell.style.removeProperty("--sidebar-user-width");resizeHandle.setAttribute("aria-valuenow",String(Math.round(sidebar.getBoundingClientRect().width)));});
+ primaryToggle.addEventListener("click",()=>{primaryCollapsed=!primaryCollapsed;applyPrimary();});
+ applyPrimary();
+ const sidebar=shell.querySelector<HTMLElement>(".section-sidebar");
+ if(sidebar){
+  const toggle=document.createElement("button");
+  toggle.type="button";
+  toggle.className="sidebar-toggle";
+  toggle.setAttribute("aria-controls",sidebar.id);
+  toggle.innerHTML=collapseIcon;
+  const heading=sidebar.querySelector<HTMLElement>(".section-heading")!;
+  const main=shell.querySelector<HTMLElement>("main")!;
+  const applySidebar=()=>{
+   shell.classList.toggle("sidebar-collapsed",sidebarCollapsed);
+   sidebar.hidden=sidebarCollapsed;
+   if(sidebarCollapsed)main.prepend(toggle);else heading.append(toggle);
+   toggle.setAttribute("aria-expanded",String(!sidebarCollapsed));
+   toggle.title=sidebarCollapsed?"Expand context sidebar":"Collapse context sidebar";
+   toggle.setAttribute("aria-label",toggle.title);
+  };
+  toggle.addEventListener("click",()=>{sidebarCollapsed=!sidebarCollapsed;applySidebar();});
+  applySidebar();
+  const resizeHandle=document.createElement("div");
+  resizeHandle.className="sidebar-resize-handle";
+  resizeHandle.tabIndex=0;
+  resizeHandle.setAttribute("role","separator");
+  resizeHandle.setAttribute("aria-label","Resize context sidebar");
+  resizeHandle.setAttribute("aria-orientation","vertical");
+  const maxWidth=()=>Math.max(150,Math.min(360,shell.clientWidth-rail.clientWidth-420));
+  const setWidth=(width:number)=>{
+   sidebarWidth=Math.round(Math.max(150,Math.min(maxWidth(),width)));
+   shell.style.setProperty("--sidebar-user-width",sidebarWidth+"px");
+   resizeHandle.setAttribute("aria-valuenow",String(sidebarWidth));
+   resizeHandle.setAttribute("aria-valuemin","150");
+   resizeHandle.setAttribute("aria-valuemax",String(maxWidth()));
+  };
+  if(sidebarWidth!==undefined)setWidth(sidebarWidth);
+  else {
+   resizeHandle.setAttribute("aria-valuenow",String(Math.round(sidebar.getBoundingClientRect().width)||194));
+   resizeHandle.setAttribute("aria-valuemin","150");
+   resizeHandle.setAttribute("aria-valuemax",String(maxWidth()));
+  }
+  sidebar.append(resizeHandle);
+  resizeHandle.addEventListener("pointerdown",event=>{
+   if(event.button!==0)return;
+   event.preventDefault();
+   resizeHandle.setPointerCapture(event.pointerId);
+   const startX=event.clientX,startWidth=sidebar.getBoundingClientRect().width;
+   const move=(e:PointerEvent)=>setWidth(startWidth+e.clientX-startX);
+   const finish=()=>{resizeHandle.removeEventListener("pointermove",move);resizeHandle.removeEventListener("lostpointercapture",finish);};
+   resizeHandle.addEventListener("pointermove",move);
+   resizeHandle.addEventListener("lostpointercapture",finish);
+  });
+  resizeHandle.addEventListener("keydown",event=>{
+   if(event.key!=="ArrowLeft"&&event.key!=="ArrowRight")return;
+   event.preventDefault();
+   setWidth(sidebar.getBoundingClientRect().width+(event.key==="ArrowRight"?12:-12));
+  });
+  resizeHandle.addEventListener("dblclick",()=>{sidebarWidth=undefined;shell.style.removeProperty("--sidebar-user-width");resizeHandle.setAttribute("aria-valuenow",String(Math.round(sidebar.getBoundingClientRect().width)));});
+ }
  const memberPanel=root.querySelector<HTMLElement>("[data-member-scope]");
  const memberToggle=root.querySelector<HTMLButtonElement>("[data-toggle-chat-members]");
  if(memberPanel&&memberToggle){
@@ -210,4 +265,5 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  if(isDailyPage(nav.page)) mountDaily(root.querySelector<HTMLElement>("#daily-root")!,ctx);
  if(nav.page==="Objectives") mountWork(root.querySelector<HTMLElement>("#work-root")!,ctx);
 }
+
 
