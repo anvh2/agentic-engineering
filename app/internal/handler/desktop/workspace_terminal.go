@@ -13,23 +13,7 @@ import (
 // IDs (not frontend-provided paths) select the linked checkout or latest
 // recorded attempt. The desktop owner explicitly starts the terminal.
 func (r *IssueRuntime) StartWorkspaceTerminal(projectID, repositoryID, issueID int64, attempt, cols, rows int) (string, error) {
-	projects, err := r.ListProjects()
-	if err != nil {
-		return "", err
-	}
-	root, err := linkedWorkspaceRoot(projects, projectID, repositoryID)
-	if err != nil {
-		return "", erp.Forbidden
-	}
-	var run *executionapi.Execution
-	if issueID != 0 {
-		execution, err := r.GetIssueExecution(issueID)
-		if err != nil {
-			return "", err
-		}
-		run = &execution
-	}
-	directory, err := workspaceTerminalDirectory(root, run, projectID, repositoryID, issueID, attempt)
+	directory, err := r.checkoutDirectory(WorkspaceTarget{ProjectID: projectID, RepositoryID: repositoryID, IssueID: issueID, Attempt: attempt})
 	if err != nil {
 		return "", err
 	}
@@ -41,7 +25,10 @@ func (r *IssueRuntime) StartWorkspaceTerminal(projectID, repositoryID, issueID i
 	return id, nil
 }
 
-func workspaceTerminalDirectory(root string, run *executionapi.Execution, projectID, repositoryID, issueID int64, attempt int) (string, error) {
+// workspaceCheckoutDirectory is the directory an owner-only Workspace
+// operation may use: the canonical linked root, or the checkout a recorded
+// attempt used, which must be that root or a runtime worktree below it.
+func workspaceCheckoutDirectory(root string, run *executionapi.Execution, projectID, repositoryID, issueID int64, attempt int) (string, error) {
 	canonical, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return "", erp.WorkingFolderUnavailable

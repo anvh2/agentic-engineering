@@ -1289,6 +1289,42 @@ export namespace desktop {
 	        this.truncated = source["truncated"];
 	    }
 	}
+	export class WorkspaceHeadFile {
+	    path: string;
+	    content: string;
+	    size: number;
+	    exists: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new WorkspaceHeadFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.content = source["content"];
+	        this.size = source["size"];
+	        this.exists = source["exists"];
+	    }
+	}
+	export class WorkspaceTarget {
+	    project_id: number;
+	    repository_id: number;
+	    issue_id: number;
+	    attempt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new WorkspaceTarget(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.project_id = source["project_id"];
+	        this.repository_id = source["repository_id"];
+	        this.issue_id = source["issue_id"];
+	        this.attempt = source["attempt"];
+	    }
+	}
 
 }
 
@@ -1668,6 +1704,80 @@ export namespace execution {
 	        this.key = source["key"];
 	        this.fresh = source["fresh"];
 	    }
+	}
+
+}
+
+export namespace inspect {
+	
+	export class ChangedFile {
+	    path: string;
+	    original: string;
+	    status: string;
+	    staged: boolean;
+	    unstaged: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ChangedFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.original = source["original"];
+	        this.status = source["status"];
+	        this.staged = source["staged"];
+	        this.unstaged = source["unstaged"];
+	    }
+	}
+	export class Status {
+	    branch: string;
+	    detached: boolean;
+	    head: string;
+	    upstream: string;
+	    ahead: number;
+	    behind: number;
+	    files: ChangedFile[];
+	    hidden: number;
+	    truncated: boolean;
+	    // Go type: time
+	    inspected_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.branch = source["branch"];
+	        this.detached = source["detached"];
+	        this.head = source["head"];
+	        this.upstream = source["upstream"];
+	        this.ahead = source["ahead"];
+	        this.behind = source["behind"];
+	        this.files = this.convertValues(source["files"], ChangedFile);
+	        this.hidden = source["hidden"];
+	        this.truncated = source["truncated"];
+	        this.inspected_at = this.convertValues(source["inspected_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }
