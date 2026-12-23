@@ -26,8 +26,11 @@ try {
  await page("Today");
  assert.equal(selected().dataset.page,"Today");
  assert.equal(app.doc.querySelector(".section-sidebar"),null);
- await app.click(".shell-new-issue");
- assert.ok(app.doc.querySelector(".wk-issue-composer"),"global action mounts the real, existing New Issue composer");
+ assert.equal(app.doc.querySelector(".antra-titlebar [data-home-issue]"),null,"titlebar has no issue action");
+ assert.equal(app.doc.querySelectorAll(".antra-titlebar button").length,1,"only search remains in titlebar");
+ await page("Objectives");
+ await app.click(".desk-page-head [data-board-new]");
+ assert.ok(app.doc.querySelector(".wk-issue-composer"),"Working action mounts the real, existing New Issue composer");
  assert.equal(backend.calls["IssueRuntime.SaveWorkingIssue"]??0,0,"opening the composer does not create an issue");
  assert.equal(backend.calls["IssueRuntime.StartIssue"]??0,0,"opening the composer does not start execution");
 
