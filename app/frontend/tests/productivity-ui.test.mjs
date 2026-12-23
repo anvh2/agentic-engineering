@@ -38,7 +38,7 @@ try{
  // palette as the keyboard shortcut; the drag region itself remains intact.
  const topSearch=app.doc.querySelector(".native-dragbar [data-quick-actions]");
  assert.ok(topSearch,"top bar search is present");
- assert.match(topSearch.querySelector(".native-command-label").textContent,/Antra|Operations/);
+ assert.match(topSearch.querySelector(".native-command-label").textContent,/Search anything/);
  assert.ok(topSearch.querySelector(".native-command-shortcut"));
  assert.equal(app.doc.querySelectorAll("[data-quick-actions]").length,1);
  assert.equal(app.doc.querySelector(".app-rail [data-quick-actions]"),null);
@@ -50,7 +50,7 @@ try{
  await shortcut();assert.ok(search());assert.equal(app.doc.activeElement,search());
  await change(search(),"OPS-42");assert.match(app.doc.querySelector("#quick-results").textContent,/Review database change/);
  await enter();assert.equal(search(),null);assert.match(app.doc.querySelector("#work-root").textContent,/OPS-42/);
- assert.equal(app.doc.querySelector(".native-command-label").textContent,"Operations","command center reflects project context");
+ assert.equal(app.doc.querySelector(".project-switcher-name").textContent,"Operations","sidebar project selector reflects project context");
  // Capture into the original Manual composer rather than a duplicate page.
  assert.equal(app.doc.querySelector('[data-page="Quick Task"]'),null);
  await palette("Create issue");
@@ -99,7 +99,7 @@ try{
  assert.ok(!fileCalls.some(c=>c[0]==="read"),"no file is opened automatically");
  await click(view().querySelector('[aria-label="src"]'));await change(view().querySelector('[aria-label="Filter files"]'),"import");await click(view().querySelector('[aria-label="import.ts"]'));
  assert.match(view().querySelector(".ws-code").textContent,/export const fixed/);
- assert.equal(view().querySelector(".ws-file-list"),null,"preview occupies the content pane");
+ assert.ok(view().querySelector(".ws-file-list"),"explorer stays available beside the preview");
  assert.equal(view().querySelector(".ws-line-number").textContent,"1");
  assert.deepEqual(fileCalls.at(-1),["read",1,5,"src/import.ts"]);
  await change(view().querySelector('[aria-label="Find in displayed lines"]'),"fixed");assert.equal(view().querySelector(".ws-code mark").textContent,"fixed");

@@ -12,7 +12,10 @@ try {
  assert.equal(nav().querySelectorAll('[aria-current="page"]').length,1);
  assert.equal(selected().dataset.page,"Overview");
  assert.equal(app.doc.querySelector(".section-sidebar"),null,"simple pages do not allocate a context sidebar");
- const primaryToggle=app.doc.querySelector(".primary-nav-toggle");
+ const primaryToggle=app.doc.querySelector(".app-rail .primary-nav-toggle");
+ assert.ok(primaryToggle);
+ assert.equal(app.doc.querySelector(".antra-titlebar .shell-brand"),null);
+ assert.equal(app.doc.querySelector(".antra-titlebar .primary-nav-toggle"),null);
  primaryToggle.click();
  assert.equal(primaryToggle.getAttribute("aria-expanded"),"false");
  assert.ok(app.doc.querySelector(".desktop-shell.primary-nav-collapsed"));
@@ -44,8 +47,8 @@ try {
  assert.ok(app.doc.querySelector(".sidebar-resize-handle"));
 
  await page("Team");
- assert.ok(app.doc.querySelector('.section-sidebar [data-tab="Agents"]'));
- await app.click('.section-sidebar [data-tab="Roles"]');
+ assert.ok(app.doc.querySelector('.desk-team-tabs [data-tab="Agents"]'));
+ await app.click('.desk-team-tabs [data-tab="Roles"]');
  assert.ok(app.doc.querySelector(".team-view"));
  await page("Engineering DNA");
  assert.ok(app.doc.querySelector(".section-sidebar"));

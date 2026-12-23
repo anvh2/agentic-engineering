@@ -13,7 +13,6 @@
   --antra-shell-selected-line: #a8a8b2;
   --antra-shell-control: #29292e;
   --antra-shell-height: 44px;
-  --antra-brand-red: #bd353c;
 }
 
 /* The title bar is still a Wails drag surface; every interactive control is
@@ -27,29 +26,19 @@
   border-bottom: 1px solid var(--antra-shell-border);
   justify-content: space-between;
 }
-.antra-titlebar .shell-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  font-size: var(--type-section);
-  font-weight: var(--weight-strong);
-  color: var(--ink);
+/* No brand wordmark in the titlebar. The nav toggle belongs to the sidebar. */
+.antra-titlebar { position:relative; }
+.antra-titlebar .native-top-action { margin-inline:auto; }
+.antra-shell .primary-nav-toggle {
+  width:28px; height:28px; display:grid; place-items:center; flex:0 0 28px;
+  background:transparent; border:1px solid transparent; padding:0;
+  color:var(--antra-shell-muted); border-radius:var(--radius-control);
 }
-.shell-brand img { display: block; flex-shrink: 0; border-radius: 6px; object-fit: cover; }
-.antra-titlebar .primary-nav-toggle {
-  --wails-draggable: no-drag;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  background: transparent;
-  border: 1px solid transparent;
-  padding: 0;
-  color: var(--antra-shell-muted);
-}
-.antra-titlebar .primary-nav-toggle svg { width: 17px; height: 17px; }
-.antra-titlebar .primary-nav-toggle:hover { background: var(--antra-shell-hover); color: var(--ink); }
+.antra-shell .primary-nav-toggle svg { width:17px; height:17px; }
+.antra-shell .primary-nav-toggle:hover { background:var(--antra-shell-hover); color:var(--ink); }
+.antra-shell .primary-nav-header { display:flex; align-items:center; gap:4px; margin-bottom:9px; min-width:0; }
+.antra-shell .primary-nav-header .project-switcher { min-width:0; flex:1; margin:0; }
+.antra-shell.primary-nav-collapsed .primary-nav-header { flex-direction:column-reverse; gap:5px; }
 .antra-titlebar .native-top-action {
   max-width: 440px;
   width: min(440px, 100%);
@@ -119,7 +108,7 @@
 .project-switcher-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-body); }
 .project-switcher-chevron { color: var(--antra-shell-muted); font-size: var(--type-body); }
 .antra-shell .project-menu { top: calc(var(--antra-shell-height) + 54px); left: 9px; }
-.antra-shell.primary-nav-collapsed .project-menu { left: 52px; top: calc(var(--antra-shell-height) + 8px); }
+.antra-shell.primary-nav-collapsed .project-menu { left: 52px; top: calc(var(--antra-shell-height) + 40px); }
 .primary-nav-scroll { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; min-height: 0; scrollbar-width: thin; }
 .primary-nav-group { margin: 6px 0 12px; }
 .primary-nav-heading {
@@ -351,7 +340,6 @@
 }
 @media (max-width: 620px) {
   .native-dragbar.antra-titlebar { padding-left: 10px; }
-  .antra-titlebar .shell-brand > span { display: none; }
   .antra-titlebar .shell-new-issue { font-size: var(--type-xs); }
   .antra-titlebar .native-top-action { min-width: 80px; }
 }
