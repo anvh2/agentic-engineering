@@ -105,6 +105,7 @@ func (s *service) BeginTurn(ctx context.Context, input exemodels.BeginTurnInput)
 			Effort:         input.Effort,
 			AssignedGroups: input.AssignedGroups,
 			LaunchProfile:  input.LaunchFingerprint,
+			BinaryVersion:  input.Binary.Version,
 		}},
 	}
 	lease.TurnID, err = s.store.StartTurn(ctx, turn)
@@ -151,23 +152,27 @@ func (s *service) ResumesSession(ctx context.Context, participantID int64, launc
 	return !stale, err
 }
 
+// stale reports whether a session cannot go on under the launch. Its worktree
+// and its launch fingerprint must be the same: the fingerprint carries the
+// isolation set, the exclusions and the profile the session started under. The
+// harness may have been updated or moved since, as long as the release it is
+// at now reads the sessions of the one that wrote this last.
 func (s *service) stale(ctx context.Context, session models.ExecutionSession, participant models.ExecutionParticipant, launch exemodels.SessionLaunch) (bool, error) {
 	logger := s.log.WithName("Runtime.stale")
-	previous := ""
+	previous, version := "", session.Metadata.BinaryVersion
 	latest, err := s.store.LatestTurn(ctx, session.ID)
 	if err != nil && !errors.Is(err, store.ErrMissing) {
 		logger.Error(err, "Store.LatestTurn")
 		return false, erp.Internal
 	}
 	if err == nil {
-		previous = latest.Metadata.Launch.LaunchProfile
+		previous, version = latest.Metadata.Launch.LaunchProfile, cmp.Or(latest.Metadata.Launch.BinaryVersion, version)
 	}
 	// A session that never started a turn was never created by the native CLI,
 	// so it cannot be resumed.
 	return errors.Is(err, store.ErrMissing) ||
 		session.NativeSessionID == "" ||
-		session.Metadata.BinaryPath != launch.Binary.Path ||
-		session.Metadata.BinaryVersion != launch.Binary.Version ||
+		!agent.ResumesAcross(version, launch.Binary.Version) ||
 		session.Workdir != participant.Workdir ||
 		cmp.Or(previous, agent.LaunchNative) != cmp.Or(launch.Fingerprint, agent.LaunchNative), nil
 }
@@ -257,7 +262,7 @@ func (s *service) FinishTurn(ctx context.Context, turnID int64, outcome exemodel
 	s.credentials.revoke(turnID)
 	unconfirmed := result.NativeSessionID == "" && !outcome.HarnessNotStarted &&
 		(status == models.TurnStatusFailed || status == models.TurnStatusInterrupted && !outcome.Resumed)
-	return s.afterFinish(ctx, turnID, result.Usage, reportErr, committedTurn{failSession: identityChanged || unconfirmed})
+	return s.afterFinish(ctx, turnID, result.Usage, reportErr, committedTurn{failSession: identityChanged || unconfirmed || result.SessionMissing})
 }
 
 // afterFinish runs the steps that follow a stored terminal state. When one of

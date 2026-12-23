@@ -59,7 +59,7 @@ Headless native editing permissions, compaction survival and live cancellation r
 
 ## ADR-008 — Runtime-provided turn context and the effective launch configuration (M1)
 
-Amended 2026-12-12 by ADR-013: `claim_task` is removed and the runtime also submits and hands off.
+Amended 2026-12-12 by ADR-013: `claim_task` is removed and the runtime also submits and hands off. Amended 2026-12-23 by ADR-019: an updated or moved harness binary no longer ends a session by itself.
 
 Status: implemented on `fix/m0.2-native-telemetry` (PR #153, revised 2026-12-09 after review). Integrated with the Environment Doctor on `fix/m0.1-usage-reliability` (PR #147, 2026-12-09), where Working, preview and direct Chat share the resolver. Native benchmark pending. Evidence: [m1-runtime-efficiency.md](evidence/m1-runtime-efficiency.md).
 
@@ -330,9 +330,11 @@ Issue executions ended for reasons that had nothing to do with the work: the Own
 - **Retry limit.** Three attempts of the current worktrees that the agents failed themselves. An attempt is not counted when the Owner stopped it, the application ended, the provider refused or was unavailable, or no agent turn ever started (a failed preflight). Those attempts are listed in `uncounted_attempt_numbers` of the execution metadata; escalations stay in `escalated_attempt_numbers` with the rules of ADR-016. Turn limits, budgets, exhausted review rounds, unchanged results and native errors still count.
 - **An edited objective continues the work.** A retry used to refuse an issue whose title or description had changed since the execution began. It now takes the edited text as the objective of the same worktrees and sessions. Each agent whose session holds the earlier text is given the new one once, marked as a replacement; it is repeated until a turn of that agent succeeds. A submission made against the earlier text returns to the assignee before a review; an open request for changes stays open. The repositories, the workspace and commit policy and the base branch are still fixed by the worktrees and refuse a retry.
 - **An open request for changes survives an interruption.** A restart or a Stop used to clear the review verdict, so the next turn was told to implement the issue and not to answer the findings, and the snapshot of the last review was only held in memory, so the next review could not say what had changed since. Only an approval is dropped now: it covers the content and the moment it was given for. The last reviewed commits are part of the execution metadata (`last_reviewed`).
+- **A session is given up only for a reason.** Any difference in the harness's path or version string used to replace the native session, so every update of Claude Code or Codex, which they install by themselves, started the work again from an empty context. A session now goes on when the release is the same or a later one of the same major version. The worktree and the launch fingerprint (isolation, exclusions, profile) must still match exactly. Each turn records the release that ran it (`binary_version` in the turn's launch).
+- **A lost session does not end the work.** When the harness says that it no longer holds the session, it refused before any model request. The runtime closes that session, says so in the Execution Log and runs the turn once more in a new session, which gets the objective and the checkpoint. A second refusal is an ordinary failure.
 - **Nothing resumes on its own.** A provider limit ends the run and waits. The Owner starts every continuation; the runtime neither retries after a reset nor switches the provider.
 
-Tests: `tests/execution/interruption_test.go`, `tests/execution/objective_change_test.go`, `tests/execution/review_findings_test.go`, `internal/external/agent/agent_test.go`.
+Tests: `tests/execution/interruption_test.go`, `tests/execution/objective_change_test.go`, `tests/execution/review_findings_test.go`, `tests/execution/session_continuity_test.go`, `internal/external/agent/agent_test.go`, `internal/external/agent/session_test.go`.
 
 ## ADR-020 — The runtime's evidence of a check stands beside every claim about it
 

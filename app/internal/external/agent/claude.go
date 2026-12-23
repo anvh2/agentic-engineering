@@ -414,6 +414,7 @@ type claudeEvent struct {
 	Version    string                     `json:"claude_code_version"`
 	IsError    bool                       `json:"is_error"`
 	Result     string                     `json:"result"`
+	Errors     []string                   `json:"errors"`
 	Usage      json.RawMessage            `json:"usage"`
 	ModelUsage map[string]json.RawMessage `json:"modelUsage"`
 	TotalCost  *float64                   `json:"total_cost_usd"`
@@ -488,7 +489,9 @@ func (s *claudeStream) finishResult(line []byte, event claudeEvent) {
 	case event.Subtype == "error_max_budget_usd":
 		s.result.NativeError = ErrBudgetReached
 	case event.IsError || event.Subtype != "success":
-		s.result.NativeError = nativeError("Claude turn failed", event.Result)
+		// A run that ends before the model answers has no result text; the
+		// reason is then in its errors.
+		s.result.NativeError = nativeError("Claude turn failed", cmp.Or(event.Result, strings.Join(event.Errors, "; ")))
 	}
 
 	whole := s.mergedReport()

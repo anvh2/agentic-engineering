@@ -55,6 +55,7 @@ type TurnReport struct {
 	ModelRejected          bool              `json:"model_rejected"`
 	ProviderLimited        bool              `json:"provider_limited"`
 	ProviderUnavailable    bool              `json:"provider_unavailable"`
+	SessionMissing         bool              `json:"session_missing"`
 	BudgetReached          bool              `json:"budget_reached"`
 	Transport              string            `json:"transport,omitempty"`
 	CommandTelemetry       string            `json:"command_telemetry,omitempty"`

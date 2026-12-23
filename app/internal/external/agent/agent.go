@@ -220,6 +220,9 @@ type TurnResult struct {
 	CommandTelemetry       string  `json:"command_telemetry,omitempty"`
 	CommandTelemetryReason string  `json:"command_telemetry_reason,omitempty"`
 	CommandsReconciled     int     `json:"commands_reconciled,omitempty"`
+	// SessionMissing is set when the harness no longer holds the session the
+	// turn should have resumed, so nothing ran.
+	SessionMissing bool `json:"session_missing,omitempty"`
 	// Stderr is the end of the native process's error output when the turn
 	// did not finish cleanly. It is unredacted and may hold anything the
 	// harness printed, so it goes only to the turn's local evidence file.

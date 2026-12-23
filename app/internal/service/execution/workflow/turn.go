@@ -20,7 +20,20 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 )
 
-func (s *service) turn(ctx context.Context, e *execution, m *member, detail, purpose, prompt, continued string) (result exemodels.TurnReport, resultErr error) {
+// turn runs one native turn. When the harness no longer holds the session it
+// was asked to resume, it refused before any work, so the turn runs once more
+// in a new session, which gets the objective and the checkpoint instead.
+func (s *service) turn(ctx context.Context, e *execution, m *member, detail, purpose, prompt, continued string) (exemodels.TurnReport, error) {
+	report, err := s.nativeTurn(ctx, e, m, detail, purpose, prompt, continued)
+	if err == nil || !report.SessionMissing || ctx.Err() != nil {
+		return report, err
+	}
+	s.notice(ctx, e, "session-replaced-"+strconv.FormatInt(report.TurnID, 10), m.agent.Name+"'s harness no longer holds the session this work was in. "+
+		"The turn runs again in a new session, which receives the objective and a checkpoint of the work so far")
+	return s.nativeTurn(ctx, e, m, detail, purpose, prompt, continued)
+}
+
+func (s *service) nativeTurn(ctx context.Context, e *execution, m *member, detail, purpose, prompt, continued string) (result exemodels.TurnReport, resultErr error) {
 	logger := s.log.WithName("Workflow.turn").WithValues("issue_id", e.row.IssueID, "agent_id", m.agent.ID, "purpose", purpose)
 	var none exemodels.TurnReport
 	if err := s.progress(e, models.ExecutionPhaseRunning, detail); err != nil {

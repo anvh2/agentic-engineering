@@ -298,6 +298,9 @@ type TurnLaunch struct {
 	Effort         string   `json:"effort,omitempty"`
 	AssignedGroups []string `json:"assigned_groups,omitempty"`
 	LaunchProfile  string   `json:"launch_profile,omitempty"`
+	// BinaryVersion is the harness release that ran the turn, and so the last
+	// one that wrote its session.
+	BinaryVersion string `json:"binary_version,omitempty"`
 }
 
 // gen:qs
