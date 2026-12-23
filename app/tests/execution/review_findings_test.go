@@ -2,11 +2,14 @@ package execution_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -68,5 +71,33 @@ func TestOpenFindingsSurviveAnInterruptedRevision(t *testing.T) {
 				t.Fatalf("the second review names another snapshot than %s: %s", final, second)
 			}
 		})
+	}
+}
+
+func TestTheAssigneeReadsEveryFindingInFull(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
+	long := func(name string) string {
+		var text strings.Builder
+		for i := 1; text.Len() < collaborationapi.MaxSummaryBytes-80; i++ {
+			fmt.Fprintf(&text, "%s %d: file_%d.go keeps a stale value.\n", name, i, i)
+		}
+		return text.String() + name + " last: the final one blocks."
+	}
+	findings, checks := long("Finding"), long("Check")
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(agentmock.Response{Do: func(ctx context.Context, spec agent.TurnSpec) error {
+		return f.WithCollaborator(ctx, spec, func(c execfixture.Collaborator) error {
+			return c.Review(ctx, models.ReviewVerdictChangesRequested, findings, checks)
+		})
+	}})
+	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "fixed\n"}))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Codex)))
+	f.Start(t)
+	f.Wait(t, models.ExecutionPhaseInReview)
+	revision := f.AssigneeAdapter().Specs()[1].Prompt
+	for _, want := range []string{findings, checks} {
+		if !strings.Contains(revision, want) {
+			t.Fatalf("a finding was cut from the revision (%d bytes of prompt): %s", len(revision), revision)
+		}
 	}
 }
