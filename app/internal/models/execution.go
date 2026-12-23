@@ -121,18 +121,21 @@ type ExecutionMetadata struct {
 	// outside the work: the Owner stopped them, the application ended, the
 	// provider refused, or no agent turn ever started. They never use up the
 	// retry limit.
-	UncountedAttemptNumbers []int                     `json:"uncounted_attempt_numbers,omitempty"`
-	ReviewRounds            int                       `json:"review_rounds,omitempty"`
-	Submitted               bool                      `json:"submitted,omitempty"`
-	Verdict                 ReviewVerdict             `json:"verdict,omitempty"`
-	ApprovedReview          string                    `json:"approved_review,omitempty"`
-	Submission              string                    `json:"submission,omitempty"`
-	AcceptNote              string                    `json:"accept_note,omitempty"`
-	Trees                   []string                  `json:"trees,omitempty"`
-	Rejection               *ExecutionRejection       `json:"rejection,omitempty"`
-	QueuedComments          []ExecutionQueuedComment  `json:"queued_comments,omitempty"`
-	CommentReceipts         map[string]CommentReceipt `json:"comment_receipts,omitempty"`
-	SummaryKey              string                    `json:"summary_key,omitempty"`
+	UncountedAttemptNumbers []int               `json:"uncounted_attempt_numbers,omitempty"`
+	ReviewRounds            int                 `json:"review_rounds,omitempty"`
+	Submitted               bool                `json:"submitted,omitempty"`
+	Verdict                 ReviewVerdict       `json:"verdict,omitempty"`
+	ApprovedReview          string              `json:"approved_review,omitempty"`
+	Submission              string              `json:"submission,omitempty"`
+	AcceptNote              string              `json:"accept_note,omitempty"`
+	Trees                   []string            `json:"trees,omitempty"`
+	Rejection               *ExecutionRejection `json:"rejection,omitempty"`
+	// ObjectiveChangedFor names the duties whose session still holds an
+	// earlier title or description, because the Director edited the issue.
+	ObjectiveChangedFor []Duty                    `json:"objective_changed_for,omitempty"`
+	QueuedComments      []ExecutionQueuedComment  `json:"queued_comments,omitempty"`
+	CommentReceipts     map[string]CommentReceipt `json:"comment_receipts,omitempty"`
+	SummaryKey          string                    `json:"summary_key,omitempty"`
 }
 
 type ExecutionRequest struct {

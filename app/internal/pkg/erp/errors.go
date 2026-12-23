@@ -122,7 +122,7 @@ var messages = [end]string{
 	IssueAssignmentRequired:      "select a configured assignee and a different configured reviewer",
 	IssueKnowledgeRequired:       "connect engineering knowledge before running the issue",
 	IssueRepositoryRequired:      "link the project to an existing Git repository root",
-	IssueRetryChanged:            "retry needs the original agents, repositories, workspace policy and issue scope; choose Start fresh (next to Retry) to apply changes",
+	IssueRetryChanged:            "retry needs the original agents, repositories, workspace policy and base branch; choose Start fresh (next to Retry) to apply changes",
 	IssueAttemptsExhausted:       "this issue reached its retry limit; choose Start fresh (next to Retry) to continue",
 	IssueModelUnavailable:        "the configured model is not available to this account; choose a listed model or Default and retry",
 	IssueProviderLimited:         "the model provider's usage or rate limit was reached; wait for it to reset (the run evidence shows when) and retry",

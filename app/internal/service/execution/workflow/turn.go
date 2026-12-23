@@ -114,6 +114,8 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 	}
 	if !resumes {
 		appendPart("objective_context", "the objective, for a native session that does not hold it yet", objectiveContext(e))
+	} else if slices.Contains(e.row.Metadata.ObjectiveChangedFor, m.duty) {
+		appendPart("objective_update", "the Director changed the objective this session holds", objectiveUpdate+objectiveContext(e))
 	}
 	request := e.row.Metadata.Request
 	if text := environment.Prompt(m.searchPath, e.checkouts, request.Title, request.Description); text != "" {
@@ -278,7 +280,18 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 		}
 	}
 	s.settleDeliveries(ctx, m, comments, models.MessageDeliveryDelivered, turnID, "")
-	return report, captureErr
+	return report, errors.Join(captureErr, s.objectiveRead(e, m.duty))
+}
+
+// objectiveRead records that the member's session holds the current objective.
+func (s *service) objectiveRead(e *execution, duty models.Duty) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !slices.Contains(e.row.Metadata.ObjectiveChangedFor, duty) {
+		return nil
+	}
+	e.row.Metadata.ObjectiveChangedFor = slices.DeleteFunc(slices.Clone(e.row.Metadata.ObjectiveChangedFor), func(d models.Duty) bool { return d == duty })
+	return s.persistLocked(e)
 }
 
 func (s *service) checkRequested(ctx context.Context, e *execution, m *member, span *tracing.Span, turnID int64, model, version string, event agent.Event) {

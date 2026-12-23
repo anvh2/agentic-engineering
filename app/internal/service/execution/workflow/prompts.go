@@ -187,6 +187,8 @@ func (s *service) resumesSession(ctx context.Context, m *member, binary agent.Bi
 	return resumes
 }
 
+const objectiveUpdate = "\n\nThe Director changed the objective after your last turn. The text below replaces the earlier one. Check the work that is already in the worktrees against it: keep what still fits and change what does not."
+
 func objectiveContext(e *execution) string {
 	const cut = "\n[cut by the runtime: call get_objective for the full text]"
 	request := e.row.Metadata.Request

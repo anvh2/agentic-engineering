@@ -199,6 +199,9 @@ func (s *service) retryLocked(ctx context.Context, e *execution, req executionap
 		e.row.Metadata.ReviewRounds = 0
 	}
 	e.row.Metadata.Cause = ""
+	if request := e.row.Metadata.Request; e.prepared() && (request.Title != issue.Title || request.Description != issue.Description) {
+		e.changeObjective(issue)
+	}
 	if !e.prepared() {
 		e.row.Metadata.Repositories = initialRepositories(repositories)
 		e.row.Metadata.Request = requestOf(issue, assignee, reviewer)
@@ -215,7 +218,24 @@ func (s *service) retryLocked(ctx context.Context, e *execution, req executionap
 	if err := s.persistLocked(e); err != nil {
 		return nil, err
 	}
+	if len(e.row.Metadata.ObjectiveChangedFor) > 0 {
+		s.notice(ctx, e, "objective-changed", "The Director changed the issue's title or description after the work began. The work continues in the same worktrees: both agents receive the new text, and an earlier submission is checked against it again")
+	}
 	return e, nil
+}
+
+// changeObjective makes the edited issue the objective of the work in
+// progress. Both sessions hold the earlier text, so each is told once, and a
+// submission made against it returns to the assignee.
+func (e *execution) changeObjective(issue workapi.Issue) {
+	metadata := &e.row.Metadata
+	metadata.Request.Title, metadata.Request.Description = issue.Title, issue.Description
+	metadata.ObjectiveChangedFor = []models.Duty{models.DutyAssignee, models.DutyReviewer}
+	metadata.Submitted, metadata.ApprovedReview = false, ""
+	if metadata.Verdict != models.ReviewVerdictChangesRequested {
+		metadata.Verdict = ""
+	}
+	e.issue = issue
 }
 
 func (s *service) retryError(ctx context.Context, e *execution, issue workapi.Issue, project projectapi.Project, assignee, reviewer teamapi.Agent) error {
@@ -253,8 +273,7 @@ func (s *service) retryError(ctx context.Context, e *execution, issue workapi.Is
 	if !e.prepared() {
 		return nil
 	}
-	if !sameAgent(e.assignee.agent, assignee) || !sameAgent(e.reviewer.agent, reviewer) ||
-		request.Title != issue.Title || request.Description != issue.Description {
+	if !sameAgent(e.assignee.agent, assignee) || !sameAgent(e.reviewer.agent, reviewer) {
 		return erp.IssueRetryChanged
 	}
 	if e.failedAttempts() >= maxAttempts {
