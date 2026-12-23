@@ -1,0 +1,357 @@
+/* Antra desktop design system.
+ * Only shell and presentation selectors live here: component layout and
+ * semantic status colors remain owned by their original views.
+ */
+:root {
+  --antra-shell-canvas: #141416;
+  --antra-shell-sidebar: #19191c;
+  --antra-shell-surface: #1b1b1e;
+  --antra-shell-border: #303034;
+  --antra-shell-muted: #a5a5ad;
+  --antra-shell-hover: #29292d;
+  --antra-shell-selected: #303035;
+  --antra-shell-selected-line: #a8a8b2;
+  --antra-shell-control: #29292e;
+  --antra-shell-height: 44px;
+  --antra-brand-red: #bd353c;
+}
+
+/* The title bar is still a Wails drag surface; every interactive control is
+ * explicitly non-draggable. Reserve space for native macOS traffic lights.
+ */
+.native-dragbar.antra-titlebar {
+  height: var(--antra-shell-height);
+  padding: 0 12px 0 78px;
+  gap: 12px;
+  background: var(--antra-shell-canvas);
+  border-bottom: 1px solid var(--antra-shell-border);
+  justify-content: space-between;
+}
+.antra-titlebar .shell-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  font-size: var(--type-section);
+  font-weight: var(--weight-strong);
+  color: var(--ink);
+}
+.shell-brand img { display: block; flex-shrink: 0; border-radius: 6px; object-fit: cover; }
+.antra-titlebar .primary-nav-toggle {
+  --wails-draggable: no-drag;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 0;
+  color: var(--antra-shell-muted);
+}
+.antra-titlebar .primary-nav-toggle svg { width: 17px; height: 17px; }
+.antra-titlebar .primary-nav-toggle:hover { background: var(--antra-shell-hover); color: var(--ink); }
+.antra-titlebar .native-top-action {
+  max-width: 440px;
+  width: min(440px, 100%);
+  height: 28px;
+  border-color: var(--antra-shell-border);
+  background: var(--antra-shell-sidebar);
+}
+.antra-titlebar .native-top-action:hover { background: var(--antra-shell-hover); }
+.antra-titlebar .shell-title-actions { display: flex; justify-content: flex-end; min-width: 92px; }
+.antra-titlebar .shell-new-issue {
+  --wails-draggable: no-drag;
+  white-space: nowrap;
+  background: var(--antra-shell-control);
+  border: 1px solid #424247;
+  color: var(--ink);
+  padding: 5px 10px;
+  border-radius: var(--radius-control);
+  min-height: 28px;
+}
+.antra-titlebar .shell-new-issue:hover { background: #39393e; }
+
+.desktop-shell.antra-shell {
+  --primary-nav-size: 204px;
+  --sidebar-header-height: 40px;
+  height: calc(100vh - var(--antra-shell-height));
+  background: var(--antra-shell-canvas);
+  padding: 0;
+}
+.desktop-shell.antra-shell.primary-nav-collapsed { --primary-nav-size: 50px; }
+.desktop-shell.antra-shell > .app-rail {
+  flex: 0 0 var(--primary-nav-size);
+  width: var(--primary-nav-size);
+  background: var(--antra-shell-sidebar);
+  border-right: 1px solid var(--antra-shell-border);
+  padding: 10px 8px 0;
+  align-items: stretch;
+  gap: 0;
+  overflow: visible;
+}
+.antra-shell .project-switcher { margin: 0 0 9px; width: 100%; }
+.antra-shell .project-switcher > .rail-logo {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 41px;
+  padding: 5px 8px;
+  background: var(--antra-shell-surface);
+  border: 1px solid var(--antra-shell-border);
+  border-radius: var(--radius-panel);
+  color: var(--ink);
+  text-align: left;
+}
+.antra-shell .project-switcher > .rail-logo:hover { background: var(--antra-shell-hover); }
+.project-switcher-icon {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  background: #343438;
+  border-radius: var(--radius-control);
+  flex: 0 0 27px;
+  font-size: var(--type-section);
+  font-weight: var(--weight-strong);
+}
+.project-switcher-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-body); }
+.project-switcher-chevron { color: var(--antra-shell-muted); font-size: var(--type-body); }
+.antra-shell .project-menu { top: calc(var(--antra-shell-height) + 54px); left: 9px; }
+.antra-shell.primary-nav-collapsed .project-menu { left: 52px; top: calc(var(--antra-shell-height) + 8px); }
+.primary-nav-scroll { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; min-height: 0; scrollbar-width: thin; }
+.primary-nav-group { margin: 6px 0 12px; }
+.primary-nav-heading {
+  font-size: var(--type-xs);
+  font-weight: var(--weight-strong);
+  color: #85858f;
+  letter-spacing: .45px;
+  text-transform: uppercase;
+  padding: 0 7px 4px;
+}
+.antra-shell .app-rail .rail-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 4px 8px;
+  height: 29px;
+  min-height: 29px;
+  width: 100%;
+  max-width: none;
+  margin: 1px 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--antra-shell-muted);
+  background: transparent;
+  text-align: left;
+  font-size: var(--type-body);
+  flex-shrink: 0;
+}
+.antra-shell .app-rail .rail-item:hover { background: var(--antra-shell-hover); color: var(--ink); }
+.antra-shell .app-rail .rail-item.active { background: var(--antra-shell-selected); color: var(--ink); }
+.antra-shell .app-rail .rail-item.active::before {
+  content: "";
+  position: absolute;
+  inset: 6px auto 6px 0;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--antra-shell-selected-line);
+}
+.antra-shell .app-rail .rail-item > .rail-label {
+  font-size: var(--type-body);
+  letter-spacing: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.antra-shell .app-rail .rail-item svg { flex-shrink: 0; width: var(--icon-nav); height: var(--icon-nav); }
+.antra-shell .app-rail .rail-item > .rail-waiting { right: 8px; top: 6px; background: #d9ad6b; }
+.antra-shell .primary-nav-foot {
+  margin: 0 -8px;
+  padding: 9px 12px 11px;
+  border-top: 1px solid var(--antra-shell-border);
+  color: var(--antra-shell-muted);
+  flex-shrink: 0;
+}
+.antra-shell .primary-nav-foot .harness-indicator {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+  margin: 6px 0 0;
+}
+.antra-shell .primary-nav-foot .harness-name {
+  margin: 0;
+  flex: 1 1 auto;
+  color: var(--antra-shell-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--type-meta);
+}
+.antra-shell .primary-nav-foot .harness-state { max-width: 52%; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--type-xs); }
+.antra-shell.primary-nav-collapsed .primary-nav-heading,
+.antra-shell.primary-nav-collapsed .rail-label,
+.antra-shell.primary-nav-collapsed .project-switcher-name,
+.antra-shell.primary-nav-collapsed .project-switcher-chevron,
+.antra-shell.primary-nav-collapsed .primary-nav-foot small,
+.antra-shell.primary-nav-collapsed .primary-nav-foot .harness-name { display: none; }
+.antra-shell.primary-nav-collapsed .project-switcher > .rail-logo { padding: 3px; border-color: transparent; background: transparent; height: 32px; justify-content: center; }
+.antra-shell.primary-nav-collapsed .app-rail .rail-item { justify-content: center; padding: 3px 0; }
+.antra-shell.primary-nav-collapsed .primary-nav-group { margin: 5px 0 7px; }
+.antra-shell.primary-nav-collapsed .primary-nav-foot { padding: 8px; }
+.antra-shell.primary-nav-collapsed .primary-nav-foot .harness-indicator { justify-content: center; }
+
+/* Chat, Team, Knowledge and selected project settings retain their existing
+ * contextual navigation. Simple pages consume only the primary sidebar.
+ */
+.desktop-shell.antra-shell > .section-sidebar {
+  position: relative;
+  width: var(--sidebar-user-width, 194px);
+  flex: 0 0 var(--sidebar-user-width, 194px);
+  min-width: 0;
+  padding: 0 9px 8px;
+  height: 100%;
+  gap: 0;
+  border: 0;
+  border-right: 1px solid var(--antra-shell-border);
+  border-radius: 0;
+  background: var(--antra-shell-surface);
+  overflow: hidden;
+}
+.desktop-shell.antra-shell > .section-sidebar[hidden] { display: none; }
+.desktop-shell.antra-shell > .section-sidebar > .section-heading {
+  margin: 0 -9px 5px;
+  padding: 0 33px 0 12px;
+  height: var(--sidebar-header-height);
+  border-bottom: 1px solid var(--antra-shell-border);
+  flex: 0 0 var(--sidebar-header-height);
+  display: flex;
+  align-items: center;
+  font-size: var(--type-section);
+  font-weight: var(--weight-strong);
+}
+.antra-shell .section-heading .sidebar-toggle { right: 5px; }
+.antra-shell .context-nav-scroll { flex: 1 1 auto; overflow: auto; min-height: 0; scrollbar-width: thin; }
+.antra-shell .context-nav-scroll .nav { color: var(--antra-shell-muted); border-radius: var(--radius-control); }
+.antra-shell .context-nav-scroll .nav.active,
+.antra-shell .context-nav-scroll .conversation-row.active { background: var(--antra-shell-selected); color: var(--ink); }
+.antra-shell .context-nav-scroll .nav:hover { background: var(--antra-shell-hover); color: var(--ink); }
+.antra-shell .sidebar-resize-handle { left: auto; right: 0; width: 6px; top: 0; bottom: 0; }
+
+.desktop-shell.antra-shell > main {
+  border: 0;
+  border-radius: 0;
+  background: var(--antra-shell-canvas);
+}
+.desktop-shell.antra-shell.sidebar-collapsed > main { border: 0; border-radius: 0; }
+.desktop-shell.antra-shell > main > .app-breadcrumb {
+  background: var(--antra-shell-canvas);
+  border-bottom: 1px solid var(--antra-shell-border);
+}
+.antra-shell .page-content { background: var(--antra-shell-canvas); }
+.antra-shell .home-overview,
+.antra-shell .daily-view:not(.workspace-view) { max-width: 1440px; margin-inline: auto; }
+
+/* Compact, clearly separated overview and daily operational summaries.
+ * Existing values and interaction handlers are unchanged.
+ */
+.antra-shell .home-overview .home-metrics {
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  margin-bottom: 17px;
+}
+.antra-shell .home-overview .home-metrics .metric {
+  padding: 12px 14px;
+  border: 1px solid var(--antra-shell-border);
+  background: var(--antra-shell-surface);
+  border-radius: var(--radius-panel);
+}
+.antra-shell .home-overview .metric strong { font-variant-numeric: tabular-nums; }
+.antra-shell .home-overview .home-list,
+.antra-shell .home-overview .home-empty,
+.antra-shell .daily-view .daily-panel,
+.antra-shell .daily-view .daily-metric,
+.antra-shell .daily-view .daily-pr {
+  background: var(--antra-shell-surface);
+  border: 1px solid var(--antra-shell-border);
+  border-radius: var(--radius-panel);
+}
+.antra-shell .home-overview .home-row,
+.antra-shell .daily-view .daily-row { border-color: var(--antra-shell-border); }
+.antra-shell .home-overview .home-click:hover { background: var(--antra-shell-hover); }
+.antra-shell .home-overview .home-notice { border-color: #66543a; color: #e0bd86; background: #2b2720; }
+.antra-shell .daily-view .daily-playbook.selected { background: var(--antra-shell-selected); border-color: var(--antra-shell-border); }
+.antra-shell .daily-view .daily-playbook:hover { background: var(--antra-shell-hover); }
+
+/* Keep the new-issue modal and portal selectors byte-for-byte independent.
+ * These selectors only style surrounding toolbars and read views.
+ */
+.antra-shell .wk-shell > .wk-toolbar { background: var(--antra-shell-canvas); border-color: var(--antra-shell-border); }
+.antra-shell .wk-shell > .wk-toolbar .primary,
+.antra-shell .home-overview .primary,
+.antra-shell .daily-view:not(.workspace-view) .primary,
+.antra-shell .team-view .team-toolbar .primary,
+.antra-shell > main > .app-breadcrumb .primary {
+  background: #e0e0e3;
+  color: #19191c;
+  border: 1px solid #d1d1d5;
+}
+.antra-shell .wk-shell > .wk-toolbar .primary:hover,
+.antra-shell .home-overview .primary:hover,
+.antra-shell .daily-view:not(.workspace-view) .primary:hover,
+.antra-shell .team-view .team-toolbar .primary:hover,
+.antra-shell > main > .app-breadcrumb .primary:hover { background: #c9c9ce; }
+.antra-shell .wk-document { background: var(--antra-shell-canvas); }
+.antra-shell .wk-detail > .wk-properties { background: var(--antra-shell-surface); border-color: var(--antra-shell-border); }
+
+/* Preserve agent profile and workflow visualization; improve outer framing. */
+.antra-shell .team-view .team-toolbar { border-color: var(--antra-shell-border); background: var(--antra-shell-canvas); }
+.antra-shell .team-view .team-properties { border-color: var(--antra-shell-border); }
+.antra-shell .team-view .team-profile .team-section { border-color: var(--antra-shell-border); }
+.antra-shell .team-view .team-action-menu { border-color: var(--antra-shell-border); }
+.antra-shell .team-view .team-library-row:hover { background: var(--antra-shell-hover); }
+
+/* Workspace, transcript and knowledge stay full height and keep all native
+ * controls. Neutral selected/hover states are shared with the shell.
+ */
+.antra-shell .workspace-view .ws-scope-bar,
+.antra-shell .workspace-view .ws-tabs,
+.antra-shell .workspace-view .ws-toolbar { background: var(--antra-shell-surface); border-color: var(--antra-shell-border); }
+.antra-shell .workspace-view .ws-tabs button[aria-pressed=true] { border-bottom-color: var(--antra-shell-selected-line); }
+.antra-shell .workspace-view .ws-quiet:hover,
+.antra-shell .workspace-view .ws-icon-button:hover,
+.antra-shell .workspace-view .ws-filters button[aria-pressed=true] { background: var(--antra-shell-hover); }
+.antra-shell .chat-page .group-header,
+.antra-shell .chat-page .chat-members-panel { border-color: var(--antra-shell-border); }
+.antra-shell .chat-page .chat-composer { background: var(--antra-shell-surface); border-color: #3d3d43; }
+.antra-shell .kn-workspace .kn-group:hover { background: var(--antra-shell-hover); }
+
+/* Tracer: preserve the existing detailed waterfall, native events, timing,
+ * usage columns, semantic span colors, inspectors, tabs and data coverage.
+ * Only surface framing is polished here.
+ */
+.antra-shell .tracer .tracer-budget,
+.antra-shell .tracer .tracer-tree,
+.antra-shell .tracer .tracer-inspector,
+.antra-shell .tracer .tracer-chart { border-color: var(--antra-shell-border); background-color: var(--antra-shell-surface); }
+.antra-shell .tracer .tracer-columns { background: #232327; }
+.antra-shell .tracer .tracer-tabs button.active { background: var(--antra-shell-selected); }
+.antra-shell .tracer .tracer-row.selected { background: var(--antra-shell-selected); }
+
+@media (max-width: 950px) {
+  .native-dragbar.antra-titlebar { padding-left: 70px; gap: 7px; }
+  .antra-titlebar .shell-title-actions { min-width: 0; }
+  .desktop-shell.antra-shell > .section-sidebar { width: var(--sidebar-user-width, 164px); flex-basis: var(--sidebar-user-width, 164px); }
+}
+@media (max-width: 620px) {
+  .native-dragbar.antra-titlebar { padding-left: 10px; }
+  .antra-titlebar .shell-brand > span { display: none; }
+  .antra-titlebar .shell-new-issue { font-size: var(--type-xs); }
+  .antra-titlebar .native-top-action { min-width: 80px; }
+}
