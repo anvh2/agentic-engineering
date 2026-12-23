@@ -228,7 +228,7 @@ Before this change, an agent's request for a decision ended the attempt as a fai
   - runtime and native errors;
   - limits, budgets and checkpoint failures.
 - **Persisted model unchanged.** The phase stays `FAILED` and the attempt row stays `FAILED`; no migration. The cause is part of the checkpoint view, and the escalated attempts are listed in `escalatedAttempts`. A `WAITING` phase is deferred to M2 #196.
-- **Retry limit.** The retry limit counts the attempts of the current worktrees minus the escalated ones.
+- **Retry limit.** The retry limit counts the attempts of the current worktrees minus the escalated ones and, since [ADR-019](#adr-019--interrupted-work-continues-only-the-agents-own-failures-use-up-attempts), minus the interrupted ones.
 - **Resuming.**
   - **Authorization.** Resuming an escalation needs the Director's decision: a comment addressed to an agent, waiting for delivery. Without one, `Start` returns `IssueEscalationNeedsDecision` and nothing runs. Nothing resumes an escalation automatically. A fresh start is the Director's other choice and needs no comment.
   - **What a resume keeps.** It continues the same worktree and native sessions. It keeps the review rounds already used, so it gets no new round budget, and it keeps the cumulative spend and the history. It drops the stale rejection, as every retry does, because the Director's decision is new input.
@@ -319,3 +319,15 @@ The execution checkpoint document stays private to `workflow`, although it is pe
 **History from before executions** (Owner decision, 2026-12-13). Turns, messages, reviews and usage recorded before the database had executions have no owner in the schema. They are removed by migration 047 and kept in the pre-upgrade backup, and an upgrade report counts them with their token and cost totals. Only what can be identified exactly is removed: no execution names the generation, it predates migration 008, and no message of it belongs to an issue or an attempt. No legacy table and no optional execution link was added. Every other orphan stops the upgrade. See [sqlite-architecture](sqlite-architecture.md).
 
 **Rollback.** A build from `master` refuses the upgraded database as newer than itself. Going back means restoring the backup taken before the upgrade, and losing what was recorded after it.
+
+## ADR-019 — Interrupted work continues; only the agents' own failures use up attempts
+
+Date: 2026-12-23. Status: implemented on the core stabilization branch, by Owner direction of 2026-12-23 (Execution Continuity). It amends ADR-008, ADR-012 and ADR-016.
+
+Issue executions ended for reasons that had nothing to do with the work: the Owner pressed Stop, the application closed, a provider ran out of quota or was overloaded. Each of them was recorded as one of the three attempts of a worktree, so the third one refused a retry and offered a fresh start, which leaves the partial work and the native sessions behind.
+
+- **Causes.** An attempt records why it ended. `PROVIDER_LIMIT` is a usage or rate limit of the provider and `PROVIDER_ERROR` an outage on its side (HTTP 5xx, overloaded, connection lost), next to the existing `OWNER_STOP`, `APPLICATION_SHUTDOWN`, `TURN_LIMIT`, `BUDGET`, `CHECKPOINT_FAILURE` and `ESCALATION`. The provider's text decides, through a short list of markers; a text that matches none is an ordinary failure, because a wrong "transient" would let a broken run retry forever.
+- **Retry limit.** Three attempts of the current worktrees that the agents failed themselves. An attempt is not counted when the Owner stopped it, the application ended, the provider refused or was unavailable, or no agent turn ever started (a failed preflight). Those attempts are listed in `uncounted_attempt_numbers` of the execution metadata; escalations stay in `escalated_attempt_numbers` with the rules of ADR-016. Turn limits, budgets, exhausted review rounds, unchanged results and native errors still count.
+- **Nothing resumes on its own.** A provider limit ends the run and waits. The Owner starts every continuation; the runtime neither retries after a reset nor switches the provider.
+
+Tests: `tests/execution/interruption_test.go`, `internal/external/agent/agent_test.go`.

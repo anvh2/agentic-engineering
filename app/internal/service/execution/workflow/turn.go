@@ -188,7 +188,7 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 		MaxBudgetUSD:   budgetCap,
 		Launch:         launch,
 		OnStart: func(id, _ int64) error {
-			turnID = id
+			turnID, e.dispatched = id, true
 			s.notify(e.row.IssueID)
 			return nil
 		},
@@ -257,6 +257,8 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 			failure = erp.IssueModelUnavailable
 		} else if report.ProviderLimited {
 			failure = erp.IssueProviderLimited
+		} else if report.ProviderUnavailable {
+			failure = erp.IssueProviderUnavailable
 		} else if report.BudgetReached {
 			failure = erp.TurnBudgetReached
 		}

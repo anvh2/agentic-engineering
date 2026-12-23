@@ -271,3 +271,27 @@ func TestTurnEnvPointsGoAtTheSharedBuildCache(t *testing.T) {
 	}
 	t.Fatal("GOCACHE is not set")
 }
+
+func TestProviderUnavailable(t *testing.T) {
+	cases := []struct {
+		text string
+		want bool
+	}{
+		{text: `Claude turn failed: API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, want: true},
+		{text: "Claude turn failed: API Error: 500 Internal server error", want: true},
+		{text: "Claude turn failed: API Error: Connection error.", want: true},
+		{text: "Codex turn failed: stream disconnected before completion: error sending request", want: true},
+		{text: "Codex turn failed: unexpected status 503 Service Unavailable", want: true},
+		{text: "Codex turn failed: 429 Too Many Requests"},
+		{text: "Claude turn failed: 5-hour limit reached ∙ resets 3am"},
+		{text: "Claude turn failed: API Error: 400 invalid request"},
+		{text: "Codex turn failed: model_not_found"},
+		{text: "provider unavailable"},
+		{text: ""},
+	}
+	for _, tc := range cases {
+		if got := ProviderUnavailable(tc.text); got != tc.want {
+			t.Errorf("ProviderUnavailable(%q) = %t, want %t", tc.text, got, tc.want)
+		}
+	}
+}

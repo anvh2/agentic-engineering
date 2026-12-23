@@ -41,6 +41,8 @@ type execution struct {
 	restartRounds bool
 	lastReviewed  []string
 	turnSeq       int
+	// dispatched is set once an agent turn started in this attempt.
+	dispatched bool
 
 	budgetDecisions map[string]bool
 	lastBudget      *models.DesktopSettings
@@ -241,6 +243,7 @@ func (s *service) interruptStale(ctx context.Context) error {
 		row.Phase, row.Metadata.Detail = next, detail
 		if next == models.ExecutionPhaseInterrupted {
 			row.Metadata.Cause, row.Metadata.Verdict, row.Metadata.ApprovedReview = "", "", ""
+			discount(&row.Metadata, attempts[len(attempts)-1].Number)
 		}
 		if _, _, err := s.store.SaveExecution(ctx, row, attempts[len(attempts)-1]); err != nil {
 			logger.Error(err, "Store.SaveExecution", "execution_id", row.ID)

@@ -101,18 +101,27 @@ const (
 	ExecutionCauseBudget     ExecutionCause = "BUDGET"
 	ExecutionCauseCheckpoint ExecutionCause = "CHECKPOINT_FAILURE"
 	ExecutionCauseEscalation ExecutionCause = "ESCALATION"
+	// ExecutionCauseProviderLimit is a usage or rate limit of the model
+	// provider; ExecutionCauseProviderError is an outage on its side.
+	ExecutionCauseProviderLimit ExecutionCause = "PROVIDER_LIMIT"
+	ExecutionCauseProviderError ExecutionCause = "PROVIDER_ERROR"
 )
 
 type ExecutionMetadata struct {
-	Request                 ExecutionRequest          `json:"request"`
-	Project                 *ProjectMetadata          `json:"project,omitempty"`
-	Repositories            []ExecutionRepository     `json:"repositories,omitempty"`
-	Detail                  string                    `json:"detail,omitempty"`
-	Error                   string                    `json:"error,omitempty"`
-	Cause                   ExecutionCause            `json:"cause,omitempty"`
-	SettlementPending       bool                      `json:"settlement_pending,omitempty"`
-	FirstAttemptNumber      int                       `json:"first_attempt_number,omitempty"`
-	EscalatedAttemptNumbers []int                     `json:"escalated_attempt_numbers,omitempty"`
+	Request                 ExecutionRequest      `json:"request"`
+	Project                 *ProjectMetadata      `json:"project,omitempty"`
+	Repositories            []ExecutionRepository `json:"repositories,omitempty"`
+	Detail                  string                `json:"detail,omitempty"`
+	Error                   string                `json:"error,omitempty"`
+	Cause                   ExecutionCause        `json:"cause,omitempty"`
+	SettlementPending       bool                  `json:"settlement_pending,omitempty"`
+	FirstAttemptNumber      int                   `json:"first_attempt_number,omitempty"`
+	EscalatedAttemptNumbers []int                 `json:"escalated_attempt_numbers,omitempty"`
+	// UncountedAttemptNumbers are the attempts that ended for a reason
+	// outside the work: the Owner stopped them, the application ended, the
+	// provider refused, or no agent turn ever started. They never use up the
+	// retry limit.
+	UncountedAttemptNumbers []int                     `json:"uncounted_attempt_numbers,omitempty"`
 	ReviewRounds            int                       `json:"review_rounds,omitempty"`
 	Submitted               bool                      `json:"submitted,omitempty"`
 	Verdict                 ReviewVerdict             `json:"verdict,omitempty"`

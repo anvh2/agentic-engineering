@@ -91,6 +91,7 @@ const (
 	TurnBudgetReached
 	IssueEscalationNeedsDecision
 	IssueProviderLimited
+	IssueProviderUnavailable
 	DeliveryStatusUnavailable
 	AppNewerDatabase
 	AppAlreadyRunning
@@ -125,6 +126,7 @@ var messages = [end]string{
 	IssueAttemptsExhausted:       "this issue reached its retry limit; choose Start fresh (next to Retry) to continue",
 	IssueModelUnavailable:        "the configured model is not available to this account; choose a listed model or Default and retry",
 	IssueProviderLimited:         "the model provider's usage or rate limit was reached; wait for it to reset (the run evidence shows when) and retry",
+	IssueProviderUnavailable:     "the model provider was temporarily unavailable; the partial work is kept, retry when it answers again",
 	IssueHarnessUnavailable:      "the native harness login could not be verified",
 	IssueWorkspaceDirty:          "the current checkout has uncommitted changes; commit or move them before running",
 	IssueWorkspaceChanged:        "an execution worktree is missing or was changed; resolve it before retrying",

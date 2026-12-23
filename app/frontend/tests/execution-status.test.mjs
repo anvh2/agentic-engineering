@@ -39,5 +39,14 @@ export const log=run=>renderToStaticMarkup(<AgentLog run={run} duty="assignee">D
  assert.doesNotMatch(text(status(undefined,1000)),/This attempt|Budget:|Execution summary/);
 
  assert.match(text(log(run)),/attempt 1[\s\S]*earlier failure/);
+
+ for(const [cause,title] of [["PROVIDER_LIMIT","Provider limit reached"],["PROVIDER_ERROR","Provider unavailable"]]){
+  const interrupted=text(status({...run,cause},1000));
+  assert.match(interrupted,new RegExp(`<strong>${title}</strong>`));
+  assert.match(interrupted,/data-interrupted/);
+ }
+ assert.match(text(status({...run,phase:"STOPPED",cause:"OWNER_STOP"},1000)),/data-interrupted/);
+ assert.match(shown,/<strong>Execution failed<\/strong>/);
+ assert.doesNotMatch(shown,/data-interrupted/);
 }finally{await rm(dir,{recursive:true,force:true})}
 console.log("execution status: ok");

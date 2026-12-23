@@ -154,6 +154,7 @@ func (s *service) freshLocked(ctx context.Context, previous *execution, req exec
 	row.Metadata.QueuedComments = queuedFrom(issue, number, previous != nil)
 	if previous != nil {
 		row.Metadata.EscalatedAttemptNumbers = slices.Clone(previous.row.Metadata.EscalatedAttemptNumbers)
+		row.Metadata.UncountedAttemptNumbers = slices.Clone(previous.row.Metadata.UncountedAttemptNumbers)
 	}
 	attempt := models.ExecutionAttempt{Number: number, Key: keyOf(req.Key)}
 	row, attempt, err = s.store.StartExecution(ctx, row, attempt, cancelActive)
@@ -210,7 +211,7 @@ func (s *service) retryLocked(ctx context.Context, e *execution, req executionap
 	e.assignee.model, e.reviewer.model = assignee.Model, reviewer.Model
 	e.transition(models.ExecutionPhasePreparing, "Starting")
 	e.attempt = models.ExecutionAttempt{Number: number, Key: keyOf(req.Key)}
-	e.trace, e.turnSeq = nil, 0
+	e.trace, e.turnSeq, e.dispatched = nil, 0, false
 	if err := s.persistLocked(e); err != nil {
 		return nil, err
 	}
@@ -256,7 +257,7 @@ func (s *service) retryError(ctx context.Context, e *execution, issue workapi.Is
 		request.Title != issue.Title || request.Description != issue.Description {
 		return erp.IssueRetryChanged
 	}
-	if e.attempt.Number-e.firstAttempt()+1-e.escalatedSince() >= maxAttempts {
+	if e.failedAttempts() >= maxAttempts {
 		return erp.IssueAttemptsExhausted
 	}
 	return nil
@@ -270,10 +271,12 @@ func sameAgent(a, b teamapi.Agent) bool {
 		slices.Equal(a.Metadata.AssignedGroups, b.Metadata.AssignedGroups)
 }
 
-func (e *execution) escalatedSince() int {
-	first, n := e.firstAttempt(), 0
-	for _, attempt := range e.row.Metadata.EscalatedAttemptNumbers {
-		if attempt >= first {
+// failedAttempts counts the attempts in the current worktrees that the agents
+// themselves failed. Escalated and interrupted attempts are not among them.
+func (e *execution) failedAttempts() int {
+	n := 0
+	for number := e.firstAttempt(); number <= e.attempt.Number; number++ {
+		if !slices.Contains(e.row.Metadata.EscalatedAttemptNumbers, number) && !slices.Contains(e.row.Metadata.UncountedAttemptNumbers, number) {
 			n++
 		}
 	}

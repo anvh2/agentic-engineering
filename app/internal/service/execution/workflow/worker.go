@@ -108,6 +108,7 @@ func (s *service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 		e.row.Metadata.Error = erp.IssueCheckpointFailed.Error()
 	} else if ctx.Err() != nil && !completed {
 		e.transition(models.ExecutionPhaseStopped, stopDetail(e.row.Metadata.Cause))
+		e.discountInterrupted()
 	} else if err != nil {
 		s.failLocked(ctx, e, err)
 	}
@@ -153,7 +154,35 @@ func failureCause(err error) models.ExecutionCause {
 	if errors.Is(err, erp.IssueBudgetReached) || errors.Is(err, erp.TurnBudgetReached) || errors.Is(err, erp.IssueBudgetUnverifiable) {
 		return models.ExecutionCauseBudget
 	}
+	if errors.Is(err, erp.IssueProviderLimited) {
+		return models.ExecutionCauseProviderLimit
+	}
+	if errors.Is(err, erp.IssueProviderUnavailable) {
+		return models.ExecutionCauseProviderError
+	}
 	return ""
+}
+
+// interrupts reports whether a cause ended the attempt from outside the work:
+// the Owner, the application or the model provider, not the agents.
+func interrupts(cause models.ExecutionCause) bool {
+	return cause == models.ExecutionCauseOwnerStop || cause == models.ExecutionCauseShutdown ||
+		cause == models.ExecutionCauseProviderLimit || cause == models.ExecutionCauseProviderError
+}
+
+// discountInterrupted keeps an attempt that the agents did not fail out of the
+// retry limit. An attempt in which no turn started says nothing about them
+// either.
+func (e *execution) discountInterrupted() {
+	if interrupts(e.row.Metadata.Cause) || !e.dispatched {
+		discount(&e.row.Metadata, e.attempt.Number)
+	}
+}
+
+func discount(metadata *models.ExecutionMetadata, attempt int) {
+	if !slices.Contains(metadata.UncountedAttemptNumbers, attempt) {
+		metadata.UncountedAttemptNumbers = append(metadata.UncountedAttemptNumbers, attempt)
+	}
 }
 
 func failureDetail(err error) string {
@@ -174,6 +203,7 @@ func (s *service) failLocked(ctx context.Context, e *execution, err error) {
 	if escalated && !slices.Contains(e.row.Metadata.EscalatedAttemptNumbers, e.attempt.Number) {
 		e.row.Metadata.EscalatedAttemptNumbers = append(e.row.Metadata.EscalatedAttemptNumbers, e.attempt.Number)
 	}
+	e.discountInterrupted()
 	if failure := exemodels.AsPreflightError(err); failure != nil {
 		s.notice(ctx, e, "preflight", failure.Report())
 	}
