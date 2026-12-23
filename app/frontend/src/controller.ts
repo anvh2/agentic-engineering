@@ -28,6 +28,9 @@ import { syncWorkingProjects } from "./services/working-projects";
 import { loadTeam, saveTeam, setAgentActive, deleteAgent, inactiveAgents, loadAgentActivity } from "./services/team-registry";
 import { loadModels, forgetModels, effortError } from "./services/agent-models";
 import { renderLayout, syncOwnerAttention } from "./components/layout";
+import { syncStatusBar } from "./components/status-bar";
+import { subscribe as subscribeExecutions } from "./services/issue-runtime";
+import { subscribeWorkspaceContext } from "./services/workspace-context";
 import { syncKnowledge,listKnowledgeRefs,importKnowledgeJSON,readKnowledgeEntry,knowledgeApplicable } from "./services/knowledge-source";
 import { agentKey, consoleKey, saveRepository, saveSelectedProject } from "./services/chat-history";
 import { decisionAnswerable } from "./services/chat-decision";
@@ -104,7 +107,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     page="Execution Tracer";detail=selected.issueId;tab=String(selected.attempt);render();
   });
   const keepRepository=(key:Parameters<typeof saveRepository>[0],directory:string)=>void saveRepository(key,directory).catch(error=>notify("Could not save the repository choice. "+String(error)));
-  subscribeChat(name=>{window.dispatchEvent(new Event("ae:daily-chat"));if(page!=="Chat")syncOwnerAttention(root);if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
+  // Live status never re-renders the page the Owner is working in.
+  const syncStatus=()=>syncStatusBar(root,ctx);
+  subscribeExecutions(syncStatus);
+  subscribeWorkspaceContext(syncStatus);
+  subscribeChat(name=>{syncStatus();window.dispatchEvent(new Event("ae:daily-chat"));if(page!=="Chat")syncOwnerAttention(root);if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
   window.addEventListener("ae:context-preview-updated",()=>{if(page==="Team"&&detail)render();});
   const persistProjects=async(rejected?:(reason:string)=>void)=>{
     try{
@@ -477,9 +484,9 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     }
     if("rescan" in data || data.checkAgent){
       const pending=data.checkAgent ? scanAgent(data.checkAgent as Agent,value("agent-path-"+data.checkAgent)) : scanAgents();
-      render(); void pending.then(()=>{if(page==="Team" && tab!=="Roles" && !modal)render();else if(page==="Overview"&&!modal)render();});return;
+      render(); void pending.then(()=>{syncStatus();if(page==="Team" && tab!=="Roles" && !modal)render();else if(page==="Overview"&&!modal)render();});return;
     }
-    if(data.page){page=data.page;detail=page==="Chat"&&profiles(state).length?"agent:"+profiles(state)[0].id:"";tab="";if(page==="Usage & Cost")void loadChatUsage().then(()=>{if(page==="Usage & Cost"&&!modal)render();});}
+    if(data.page){page=data.page;detail=page==="Chat"&&profiles(state).length?"agent:"+profiles(state)[0].id:"";tab=data.pageTab||"";if(page==="Usage & Cost")void loadChatUsage().then(()=>{if(page==="Usage & Cost"&&!modal)render();});}
     else if(data.project){page="Projects";projectFilter=data.project;detail=data.project;tab="General";}
     else if("back" in data){detail="";tab="";}
     else if(data.tab){if(page==="Engineering DNA"){workspace.active="";workspace.query="";workspace.kind="All";workspace.load="All";}if(/^Knowledge (Graph|Documents|Context)$/.test(data.tab))tab=data.tab;else{tab=data.tab;detail="";}}
@@ -634,6 +641,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
 
   render();
   initIssueRuntime(()=>{if((page==="Usage & Cost"||page==="Overview"||(page==="Chat"&&detail.startsWith("issue:")))&&!modal)render();});
-  void scanAgents().then(()=>{if((page==="Overview"||page==="Chat"||page==="Team"&&tab!=="Roles")&&!modal)render();});
+  void scanAgents().then(()=>{syncStatus();if((page==="Overview"||page==="Chat"||page==="Team"&&tab!=="Roles")&&!modal)render();});
+  void loadChatUsage().then(syncStatus);
 }
 

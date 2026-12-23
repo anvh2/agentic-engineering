@@ -6,7 +6,7 @@ import type {ConversationSummary} from "../services/chat-history";
 import {renderConversationMenu} from "./conversation-actions";
 import { mountWork, unmountWork } from "../work/mount";
 import { isDailyPage, mountDaily, unmountDaily } from "../daily/mount";
-import { agentLabel, harnessLabel, harnessReady } from "../services/agent-connection";
+import { renderStatusBar } from "./status-bar";
 import type { ViewContext } from "../view-context";
 import { escapeHTML } from "./primitives";
 import { renderPage } from "../pages";
@@ -76,14 +76,8 @@ function primaryNavigation(page:string,tab:string):string {
    const active=name==="Backlog"?page==="Objectives"&&tab==="Backlog":name===page&&!(name==="Objectives"&&tab==="Backlog");
    const action=name==="Backlog"?'data-board-view="Backlog"':'data-page="'+escapeHTML(name)+'"';
    const label=navigationLabel(name);
-   return '<button type="button" class="rail-item'+(active?' active':'')+'" '+action+' aria-label="'+escapeHTML(label)+'" title="'+escapeHTML(label)+'" aria-current="'+(active?"page":"false")+'">'+icon(name)+'<span class="rail-label">'+escapeHTML(label)+'</span>'+(name==="Chat"&&waitsForOwner()?'<span class="rail-waiting" role="status">Needs your approval</span>':'')+'</button>';
+   return '<button type="button" class="rail-item'+(active?' active':'')+'" '+action+' aria-label="'+escapeHTML(label)+'" data-tooltip="'+escapeHTML(label)+'" aria-current="'+(active?"page":"false")+'">'+icon(name)+'<span class="rail-label">'+escapeHTML(label)+'</span>'+(name==="Chat"&&waitsForOwner()?'<span class="rail-waiting" role="status">Needs your approval</span>':'')+'</button>';
   }).join("")+'</div>').join("");
-}
-function harnessIndicators():string {
- return '<div class="sidebar-foot primary-nav-foot"><small>Native harnesses</small>'+(['CLAUDE','CODEX'] as const).map(name=>{
-  const label=harnessLabel(name);
-  return '<div class="harness-indicator" title="'+escapeHTML(label)+'" aria-label="'+escapeHTML(agentLabel(name)+": "+label)+'"><i aria-hidden="true" class="'+(harnessReady(name)?"online":label==="Checking"?"checking":"unavailable")+'"></i><span class="harness-name">'+escapeHTML(agentLabel(name))+'</span><small class="harness-state">'+escapeHTML(label)+'</small></div>';
- }).join("")+'</div>';
 }
 function sidebarHeading(title:string,first=false){
  return '<small style="display:block;opacity:.65;margin:'+(first?14:20)+'px 10px 6px">'+escapeHTML(title)+'</small>';
@@ -91,6 +85,33 @@ function sidebarHeading(title:string,first=false){
 let sidebarCollapsed = false;
 let primaryCollapsed: boolean | undefined;
 let sidebarWidth: number | undefined;
+let primaryWidth: number | undefined;
+// One floating label for icon-only navigation. It lives outside the
+// re-rendered root so a render never leaves a stale tooltip behind.
+let tooltipInstalled=false;
+function installNavigationTooltips(root:HTMLElement){
+ if(tooltipInstalled)return;
+ tooltipInstalled=true;
+ const tip=document.createElement("div");
+ tip.className="shell-tooltip";
+ tip.setAttribute("role","tooltip");
+ tip.hidden=true;
+ document.body.append(tip);
+ const target=(node:EventTarget|null)=>node instanceof Element?node.closest<HTMLElement>(".primary-nav-collapsed [data-tooltip]"):null;
+ const show=(el:HTMLElement)=>{
+  const box=el.getBoundingClientRect();
+  tip.textContent=el.dataset.tooltip||"";
+  tip.style.top=Math.round(box.top+box.height/2)+"px";
+  tip.style.left=Math.round(box.right+8)+"px";
+  tip.hidden=false;
+ };
+ const hide=()=>{tip.hidden=true;};
+ root.addEventListener("pointerover",e=>{const el=target(e.target);if(el)show(el);else hide();});
+ root.addEventListener("pointerleave",hide);
+ root.addEventListener("focusin",e=>{const el=target(e.target);if(el)show(el);else hide();});
+ root.addEventListener("focusout",hide);
+ root.addEventListener("click",hide);
+}
 // A chat turn that waits on the Owner's permission or answer times out if
 // nobody sees it, so it shows outside the open conversation too.
 export const waitsForOwner=(harness?:string)=>(["CLAUDE","CODEX"] as const).some(n=>(!harness||harness===n)&&consoles[n].running&&consoles[n].blocks.some(b=>(b.kind==="permission"||b.kind==="decision")&&b.status==="pending"));
@@ -169,9 +190,9 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
 
  // Keep Wails' drag region and existing quick-action handler. Issue creation stays inside its page.
  root.innerHTML='<div class="native-dragbar antra-titlebar"><button class="native-top-action" type="button" data-quick-actions aria-label="Quick actions" aria-keyshortcuts="Meta+K Control+K" title="Search pages, projects, issues and agents (⌘K / Ctrl+K)">'+icon("Search")+'<span class="native-command-label">Search anything…</span><kbd class="native-command-shortcut">'+platformShortcut+'</kbd></button></div>'+
- '<div class="layout desktop-shell antra-shell"><nav id="primary-navigation" class="app-rail" aria-label="Primary navigation"><div class="primary-nav-header">'+projectAvatar+'<button type="button" class="primary-nav-toggle" aria-controls="primary-navigation">'+collapseIcon+'</button></div><div class="primary-nav-scroll">'+primaryNavigation(nav.page,nav.tab)+'</div>'+harnessIndicators()+'</nav>'+
+ '<div class="layout desktop-shell antra-shell"><nav id="primary-navigation" class="app-rail" aria-label="Primary navigation"><div class="primary-nav-header">'+projectAvatar+'<button type="button" class="primary-nav-toggle" aria-controls="primary-navigation" data-tooltip="Expand navigation">'+collapseIcon+'</button></div><div class="primary-nav-scroll">'+primaryNavigation(nav.page,nav.tab)+'</div></nav>'+
  (hasContext?'<aside id="context-sidebar" class="section-sidebar'+(group.name==="Chat"?" chat-context-sidebar":"")+'"><div class="section-heading">'+escapeHTML(contextTitle)+'</div><div class="context-nav-scroll">'+contextContent+'</div></aside>':"")+
- '<main class="'+shellClass+'"><div class="app-breadcrumb">'+escapeHTML(group.name)+'<span>/</span>'+escapeHTML(breadcrumb)+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?"":'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+pageContent+'</div></main></div>'+(nav.modal?renderDialog(ctx):"");
+ '<main class="'+shellClass+'"><div class="app-breadcrumb">'+escapeHTML(group.name)+'<span>/</span>'+escapeHTML(breadcrumb)+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?"":'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+pageContent+'</div></main></div>'+renderStatusBar(ctx)+(nav.modal?renderDialog(ctx):"");
  const shell=root.querySelector<HTMLElement>(".desktop-shell")!;
  const rail=shell.querySelector<HTMLElement>(".app-rail")!;
  const primaryToggle=root.querySelector<HTMLButtonElement>(".primary-nav-toggle")!;
@@ -181,11 +202,46 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const applyPrimary=()=>{
   shell.classList.toggle("primary-nav-collapsed",Boolean(primaryCollapsed));
   primaryToggle.setAttribute("aria-expanded",String(!primaryCollapsed));
-  primaryToggle.title=primaryCollapsed?"Expand primary navigation":"Collapse primary navigation";
-  primaryToggle.setAttribute("aria-label",primaryToggle.title);
+  const toggleLabel=primaryCollapsed?"Expand navigation":"Collapse navigation";
+  primaryToggle.dataset.tooltip=toggleLabel;
+  primaryToggle.title=primaryCollapsed?"":toggleLabel;
+  primaryToggle.setAttribute("aria-label",toggleLabel);
  };
  primaryToggle.addEventListener("click",()=>{primaryCollapsed=!primaryCollapsed;applyPrimary();});
  applyPrimary();
+ installNavigationTooltips(root);
+ // The expanded primary navigation can be widened for long project names.
+ const primaryHandle=document.createElement("div");
+ primaryHandle.className="primary-resize-handle";
+ primaryHandle.tabIndex=0;
+ primaryHandle.setAttribute("role","separator");
+ primaryHandle.setAttribute("aria-label","Resize navigation");
+ primaryHandle.setAttribute("aria-orientation","vertical");
+ primaryHandle.setAttribute("aria-valuemin","168");
+ primaryHandle.setAttribute("aria-valuemax","300");
+ const setPrimaryWidth=(width:number)=>{
+  primaryWidth=Math.round(Math.max(168,Math.min(300,width)));
+  shell.style.setProperty("--primary-nav-user-size",primaryWidth+"px");
+  primaryHandle.setAttribute("aria-valuenow",String(primaryWidth));
+ };
+ if(primaryWidth!==undefined)setPrimaryWidth(primaryWidth);
+ rail.append(primaryHandle);
+ primaryHandle.addEventListener("pointerdown",event=>{
+  if(event.button!==0||primaryCollapsed)return;
+  event.preventDefault();
+  primaryHandle.setPointerCapture(event.pointerId);
+  const startX=event.clientX,startWidth=rail.getBoundingClientRect().width;
+  const move=(e:PointerEvent)=>setPrimaryWidth(startWidth+e.clientX-startX);
+  const finish=()=>{primaryHandle.removeEventListener("pointermove",move);primaryHandle.removeEventListener("lostpointercapture",finish);};
+  primaryHandle.addEventListener("pointermove",move);
+  primaryHandle.addEventListener("lostpointercapture",finish);
+ });
+ primaryHandle.addEventListener("keydown",event=>{
+  if(primaryCollapsed||(event.key!=="ArrowLeft"&&event.key!=="ArrowRight"))return;
+  event.preventDefault();
+  setPrimaryWidth(rail.getBoundingClientRect().width+(event.key==="ArrowRight"?12:-12));
+ });
+ primaryHandle.addEventListener("dblclick",()=>{primaryWidth=undefined;shell.style.removeProperty("--primary-nav-user-size");});
  const sidebar=shell.querySelector<HTMLElement>(".section-sidebar");
  if(sidebar){
   const toggle=document.createElement("button");
