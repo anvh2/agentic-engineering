@@ -46,6 +46,16 @@ export const log=run=>renderToStaticMarkup(<AgentLog run={run} duty="assignee">D
   assert.match(interrupted,/data-interrupted/);
  }
  assert.match(text(status({...run,phase:"STOPPED",cause:"OWNER_STOP"},1000)),/data-interrupted/);
+
+ const review=(tests,checks=[],unobserved=[])=>text(status({...run,phase:"IN_REVIEW",verification:{tests,checks,unobserved,incomplete:false}},1000));
+ const failed=review("FAILED",[{command:"go test ./...",result:"FAILED",stale:false,test:true,duty:"ASSIGNEE"},{command:"go vet ./...",result:"PASSED",stale:false,test:false,duty:"ASSIGNEE"}],["npm test"]);
+ assert.match(failed,/data-observed-tests="FAILED"[\s\S]*The last test run the runtime observed failed\./);
+ assert.match(failed,/1 test command observed[\s\S]*go test \.\/\.\.\.<\/code> · failed · assignee/);
+ assert.match(failed,/Named in the handoff but not observed: npm test/);
+ assert.match(review("PASSED"),/The last test runs the runtime observed passed\./);
+ assert.match(review("STALE",[{command:"go test ./...",result:"PASSED",stale:true,test:true,duty:"ASSIGNEE"}]),/passed, stale/);
+ assert.match(review("MISSING"),/observed no test run/);
+ assert.doesNotMatch(text(status({...run,phase:"IN_REVIEW"},1000)),/data-observed-tests/);
  assert.match(shown,/<strong>Execution failed<\/strong>/);
  assert.doesNotMatch(shown,/data-interrupted/);
 }finally{await rm(dir,{recursive:true,force:true})}

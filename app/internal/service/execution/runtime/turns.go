@@ -239,11 +239,12 @@ func (s *service) FinishTurn(ctx context.Context, turnID int64, outcome exemodel
 		Status:    status,
 		FinalText: result.FinalText,
 		Metadata: models.TurnMetadata{
-			ExitCode:     &exitCode,
-			ToolFailures: result.ToolFailures,
-			LogPath:      outcome.LogPath,
-			LogChecksum:  outcome.LogSHA256,
-			NativeError:  nativeError,
+			ExitCode:         &exitCode,
+			ToolFailures:     result.ToolFailures,
+			LogPath:          outcome.LogPath,
+			LogChecksum:      outcome.LogSHA256,
+			NativeError:      nativeError,
+			CommandTelemetry: result.CommandTelemetry,
 		},
 	})
 	if errors.Is(err, store.ErrStale) {

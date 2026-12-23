@@ -16,6 +16,24 @@ const short=(commit?:string)=>commit?commit.slice(0,10):"";
 const failureLabels:Record<string,string>={ESCALATION:"Waiting for your decision",PROVIDER_LIMIT:"Provider limit reached",PROVIDER_ERROR:"Provider unavailable"};
 // The Owner, the application or the provider ended these attempts, not the agents.
 const interruptedBy=["OWNER_STOP","APPLICATION_SHUTDOWN","PROVIDER_LIMIT","PROVIDER_ERROR"];
+const testLabels:Record<string,string>={
+ PASSED:"The last test runs the runtime observed passed.",
+ FAILED:"The last test run the runtime observed failed.",
+ STALE:"Files changed after the last observed test run, so its result is out of date.",
+ MISSING:"The runtime observed no test run for this change.",
+ UNKNOWN:"A test ran, but its result was not observed.",
+};
+/** What the runtime saw of the tests, for the Owner's decision; the handoff's claims are not part of it. */
+export function ObservedTests({run}:{run:Execution}){
+ const seen=run.verification;
+ if(!seen)return null;
+ const tests=seen.checks.filter(c=>c.test),label=(c:{result:string;stale:boolean})=>c.result.toLowerCase()+(c.stale?", stale":"");
+ return <div data-observed-tests={seen.tests} role={seen.tests==="PASSED"?undefined:"note"} style={{display:"grid",gap:4}}>
+  <small className={seen.tests==="FAILED"?"wk-error":undefined}>{testLabels[seen.tests]??seen.tests}{seen.incomplete?" The harness's record is incomplete.":""}</small>
+  {tests.length>0&&<details><summary><small>{tests.length} test command{tests.length===1?"":"s"} observed</small></summary>{tests.map(c=><small key={c.command} style={{display:"block",overflowWrap:"anywhere"}}><code>{c.command}</code> · {label(c)} · {c.duty.toLowerCase()}</small>)}</details>}
+  {seen.unobserved.length>0&&<small>Named in the handoff but not observed: {seen.unobserved.join("; ")}</small>}
+ </div>;
+}
 const executionButton:React.CSSProperties={display:"inline-flex",flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6,height:32,minHeight:32,padding:"0 10px",whiteSpace:"nowrap"};
 
 export function ExecutionStatus({issue,run,state,notice,onInspectEvidence,onReviewChanges}:{issue:Issue;run?:Execution;state:AppState;notice:string;onInspectEvidence?:()=>void;onReviewChanges?:()=>void}){
@@ -56,6 +74,7 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence,onRevi
   {attempt.runs>0&&<small data-attempt-usage title={usageNote}>This attempt · Non-cache-read tokens: {nonCacheReadTokens(attempt)}{partialRuns(attempt.nonCacheReadRuns,attempt.runs)} · Peak request context: {tokens(attempt.peakContext)}{partialRuns(attempt.peakRuns,attempt.runs)} · Cache hit rate: {cacheShare(attempt)} · Est. cost: {money(attempt.cost)}{partialRuns(attempt.costRuns,attempt.runs)}</small>}
   {summary&&<details data-execution-summary><summary>Execution summary</summary><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{summary.body}</p></details>}
   {retry&&<label style={{display:"grid",gap:6}}><small>Retry guidance (optional)</small><textarea aria-label="Retry guidance" placeholder="Add guidance for the next attempt…" rows={2} value={guidance} onChange={event=>setGuidance(event.target.value)} style={fieldStyle}/></label>}
+  {phase==="IN_REVIEW"&&run&&<ObservedTests run={run}/>}
   {phase==="IN_REVIEW"&&(onReviewChanges||onInspectEvidence)&&<button type="button" style={{...executionButton,width:"100%",background:"#28282c",border:"1px solid #39393f",justifyContent:"center"}} onClick={onReviewChanges??onInspectEvidence}><GitBranch size={15}/>{onReviewChanges?"Review changes":"Inspect Evidence first"}{onReviewChanges&&<span aria-hidden="true">↗</span>}</button>}
   {phase==="IN_REVIEW"&&<label style={{display:"grid",gap:6}}><small>Note to the assignee or for acceptance</small><textarea aria-label="Acceptance note" placeholder="Required to request changes; optional when accepting…" rows={2} value={note} onChange={e=>setNote(e.target.value)} style={fieldStyle}/></label>}
   <div className="wk-run-actions" style={{display:"flex",gap:6,alignItems:"center"}}>

@@ -131,6 +131,13 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 	if e.attempt.Number > e.firstAttempt() {
 		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and reviewed state only", recoveryPrompt(e))
 	}
+	if purpose == purposeReview {
+		observed, err := s.verification(ctx, e)
+		if err != nil {
+			return none, fmt.Errorf("read the observed checks: %w", err)
+		}
+		appendPart("observed_checks", "the runtime's own record of the checks, beside the assignee's claims", verificationText(observed))
+	}
 	if len(comments) > 0 {
 		bodies := make([]string, len(comments))
 		for i, message := range comments {

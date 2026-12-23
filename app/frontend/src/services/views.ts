@@ -21,6 +21,8 @@ export interface Command {
  turnId:string;duty:string;agentName:string;command:string;exitCode?:number;failed:boolean;succeeded:boolean;
  background:boolean;test:boolean;output:string;at:string;source?:string;batchIndex?:number;batchSize?:number;
 }
+/** The runtime's own record of the checks; never a result that only an agent reported. */
+export interface Verification {tests:string;checks:{command:string;result:string;stale:boolean;test:boolean;duty:string}[];unobserved:string[];incomplete:boolean}
 export interface RepositoryView {
  id:string;name:string;path:string;baseCommit:string;assigneeDir:string;snapshotCommit:string;
  files:{path:string;status:string;added:number;deleted:number}[];
@@ -40,7 +42,7 @@ export interface Execution {
  issueId:string;issueKey:string;projectId:string;title:string;phase:string;active:boolean;detail:string;error:string;cause:string;
  attempt:number;settlementPending:boolean;firstAttempt:number;escalatedAttempts:number[];reviewRounds:number;maxReviewRounds:number;
  pendingComments:number;metrics:{current:Aggregate;historical:Aggregate};assignee:AgentRef;reviewer:AgentRef;
- repositories:RepositoryView[];runs:Run[];commands:Command[];messages:ConversationMessage[];reviews:Review[];
+ repositories:RepositoryView[];runs:Run[];commands:Command[];verification?:Verification;messages:ConversationMessage[];reviews:Review[];
  submission:string;approvedReview:string;acceptedAt:string;acceptNote:string;updatedAt:string;
 }
 
@@ -130,6 +132,10 @@ export function toExecution(source:execution.Execution,messages:collaboration.Me
    turnId:viewId(c.turn_id),duty:c.duty,agentName:c.agent_name,command:c.command,exitCode:c.exit_code,failed:c.failed,
    succeeded:c.succeeded,background:c.background,test:c.test,output:c.output,at:"",source:c.source,batchIndex:c.batch_index,batchSize:c.batch_size,
   })),
+  verification:source.verification?{
+   tests:source.verification.tests,unobserved:source.verification.unobserved??[],incomplete:Boolean(source.verification.incomplete),
+   checks:(source.verification.checks??[]).map(c=>({command:c.command,result:c.result,stale:Boolean(c.stale),test:c.test,duty:c.duty})),
+  }:undefined,
   messages:messages.map(toMessage),reviews:toReviews(messages),
   submission:meta.submission??"",approvedReview:meta.approved_review??"",acceptedAt:source.accepted_at??"",
   acceptNote:meta.accept_note??"",updatedAt:source.updated_at??"",

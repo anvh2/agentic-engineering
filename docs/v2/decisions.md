@@ -333,3 +333,21 @@ Issue executions ended for reasons that had nothing to do with the work: the Own
 - **Nothing resumes on its own.** A provider limit ends the run and waits. The Owner starts every continuation; the runtime neither retries after a reset nor switches the provider.
 
 Tests: `tests/execution/interruption_test.go`, `tests/execution/objective_change_test.go`, `tests/execution/review_findings_test.go`, `internal/external/agent/agent_test.go`.
+
+## ADR-020 — The runtime's evidence of a check stands beside every claim about it
+
+Date: 2026-12-23. Status: implemented on the core stabilization branch, by Owner direction of 2026-12-23 (Review Integrity).
+
+The runtime recorded every command and its result, and used it for the Evidence tab only. The reviewer's prompt carried the assignee's handoff, so a report of "tests pass" reached the reviewer without the failed run that the runtime had seen.
+
+- **What is evidence.** The last run of every test, build, vet, lint and type-check command in the execution, read from the stored observations of both agents: command, result, exit code, who ran it, and whether files changed afterwards. A text an agent wrote is never a source.
+- **States.** `PASSED`, `FAILED`, `STALE` (files changed after the last run), `MISSING` (no test run was observed) and `UNKNOWN` (a run whose own exit code was not observed: behind a pipe, before `;` or `||`, or in the background, unless its output shows a failure). A failed run decides until the same command, or a later broad run of the same runner in the same folder, passes. A command recovered from the Codex session record has no place among the turn's edits, so it counts as stale when that turn edited files.
+- **Who gets it.** Every review turn, new session or not, receives the record with the state in words, the checks the handoff names in code spans that the runtime did not observe, and a note when the harness's record is incomplete. The Owner sees the same state before accepting, and the execution summary states it.
+- **What it does not do.** It does not reject a change or skip a review. The reviewer still runs what it needs and the Owner still decides.
+- **Findings are complete.** A revision quotes the whole findings and verification of the review; it used to cut both at 1200 bytes.
+
+Limits: files changed by a script the runtime cannot recognise are not seen as a change after a test, and a claim outside a code span is not compared. Both are cases where the evidence says less, never that something passed.
+
+Alternatives rejected: parsing the handoff for pass or fail statements (text is not evidence), and rejecting a handoff whose last test failed (a failure may predate the work or be the subject of the issue).
+
+Tests: `workflow/verification_test.go`, `tests/execution/review_evidence_test.go`, `tests/execution/review_findings_test.go`.

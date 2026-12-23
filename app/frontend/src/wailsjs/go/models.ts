@@ -1376,6 +1376,30 @@ export namespace execution {
 		    return a;
 		}
 	}
+	export class Check {
+	    command: string;
+	    result: string;
+	    exit_code?: number;
+	    stale?: boolean;
+	    test: boolean;
+	    duty: string;
+	    turn_id: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Check(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.command = source["command"];
+	        this.result = source["result"];
+	        this.exit_code = source["exit_code"];
+	        this.stale = source["stale"];
+	        this.test = source["test"];
+	        this.duty = source["duty"];
+	        this.turn_id = source["turn_id"];
+	    }
+	}
 	export class Command {
 	    turn_id: number;
 	    duty: string;
@@ -1454,6 +1478,42 @@ export namespace execution {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.current = this.convertValues(source["current"], Aggregate);
 	        this.historical = this.convertValues(source["historical"], Aggregate);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Verification {
+	    tests: string;
+	    checks: Check[];
+	    unobserved?: string[];
+	    incomplete?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Verification(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tests = source["tests"];
+	        this.checks = this.convertValues(source["checks"], Check);
+	        this.unobserved = source["unobserved"];
+	        this.incomplete = source["incomplete"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1601,6 +1661,7 @@ export namespace execution {
 	    repositories: RepositoryState[];
 	    runs: Turn[];
 	    commands: Command[];
+	    verification: Verification;
 	    metrics: Metrics;
 	
 	    static createFrom(source: any = {}) {
@@ -1629,6 +1690,7 @@ export namespace execution {
 	        this.repositories = this.convertValues(source["repositories"], RepositoryState);
 	        this.runs = this.convertValues(source["runs"], Turn);
 	        this.commands = this.convertValues(source["commands"], Command);
+	        this.verification = this.convertValues(source["verification"], Verification);
 	        this.metrics = this.convertValues(source["metrics"], Metrics);
 	    }
 	
@@ -1669,6 +1731,7 @@ export namespace execution {
 	        this.fresh = source["fresh"];
 	    }
 	}
+	
 
 }
 

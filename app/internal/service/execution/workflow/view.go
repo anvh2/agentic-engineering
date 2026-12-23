@@ -150,6 +150,7 @@ func (s *service) snapshot(e *execution) executionapi.Execution {
 		Repositories:    []executionapi.RepositoryState{},
 		Runs:            []executionapi.Turn{},
 		Commands:        []executionapi.Command{},
+		Verification:    executionapi.Verification{Tests: executionapi.TestStateMissing, Checks: []executionapi.Check{}},
 	}
 	view.Metadata = cloneMetadata(e.row.Metadata)
 	for _, r := range view.Metadata.Repositories {
@@ -185,6 +186,10 @@ func (s *service) view(ctx context.Context, e *execution) (executionapi.Executio
 			return view, erp.IssueExecutionFailed
 		}
 		view.Commands = append(view.Commands, commandsOf(events, turns)...)
+		if row.ID == e.row.ID {
+			view.Verification = verify(events, turns)
+			view.Verification.Unobserved = unobserved(view.Metadata.Submission, view.Verification.Checks)
+		}
 	}
 	view.Commands = view.Commands[max(len(view.Commands)-maxCommands, 0):]
 	var historical []executionapi.Turn

@@ -288,6 +288,9 @@ type TurnMetadata struct {
 	LogPath      string     `json:"log_path,omitempty"`
 	LogChecksum  string     `json:"log_checksum,omitempty"`
 	NativeError  string     `json:"native_error,omitempty"`
+	// CommandTelemetry says whether every command of the turn was accounted
+	// for; empty for a turn recorded before it was kept.
+	CommandTelemetry string `json:"command_telemetry,omitempty"`
 }
 
 type TurnLaunch struct {
