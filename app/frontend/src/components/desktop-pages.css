@@ -1,0 +1,125 @@
+/* Content design system for the Antra desktop. Scoped to redesigned views;
+ * native dialogs, detailed Tracer waterfall, and agent execution editor retain
+ * their own styles and component contracts. */
+.desk-page { min-width:0; max-width:1440px; margin-inline:auto; display:grid; gap:16px; align-content:start; }
+.desk-page-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; min-width:0; padding:0 0 4px; }
+.desk-page-head h1,.desk-card-header h2 { margin:0; }
+.desk-page-head small { display:block; color:var(--subtle); margin-top:4px; }
+.desk-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.desk-grow { flex:1; min-width:0; overflow-wrap:anywhere; }
+.desk-grid-two,.desk-today-grid,.desk-runtime-top { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:start; }
+.desk-overview-grid { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(250px,1fr); gap:14px; align-items:start; }
+.desk-card,.desk-agent-card,.desk-issue-list,.desk-page.home-overview .home-section { background:var(--surface); border:1px solid var(--edge); border-radius:var(--radius-panel); min-width:0; }
+.desk-card-header,.desk-page.home-overview .home-section>.between { display:flex; align-items:center; gap:10px; justify-content:space-between; padding:12px 14px; margin:0; border-bottom:1px solid var(--edge); }
+.desk-card-header small { color:var(--subtle); }
+.desk-card-body { padding:14px; display:grid; gap:12px; }
+.desk-page.home-overview .home-section { margin:0; padding:0; }
+.desk-page.home-overview .home-section>.home-list,.desk-page.home-overview .home-empty { border:0; border-radius:0; margin:0; }
+.desk-page.home-overview .home-row { padding-inline:14px; }
+.desk-page.home-overview .home-section>.home-notice { margin:10px; }
+.desk-page.home-overview .home-metrics { margin:0; }
+.desk-page.home-overview .home-row:last-child { border-bottom:0; }
+.desk-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.desk-metric { min-width:0; display:grid; gap:6px; align-content:start; padding:13px 14px; border:1px solid var(--edge); border-radius:var(--radius-panel); background:var(--surface); }
+.desk-metric small { color:var(--subtle); overflow-wrap:anywhere; }
+.desk-metric strong { font-size:var(--type-metric); font-variant-numeric:tabular-nums; font-weight:var(--weight-medium); overflow-wrap:anywhere; line-height:1.3; }
+.desk-table-scroll { overflow-x:auto; min-width:0; }
+.desk-table-scroll table { width:100%; border-collapse:collapse; font-size:var(--type-body); text-align:left; margin:0; }
+.desk-table-scroll th { text-align:left; color:var(--subtle); font-weight:var(--weight-medium); font-size:var(--type-control); white-space:nowrap; background:var(--raised); }
+.desk-table-scroll th,.desk-table-scroll td { padding:10px 12px; border-bottom:1px solid var(--edge); vertical-align:middle; }
+.desk-table-scroll tr:last-child td { border-bottom:0; }
+.desk-table-scroll tbody tr:hover { background:var(--antra-shell-hover); }
+.desk-table-scroll td small { display:block; color:var(--subtle); margin-top:4px; }
+.desk-table-scroll tr[hidden],.desk-page [hidden] { display:none !important; }
+.desk-page .desk-link,.wk-shell .desk-issue-title,.wk-shell .desk-key { border:0; background:transparent; color:inherit; padding:2px 0; box-shadow:none; text-align:left; white-space:normal; min-height:0; cursor:pointer; }
+.desk-page .desk-link:hover,.wk-shell .desk-issue-title:hover,.wk-shell .desk-key:hover { text-decoration:underline; background:transparent; }
+.desk-key { font-family:var(--font-mono,monospace); font-size:var(--type-meta); color:var(--subtle); white-space:nowrap; }
+.desk-status,.desk-issue-status { display:inline-flex; align-items:center; gap:6px; border-radius:5px; padding:3px 7px; white-space:nowrap; color:var(--subtle); background:var(--raised); font-size:var(--type-meta); }
+.desk-status:before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.desk-status[data-status="IN_PROGRESS"],.desk-issue-status[data-status="IN_PROGRESS"] { color:#8cb4df; }
+.desk-status[data-status="IN_REVIEW"],.desk-status[data-status="DRAFT"],.desk-issue-status[data-status="IN_REVIEW"] { color:#d5b579; }
+.desk-status[data-status="DONE"],.desk-status[data-status="APPROVED"],.desk-issue-status[data-status="DONE"] { color:#8bc6a6; }
+.desk-row-inline { display:inline-flex; align-items:center; gap:7px; white-space:nowrap; }
+.desk-segment { display:inline-flex; align-items:center; gap:3px; padding:3px; background:var(--antra-shell-surface); border:1px solid var(--antra-shell-border); border-radius:var(--radius-control); justify-self:start; width:max-content; max-width:100%; flex-wrap:wrap; }
+.desk-segment button,.wk-shell .desk-segment button { border:0; background:transparent; box-shadow:none; padding:5px 9px; border-radius:var(--radius-small); min-height:28px; color:var(--subtle); }
+.desk-segment button[aria-pressed=true],.wk-shell .desk-segment button[aria-pressed=true] { background:var(--antra-shell-selected); color:var(--ink); }
+.desk-segment button:hover,.wk-shell .desk-segment button:hover { background:var(--antra-shell-hover); }
+.desk-work-page { display:flex; flex-direction:column; gap:12px; padding:18px; min-width:0; min-height:0; flex:1; overflow:auto; }
+.desk-work-page .desk-page-head { flex-shrink:0; }
+.desk-work-page .desk-actions button,.wk-shell .desk-work-tools select { border:1px solid var(--edge); background:var(--raised); border-radius:var(--radius-control); color:var(--ink); padding:6px 10px; font:inherit; }
+.wk-shell .desk-actions .desk-primary { background:#e0e0e3; color:#18181b; border-color:#c9c9ce; }
+.wk-shell .desk-actions .desk-primary:hover { background:#c9c9ce; }
+.desk-work-tools { display:flex; align-items:center; flex-wrap:wrap; gap:9px; flex-shrink:0; }
+.desk-search { display:flex; align-items:center; gap:8px; padding:2px 10px; border:1px solid var(--edge); border-radius:var(--radius-control); background:var(--surface); min-width:180px; max-width:260px; color:var(--subtle); }
+.wk-shell .desk-search input { min-width:0; padding:5px 0; }
+.desk-issue-list { min-height:0; flex:1; overflow:auto; }
+.desk-issue-list .desk-issue-title { font-weight:var(--weight-medium); }
+.desk-issue-evidence { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.desk-empty { padding:24px; color:var(--subtle); text-align:center; }
+.desk-work-page .desk-board { padding:0; margin:0; gap:12px; }
+.desk-board .wk-column { background:var(--antra-shell-surface); border:1px solid var(--edge); min-width:190px; }
+.desk-board .wk-column header { margin:0 0 9px; }
+.desk-board .wk-column .desk-issue-status { background:transparent; padding:2px 0; font-size:var(--type-body); }
+.desk-board .wk-column .wk-card { border-radius:var(--radius-panel); background:var(--raised); }
+.desk-board .wk-card:hover { background:var(--antra-shell-hover); }
+.desk-board .desk-add-issue { width:100%; color:var(--subtle); justify-content:flex-start; border:1px dashed var(--edge); }
+.team-directory { padding:20px; }
+.desk-agent-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr)); gap:14px; align-items:start; }
+.desk-agent-card { padding:14px; display:grid; gap:12px; position:relative; }
+.desk-agent-top { display:flex; align-items:center; gap:8px; min-width:0; }
+.desk-agent-card .desk-agent-top .team-avatar { flex:none; width:39px; height:39px; margin:0; }
+.desk-agent-identity { flex:1; min-width:0; }
+.desk-agent-card .desk-agent-identity .team-link { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0; font-weight:var(--weight-medium); }
+.desk-agent-identity small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.desk-agent-status { padding:5px 8px; background:var(--raised); border-radius:5px; justify-self:start; }
+.desk-agent-meta { display:grid; border-top:1px solid var(--edge); border-bottom:1px solid var(--edge); padding:8px 0; }
+.desk-agent-meta .team-prop span:last-child { text-align:right; overflow-wrap:anywhere; }
+.desk-agent-actions { justify-content:space-between; }
+.desk-project-card { display:grid; gap:10px; padding-bottom:12px; }
+.desk-project-card .desk-card-header .project-initial { width:40px; height:40px; flex:none; }
+.desk-project-card .desk-card-header small { display:block; }
+.desk-project-meta,.desk-project-repos,.desk-project-card>.desk-actions { padding:0 14px; }
+.desk-project-card .desk-project-repos { border-top:1px solid var(--edge); padding-top:10px; }
+.desk-project-repos h3 { margin:0 0 8px; }
+.desk-repo-row { display:grid; gap:4px; padding:6px 0; }
+.desk-repo-row small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.kn-workspace .kn-library.desk-page { display:grid; gap:14px; max-width:1440px; }
+.kn-workspace .desk-card .kn-grid { padding:12px; }
+.kn-workspace .desk-card .kn-group { text-align:left; }
+.kn-workspace .desk-table-scroll td:first-child { min-width:215px; }
+.kn-workspace .desk-table-scroll td:first-child strong { overflow-wrap:anywhere; }
+.desk-playbook-layout.daily-playbook-layout { display:grid; grid-template-columns:minmax(0,1fr); }
+.desk-playbook-layout .daily-playbooks { grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:10px; }
+.desk-playbook-layout .daily-playbook { border-color:var(--edge); background:var(--raised); min-height:88px; }
+.desk-playbook-layout .daily-playbook.selected { border-color:#85858b; }
+.desk-playbook-layout .daily-steps { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); }
+.desk-page.desk-usage .panel,.desk-page.desk-usage .home-section,.desk-page.desk-settings .panel { margin:0; border-radius:var(--radius-panel); border:1px solid var(--edge); background:var(--surface); }
+.desk-page.desk-settings .panel { width:100%; min-width:0; }
+.desk-page .desk-budget-value { font-size:var(--type-metric); font-variant-numeric:tabular-nums; }
+.desk-usage-row { display:grid; gap:6px; }
+.desk-progress { height:7px; border-radius:10px; background:var(--raised); overflow:hidden; }
+.desk-progress span { display:block; background:#9b9ba2; height:100%; border-radius:10px; }
+.tracer.tracer-executions.desk-page .tracer-execution-table { border:0; border-radius:0; }
+.tracer.tracer-executions.desk-page { max-width:1440px; }
+.desk-settings .desk-grid-two .panel { height:100%; }
+@media(max-width:1050px) {
+ .desk-overview-grid,.desk-today-grid,.desk-runtime-top { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:760px) {
+ .desk-grid-two { grid-template-columns:minmax(0,1fr); }
+ .desk-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .desk-work-page,.team-directory { padding:12px; }
+}
+.team-view .desk-team-tabs { margin:14px 20px 0; }
+.team-view .team-directory { padding-top:12px; }
+.desk-workspace-explorer { display:grid; grid-template-columns:minmax(190px,27%) minmax(0,1fr); flex:1; min-width:0; min-height:0; overflow:hidden; }
+.desk-workspace-explorer .ws-browser { border-right:1px solid var(--edge); background:var(--antra-shell-sidebar); }
+.desk-explorer-heading { display:flex; align-items:center; justify-content:space-between; padding:6px 12px; border-bottom:1px solid var(--edge); }
+.desk-workspace-explorer .ws-folder-toolbar { flex-wrap:wrap; align-content:start; padding:8px; }
+.desk-workspace-explorer .ws-crumbs { min-width:0; flex:1 1 100%; overflow-x:auto; }
+.desk-workspace-explorer .ws-folder-toolbar .ws-search { flex:1; min-width:0; }
+.desk-workspace-explorer .ws-file-list-header,.workspace-view .desk-workspace-explorer .ws-file-row { grid-template-columns:minmax(0,1fr) 50px 14px; padding:6px 8px; gap:5px; }
+.workspace-view .desk-workspace-explorer .ws-file-row[aria-current=true] { background:var(--antra-shell-selected); color:var(--ink); }
+.desk-workspace-empty { display:grid; place-items:center; min-width:0; min-height:0; background:var(--antra-shell-canvas); }
+.desk-workspace-explorer .ws-source { background:var(--antra-shell-canvas); }
+@media(max-width:700px) { .desk-workspace-explorer { grid-template-columns:1fr; grid-template-rows:minmax(130px,35%) minmax(0,1fr); } .desk-workspace-explorer .ws-browser { border-right:0; border-bottom:1px solid var(--edge); } }

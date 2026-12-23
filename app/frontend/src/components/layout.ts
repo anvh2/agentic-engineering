@@ -17,6 +17,7 @@ import { agentChatAvatar } from "../services/chat-conversation";
 import { renderChatAvatar } from "./chat-view";
 import { consoles } from "../services/harness-console";
 import "./desktop-shell.css";
+import "./desktop-pages.css";
 const groups = [
  {name:"Home", pages:["Overview","Today","Projects","Context Handoff"]},
  {name:"Work", pages:["Objectives","Workspace","Pull Requests","Playbooks"]},
@@ -143,8 +144,6 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const openMembers=new Set(Array.from(previousMembers?.querySelectorAll<HTMLDetailsElement>("details[open][data-member-key]")??[]).map(d=>d.dataset.memberKey));
  const openTurns=new Set(Array.from(previousMembers?.querySelectorAll<HTMLDetailsElement>("details[open][data-member-turn]")??[]).map(d=>d.dataset.memberTurn));
  const teamTab=nav.tab==="Roles"||nav.tab==="Harnesses"?nav.tab:"Agents";
- const teamLink=(name:string)=>'<button class="nav '+(teamTab===name?'active':'')+'" data-tab="'+name+'"><span class="nav-icon">'+icon(name)+'</span>'+name+'</button>';
- const teamSidebar=sidebarHeading("Agents",true)+teamLink("Agents")+sidebarHeading("Resources")+teamLink("Roles")+teamLink("Harnesses");
  const knowledgeSidebar='<small style="display:block;opacity:.65;margin:14px 10px 6px">Library</small>'+
  knowledgeLink("Overview")+knowledgeLink("All documents","All documents",String(pack?.entries.length||""))+knowledgeLink("Global documents","Global documents",String(Object.keys(ctx.state.knowledge).length||""))+
  '<small style="display:block;opacity:.65;margin:20px 10px 6px">Groups</small>'+
@@ -159,8 +158,8 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const contextTitle=selectedProject?"Project settings":group.name==="Chat"?"Conversations":group.name==="Team"?"Team":"Knowledge";
  const contextContent=selectedProject?projectSidebar:group.name==="Chat"?
   sidebarHeading("Direct messages",true)+agentProfiles.map(a=>'<button class="nav chat-person '+(nav.detail==="agent:"+a.id&&!thread(a.id,nav.projectFilter).selected?"active":"")+'" data-agent-chat="'+escapeHTML(a.id)+'">'+renderChatAvatar(agentChatAvatar(a.name,a.harness,undefined,a.id),"chat-avatar")+escapeHTML(a.name)+'</button>'+(directAgent===a.id?nested(a.id):"")).join("")+issueSidebar:
-  group.name==="Team"?teamSidebar:group.name==="Knowledge"?knowledgeSidebar:"";
- const hasContext=Boolean(selectedProject)||["Chat","Team","Knowledge"].includes(group.name);
+  group.name==="Knowledge"?knowledgeSidebar:"";
+ const hasContext=Boolean(selectedProject)||["Chat","Knowledge"].includes(group.name);
  const primaryScroll=root.querySelector<HTMLElement>(".primary-nav-scroll")?.scrollTop??0;
  const shellClass=nav.page==="Chat"?"chat-page":nav.page==="Objectives"?"issues-page":nav.page==="Execution Tracer"||nav.page==="Sessions"?"tracer-page":"";
  const breadcrumb=nav.page==="Chat"?(nav.detail==="agent:group"?"Group":agentProfiles.find(a=>"agent:"+a.id===nav.detail)?.name||"Chat"):group.name==="Team"?teamTab:group.name==="Knowledge"?knowledgeBreadcrumb:pageLabel(nav.page);
@@ -169,8 +168,8 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const collapseIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>';
  const newIssue=project&&nav.page!=="Overview"&&nav.page!=="Objectives"?'<button type="button" class="shell-new-issue" data-home-issue="new">+ New issue</button>':"";
  // Keep Wails' drag region, existing quick-action handler and real issue composer.
- root.innerHTML='<div class="native-dragbar antra-titlebar"><div class="shell-brand"><img src="./antra-icon.png" alt="" width="22" height="22"><span>Antra</span><button type="button" class="primary-nav-toggle" aria-controls="primary-navigation">'+collapseIcon+'</button></div><button class="native-top-action" type="button" data-quick-actions aria-label="Quick actions" aria-keyshortcuts="Meta+K Control+K" title="Search pages, projects, issues and agents (⌘K / Ctrl+K)">'+icon("Search")+'<span class="native-command-label">'+escapeHTML(project?.name||"Antra · All projects")+'</span><kbd class="native-command-shortcut">'+platformShortcut+'</kbd></button><div class="shell-title-actions">'+newIssue+'</div></div>'+
- '<div class="layout desktop-shell antra-shell"><nav id="primary-navigation" class="app-rail" aria-label="Primary navigation">'+projectAvatar+'<div class="primary-nav-scroll">'+primaryNavigation(nav.page,nav.tab)+'</div>'+harnessIndicators()+'</nav>'+
+ root.innerHTML='<div class="native-dragbar antra-titlebar"><button class="native-top-action" type="button" data-quick-actions aria-label="Quick actions" aria-keyshortcuts="Meta+K Control+K" title="Search pages, projects, issues and agents (⌘K / Ctrl+K)">'+icon("Search")+'<span class="native-command-label">Search anything…</span><kbd class="native-command-shortcut">'+platformShortcut+'</kbd></button><div class="shell-title-actions">'+newIssue+'</div></div>'+
+ '<div class="layout desktop-shell antra-shell"><nav id="primary-navigation" class="app-rail" aria-label="Primary navigation"><div class="primary-nav-header">'+projectAvatar+'<button type="button" class="primary-nav-toggle" aria-controls="primary-navigation">'+collapseIcon+'</button></div><div class="primary-nav-scroll">'+primaryNavigation(nav.page,nav.tab)+'</div>'+harnessIndicators()+'</nav>'+
  (hasContext?'<aside id="context-sidebar" class="section-sidebar'+(group.name==="Chat"?" chat-context-sidebar":"")+'"><div class="section-heading">'+escapeHTML(contextTitle)+'</div><div class="context-nav-scroll">'+contextContent+'</div></aside>':"")+
  '<main class="'+shellClass+'"><div class="app-breadcrumb">'+escapeHTML(group.name)+'<span>/</span>'+escapeHTML(breadcrumb)+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?"":'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+pageContent+'</div></main></div>'+(nav.modal?renderDialog(ctx):"");
  const shell=root.querySelector<HTMLElement>(".desktop-shell")!;
