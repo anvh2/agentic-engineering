@@ -231,10 +231,8 @@ func (e *execution) changeObjective(issue workapi.Issue) {
 	metadata := &e.row.Metadata
 	metadata.Request.Title, metadata.Request.Description = issue.Title, issue.Description
 	metadata.ObjectiveChangedFor = []models.Duty{models.DutyAssignee, models.DutyReviewer}
-	metadata.Submitted, metadata.ApprovedReview = false, ""
-	if metadata.Verdict != models.ReviewVerdictChangesRequested {
-		metadata.Verdict = ""
-	}
+	metadata.Submitted = false
+	dropApproval(metadata)
 	e.issue = issue
 }
 

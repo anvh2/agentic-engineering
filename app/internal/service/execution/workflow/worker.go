@@ -53,7 +53,7 @@ func (s *service) Stop(ctx context.Context, issueID int64) (executionapi.Executi
 			return none, fmt.Errorf("%w: reopen the issue before stopping its execution", erp.IssueInvalid)
 		}
 		e.transition(models.ExecutionPhaseStopped, "Stopped by the Director")
-		e.row.Metadata.ApprovedReview, e.row.Metadata.Verdict = "", ""
+		dropApproval(&e.row.Metadata)
 		if err := s.persistLocked(e); err != nil {
 			return none, err
 		}

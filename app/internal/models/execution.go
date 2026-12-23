@@ -130,6 +130,9 @@ type ExecutionMetadata struct {
 	AcceptNote              string              `json:"accept_note,omitempty"`
 	Trees                   []string            `json:"trees,omitempty"`
 	Rejection               *ExecutionRejection `json:"rejection,omitempty"`
+	// LastReviewed holds the snapshot commit of every repository at the last
+	// recorded review, so the next review sees what changed since.
+	LastReviewed []string `json:"last_reviewed,omitempty"`
 	// ObjectiveChangedFor names the duties whose session still holds an
 	// earlier title or description, because the Director edited the issue.
 	ObjectiveChangedFor []Duty                    `json:"objective_changed_for,omitempty"`
