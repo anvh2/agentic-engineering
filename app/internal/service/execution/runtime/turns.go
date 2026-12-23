@@ -156,7 +156,9 @@ func (s *service) ResumesSession(ctx context.Context, participantID int64, launc
 // and its launch fingerprint must be the same: the fingerprint carries the
 // isolation set, the exclusions and the profile the session started under. The
 // harness may have been updated or moved since, as long as the release it is
-// at now reads the sessions of the one that wrote this last.
+// at now reads the sessions of the one that wrote this last. A launch that
+// names a harness must name the participant's; one that names no binary keeps
+// the rule it had before harness kinds were compared.
 func (s *service) stale(ctx context.Context, session models.ExecutionSession, participant models.ExecutionParticipant, launch exemodels.SessionLaunch) (bool, error) {
 	logger := s.log.WithName("Runtime.stale")
 	previous, version := session.Metadata.LaunchProfile, session.Metadata.BinaryVersion
@@ -172,7 +174,7 @@ func (s *service) stale(ctx context.Context, session models.ExecutionSession, pa
 	// so it cannot be resumed, unless it goes on with an earlier one.
 	return errors.Is(err, store.ErrMissing) && session.Metadata.AdoptedFrom == 0 ||
 		session.NativeSessionID == "" ||
-		participant.Harness != models.Harness(launch.Binary.Kind) ||
+		launch.Binary.Kind != "" && participant.Harness != models.Harness(launch.Binary.Kind) ||
 		!agent.ResumesAcross(version, launch.Binary.Version) ||
 		session.Workdir != participant.Workdir ||
 		cmp.Or(previous, agent.LaunchNative) != cmp.Or(launch.Fingerprint, agent.LaunchNative), nil
