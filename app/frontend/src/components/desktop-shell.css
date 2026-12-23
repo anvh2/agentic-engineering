@@ -47,19 +47,6 @@
   background: var(--antra-shell-sidebar);
 }
 .antra-titlebar .native-top-action:hover { background: var(--antra-shell-hover); }
-.antra-titlebar .shell-title-actions { display: flex; justify-content: flex-end; min-width: 92px; }
-.antra-titlebar .shell-new-issue {
-  --wails-draggable: no-drag;
-  white-space: nowrap;
-  background: var(--antra-shell-control);
-  border: 1px solid #424247;
-  color: var(--ink);
-  padding: 5px 10px;
-  border-radius: var(--radius-control);
-  min-height: 28px;
-}
-.antra-titlebar .shell-new-issue:hover { background: #39393e; }
-
 .desktop-shell.antra-shell {
   --primary-nav-size: 204px;
   --sidebar-header-height: 40px;
@@ -335,11 +322,9 @@
 
 @media (max-width: 950px) {
   .native-dragbar.antra-titlebar { padding-left: 70px; gap: 7px; }
-  .antra-titlebar .shell-title-actions { min-width: 0; }
   .desktop-shell.antra-shell > .section-sidebar { width: var(--sidebar-user-width, 164px); flex-basis: var(--sidebar-user-width, 164px); }
 }
 @media (max-width: 620px) {
   .native-dragbar.antra-titlebar { padding-left: 10px; }
-  .antra-titlebar .shell-new-issue { font-size: var(--type-xs); }
   .antra-titlebar .native-top-action { min-width: 80px; }
 }
