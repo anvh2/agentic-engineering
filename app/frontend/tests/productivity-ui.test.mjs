@@ -81,7 +81,7 @@ try{
  assert.equal(app.doc.activeElement,dialog().querySelector("#issue-title"));
  await click(dialog().querySelector('[data-board-close]'));assert.equal(dialog(),null);
  // Compact activity-first workspace has no persistent file/sidebar panes.
- await palette("Workspace");assert.equal(view().querySelector("h1").textContent,"Workspace");assert.ok(app.doc.querySelector('.section-sidebar [data-page="Workspace"]'));await change(view().querySelector('[aria-label="Select project"]'),"1");
+ await palette("Workspace");assert.equal(view().querySelector("h1").textContent,"Workspace");assert.ok(app.doc.querySelector('.app-rail [data-page="Workspace"]'));await change(view().querySelector('[aria-label="Select project"]'),"1");
  assert.ok(view().querySelector(".ws-activity-table"));assert.equal(view().querySelector(".ws-repositories"),null);assert.equal(view().querySelector(".ws-source"),null);
  assert.equal(fileCalls.length,0,"activity does not access the filesystem");
  assert.match(view().textContent,/Active attempt/);assert.match(view().textContent,/def456/);
@@ -162,3 +162,4 @@ try{
  assert.equal(backend.calls["HarnessConsole.RunAgentContextChat"]??0,0);
  console.log("Productivity UI: global navigation, shared issue composer, scoped workspace browsing, captured diff, and isolated handoff passed");
 }finally{await cleanup()}
+
