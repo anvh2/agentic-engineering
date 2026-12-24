@@ -1,11 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import ts from "typescript";
-import {readFileSync} from "node:fs";
+import {build} from "esbuild";
 
-const source = readFileSync(new URL("../src/services/markdown.ts", import.meta.url), "utf8");
-const {outputText} = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
-const {renderMarkdown,safeLink} = await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+// markdown.ts imports the code highlighter, so it is bundled, not transpiled alone.
+const {outputFiles:[out]} = await build({entryPoints:[new URL("../src/services/markdown.ts", import.meta.url).pathname],bundle:true,format:"esm",platform:"node",write:false,logLevel:"error"});
+const {renderMarkdown,safeLink} = await import("data:text/javascript;base64,"+Buffer.from(out.text).toString("base64"));
 
 test("renders table headers, rows and inline formatting",()=>{
  assert.equal(renderMarkdown("| Name | Status |\n| --- | --- |\n| **Build** | `PASS` |"),"<table><thead><tr><th>Name</th><th>Status</th></tr></thead><tbody><tr><td><strong>Build</strong></td><td><code>PASS</code></td></tr></tbody></table>");
@@ -25,4 +24,12 @@ test("malformed separator remains plain text",()=>{
 test("only HTTP and HTTPS links are accepted",()=>{
  for(const url of ["javascript:alert(1)","data:text/html,x","file:///tmp/x","./local.md"]) assert.equal(safeLink(url),undefined);
  assert.equal(safeLink("https://example.com"),"https://example.com/");
+});
+test("fenced code keeps its exact text under the colouring and a copy control",()=>{
+ const source="const a = \"<b>\" // note\nlet n = 42";
+ const html=renderMarkdown("```ts\n"+source+"\n```");
+ assert.match(html,/data-copy-code/);
+ assert.match(html,/<span class="tok-keyword">const<\/span>/);
+ const code=/<code[^>]*>([\s\S]*)<\/code>/.exec(html)[1].replace(/<[^>]+>/g,"").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,"&");
+ assert.equal(code,source);
 });

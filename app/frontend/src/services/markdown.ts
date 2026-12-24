@@ -1,3 +1,4 @@
+import {highlightCode,knownLanguage} from "./code-highlight";
 
 const escapes:Record<string,string>={"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"};
 const escape=(text:string)=>text.replace(/[&<>"']/g,c=>escapes[c]);
@@ -52,6 +53,13 @@ function tableStart(lines:string[],i:number):boolean{
  return headers.length>0&&headers.length===separators.length&&separators.every(cell=>/^:?-{3,}:?$/.test(cell));
 }
 
+// A fenced block keeps its source as text: the Copy button copies the code
+// element's text, which the highlighter never changes.
+export function codeBlock(code:string,lang:string):string{
+ const label=lang?escape(lang):"Code";
+ return '<div class="md-code"><div class="md-code-bar"><span>'+label+'</span><button type="button" class="md-code-copy" data-copy-code aria-label="Copy code" title="Copy code">Copy</button></div><pre><code'+(knownLanguage(lang)?' data-lang="'+escape(lang.toLowerCase())+'"':"")+'>'+highlightCode(code,lang)+"</code></pre></div>";
+}
+
 export function renderMarkdown(body:string):string{
  const lines=body.replace(/\r\n?/g,"\n").split("\n");
  const out:string[]=[];
@@ -60,10 +68,11 @@ export function renderMarkdown(body:string):string{
   const line=lines[i];
   if(!line.trim()){i++;continue;}
   if(/^```/.test(line.trim())){
+   const lang=/^```\s*([\w+#.-]{1,24})/.exec(line.trim())?.[1]??"";
    const code:string[]=[];
    for(i++;i<lines.length&&!/^```\s*$/.test(lines[i].trim());i++)code.push(lines[i]);
    i++;
-   out.push("<pre><code>"+escape(code.join("\n"))+"</code></pre>");
+   out.push(codeBlock(code.join("\n"),lang));
    continue;
   }
   if(tableStart(lines,i)){

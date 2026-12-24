@@ -39,6 +39,7 @@ import { confirmAction, notify } from "./services/dialogs";
 import { askFields } from "./services/ask-fields";
 import {installQuickActions,openQuickActions} from "./daily/quick-actions";
 import {productivityPages,type ProductivityTarget} from "./daily/navigation";
+import {followDistance,installChatActions,syncJumpToLatest} from "./components/chat-actions";
 export function mountController(root: HTMLElement, ctx: ViewContext) {
   const {state,nav,getProject}=ctx;
   let {page,projectFilter,detail,tab,modal,roleSelected}=nav;
@@ -66,7 +67,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     const sameIssueChat=sameChat&&detail.startsWith("issue:");
     const oldTranscript=sameChat?root.querySelector<HTMLElement>(".chat-transcript"):null;
     const scroll=oldTranscript?.scrollTop??0;
-    const follow=!oldTranscript||oldTranscript.scrollHeight-scroll-oldTranscript.clientHeight<80;
+    const follow=!oldTranscript||oldTranscript.scrollHeight-scroll-oldTranscript.clientHeight<followDistance;
     const oldPrompt=sameChat?root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt,#agent-chat-prompt"):null;
     const selection=oldPrompt&&document.activeElement===oldPrompt?[oldPrompt.selectionStart,oldPrompt.selectionEnd]:null;
     const openPanels=sameIssueChat?Array.from(root.querySelectorAll<HTMLDetailsElement>(".chat-bottom details")).map(p=>p.open):[];
@@ -76,7 +77,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     for(const position of positions){const el=root.querySelector<HTMLElement>(position.selector);if(el){el.scrollTop=position.top;el.scrollLeft=position.left;}}
     if(page==="Chat"){
       const transcript=root.querySelector<HTMLElement>(".chat-transcript");
-      if(transcript)transcript.scrollTop=follow?transcript.scrollHeight:scroll;
+      if(transcript){transcript.scrollTop=follow?transcript.scrollHeight:scroll;syncJumpToLatest(transcript);}
     }
     if(page==="Chat"&&detail.startsWith("agent:")&&selection){
       const prompt=root.querySelector<HTMLTextAreaElement>("#agent-chat-prompt");
@@ -176,6 +177,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     render();
   });
   const value=(id: string)=>document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("#"+id)?.value?.trim()||"";
+  installChatActions(root);
   root.addEventListener("click",async (event)=>{
     if (!(event.target instanceof Element)) return;
     if(toggleKnowledgeGroup(event.target,ctx))return;

@@ -338,19 +338,19 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 
 
 .desktop-shell>main.chat-page>.app-breadcrumb{flex:0 0 var(--sidebar-header-height)}
-.chat-members-layout .group-header{box-sizing:border-box;min-height:56px;padding:10px 20px!important}
+.chat-members-layout .group-header{box-sizing:border-box;min-height:44px;padding:6px 16px!important}
 .chat-members-panel{padding-top:0}
-.chat-members-heading{box-sizing:border-box;display:flex;align-items:center;gap:8px;min-height:56px;margin:0 -16px 12px;padding:0 16px;border-bottom:var(--border-default);font-size:var(--type-section)}
+.chat-members-heading{box-sizing:border-box;display:flex;align-items:center;gap:8px;min-height:44px;margin:0 -16px 12px;padding:0 16px;border-bottom:var(--border-default);font-size:var(--type-section)}
 .chat-members-heading>[data-toggle-chat-members]{display:grid;place-items:center;width:30px;height:28px;padding:0;border:0;background:transparent;color:var(--subtle);flex-shrink:0}
 .chat-members-heading>[data-toggle-chat-members]:hover{background:var(--selection);color:var(--ink)}
 @media(max-width:850px){.chat-members-layout>.chat-members-panel{top:0;z-index:7}}
 
 /* Native activity and tool details, scoped to the chat transcript. */
 .chat-transcript .chat-native-activity{display:flex;align-items:center;gap:7px;color:var(--subtle);margin:8px 0;font-size:12px}
-/* Activity mark: four red wings that beat in turn while the agent works,
+/* Activity mark: four neutral wings that beat in turn while the agent works,
    hold still while it waits for the Owner, and never move with reduced motion. */
 .chat-transcript .chat-activity-mark{flex:0 0 20px;width:20px;height:20px;overflow:visible}
-.chat-transcript .chat-activity-mark .wing{fill:#c8423f;transform-box:view-box;transform-origin:12px 12px;opacity:.8;animation:chat-wing-beat 1.6s ease-in-out infinite}
+.chat-transcript .chat-activity-mark .wing{fill:var(--subtle);transform-box:view-box;transform-origin:12px 12px;opacity:.8;animation:chat-wing-beat 1.6s ease-in-out infinite}
 .chat-transcript .chat-activity-mark .wing-1{animation-delay:.4s}
 .chat-transcript .chat-activity-mark .wing-2{animation-delay:.8s}
 .chat-transcript .chat-activity-mark .wing-3{animation-delay:1.2s}
@@ -374,7 +374,8 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .chat-transcript .chat-permission details{border:var(--border-default);border-radius:6px;padding:8px}
 .chat-transcript .chat-permission pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;font-size:12px;max-height:200px;overflow:auto}
 .chat-transcript .chat-permission-actions button{cursor:pointer}
-.chat-transcript .chat-permission-actions button.primary{background:#a94a49;color:white;border-color:#a94a49}
+.chat-transcript .chat-permission-actions button.primary{background:#e5e5e9;color:#17171a;border-color:#e5e5e9}
+.chat-transcript .chat-permission-actions button.primary:hover{background:#ffffff}
 .chat-transcript .chat-permission-actions button:focus-visible{outline:2px solid #c99a56;outline-offset:2px}
 .chat-transcript .chat-permission .chat-permission-outcome{font-size:12px}
 
