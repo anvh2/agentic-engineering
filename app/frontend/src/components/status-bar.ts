@@ -48,7 +48,7 @@ function activityItems(ctx:ViewContext):string{
  const waiting=reviews+cards;
  if(waiting){
   const parts=[reviews?reviews+" issue"+(reviews===1?"":"s")+" ready for your acceptance":"",cards?cards+" chat approval"+(cards===1?"":"s")+" or question"+(cards===1?"":"s")+" pending":""].filter(Boolean);
-  html+=item('data-page="Today" data-status-waiting',"warn",waiting+" waiting for you",parts.join("; ")+" ("+scope+" for issues; chat approvals across all projects).");
+  html+=item('data-page="Overview" data-status-waiting',"warn",waiting+" waiting for you",parts.join("; ")+" ("+scope+" for issues; chat approvals across all projects).");
  }
  return html;
 }

@@ -22,14 +22,14 @@ backend.go.cmd.DeliveryRuntime={
 };
 try{
  const app=await boot(backend);
- const view=()=>app.doc.querySelector("#daily-root");
+ const view=()=>app.doc.querySelector("#daily-root, #overview-attention-root");
  const button=(label)=>[...view().querySelectorAll("button")].find(b=>b.textContent.trim()===label);
  const click=async(el)=>{assert.ok(el);el.click();await settle(30)};
- const nav=async(page)=>{await app.click(`[data-page="${page}"]`);await settle(30)};
- await nav("Today");
+ const nav=async(page)=>{app.w.dispatchEvent(new app.w.CustomEvent("ae:productivity-navigate",{detail:{kind:"page",page}}));await settle(30)};
+ await nav("Overview");
  assert.match(view().textContent,/Review database change/);
- assert.match(view().textContent,/Fix import/);
- assert.equal(checks,0,"opening Today does not call GitHub");
+ assert.match(app.doc.querySelector(".home-overview").textContent,/Fix import/);
+ assert.equal(checks,0,"opening Overview does not call GitHub");
  assert.ok(deliveryReads>=2);
  // Cross-project filtering and navigation work without starting a task.
  const filter=view().querySelector('select[aria-label="Filter by project"]');
@@ -52,7 +52,7 @@ try{
  await click(button("Check GitHub"));assert.equal(checks,1);
  assert.match(view().textContent,/Changes requested/);assert.match(view().textContent,/Failed/);
  assert.ok(button("Fix CI with agent").disabled);
- await app.click('.rail-item[data-page="Overview"]');await nav("Today");
+ await app.click('.rail-item[data-page="Overview"]');await nav("Overview");
  assert.match(view().textContent,/PR checks failed/);
  // Playbook selection, preview, and issue creation use existing work board API.
  await app.click('.rail-item[data-page="Objectives"]');await nav("Playbooks");
@@ -72,3 +72,4 @@ try{
  assert.equal(backend.calls["HarnessConsole.RunAgentContextChat"]??0,0);
  console.log("Daily UI: navigation, project scope, explicit stop, read-only PR checks, safe backlog creation passed");
 }finally{await cleanup()}
+

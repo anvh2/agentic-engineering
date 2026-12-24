@@ -14,10 +14,13 @@ try{
  assert.equal(doc.querySelectorAll(".desk-overview-grid table tbody tr").length,2);
  assert.match(doc.querySelector(".desk-grid-two").textContent,/Delivery & context/);
  await nav("Objectives");
- assert.equal(doc.querySelectorAll(".desk-board .wk-card").length,2);
+ assert.equal(doc.querySelectorAll(".desk-board .wk-card").length,3);
  await app.click('.desk-segment button[aria-pressed="false"]');
- assert.equal(doc.querySelectorAll(".desk-issue-list tbody tr").length,2);
+ assert.equal(doc.querySelectorAll(".desk-issue-list tbody tr").length,3);
  const filter=doc.querySelector('[aria-label="Filter issue status"]');
+ filter.value="BACKLOG";filter.dispatchEvent(new app.w.Event("change",{bubbles:true}));await settle(20);
+ assert.match(doc.querySelector(".desk-issue-list").textContent,/Plan index/);
+ assert.ok(doc.querySelector('[aria-label="Move to Working"]'));
  filter.value="TODO";filter.dispatchEvent(new app.w.Event("change",{bubbles:true}));await settle(20);
  assert.equal(doc.querySelectorAll(".desk-issue-list tbody tr").length,1);
  assert.match(doc.querySelector(".desk-issue-list").textContent,/Review context memory/);
@@ -33,8 +36,9 @@ try{
  await nav("Engineering DNA");
  assert.match(doc.querySelector(".kn-library").textContent,/Go conventions/);
  assert.equal(doc.querySelectorAll("#knowledge-list tr").length,1);
- await nav("Today");
- assert.match(doc.querySelector(".desk-today-grid").textContent,/Work queue/);
+ await nav("Overview");
+ assert.match(doc.querySelector("#overview-attention-root").textContent,/Attention inbox/);
+ assert.match(doc.querySelector("#overview-attention-root").textContent,/Verify terminal/);
  await nav("Projects");
  assert.ok(doc.querySelector(".desk-project-card"));
  assert.equal(backend.calls["IssueRuntime.StartIssue"]??0,0);
