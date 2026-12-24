@@ -52,6 +52,14 @@ type Comments interface {
 	Comment(context.Context, int64, string, string) (executionapi.CommentResult, error)
 }
 
+// Executions starts, stops and reads issue executions through the issue
+// workflow service, the same service the desktop Start and Stop use.
+type Executions interface {
+	Start(context.Context, executionapi.StartRequest) (executionapi.Execution, error)
+	Stop(context.Context, int64) (executionapi.Execution, error)
+	Get(context.Context, int64) (executionapi.Execution, error)
+}
+
 // Sources resolve the application services when a request arrives, so the
 // server answers "not ready" until the issue runtime has started. Notify is
 // the desktop's issue change notification.
@@ -59,7 +67,10 @@ type Sources struct {
 	Records  func() (Records, error)
 	Work     func() (Work, error)
 	Comments func() (Comments, error)
-	Notify   func(issueID int64)
+	// Executions is optional; without it the execution commands answer
+	// "not ready".
+	Executions func() (Executions, error)
+	Notify     func(issueID int64)
 }
 
 // SocketPath returns the CLI socket path inside the data directory.
@@ -187,6 +198,9 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("PATCH /v1/issues/{ref}", s.handle("issue.update", s.updateIssue))
 	mux.Handle("PUT /v1/issues/{ref}/assignee", s.handle("issue.assign", s.assignIssue))
 	mux.Handle("POST /v1/issues/{ref}/comments", s.handle("issue.comment", s.commentIssue))
+	mux.Handle("POST /v1/issues/{ref}/start", s.handle("issue.start", s.startIssue))
+	mux.Handle("POST /v1/issues/{ref}/stop", s.handle("issue.stop", s.stopIssue))
+	mux.Handle("GET /v1/issues/{ref}/execution", s.handle("issue.execution", s.issueExecution))
 	mux.Handle("GET /v1/projects", s.handle("project.list", s.listProjects))
 	mux.Handle("GET /v1/projects/{ref}", s.handle("project.get", s.getProject))
 	mux.Handle("GET /v1/agents", s.handle("agent.list", s.listAgents))
@@ -279,6 +293,17 @@ func (s *Server) comments() (Comments, *Error) {
 		return nil, notReady()
 	}
 	return comments, nil
+}
+
+func (s *Server) executions() (Executions, *Error) {
+	if s.sources.Executions == nil {
+		return nil, notReady()
+	}
+	executions, err := s.sources.Executions()
+	if err != nil || executions == nil {
+		return nil, notReady()
+	}
+	return executions, nil
 }
 
 func (s *Server) notify(issueID int64) {

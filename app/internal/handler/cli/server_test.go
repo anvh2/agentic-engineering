@@ -181,6 +181,7 @@ func (b *backend) snapshot() (notified []int64, actors []models.Actor) {
 // harness runs a real Server on a temporary unix socket.
 type harness struct {
 	backend *backend
+	runs    *runs
 	grants  *Grants
 	server  *Server
 	socket  string
@@ -199,7 +200,7 @@ func shortDir(t *testing.T) string {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{backend: newBackend(), socket: filepath.Join(shortDir(t), "data", SocketName)}
+	h := &harness{backend: newBackend(), runs: newRuns(), socket: filepath.Join(shortDir(t), "data", SocketName)}
 	h.ready.Store(true)
 	h.grants = NewGrants(h.socket)
 	server, err := Listen(h.socket, h.grants, h.sources(), logr.Discard())
@@ -226,7 +227,10 @@ func (h *harness) sources() Sources {
 		Records:  func() (Records, error) { return h.backend, ready() },
 		Work:     func() (Work, error) { return h.backend, ready() },
 		Comments: func() (Comments, error) { return h.backend, ready() },
-		Notify:   h.backend.notify,
+		Executions: func() (Executions, error) {
+			return h.runs, ready()
+		},
+		Notify: h.backend.notify,
 	}
 }
 

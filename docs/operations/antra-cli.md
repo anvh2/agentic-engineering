@@ -28,6 +28,9 @@ Every command accepts `--json` (structured result or error on stdout) and
 | `antra issue update <id\|key>` | `--title`, `--description`, `--status`, `--priority`, `--repository <name\|id>` (repeatable, replaces the scope), `--all-repositories`, `--base-branch <branch>` (empty returns to the current branch), `--version <n>` | `work.Service.Save` |
 | `antra issue assign <id\|key>` | `--assignee <agent id\|username\|name\|none>`, `--reviewer <agent id\|username\|name\|none>` (at least one; an empty one is unchanged), `--version <n>` | `work.Service.Save` |
 | `antra issue comment <id\|key>` | `--body` (required, at most 16 KiB), `--key <uuid>` | `workflow.Service.Comment` |
+| `antra issue start <id\|key>` | `--fresh` or `--continue`, `--key <uuid>`; active Lead agents only (ADR-021) | `workflow.Service.Start` + attribution comment |
+| `antra issue stop <id\|key>` | active Lead agents only (ADR-021) | `workflow.Service.Stop` + attribution comment |
+| `antra issue execution <id\|key>` | read-only: phase, attempts, turns with native session ids, worktrees, reported usage | `workflow.Service.Get` |
 | `antra project list` | | `Records.Projects` (only the grant's project for a project grant) |
 | `antra project get <id\|key>` | | `Records.Projects` |
 | `antra agent list` | `--all` (include inactive) | `Records.Agents` |
@@ -52,8 +55,9 @@ Behaviour that comes from the services, unchanged:
   `--version` a stale edit fails with `conflict`. The runtime owns
   `IN_REVIEW`/`DONE` transitions exactly as for the desktop.
 - `assign` only records the assignee; it never starts an execution. Starting
-  work (and therefore budget and governance checks) stays a Director action in
-  the desktop.
+  work is a separate step: the Director in the desktop, or an active Lead agent
+  through `antra issue start` (ADR-021). Both go through the same workflow
+  budget, attempt and review guards.
 - `comment` uses the workflow comment path (validation, idempotency by key,
   the "Done issues need reopening" and "accepting" rules). See the security
   model for what differs for agent comments.
@@ -204,8 +208,8 @@ issue executions (they keep using the embedded MCP with turn-bound tokens).
   credentials), server-side authorization, the audit log, and revocation when
   the adapter process ends. A follow-up can shorten the lifetime further or
   default grants to read-only.
-- **What agents cannot do through the CLI:** start, stop, retry or accept an
-  execution; move an issue into a runtime-owned status; complete an issue
+- **What agents cannot do through the CLI:** start or stop an execution unless
+  the agent is an active Lead (ADR-021); accept an execution or choose its delivery; move an issue into a runtime-owned status; complete an issue
   manually or reopen a Done one; change projects, agents, roles, settings, knowledge or budgets;
   authorize deliveries; act as the Director; read or mint tokens.
 
@@ -220,10 +224,10 @@ issue executions (they keep using the embedded MCP with turn-bound tokens).
 | Issues | `SaveWorkingIssue` (assignee, reviewer) / `work.Service.Save` | `antra issue assign` | assignee and reviewer change, notify; no execution start | implemented |
 | Issues | `CommentOnIssue` / `workflow.Service.Comment` | `antra issue comment` | comment + COMMENTED activity (RUNTIME), notify | implemented |
 | Issues | `CompleteIssueManually` / `work.Service.CompleteManually` | `antra issue complete` | forces DONE with a Director reason | not exposed: a Director override |
-| Executions | `StartIssue` / `workflow.Service.Start` | `antra issue start` | launches native turns, spends budget | not exposed: paid inference and governance stay with the Director |
-| Executions | `StopIssue` / `workflow.Service.Stop` | `antra issue stop` | cancels running turns | not exposed: Director control |
+| Executions | `StartIssue` / `workflow.Service.Start` | `antra issue start` | launches native turns, spends budget; attribution comment (RUNTIME) | implemented for active Lead agents only (ADR-021) |
+| Executions | `StopIssue` / `workflow.Service.Stop` | `antra issue stop` | cancels running turns; attribution comment (RUNTIME) | implemented for active Lead agents only (ADR-021) |
 | Executions | `AcceptIssue`, `AcceptIssueWithDelivery` / `workflow.Service.Accept*` | none | human acceptance | not exposed: human acceptance boundary |
-| Executions | `GetIssueExecution`, `ListIssueExecutions` / `workflow.Service.Get/List` | `antra execution get\|list` | none | not yet |
+| Executions | `GetIssueExecution`, `ListIssueExecutions` / `workflow.Service.Get/List` | `antra issue execution` (get only) | none | implemented (get); list not yet |
 | Executions | `ListAttemptSummaries`, `GetExecutionTrace` / tracer | `antra execution trace` | none | not yet |
 | Conversations | `IssueConversation` / `collaboration.Service.Conversation` | `antra issue conversation` | none | not yet (needs per-project scoping of messages) |
 | Messages | `SendConversationMessage` / `workflow.Service.SendConversationMessage` | none | Director message to running agents | not exposed: Director message; agents use MCP `send_message` inside executions |

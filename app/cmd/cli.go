@@ -143,6 +143,13 @@ func (a *application) cliSources() cli.Sources {
 			}
 			return issues, nil
 		},
+		Executions: func() (cli.Executions, error) {
+			issues, err := a.readyIssues()
+			if err != nil {
+				return nil, err
+			}
+			return issues, nil
+		},
 		Notify: a.notifyIssue,
 	}
 }

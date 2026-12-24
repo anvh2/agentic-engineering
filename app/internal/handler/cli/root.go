@@ -44,9 +44,9 @@ type group struct {
 }
 
 var (
-	issueCommands = []command{listCommand, getCommand, createCommand, updateCommand, assignCommand, commentCommand}
+	issueCommands = []command{listCommand, getCommand, createCommand, updateCommand, assignCommand, commentCommand, startCommand, stopCommand, executionCommand}
 	groups        = []group{
-		{name: "issue", summary: "List, read, create, update, assign and comment on issues", commands: issueCommands,
+		{name: "issue", summary: "List, read, create, update, assign, comment on, start and stop issues", commands: issueCommands,
 			note: "Issues are named by their numeric id or their key, such as AEP-12."},
 		{name: "project", summary: "List and read projects (read-only)", commands: projectCommands,
 			note: "Projects are named by their numeric id or their key, such as AEP."},
@@ -63,7 +63,7 @@ Usage:
   antra <command> [arguments] [flags]
 
 Commands:
-  issue     List, read, create, update, assign and comment on issues
+  issue     List, read, create, update, assign, comment on, start and stop issues
   project   List and read projects (read-only)
   agent     List and read team agents (read-only)
   role      List and read team roles (read-only)
