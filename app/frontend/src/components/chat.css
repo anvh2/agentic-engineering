@@ -160,3 +160,11 @@ div.md-code pre { margin: 0; padding: 10px 12px; overflow: auto; max-height: 480
 .members-resize-handle:focus-visible::before { background: #5b5b64; }
 .members-resize-handle[hidden] { display: none; }
 @media (max-width: 850px) { .members-resize-handle { display: none; } }
+
+/* A narrow conversation keeps one header row while its actions fit; the
+ * actions wrap below the title only when they do not. */
+@container (max-width: 460px) {
+  .antra-shell .chat-page .direct-chat > .chat-header { flex-wrap: wrap; row-gap: 6px; }
+  .antra-shell .chat-page .chat-header > .chat-header-title { flex: 1 1 140px; }
+  .antra-shell .chat-page .chat-header > .chat-header-actions { flex: 0 1 auto; margin-left: auto; }
+}

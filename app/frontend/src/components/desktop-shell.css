@@ -170,7 +170,10 @@
 .shell-tooltip[hidden] { display: none; }
 
 /* Global status bar: real runtime, execution, Git and usage state. */
+/* The generic footer rule in style.css adds a top margin; the bar must not
+ * have one, or it is pushed below the window. */
 .app-statusbar {
+  margin: 0;
   height: var(--antra-status-height);
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 0 6px; box-sizing: border-box;

@@ -71,7 +71,9 @@ function usageItem(ctx:ViewContext):string{
  const sum=totals(runs);
  const chat=chatUsageSummary()?.providers.filter(p=>p.replies>0)??[];
  const chatCost=chat.reduce((n,p)=>n+p.costUsd,0),chatReplies=chat.reduce((n,p)=>n+p.replies,0);
- const label=!runs.length?"No issue usage recorded":sum.cost!=null?"Issue usage "+money(sum.cost):"Issue usage · "+tokens(sum.output)+" output tokens";
+ // Turns that reported neither a cost nor tokens say so, instead of
+ // showing "Unavailable" as if it were an amount.
+ const label=!runs.length?"No issue usage recorded":sum.cost!=null?"Issue usage "+money(sum.cost):sum.output!=null?"Issue usage · "+tokens(sum.output)+" output tokens":"Issue usage not reported";
  const tip="Provider-reported usage of issue executions in "+scopeLabel(ctx)+": "+sum.runs+" recorded turns"+
   (runs.length?", "+sum.costRuns+" reported a cost (API estimate, not subscription billing); output tokens "+tokens(sum.output)+".":".")+
   (chat.length?"\nDirector Chat, counted separately across all projects: "+chatReplies+" replies"+(chatCost?", "+money(chatCost)+" reported.":"."):"")+
