@@ -2,7 +2,7 @@ import {mountTracer,mountExecutions,unmountTracer} from "../observability/mount"
 import {profiles} from "../services/agent-chat";
 import {renderConversationSidebar,installConversationSearch,waitsForOwner} from "./conversation-sidebar";
 import { mountWork, unmountWork } from "../work/mount";
-import { isDailyPage, mountDaily, unmountDaily } from "../daily/mount";
+import { isDailyPage, mountDaily, mountOverviewAttention, unmountDaily } from "../daily/mount";
 import { renderStatusBar } from "./status-bar";
 import type { ViewContext } from "../view-context";
 import { escapeHTML } from "./primitives";
@@ -14,12 +14,12 @@ import "./desktop-shell.css";
 import "./desktop-pages.css";
 import "./chat.css";
 const groups = [
- {name:"Home", pages:["Overview","Today","Projects","Context Handoff"]},
- {name:"Work", pages:["Objectives","Workspace","Pull Requests","Playbooks"]},
+ {name:"Home", pages:["Overview","Projects"]},
+ {name:"Work", pages:["Objectives","Workspace","Pull Requests"]},
  {name:"Team", pages:["Team"]},
  {name:"Chat", pages:["Chat"]},
  {name:"Knowledge", pages:["Engineering DNA"]},
- {name:"Insights", pages:["Sessions","Usage & Cost","Execution Tracer","Runtime Control"]},
+ {name:"Insights", pages:["Sessions","Usage & Cost","Execution Tracer"]},
  {name:"Settings",pages:["Settings"]}
 ];
 const pageLabels:Record<string,string> = {
@@ -58,18 +58,18 @@ const paths:Record<string,string> = {
 function icon(name:string){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[name]||paths.Chat)+'</svg>'}
 // Every top-level destination is accessible from one navigation surface.
 const navigationSections = [
- {title:"Workspace", pages:["Overview","Today","Objectives","Backlog","Workspace","Pull Requests"]},
+ {title:"Workspace", pages:["Overview","Objectives","Workspace","Pull Requests"]},
  {title:"People", pages:["Team","Chat"]},
- {title:"Context", pages:["Engineering DNA","Context Handoff","Playbooks"]},
- {title:"Operations", pages:["Sessions","Execution Tracer","Usage & Cost","Runtime Control"]},
+ {title:"Context", pages:["Engineering DNA"]},
+ {title:"Operations", pages:["Sessions","Execution Tracer","Usage & Cost"]},
  {title:"Manage", pages:["Projects","Settings"]}
 ];
 const navigationLabel=(page:string)=>page==="Engineering DNA"?"Knowledge":pageLabel(page);
-function primaryNavigation(page:string,tab:string):string {
+function primaryNavigation(page:string):string {
  return navigationSections.map(section=>'<div class="primary-nav-group"><div class="primary-nav-heading">'+section.title+'</div>'+
   section.pages.map(name=>{
-   const active=name==="Backlog"?page==="Objectives"&&tab==="Backlog":name===page&&!(name==="Objectives"&&tab==="Backlog");
-   const action=name==="Backlog"?'data-board-view="Backlog"':'data-page="'+escapeHTML(name)+'"';
+   const active=name===page;
+   const action='data-page="'+escapeHTML(name)+'"';
    const label=navigationLabel(name);
    return '<button type="button" class="rail-item'+(active?' active':'')+'" '+action+' aria-label="'+escapeHTML(label)+'" data-tooltip="'+escapeHTML(label)+'" aria-current="'+(active?"page":"false")+'">'+icon(name)+'<span class="rail-label">'+escapeHTML(label)+'</span>'+(name==="Chat"&&waitsForOwner()?'<span class="rail-waiting" role="status">Needs your approval</span>':'')+'</button>';
   }).join("")+'</div>').join("");
@@ -211,7 +211,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const activeSearch=document.activeElement instanceof HTMLInputElement&&document.activeElement.matches("[data-conversation-search]")?[document.activeElement.selectionStart,document.activeElement.selectionEnd]:null;
  // Keep Wails' drag region and existing quick-action handler. Issue creation stays inside its page.
  root.innerHTML='<div class="native-dragbar antra-titlebar"><button class="native-top-action" type="button" data-quick-actions aria-label="Quick actions" aria-keyshortcuts="Meta+K Control+K" title="Search pages, projects, issues and agents (⌘K / Ctrl+K)">'+icon("Search")+'<span class="native-command-label">Search anything…</span><kbd class="native-command-shortcut">'+platformShortcut+'</kbd></button></div>'+
- '<div class="layout desktop-shell antra-shell"><nav id="primary-navigation" class="app-rail" aria-label="Primary navigation"><div class="primary-nav-header">'+projectAvatar+'<button type="button" class="primary-nav-toggle" aria-controls="primary-navigation" data-tooltip="Expand navigation">'+collapseIcon+'</button></div><div class="primary-nav-scroll">'+primaryNavigation(nav.page,nav.tab)+'</div></nav>'+
+ '<div class="layout desktop-shell antra-shell"><nav id="primary-navigation" class="app-rail" aria-label="Primary navigation"><div class="primary-nav-header">'+projectAvatar+'<button type="button" class="primary-nav-toggle" aria-controls="primary-navigation" data-tooltip="Expand navigation">'+collapseIcon+'</button></div><div class="primary-nav-scroll">'+primaryNavigation(nav.page)+'</div></nav>'+
  (hasContext?'<aside id="context-sidebar" class="section-sidebar'+(group.name==="Chat"?" chat-context-sidebar":"")+'"><div class="section-heading">'+escapeHTML(contextTitle)+'</div><div class="context-nav-scroll">'+contextContent+'</div></aside>':"")+
  '<main class="'+shellClass+'"><div class="app-breadcrumb">'+escapeHTML(group.name==="Team"?pageLabel("Team"):group.name)+'<span>/</span>'+escapeHTML(breadcrumb)+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?"":'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+pageContent+'</div></main></div>'+renderStatusBar(ctx)+(nav.modal?renderDialog(ctx):"");
  const shell=root.querySelector<HTMLElement>(".desktop-shell")!;
@@ -332,7 +332,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
   const toggleHome=memberToggle.parentElement!;
   const panelHeader=document.createElement("div");
   panelHeader.className="chat-members-heading";
-  panelHeader.textContent="Members";
+  panelHeader.textContent="Session Monitor";
   const existingHeading=memberPanel.querySelector("h3");
   if(existingHeading){panelHeader.textContent=existingHeading.textContent;existingHeading.remove();}
   memberPanel.prepend(panelHeader);
@@ -345,6 +345,8 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  }
  if(nav.page==="Execution Tracer") mountTracer(root.querySelector<HTMLElement>("#trace-root")!,nav.detail,Number(nav.tab)||0,nav.projectFilter);
  if(nav.page==="Sessions") mountExecutions(root.querySelector<HTMLElement>("#trace-root")!,nav.projectFilter);
+ const attention=root.querySelector<HTMLElement>("#overview-attention-root");
+ if(nav.page==="Overview"&&attention) mountOverviewAttention(attention,ctx);
  if(isDailyPage(nav.page)) mountDaily(root.querySelector<HTMLElement>("#daily-root")!,ctx);
  if(nav.page==="Objectives") mountWork(root.querySelector<HTMLElement>("#work-root")!,ctx);
 }

@@ -8,7 +8,7 @@ try {
  const selected=()=>nav().querySelector('[aria-current="page"]');
  const page=async(name)=>app.click('.app-rail [data-page="'+name+'"]');
 
- assert.equal(nav().querySelectorAll(".rail-item").length,17,"all primary destinations share one navigation");
+ assert.equal(nav().querySelectorAll(".rail-item").length,12,"only visible primary destinations share one navigation");
  assert.equal(nav().querySelectorAll('[aria-current="page"]').length,1);
  assert.equal(selected().dataset.page,"Overview");
  assert.equal(app.doc.querySelector(".section-sidebar"),null,"simple pages do not allocate a context sidebar");
@@ -52,8 +52,9 @@ try {
  await page("Overview");
 
  await app.click('[data-switch-project="1"]');
- await page("Today");
- assert.equal(selected().dataset.page,"Today");
+ await page("Overview");
+ assert.equal(selected().dataset.page,"Overview");
+ for(const hidden of ["Today","Context Handoff","Playbooks","Runtime Control","Backlog"]) assert.equal(app.doc.querySelector('.app-rail [data-page="'+hidden+'"]'),null);
  assert.equal(app.doc.querySelector(".section-sidebar"),null);
  assert.equal(app.doc.querySelector(".antra-titlebar [data-home-issue]"),null,"titlebar has no issue action");
  assert.equal(app.doc.querySelectorAll(".antra-titlebar button").length,1,"only search remains in titlebar");
@@ -63,8 +64,7 @@ try {
  assert.equal(backend.calls["IssueRuntime.SaveWorkingIssue"]??0,0,"opening the composer does not create an issue");
  assert.equal(backend.calls["IssueRuntime.StartIssue"]??0,0,"opening the composer does not start execution");
 
- await app.click('.app-rail [data-board-view="Backlog"]');
- assert.equal(selected().dataset.boardView,"Backlog");
+ assert.equal(app.doc.querySelector('.app-rail [data-board-view="Backlog"]'),null);
  await page("Objectives");
  assert.equal(selected().dataset.page,"Objectives");
 

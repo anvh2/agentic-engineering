@@ -5,14 +5,14 @@ import {ArrowRight,Search,Command} from "lucide-react";
 import type {ViewContext} from "../view-context";
 import {issues,enumLabel} from "../services/work-board";
 import {profiles} from "../services/agent-chat";
-import {navigateProductivity,productivityPages,type ProductivityTarget} from "./navigation";
+import {navigateProductivity,visibleProductivityPages,type ProductivityTarget} from "./navigation";
 import "./productivity.css";
 
 interface Action {key:string;label:string;detail:string;group:string;target:ProductivityTarget}
 const labels:Record<string,string>={Objectives:"Working",Sessions:"Executions","Engineering DNA":"Engineering DNA & skills",Team:"Agents"};
 function actions(ctx:ViewContext):Action[]{
  const project=(id:string)=>ctx.getProject(id)?.name||"Unknown project";
- const preferred=["Today","Workspace","Context Handoff","Runtime Control","Pull Requests","Playbooks"];
+ const preferred=["Overview","Workspace","Pull Requests"];
  const selected=ctx.getProject(ctx.nav.projectFilter);
  // The broad project scope has no implicit default: choose an explicitly
  // named project action. In a selected project, the single action inherits it.
@@ -20,7 +20,7 @@ function actions(ctx:ViewContext):Action[]{
   key:"create-issue:"+p.id,label:selected?"Create issue":"Create issue · "+p.name,
   detail:"New issue in "+p.name,group:"Actions",target:{kind:"new-issue",project:p.id,status:"TODO"},
  }));
- const pages=[...productivityPages].sort((a,b)=>(preferred.indexOf(a)<0?100:preferred.indexOf(a))-(preferred.indexOf(b)<0?100:preferred.indexOf(b)));
+ const pages=[...visibleProductivityPages].sort((a,b)=>(preferred.indexOf(a)<0?100:preferred.indexOf(a))-(preferred.indexOf(b)<0?100:preferred.indexOf(b)));
  return [
   ...createActions,
   ...pages.map(page=>({key:"page:"+page,label:labels[page]||page,detail:"Open page",group:"Pages",target:{kind:"page" as const,page}})),
@@ -83,3 +83,4 @@ export function installQuickActions(ctx:ViewContext,root:HTMLElement){
   e.preventDefault();openQuickActions(ctx,root);
  });
 }
+

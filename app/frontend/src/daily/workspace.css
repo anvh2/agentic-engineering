@@ -31,7 +31,7 @@
 @keyframes ws-spin{to{transform:rotate(360deg)}}
 
 /* Bottom scope bar */
-.ws-scope-bar{display:flex;align-items:center;gap:var(--space-8);height:34px;margin:0;padding:0 var(--space-8) 0 var(--space-12);border-top:1px solid var(--antra-shell-border,#303034);background:var(--antra-shell-surface,#1b1b1e);min-width:0;flex-shrink:0}
+.ws-scope-bar{display:flex;align-items:center;gap:var(--space-8);height:34px;margin:0;padding:0 var(--space-8) 0 var(--space-12);border-bottom:1px solid var(--antra-shell-border,#303034);background:var(--antra-shell-surface,#1b1b1e);min-width:0;flex-shrink:0}
 .ws-scope,.ws-scope-actions{display:flex;align-items:center;gap:var(--space-4);min-width:0}
 .ws-scope{flex:1}
 .ws-scope>svg{flex-shrink:0;color:var(--subtle)}
@@ -49,10 +49,12 @@
 .ws-splitter::after{content:"";position:absolute;inset:0 2px;background:var(--antra-shell-border,#303034)}
 .ws-splitter:hover::after,.ws-splitter:focus-visible::after{background:var(--antra-shell-selected-line,#a8a8b2);opacity:.6}
 .ws-splitter:focus-visible{outline:none}
-.ws-side-tabs{display:flex;gap:0;height:32px;padding:0 var(--space-4);border-bottom:1px solid var(--antra-shell-border,#303034);flex-shrink:0}
-.workspace-view .ws-side-tabs button{display:flex;align-items:center;gap:var(--space-4);border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--subtle);padding:0 var(--space-8);font-size:var(--type-control);height:32px}
+.ws-side-tabs{container-type:inline-size;display:flex;gap:0;height:32px;padding:0 var(--space-4);border-top:1px solid var(--antra-shell-border,#303034);flex-shrink:0}
+.workspace-view .ws-side-tabs button{display:flex;align-items:center;gap:var(--space-4);border:0;border-top:2px solid transparent;border-radius:0;background:transparent;color:var(--subtle);padding:0 var(--space-4);font-size:var(--type-control);height:32px;flex:1;min-width:0;justify-content:center;white-space:nowrap}
 .workspace-view .ws-side-tabs button:hover{color:var(--ink)}
-.workspace-view .ws-side-tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--antra-shell-selected-line,#a8a8b2)}
+.workspace-view .ws-side-tabs button[aria-selected=true]{color:var(--ink);border-top-color:var(--antra-shell-selected-line,#a8a8b2)}
+.ws-side-tabs button svg{flex-shrink:0}
+@container (max-width:235px){.workspace-view .ws-side-tabs button>span{display:none}}
 .ws-side-tabs small{padding:0 4px;border-radius:var(--radius-small);background:var(--antra-shell-hover,#29292d);font-size:var(--type-xs)}
 .ws-pane-head{display:flex;align-items:center;gap:2px;height:28px;padding:0 var(--space-4) 0 var(--space-10);flex-shrink:0;color:var(--subtle)}
 .ws-pane-head>strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-meta);font-weight:var(--weight-strong);text-transform:uppercase;letter-spacing:.4px}

@@ -4,6 +4,7 @@ export const productivityPages = [
  "Pull Requests","Playbooks","Context Handoff","Team","Chat","Engineering DNA",
  "Sessions","Execution Tracer","Usage & Cost","Runtime Control","Settings",
 ] as const;
+export const visibleProductivityPages=productivityPages.filter(p=>!["Today","Context Handoff","Playbooks","Runtime Control"].includes(p));
 export type ProductivityPage = typeof productivityPages[number];
 export type ProductivityTarget =
  | {kind:"page";page:ProductivityPage}
@@ -15,3 +16,4 @@ export type ProductivityTarget =
 export function navigateProductivity(target:ProductivityTarget) {
  window.dispatchEvent(new CustomEvent("ae:productivity-navigate",{detail:target}));
 }
+

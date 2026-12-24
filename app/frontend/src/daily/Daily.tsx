@@ -18,7 +18,7 @@ import "./daily.css";
 import {ContextHandoff} from "./productivity";
 import {Workspace} from "./workspace";
 
-export const dailyPages=["Today","Runtime Control","Pull Requests","Playbooks","Workspace","Context Handoff"] as const;
+export const dailyPages=["Runtime Control","Pull Requests","Playbooks","Workspace","Context Handoff"] as const;
 export const isDailyPage=(page:string)=>dailyPages.some(p=>p===page);
 const harnesses:Agent[]=["CLAUDE","CODEX"];
 const provider=(h:string)=>h==="CLAUDE"?"Claude Code":h==="CODEX"?"Codex":h||"Unavailable";
@@ -48,25 +48,27 @@ function usePRRows(ctx:ViewContext,enabled:boolean){
  },[enabled,projectKey,version]);
  return {rows,loading,error,reload:()=>setVersion(v=>v+1)};
 }
-function Today({ctx,filter,rows,loading,error}:{ctx:ViewContext;filter:string;rows:PRRow[];loading:boolean;error:string}){
+function AttentionInbox({ctx,filter,rows,loading,error,onFilter}:{ctx:ViewContext;filter:string;rows:PRRow[];loading:boolean;error:string;onFilter:(value:string)=>void}){
  const scoped=issues().filter(i=>filter==="all"||i.project===filter);
  const executions=allExecutions().filter(x=>filter==="all"||x.projectId===filter);
  const chats=harnesses.filter(h=>consoles[h].running&&(filter==="all"||String(consoles[h].chatKey?.project_id??0)===filter));
  const reviews=scoped.filter(i=>i.status==="IN_REVIEW"), failed=executions.filter(x=>["FAILED","INTERRUPTED","QUARANTINED"].includes(x.phase)&&!x.active&&scoped.some(i=>i.id===x.issueId&&i.status!=="DONE"));
  const prFailures=rows.filter(r=>(filter==="all"||r.project===filter)&&checkedPRs.get(prKey(r))?.ci==="FAILED");
  const count=reviews.length+failed.length+chats.reduce((n,h)=>n+pending(h).length,0)+prFailures.length;
- return <><div className="daily-metrics"><Metric label="Needs attention" value={count} detail="Known pending items"/><Metric label="Active executions" value={executions.filter(x=>x.active).length}/><Metric label="Ready for review" value={reviews.length}/><Metric label="Completed issues" value={scoped.filter(i=>i.status==="DONE").length}/></div>
- <div className="desk-today-grid"><Section title="Attention inbox" action={<small>Live issue and chat state</small>}>
+ return <Section title="Attention inbox" action={<div className="overview-attention-actions"><small>{count} pending</small><ProjectFilter ctx={ctx} value={filter} onChange={onFilter}/></div>}>
  {count===0?<Empty title="No known items need attention" detail="Approvals, failures and review requests appear here as they are reported."/>:<div className="daily-list">
  {chats.flatMap(h=>pending(h).map(b=><div className="daily-row" key={h+":"+b.id}><AlertCircle className="daily-warn" size={19}/><div className="daily-grow"><b>{b.title||"Agent decision"}</b><small>{provider(h)} · {b.kind==="permission"?"Permission required":"Decision required"} · {titleFor(ctx,String(consoles[h].chatKey?.project_id||""))}</small></div><Tag tone="warning">Waiting</Tag><ChatLink h={h}/></div>))}
  {failed.map(x=><div className="daily-row" key={"failed"+x.issueId}><AlertCircle className="daily-danger" size={19}/><div className="daily-grow"><b>{x.issueKey} · {x.title}</b><small>{titleFor(ctx,x.projectId)} · {x.error||x.detail||enumLabel(x.phase)}</small></div><Tag tone="danger">{enumLabel(x.phase)}</Tag><IssueLink id={x.issueId} project={x.projectId}>Inspect</IssueLink></div>)}
  {reviews.map(i=><div className="daily-row" key={"review"+i.id}><CheckCircle2 size={19}/><div className="daily-grow"><b>{i.issueKey} · {i.title}</b><small>{titleFor(ctx,i.project)} · Owner review</small></div><Tag>Review</Tag><IssueLink id={i.id} project={i.project}>Review issue</IssueLink></div>)}
  {prFailures.map(r=><div className="daily-row" key={prKey(r)}><GitPullRequest className="daily-danger" size={19}/><div className="daily-grow"><b>{r.repo.name} · PR checks failed</b><small>{titleFor(ctx,r.project)} · Last checked {time(checkedPRs.get(prKey(r))?.checkedAt)}</small></div><button data-page="Pull Requests">View pull requests</button></div>)}
  </div>}
- <p className="daily-note">PR alerts reflect the last manual check in this app session. Provider quota, pending retries and read/unread synchronization are not connected yet.{loading?" Loading delivery records…":error?" Some delivery records are unavailable.":""}</p></Section>
- <Section title="Work queue" action={<button data-page="Objectives">Working</button>}>{scoped.filter(i=>["TODO","IN_REVIEW"].includes(i.status)).length?scoped.filter(i=>["TODO","IN_REVIEW"].includes(i.status)).map(i=><div className="daily-row" key={i.id}><CheckCircle2 size={16}/><div className="daily-grow"><b>{i.title}</b><small>{i.issueKey} · {titleFor(ctx,i.project)}</small></div><Tag tone={i.status==="IN_REVIEW"?"warning":"neutral"}>{enumLabel(i.status)}</Tag><IssueLink id={i.id} project={i.project}>Open</IssueLink></div>):<Empty title="No queued work" detail="Todo and review issues appear here."/>}</Section></div>
- <div className="daily-split"><Section title="Active work" action={<button data-page="Runtime Control">Runtime control</button>}>{executions.filter(x=>x.active).length?executions.filter(x=>x.active).map(x=><div className="daily-row" key={x.issueId}><Activity size={17}/><div className="daily-grow"><b>{x.issueKey} · {x.title}</b><small>{titleFor(ctx,x.projectId)} · {enumLabel(x.phase)}</small></div><IssueLink id={x.issueId} project={x.projectId}>Open</IssueLink></div>):<Empty title="No active issue executions observed" detail="Start work from an issue when you are ready."/>}</Section>
- <Section title="Recent activity" action={<button data-page="Sessions">Executions</button>}>{executions.length?[...executions].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).slice(0,5).map(x=><div className="daily-row" key={x.issueId}><Clock3 size={16}/><div className="daily-grow"><b>{x.issueKey} · {x.title}</b><small>{titleFor(ctx,x.projectId)} · {time(x.updatedAt)}</small></div><Tag>{enumLabel(x.phase)}</Tag></div>):<Empty title="No activity yet" detail="Execution history will appear here."/>}</Section></div></>
+ <p className="daily-note">PR alerts reflect the last manual check in this app session.{loading?" Loading delivery records…":error?" Some delivery records are unavailable.":""}</p></Section>;
+}
+export function OverviewAttention({ctx}:{ctx:ViewContext}){
+ useSyncExternalStore(subscribe,revision);useChatState();
+ const [filter,setFilter]=useState("all");
+ const pr=usePRRows(ctx,true);
+ return <div className="overview-attention daily-view"><AttentionInbox ctx={ctx} filter={filter} onFilter={setFilter} {...pr}/></div>;
 }
 function Runtime({ctx,filter}:{ctx:ViewContext;filter:string}){
  const active=allExecutions().filter(x=>x.active&&(filter==="all"||x.projectId===filter));
@@ -107,14 +109,14 @@ function Playbooks({ctx}:{ctx:ViewContext}){
  return <div className="daily-playbook-layout desk-playbook-layout"><Section title="Library" action={<small>8 built-in templates</small>}><div className="daily-playbooks">{playbooks.map(item=><button className={"daily-playbook"+(selected===item.id?" selected":"")} key={item.id} onClick={()=>{setSelected(item.id);setFeedback("")}} aria-pressed={selected===item.id}><BookOpen size={18}/><span><strong>{item.title}</strong><small>{item.summary}</small></span></button>)}</div></Section>
  <Section title={p.title} action={<Tag>v1</Tag>}><p>{p.summary}</p><h3>Workflow preview</h3><ol className="daily-steps">{p.steps.map(s=><li key={s}>{s}</li>)}</ol><h3>Expected output</h3><p>{p.output}</p><div className="daily-form"><label>Project<select value={project} onChange={e=>{setProject(e.currentTarget.value);setRepo("");setFeedback("")}}><option value="">Select project</option>{ctx.state.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Repository<select value={repo} onChange={e=>setRepo(e.currentTarget.value)}><option value="">All linked repositories</option>{repos.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label><label>Task scope<textarea rows={4} value={scope} onChange={e=>setScope(e.currentTarget.value)} placeholder="Describe the objective, constraints and acceptance criteria…"/></label><details><summary>Preview generated issue description</summary><pre>{description}</pre></details><div className="daily-actions"><button onClick={async()=>{try{await navigator.clipboard.writeText(description);setFeedback("Copied playbook description.")}catch{setFeedback("Clipboard unavailable. Select the preview text to copy.")}}}>Copy description</button><button className="primary" disabled={!prj||!scope.trim()||busy||!nativeRuntime()} onClick={()=>void create()}>{busy?"Creating…":"Create backlog issue"}</button></div>{feedback&&<small role="status">{feedback}</small>}<p className="daily-note">A template creates an ordinary backlog issue with no assignee and does not start inference. Custom playbook storage and automated workflow execution are pending backend integration.</p></div></Section></div>
 }
-const labels:Record<string,string>={"Today":"Attention and activity across your engineering projects.","Runtime Control":"Observe current activity and request a stop without launching inference.","Pull Requests":"Track delivered pull requests and check their GitHub status.","Playbooks":"Start repeatable engineering work from a reusable template.","Context Handoff":"Prepare a scoped, reviewable handoff for the next session."};
+const labels:Record<string,string>={"Runtime Control":"Observe current activity and request a stop without launching inference.","Pull Requests":"Track delivered pull requests and check their GitHub status.","Playbooks":"Start repeatable engineering work from a reusable template.","Context Handoff":"Prepare a scoped, reviewable handoff for the next session."};
 export function Daily({ctx}:{ctx:ViewContext}){
  useSyncExternalStore(subscribe,revision);useChatState();
  const [filter,setFilter]=useState("all");
  const page=ctx.nav.page;
- const pr=usePRRows(ctx,page==="Today"||page==="Pull Requests");
+ const pr=usePRRows(ctx,page==="Pull Requests");
  if(page==="Workspace")return <Workspace ctx={ctx}/>;
- return <div className="daily-view"><header className="daily-header"><div><h1>{page}</h1><small>{labels[page]}</small></div>{["Today","Runtime Control","Pull Requests"].includes(page)&&<ProjectFilter ctx={ctx} value={filter} onChange={setFilter}/>}</header>
- {page==="Today"?<Today ctx={ctx} filter={filter} {...pr}/>:page==="Runtime Control"?<Runtime ctx={ctx} filter={filter}/>:page==="Pull Requests"?<PullRequests ctx={ctx} filter={filter} {...pr}/>:page==="Context Handoff"?<ContextHandoff ctx={ctx}/>:<Playbooks ctx={ctx}/>}</div>
+ return <div className="daily-view"><header className="daily-header"><div><h1>{page}</h1><small>{labels[page]}</small></div>{["Runtime Control","Pull Requests"].includes(page)&&<ProjectFilter ctx={ctx} value={filter} onChange={setFilter}/>}</header>
+ {page==="Runtime Control"?<Runtime ctx={ctx} filter={filter}/>:page==="Pull Requests"?<PullRequests ctx={ctx} filter={filter} {...pr}/>:page==="Context Handoff"?<ContextHandoff ctx={ctx}/>:<Playbooks ctx={ctx}/>}</div>
 }
 

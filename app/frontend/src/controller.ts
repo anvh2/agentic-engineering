@@ -153,7 +153,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     switch(target.kind){
       case "page":
         if(!productivityPages.includes(target.page))return;
-        page=target.page;detail=page==="Chat"&&profiles(state).length?"agent:"+profiles(state)[0].id:"";tab="";
+        page=target.page==="Today"?"Overview":target.page;detail=page==="Chat"&&profiles(state).length?"agent:"+profiles(state)[0].id:"";tab="";
         if(page==="Usage & Cost")void loadChatUsage().then(()=>{if(page==="Usage & Cost"&&!modal)render()});
         break;
       case "issue":case "issue-chat":case "trace":{
@@ -215,7 +215,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(agent&&conversationId)selectConversation(agent,target,conversationId,render);else render();
       return;
     }
-    if(data.homeIssue){page="Objectives";tab="";detail=data.homeIssue==="new"?"new-issue:TODO":data.homeIssue;render();return;}
+    if(data.homeIssue){if(data.homeIssue!=="new"){const issue=issues().find(i=>i.id===data.homeIssue);if(!issue)return;projectFilter=issue.project;}page="Objectives";tab="";detail=data.homeIssue==="new"?"new-issue:TODO":data.homeIssue;render();return;}
     if(data.homeTeam){page="Team";tab="";detail=data.homeTeam==="new"?"new-agent":data.homeTeam;render();return;}
     if("homeRepositories" in data){page="Projects";detail=projectFilter;tab="Repositories";render();return;}
     if(data.projectSettings){page="Projects";detail=data.projectSettings;tab="General";render();return;}
@@ -488,7 +488,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const pending=data.checkAgent ? scanAgent(data.checkAgent as Agent,value("agent-path-"+data.checkAgent)) : scanAgents();
       render(); void pending.then(()=>{syncStatus();if(page==="Team" && tab!=="Roles" && !modal)render();else if(page==="Overview"&&!modal)render();});return;
     }
-    if(data.page){page=data.page;detail=page==="Chat"&&profiles(state).length?"agent:"+profiles(state)[0].id:"";tab=data.pageTab||"";if(page==="Usage & Cost")void loadChatUsage().then(()=>{if(page==="Usage & Cost"&&!modal)render();});}
+    if(data.page){page=data.page==="Today"?"Overview":data.page;detail=page==="Chat"&&profiles(state).length?"agent:"+profiles(state)[0].id:"";tab=data.pageTab||"";if(page==="Usage & Cost")void loadChatUsage().then(()=>{if(page==="Usage & Cost"&&!modal)render();});}
     else if(data.project){page="Projects";projectFilter=data.project;detail=data.project;tab="General";}
     else if("back" in data){detail="";tab="";}
     else if(data.tab){if(page==="Engineering DNA"){workspace.active="";workspace.query="";workspace.kind="All";workspace.load="All";}if(/^Knowledge (Graph|Documents|Context)$/.test(data.tab))tab=data.tab;else{tab=data.tab;detail="";}}

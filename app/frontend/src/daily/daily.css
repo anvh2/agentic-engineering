@@ -74,3 +74,11 @@
 @media(max-width:700px){.daily-header{align-items:flex-start;flex-direction:column}
 .daily-provider-grid,.daily-metrics{grid-template-columns:1fr}
 .daily-filter select{max-width:100%}}
+
+
+.overview-attention.daily-view{padding:0;max-width:none;margin:0;gap:0}
+.overview-attention-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.overview-attention .daily-panel{padding:12px 14px;gap:8px}
+.overview-attention .daily-empty{min-height:48px;align-items:flex-start;text-align:left;padding:4px 0;gap:3px}
+.overview-attention .daily-empty svg{display:none}
+.overview-attention .daily-note{font-size:var(--type-meta)}

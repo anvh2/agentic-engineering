@@ -58,7 +58,8 @@ try{
  assert.equal(side("Files").getAttribute("aria-selected"),"true");
  const follows=(after,before)=>Boolean(before.compareDocumentPosition(after)&app.w.Node.DOCUMENT_POSITION_FOLLOWING);
  assert.ok(follows(q('[aria-label="Checkouts"]'),q('.ws-explorer')),"checkout navigator is below the file explorer");
- assert.ok(follows(q('[aria-label="Workspace controls"]'),q('.ws-body')),"scope controls are below the editor and sidebar");
+ assert.ok(follows(q('.ws-body'),q('[aria-label="Workspace controls"]')),"scope controls stay above the editor and sidebar");
+ assert.ok(follows(q('.ws-side-tabs'),q('[aria-label="Checkouts"]')),"Files / Changes / Activity tabs sit at the bottom of the sidebar");
  assert.ok(item("src"));assert.ok(item("README.md"));
  assert.deepEqual(calls.filter(c=>c[0]==="list"),[["list","1:5:0:0",""]],"only the root folder is listed");
  assert.ok(!calls.some(c=>c[0]==="read"),"no file is opened automatically");
@@ -106,7 +107,7 @@ try{
  await click(q('[aria-label="Toggle word wrap"]'));assert.equal(editor().dataset.wordWrap,"on");
  await click(q('[aria-label="Copy code"]'));assert.equal(copied,"export const fixed = true;");
  // Leaving the page and coming back keeps tabs, the active tab and its view.
- await app.click('.app-rail [data-page="Today"]');assert.equal(view(),null);
+ await app.click('.app-rail [data-page="Overview"]');assert.equal(view(),null);
  await app.click('.app-rail [data-page="Workspace"]');await settle(40);
  assert.deepEqual(tabs(),["import.ts","README.md"]);
  assert.equal(editor().dataset.scrollTop,"180");

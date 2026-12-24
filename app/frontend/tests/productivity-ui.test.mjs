@@ -82,7 +82,10 @@ try{
  await click(dialog().querySelector('[data-board-close]'));assert.equal(dialog(),null);
  // Context handoff is scoped, truthful, and explicit; no chat or filesystem
  // output is included, and drafts don't leak to another project.
- await palette("Context Handoff");await change(view().querySelector('[aria-label="Select project"]'),"1");await change(view().querySelector('[aria-label="Select issue"]'),"41");
+ await shortcut();await change(search(),"Context Handoff");
+ assert.equal(app.doc.querySelectorAll("#quick-results [role=option]").length,0);
+ app.doc.dispatchEvent(new app.w.KeyboardEvent("keydown",{key:"Escape",bubbles:true}));await settle(20);
+ app.w.dispatchEvent(new app.w.CustomEvent("ae:productivity-navigate",{detail:{kind:"page",page:"Context Handoff"}}));await settle(40);await change(view().querySelector('[aria-label="Select project"]'),"1");await change(view().querySelector('[aria-label="Select issue"]'),"41");
  const notes=view().querySelectorAll("textarea");
  await change(notes[0],"Reproduced the failure");await change(notes[2],"Verify tests after review");
  const preview=()=>view().querySelector('[aria-label="Handoff preview"]').textContent;
