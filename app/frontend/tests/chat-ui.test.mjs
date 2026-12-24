@@ -9,7 +9,11 @@ const conversations={
  7:[{id:11,agent_id:7,project_id:0,title:"Fix import bug",archived:false,messages:2,updated_at:"2026-12-20T10:00:00Z"},{id:12,agent_id:7,project_id:0,title:"Plan release",archived:false,messages:2,updated_at:"2026-12-19T10:00:00Z"}],
  8:[{id:21,agent_id:8,project_id:0,title:"Review cache layer",archived:false,messages:2,updated_at:"2026-12-20T10:00:00Z"},{id:22,agent_id:8,project_id:0,title:"Old spike",archived:true,messages:2,updated_at:"2026-12-01T10:00:00Z"}],
 };
+let confirmDelete=false;
+const deletions=[];
 const backend=defaultBackend({HarnessConsole:{
+ Confirm:async (message,action)=>{assert.match(message,/Permanently delete/);assert.equal(action,"Delete");return confirmDelete},
+ DeleteChatConversation:async k=>{deletions.push(k);conversations[k.agent_id]=conversations[k.agent_id].filter(c=>c.id!==k.conversation_id)},
  ChatConversations:async k=>{if(k.agent_id===8)await rexList;return conversations[k.agent_id]??[];},
  ChatHistory:async k=>({agent_id:k.agent_id,harness:"CLAUDE",project_id:0,conversation_id:k.conversation_id,archived:false,repository_dir:"",messages:[{sender_type:"HUMAN",sender:"human",content:"Why does it fail?",created_at:"2026-12-20T10:00:00Z"},{sender_type:"AGENT",sender:"Emma",content:"The module path is wrong:\n\n```go\nmodule example.com/app\n```",created_at:"2026-12-20T10:00:05Z"}]}),
 }});
@@ -97,6 +101,22 @@ try{
  await app.click('[data-conversation-select="12"]');
  await settle(40);
  assert.equal(doc.querySelector(".chat-members-layout").style.getPropertyValue("--members-width"),"312px");
+ // Cancellation never calls the backend. Deleting from Archived works
+ // without opening or changing the active conversation.
+ await type("spike");
+ const remove=()=>sidebar().querySelector('[data-conversation-action="delete"][data-conversation-id="22"]');
+ assert.ok(remove());
+ await app.click('[data-conversation-action="delete"][data-conversation-id="22"]');
+ assert.equal(deletions.length,0);
+ confirmDelete=true;
+ await app.click('[data-conversation-action="delete"][data-conversation-id="22"]');
+ await settle(40);
+ assert.equal(deletions.length,1);
+ assert.equal(deletions[0].conversation_id,22);
+ assert.equal(deletions[0].agent_id,8);
+ assert.equal(remove(),null);
+ await type("");
+ assert.ok(sidebar().querySelector('[data-conversation-select="12"]'));
  console.log("# Chat: grouped, searchable conversations, compact header, copy and jump controls, resizable Session Monitor passed");
 }finally{
  await cleanup();

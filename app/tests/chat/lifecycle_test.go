@@ -278,6 +278,7 @@ func TestLifecycleRefusesAConversationOfAnotherAgentOrProject(t *testing.T) {
 		"rename":  service.RenameConversation(l.ctx, foreign, "stolen"),
 		"archive": service.ArchiveConversation(l.ctx, foreign),
 		"restore": service.RestoreConversation(l.ctx, foreign),
+		"delete":  service.DeleteConversation(l.ctx, foreign),
 		"note":    service.Note(l.ctx, foreign, "/help", "text"),
 	} {
 		if err == nil {
@@ -287,6 +288,12 @@ func TestLifecycleRefusesAConversationOfAnotherAgentOrProject(t *testing.T) {
 	otherProject := chatapi.ChatKey{AgentID: l.agentID, ProjectID: 999, ConversationID: mine.ID}
 	if _, err := service.Conversation(l.ctx, otherProject); err == nil {
 		t.Fatal("another project's scope must not reach the conversation")
+	}
+	if err := service.DeleteConversation(l.ctx, otherProject); err == nil {
+		t.Fatal("another project must not delete the conversation")
+	}
+	if err := service.DeleteConversation(l.ctx, chatapi.ChatKey{AgentID: l.agentID}); err == nil {
+		t.Fatal("deletion needs an explicit conversation ID")
 	}
 	if err := service.RenameConversation(l.ctx, chatapi.ChatKey{AgentID: l.agentID}, "no id"); err == nil {
 		t.Fatal("a lifecycle change needs a conversation")
@@ -320,6 +327,9 @@ func TestAConversationWithARunningTurnCannotBeArchived(t *testing.T) {
 	if err := service.ArchiveConversation(l.ctx, key); err == nil {
 		t.Fatal("a running conversation must not be archived")
 	}
+	if err := service.DeleteConversation(l.ctx, key); err == nil {
+		t.Fatal("a running conversation must not be deleted")
+	}
 	if result := l.ask(service, l.agentID, c.ID, "second"); !strings.Contains(result.Error, "already running") && !strings.Contains(strings.ToLower(result.Error), "busy") {
 		t.Fatalf("a second turn in the same conversation must wait: %+v", result)
 	}
@@ -349,5 +359,40 @@ func TestLegacyConversationIsTheLatestActiveOne(t *testing.T) {
 	l.ask(service, l.agentID, 0, "after archive")
 	if list := l.list(service, l.agentID); len(list) != 2 {
 		t.Fatalf("an archived conversation is not continued without its ID: %+v", list)
+	}
+}
+
+func TestDeleteArchivedConversationRemovesHistoryNotOtherConversations(t *testing.T) {
+	l := newLifecycle(t)
+	service := l.service(newSessionACP())
+	first, err := service.NewConversation(l.ctx, chatapi.ChatKey{AgentID: l.agentID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := chatapi.ChatKey{AgentID: l.agentID, ConversationID: first.ID}
+	if err := service.Note(l.ctx, key, "/help", "help"); err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.NewConversation(l.ctx, chatapi.ChatKey{AgentID: l.agentID})
+	if err != nil || second.ID == first.ID {
+		t.Fatalf("second = %+v, %v", second, err)
+	}
+	if err := service.ArchiveConversation(l.ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.DeleteConversation(l.ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Conversation(l.ctx, key); err == nil {
+		t.Fatal("deleted conversation must not be readable")
+	}
+	if messages, err := l.db.ChatMessages(l.ctx, first.ID, 100); err != nil || len(messages) != 0 {
+		t.Fatalf("deleted messages = %+v, %v", messages, err)
+	}
+	if list := l.list(service, l.agentID); len(list) != 1 || list[0].ID != second.ID {
+		t.Fatalf("remaining conversations = %+v", list)
+	}
+	if result := l.ask(service, l.agentID, first.ID, "do not recreate"); result.Error == "" {
+		t.Fatal("a deleted conversation must not start a native turn")
 	}
 }

@@ -1,4 +1,4 @@
-import {useEffect,useState,useSyncExternalStore} from "react";
+import {cloneElement,useEffect,useState,useSyncExternalStore} from "react";
 import {Activity,AlertCircle,ArrowUpRight,BookOpen,CheckCircle2,Clock3,GitPullRequest,Inbox,RefreshCw,ShieldCheck,Square,Workflow} from "lucide-react";
 import type {ReactNode} from "react";
 import type {ViewContext} from "../view-context";
@@ -64,8 +64,10 @@ function AttentionInbox({ctx,filter,rows,loading,error}:{ctx:ViewContext;filter:
  const [selected,setSelected]=useState("");
  const [limit,setLimit]=useState(5);
  const active=groups.find(g=>g.key===selected&&g.count>0);
+ const next=groups.find(g=>g.count>0);
  return <Section title="Needs attention" action={<small>{groups.reduce((n,g)=>n+g.count,0)} pending{loading?" · checking delivery records":error?" · delivery records unavailable":""}</small>}>
   <div className="overview-attention-grid">{groups.map(g=><button key={g.key} type="button" className="overview-attention-stat" data-attention={g.key} aria-expanded={active?.key===g.key} disabled={!g.count} onClick={()=>{setSelected(selected===g.key?"":g.key);setLimit(5)}}><strong data-pending={g.count>0}>{g.count}</strong><small>{g.label}</small>{g.count>0&&<ArrowUpRight size={13}/>}</button>)}</div>
+  {!active&&next&&<div className="overview-attention-focus"><small>Next · {next.label}</small>{cloneElement(next.items[0],{className:"overview-focus-item"})}</div>}
   {active&&<div className="overview-attention-detail" aria-label={active.label}><div className="daily-list">{active.items.slice(0,limit)}</div>{active.items.length>limit&&<button onClick={()=>setLimit(v=>v+5)}>Show {Math.min(5,active.items.length-limit)} more</button>}</div>}
  </Section>;
 }

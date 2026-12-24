@@ -1,4 +1,4 @@
-import {ArchiveChatConversation,ChatConversations,ChatHistory,NewChatConversation,RecordChatNote,RenameChatConversation,RestoreChatConversation,SaveChatRepository} from "../wailsjs/go/cmd/HarnessConsole";
+import {ArchiveChatConversation,ChatConversations,ChatHistory,DeleteChatConversation,NewChatConversation,RecordChatNote,RenameChatConversation,RestoreChatConversation,SaveChatRepository} from "../wailsjs/go/cmd/HarnessConsole";
 import {collaboration} from "../wailsjs/go/models";
 import {SelectProject,Settings} from "../wailsjs/go/cmd/IssueRuntime";
 import {systemChatMessage,type ChatBlock,type ChatMessage} from "./chat-conversation";
@@ -51,3 +51,9 @@ export async function startConversation(key:ChatKey):Promise<ConversationSummary
 export const renameConversation=(key:ChatKey,title:string)=>RenameChatConversation(model(key),title);
 export const archiveConversation=(key:ChatKey)=>ArchiveChatConversation(model(key));
 export const restoreConversation=(key:ChatKey)=>RestoreChatConversation(model(key));
+
+
+export async function deleteConversation(key:ChatKey):Promise<void>{
+ if(typeof (window as any).go?.cmd?.HarnessConsole?.DeleteChatConversation!=="function")throw Error("Deleting conversations requires the updated desktop build.");
+ await DeleteChatConversation(model(key));
+}

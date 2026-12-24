@@ -9,7 +9,7 @@ import { scopeIds } from "./services/issue-scope";
 import { setMachineTools, setProjectSaveError } from "./pages/projects";
 import { loadChatUsage } from "./services/chat-usage";
 import { toggleKnowledgeGroup, invalidateExecutionContextPreview, refreshExecutionContextPreview, syncModelFields, missingModelHarnesses } from "./pages/team";
-import {profiles,conversation,thread,loadThreadList,agentChatDrafts,agentDraftKey,loadThreads,selectConversation,newConversation,renameThread,archiveThread,restoreThread,ensureConversation,sendAgentChat,stopAgentChat} from "./services/agent-chat";
+import {profiles,conversation,thread,loadThreadList,agentChatDrafts,agentDraftKey,loadThreads,selectConversation,newConversation,renameThread,archiveThread,restoreThread,deleteThread,ensureConversation,sendAgentChat,stopAgentChat} from "./services/agent-chat";
 import {BrowserOpenURL} from "./wailsjs/runtime/runtime";
 import {inspectIssueCommand} from "./services/issue-commands";
 import {ensureIssueConversation,retryIssueConversation,loadEarlierMessages} from "./services/issue-conversation";
@@ -449,6 +449,15 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(data.conversationAction==="rename"){thread(id,project).renaming=data.conversationId;render();root.querySelector<HTMLInputElement>("[data-conversation-rename]")?.focus();return;}
       if(data.conversationAction==="archive"){void archiveThread(id,project,data.conversationId,again);return;}
       if(data.conversationAction==="restore"){void restoreThread(id,project,data.conversationId,again);return;}
+      if(data.conversationAction==="delete"){
+        const selected=thread(id,project).list.find(c=>c.id===data.conversationId);
+        if(!selected)return;
+        if(await confirmAction('Permanently delete "'+selected.title+'"? Local chat messages and their recorded usage will be removed. This cannot be undone. Issue history and native provider logs are not deleted.',"Delete")){
+          try{await deleteThread(id,project,selected.id,again)}catch(error){notify(String(error))}
+          el.closest("details")?.removeAttribute("open");
+        }
+        return;
+      }
       return;
     }
     if(data.directCommand&&page==="Chat"&&detail.startsWith("agent:")){

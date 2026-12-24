@@ -71,7 +71,11 @@ try{
  const groups=()=>q('[aria-label="Checkouts"]').querySelectorAll(".ws-checkout-disclosure");
  await click(groups()[0]);assert.equal(q('[aria-label="Select current checkout"]'),null);
  await click(groups()[1]);assert.equal(q('[aria-label="Select worktree ANT-41"]'),null);
+ assert.equal(groups().length,2,"both collapsed headers remain mounted");
+ assert.deepEqual([...groups()].map(b=>b.getAttribute("aria-expanded")),["false","false"]);
  await click(groups()[0]);await click(groups()[1]);
+ assert.ok(q('[aria-label="Select current checkout"]'));
+ assert.ok(q('[aria-label="Select worktree ANT-41"]'));
  // Git status is read-only and decorates the tree; the status bar shows it.
  assert.ok(calls.some(c=>c[0]==="git"&&c[1]==="1:5:0:0"));
  assert.equal(q('.ws-git-mark',item("src")).textContent,"•","folders with changes are marked");

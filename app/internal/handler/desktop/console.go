@@ -186,6 +186,14 @@ func (h *HarnessConsole) RestoreChatConversation(key collaborationapi.ChatKey) e
 	return h.service.RestoreConversation(ctx, key)
 }
 
+func (h *HarnessConsole) DeleteChatConversation(key collaborationapi.ChatKey) error {
+	ctx, err := h.session.get()
+	if err != nil {
+		return err
+	}
+	return h.service.DeleteConversation(ctx, key)
+}
+
 func (h *HarnessConsole) ChatUsage() (collaborationapi.ChatUsageSummary, error) {
 	ctx, err := h.session.get()
 	if err != nil {
