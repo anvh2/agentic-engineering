@@ -332,7 +332,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
   const toggleHome=memberToggle.parentElement!;
   const panelHeader=document.createElement("div");
   panelHeader.className="chat-members-heading";
-  panelHeader.textContent="Session Monitor";
+  panelHeader.textContent="Members";
   const existingHeading=memberPanel.querySelector("h3");
   if(existingHeading){panelHeader.textContent=existingHeading.textContent;existingHeading.remove();}
   memberPanel.prepend(panelHeader);

@@ -61,7 +61,7 @@ func (r *IssueRuntime) ListCheckoutFiles(target WorkspaceTarget, relative string
 	return list, publicWorkspaceError(err)
 }
 
-// ReadCheckoutFile reads one text file of a checkout, read-only.
+// ReadCheckoutFile reads one text file or supported image of a checkout, read-only.
 func (r *IssueRuntime) ReadCheckoutFile(target WorkspaceTarget, relative string) (WorkspaceFile, error) {
 	directory, err := r.checkoutDirectory(target)
 	if err != nil {
@@ -135,7 +135,7 @@ func publicWorkspaceError(err error) error {
 		return nil
 	case errors.As(err, &code):
 		return err
-	case errors.Is(err, errWorkspaceFileTooLarge), errors.Is(err, errWorkspaceFileBinary),
+	case errors.Is(err, errWorkspaceFileTooLarge), errors.Is(err, errWorkspaceImageTooLarge), errors.Is(err, errWorkspaceFileBinary),
 		errors.Is(err, inspect.ErrTooLarge), errors.Is(err, inspect.ErrBinary):
 		return erp.WorkspaceFileUnpreviewable
 	case errors.Is(err, inspect.ErrUnavailable):

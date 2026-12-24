@@ -2,7 +2,11 @@ import {dbId} from "./views";
 
 export interface WorkspaceEntry {name:string;path:string;directory:boolean;size:number}
 export interface WorkspaceDirectory {path:string;entries:WorkspaceEntry[];truncated:boolean}
-export interface WorkspaceFile {path:string;content:string;size:number}
+export interface WorkspaceFile {path:string;content:string;size:number;image_mime?:string;image_base64?:string}
+export function imagePreviewURL(file?:WorkspaceFile):string|undefined{
+ if(!file?.image_base64||!file.image_mime||!["image/png","image/jpeg","image/gif","image/webp","image/bmp","image/x-icon","image/svg+xml"].includes(file.image_mime)||!/^[A-Za-z0-9+/]+={0,2}$/.test(file.image_base64))return;
+ return "data:"+file.image_mime+";base64,"+file.image_base64;
+}
 export interface WorkspaceFileIndex {paths:string[];truncated:boolean}
 export interface WorkspaceHeadFile {path:string;content:string;size:number;exists:boolean}
 export interface ChangedFile {path:string;original:string;status:string;staged:boolean;unstaged:boolean}

@@ -1,9 +1,13 @@
 package desktop
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/xml"
 	"errors"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -17,11 +21,13 @@ import (
 const (
 	maxWorkspaceDirectoryEntries = 500
 	maxWorkspacePreviewBytes     = 256 * 1024
+	maxWorkspaceImageBytes       = 8 * 1024 * 1024
 )
 
 var (
-	errWorkspaceFileTooLarge = errors.New("file exceeds the 256 KiB preview limit")
-	errWorkspaceFileBinary   = errors.New("binary files cannot be previewed")
+	errWorkspaceFileTooLarge  = errors.New("file exceeds the 256 KiB preview limit")
+	errWorkspaceImageTooLarge = errors.New("image exceeds the 8 MiB preview limit")
+	errWorkspaceFileBinary    = errors.New("binary files cannot be previewed")
 )
 
 type WorkspaceEntry struct {
@@ -38,9 +44,11 @@ type WorkspaceDirectory struct {
 }
 
 type WorkspaceFile struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
-	Size    int64  `json:"size"`
+	Path        string `json:"path"`
+	Content     string `json:"content"`
+	Size        int64  `json:"size"`
+	ImageMIME   string `json:"image_mime,omitempty"`
+	ImageBase64 string `json:"image_base64,omitempty"`
 }
 
 // Workspace browsing is an owner-only, read-only desktop operation. Resolve
@@ -193,6 +201,51 @@ func listWorkspaceDirectory(directory, relative string) (WorkspaceDirectory, err
 	return result, nil
 }
 
+// Image previews are read-only, byte-bounded, and use a narrowly allowed
+// MIME type. In the frontend SVG is rendered as an image, never injected as markup.
+func workspaceImageMIME(relative string) string {
+	switch strings.ToLower(filepath.Ext(relative)) {
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".bmp":
+		return "image/bmp"
+	case ".ico":
+		return "image/x-icon"
+	case ".svg":
+		return "image/svg+xml"
+	default:
+		return ""
+	}
+}
+
+func validWorkspaceImage(content []byte, mime string) bool {
+	if mime != "image/svg+xml" {
+		detected := http.DetectContentType(content)
+		return detected == mime || (mime == "image/x-icon" && detected == "image/vnd.microsoft.icon")
+	}
+	// An SVG must be a text XML document whose root is svg. Never interpret
+	// the content as HTML or serve it as a document.
+	if !utf8.Valid(content) {
+		return false
+	}
+	decoder := xml.NewDecoder(bytes.NewReader(content))
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return false
+		}
+		if root, ok := token.(xml.StartElement); ok {
+			return root.Name.Local == "svg" && (root.Name.Space == "" || root.Name.Space == "http://www.w3.org/2000/svg")
+		}
+	}
+}
+
 func readWorkspaceFile(directory, relative string) (WorkspaceFile, error) {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
@@ -204,9 +257,28 @@ func readWorkspaceFile(directory, relative string) (WorkspaceFile, error) {
 		return WorkspaceFile{}, err
 	}
 	defer file.Close()
-	content, err := io.ReadAll(io.LimitReader(file, maxWorkspacePreviewBytes+1))
+	mime := workspaceImageMIME(relative)
+	limit := int64(maxWorkspacePreviewBytes)
+	if mime != "" {
+		limit = maxWorkspaceImageBytes
+	}
+	content, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
 		return WorkspaceFile{}, errors.New("workspace file could not be read")
+	}
+	if int64(len(content)) > limit {
+		if mime != "" {
+			return WorkspaceFile{}, errWorkspaceImageTooLarge
+		}
+		return WorkspaceFile{}, errWorkspaceFileTooLarge
+	}
+	if mime != "" && validWorkspaceImage(content, mime) {
+		result := WorkspaceFile{Path: relative, Size: int64(len(content)), ImageMIME: mime, ImageBase64: base64.StdEncoding.EncodeToString(content)}
+		// Keep small SVG source available for textual diff.
+		if mime == "image/svg+xml" && len(content) <= maxWorkspacePreviewBytes {
+			result.Content = string(content)
+		}
+		return result, nil
 	}
 	if len(content) > maxWorkspacePreviewBytes {
 		return WorkspaceFile{}, errWorkspaceFileTooLarge

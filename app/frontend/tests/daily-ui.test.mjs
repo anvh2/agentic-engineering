@@ -27,13 +27,13 @@ try{
  const click=async(el)=>{assert.ok(el);el.click();await settle(30)};
  const nav=async(page)=>{app.w.dispatchEvent(new app.w.CustomEvent("ae:productivity-navigate",{detail:{kind:"page",page}}));await settle(30)};
  await nav("Overview");
- assert.match(view().textContent,/Review database change/);
- assert.match(app.doc.querySelector(".home-overview").textContent,/Fix import/);
+ assert.equal(view().querySelector(".daily-row"),null,"overview shows counts, not an issue list");
+ assert.match(view().querySelector('[data-attention="reviews"]').textContent,/0.*Owner review/s,"selected project excludes unrelated reviews");
  assert.equal(checks,0,"opening Overview does not call GitHub");
  assert.ok(deliveryReads>=2);
  // Cross-project filtering and navigation work without starting a task.
- const filter=view().querySelector('select[aria-label="Filter by project"]');
- filter.value="2";filter.dispatchEvent(new app.w.Event("change",{bubbles:true}));await settle(10);
+ await app.click('[data-switch-project="2"]');await settle(30);
+ await click(view().querySelector('[data-attention="reviews"]'));
  assert.doesNotMatch(view().textContent,/Fix import/);
  await click(view().querySelector('[data-daily-issue="42"]'));
  assert.ok(app.doc.querySelector("#work-root"));
@@ -53,7 +53,9 @@ try{
  assert.match(view().textContent,/Changes requested/);assert.match(view().textContent,/Failed/);
  assert.ok(button("Fix CI with agent").disabled);
  await app.click('.rail-item[data-page="Overview"]');await nav("Overview");
- assert.match(view().textContent,/PR checks failed/);
+ assert.match(view().querySelector('[data-attention="pr"]').textContent,/1.*PR checks failed/s);
+ await click(view().querySelector('[data-attention="pr"]'));
+ assert.match(view().textContent,/ops-api/);
  // Playbook selection, preview, and issue creation use existing work board API.
  await app.click('.rail-item[data-page="Objectives"]');await nav("Playbooks");
  assert.equal(view().querySelectorAll(".daily-playbook").length,8);

@@ -168,29 +168,3 @@ div.md-code pre { margin: 0; padding: 10px 12px; overflow: auto; max-height: 480
   .antra-shell .chat-page .chat-header > .chat-header-title { flex: 1 1 140px; }
   .antra-shell .chat-page .chat-header > .chat-header-actions { flex: 0 1 auto; margin-left: auto; }
 }
-
-/* Compact gray workspace chat: a stable title, flat conversation rows and
- * matching reading/composer widths. Live cards retain their state styles. */
-.antra-shell .chat-context-sidebar .conversation-search { padding: 0 0 8px; }
-.antra-shell .chat-context-sidebar .conversation-group-heading { padding: 5px 8px; }
-.antra-shell .chat-context-sidebar .conversation-row { border: 1px solid transparent; border-radius: var(--radius-control); min-height: 32px; }
-.antra-shell .chat-context-sidebar .conversation-row.active,
-.antra-shell .chat-context-sidebar .chat-person.active { background: var(--antra-shell-selected); border-color: var(--antra-shell-border); }
-.antra-shell .chat-context-sidebar .conversation-row:hover,
-.antra-shell .chat-context-sidebar .chat-person:hover { background: var(--antra-shell-hover); }
-.antra-shell .chat-page .group-header { background: var(--antra-shell-canvas); min-height: 46px; }
-.antra-shell .chat-page .chat-header-title { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
-.antra-shell .chat-page .chat-header-title strong,
-.antra-shell .chat-page .chat-header-title small { max-width: 100%; flex: 0 0 auto; }
-.antra-shell .chat-page .chat-header-title small { font-size: var(--type-meta); }
-.antra-shell .chat-page .chat-transcript { box-sizing: border-box; width: min(100%, 900px); max-height: none; padding: 20px clamp(12px, 3vw, 24px); margin-inline: auto; }
-.antra-shell .chat-page .group-message { padding-block: 9px; gap: 10px; }
-.antra-shell .chat-page .group-message:hover { background: transparent; }
-.antra-shell .chat-page .group-message .group-body { line-height: 1.6; }
-.antra-shell .chat-page .human .group-body { background: var(--antra-shell-selected); border-color: var(--antra-shell-border); border-radius: 8px; }
-.antra-shell .chat-page .chat-welcome { border: 0; text-align: center; }
-.antra-shell .chat-page .chat-bottom { box-sizing: border-box; width: min(100%, 900px); padding: 8px clamp(12px, 3vw, 24px) 12px; margin-inline: auto; }
-.antra-shell .chat-page .chat-composer:has(.chat-input-row) { border-radius: 8px; padding: 8px 10px; }
-.antra-shell .chat-page .chat-input-row > button.primary { border-radius: 6px; width: 32px; height: 32px; }
-.antra-shell .chat-page .chat-members-panel { background: var(--antra-shell-sidebar); padding-inline: 12px; }
-.antra-shell .chat-page .chat-members-heading { margin-inline: -12px; padding-inline: 12px; }

@@ -12,7 +12,7 @@ const calls=[],terminalCalls=[];
 let sequence=0,deferRead=false,finishRead,deferGit=false,finishGit;
 const where=t=>[t.project_id,t.repository_id,t.issue_id,t.attempt].join(":");
 const tree={
- "1:5:0:0":{"":[{name:"src",path:"src",directory:true,size:0},{name:"README.md",path:"README.md",directory:false,size:9}],src:[{name:"import.ts",path:"src/import.ts",directory:false,size:26}]},
+ "1:5:0:0":{"":[{name:"src",path:"src",directory:true,size:0},{name:"README.md",path:"README.md",directory:false,size:9},{name:"logo.png",path:"logo.png",directory:false,size:67}],src:[{name:"import.ts",path:"src/import.ts",directory:false,size:26}]},
  "1:5:41:2":{"":[{name:"AGENT.md",path:"AGENT.md",directory:false,size:12}]},
  "1:7:0:0":{"":[{name:"client.md",path:"client.md",directory:false,size:10}]},
  "2:6:0:0":{"":[{name:"operations.md",path:"operations.md",directory:false,size:10}]},
@@ -24,7 +24,7 @@ const backend=defaultBackend({IssueRuntime:{
  ListIssueExecutions:async()=>[run],GetIssueExecution:async()=>run,IssueConversation:async()=>({messages:[],attempts:[],has_more:false}),
  ListWorkspaceFiles:async()=>assert.fail("checkout-aware builds use ListCheckoutFiles"),
  ListCheckoutFiles:async(target,path)=>{calls.push(["list",where(target),path]);const entries=tree[where(target)]?.[path];if(!entries)throw new Error("Path unavailable");return {path,entries,truncated:false}},
- ReadCheckoutFile:async(target,path)=>{calls.push(["read",where(target),path]);if(deferRead)return new Promise(resolve=>{finishRead=()=>resolve({path,content:"stale preview",size:13})});const text=content[where(target)+"|"+path];if(text===undefined)throw new Error("Path unavailable");return {path,content:text,size:text.length}},
+ ReadCheckoutFile:async(target,path)=>{calls.push(["read",where(target),path]);if(deferRead)return new Promise(resolve=>{finishRead=()=>resolve({path,content:"stale preview",size:13})});if(path==="logo.png")return {path,content:"",size:67,image_mime:"image/png",image_base64:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+9f1kAAAAASUVORK5CYII="};const text=content[where(target)+"|"+path];if(text===undefined)throw new Error("Path unavailable");return {path,content:text,size:text.length}},
  ReadCheckoutFileAtHead:async(target,path)=>{calls.push(["head",where(target),path]);return {path,content:"export const fixed = false;",size:27,exists:true}},
  IndexCheckoutFiles:async(target)=>{calls.push(["index",where(target)]);return {paths:Object.keys(content).filter(k=>k.startsWith(where(target)+"|")).map(k=>k.split("|")[1]),truncated:false}},
  CheckoutGitStatus:async(target)=>{calls.push(["git",where(target)]);const root=where(target)==="1:5:0:0";if(root&&deferGit)return new Promise(resolve=>{finishGit=()=>resolve({branch:"stale-root",detached:false,head:"old",upstream:"",ahead:0,behind:0,files:[],hidden:0,truncated:false,inspected_at:"2026-12-23T09:00:00Z"})});return {branch:root?"main":target.repository_id===7?"client-main":target.repository_id===6?"ops-main":"antra/ANT-41",detached:false,head:"def4567890",upstream:"",ahead:root?1:0,behind:0,files:root?[{path:"src/import.ts",original:"",status:"MODIFIED",staged:false,unstaged:true}]:[],hidden:root?1:0,truncated:false,inspected_at:"2026-12-23T09:00:00Z"}},
@@ -42,6 +42,7 @@ try{
  const view=()=>app.doc.querySelector("#daily-root .workspace-view");
  const q=(sel,root=view())=>root?.querySelector(sel);
  const click=async el=>{assert.ok(el,"element exists");el.dispatchEvent(new app.w.MouseEvent("click",{bubbles:true}));await settle(30)};
+ const dbl=async el=>{assert.ok(el);el.dispatchEvent(new app.w.MouseEvent("dblclick",{bubbles:true}));await settle(30)};
  const change=async(el,value)=>{assert.ok(el);const ctor=el instanceof app.w.HTMLSelectElement?app.w.HTMLSelectElement:el instanceof app.w.HTMLTextAreaElement?app.w.HTMLTextAreaElement:app.w.HTMLInputElement;Object.getOwnPropertyDescriptor(ctor.prototype,"value").set.call(el,value);el.dispatchEvent(new app.w.Event(ctor===app.w.HTMLSelectElement?"change":"input",{bubbles:true}));await settle(30)};
  const key=async(k,opts={},target=app.w)=>{const e=new app.w.KeyboardEvent("keydown",{key:k,metaKey:true,bubbles:true,cancelable:true,...opts});target.dispatchEvent(e);await settle(40);return e.defaultPrevented};
  const side=name=>[...view().querySelectorAll('.ws-side-tabs [role="tab"]')].find(b=>b.textContent.startsWith(name));
@@ -67,6 +68,10 @@ try{
  assert.equal(q('[aria-label="Select current checkout"]').getAttribute("aria-current"),"true");
  assert.ok(q('[aria-label="Select worktree ANT-41"]'),"recorded agent worktree is directly accessible");
  assert.match(q('[aria-label="Checkouts"]').textContent,/Current checkout.*Issue worktrees.*ANT-41.*Running/s);
+ const groups=()=>q('[aria-label="Checkouts"]').querySelectorAll(".ws-checkout-disclosure");
+ await click(groups()[0]);assert.equal(q('[aria-label="Select current checkout"]'),null);
+ await click(groups()[1]);assert.equal(q('[aria-label="Select worktree ANT-41"]'),null);
+ await click(groups()[0]);await click(groups()[1]);
  // Git status is read-only and decorates the tree; the status bar shows it.
  assert.ok(calls.some(c=>c[0]==="git"&&c[1]==="1:5:0:0"));
  assert.equal(q('.ws-git-mark',item("src")).textContent,"•","folders with changes are marked");
@@ -87,6 +92,17 @@ try{
  assert.ok(item("import.ts").classList.contains("active"),"open file is highlighted in the tree");
  assert.match(q(".ws-breadcrumbs").textContent,/api.*src.*import\.ts/s);
  assert.match(q(".ws-editor-foot").textContent,/TypeScript.*Read-only/s);
+ assert.equal(q(".ws-tab").dataset.preview,"true");
+ await click(item("README.md"));assert.deepEqual(tabs(),["README.md"],"single-click replaces the preview");
+ await click(item("logo.png"));assert.deepEqual(tabs(),["logo.png"]);
+ assert.match(q(".ws-image-preview img").getAttribute("src"),/^data:image\/png;base64,/);
+ assert.equal(editor(),null,"binary image never enters the text editor");
+ await click(item("import.ts"));await dbl(item("import.ts"));await settle(40);
+ assert.equal(q(".ws-tab").dataset.preview,"false","double-click pins the file");
+ await click(item("logo.png"));assert.deepEqual(tabs(),["import.ts","logo.png"]);
+ await click(q('[aria-label="Close logo.png"]'));
+ assert.deepEqual(tabs(),["import.ts"]);
+
 
  // Cmd+P quick open opens a second tab; each tab keeps its own view state.
  editor().__editor.__scroll(180,12);
@@ -235,6 +251,9 @@ try{
  await click(q('[aria-label="Select current checkout"]'));
  assert.ok(item("src"));
  assert.equal(backend.calls["HarnessConsole.RunAgentContextChat"]??0,0);
+ if(!tabs().length)await click(item("README.md"));
+ await click(q('[aria-label="Close all editor tabs"]'));assert.deepEqual(tabs(),[]);
+ assert.match(q(".ws-empty").textContent,/No file open/);
  // Unmounting stops the Git refresh timer.
  await app.click('.app-rail [data-page="Overview"]');
  console.log("Workspace: files default, lazy tree, tabs, quick open, editor actions, Git diff, activity, checkout and project isolation, terminal persistence passed");

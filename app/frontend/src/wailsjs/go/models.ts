@@ -1263,6 +1263,8 @@ export namespace desktop {
 	    path: string;
 	    content: string;
 	    size: number;
+	    image_mime?: string;
+	    image_base64?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new WorkspaceFile(source);
@@ -1273,6 +1275,8 @@ export namespace desktop {
 	        this.path = source["path"];
 	        this.content = source["content"];
 	        this.size = source["size"];
+	        this.image_mime = source["image_mime"];
+	        this.image_base64 = source["image_base64"];
 	    }
 	}
 	export class WorkspaceFileIndex {

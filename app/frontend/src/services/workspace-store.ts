@@ -16,6 +16,8 @@ export const tabId=(tab:EditorTab)=>tab.kind==="capture"?"capture:"+tab.issue+":
 export interface CheckoutState {
  tabs:EditorTab[];
  active:string;
+ /** One replaceable, unpinned file per checkout. */
+ preview:string;
  /** Editor view state (cursor, selection, scroll, folding) per tab id. */
  views:Map<string,unknown>;
  expanded:Set<string>;
@@ -34,10 +36,10 @@ export interface WorkspaceUI {
  checkout:string;
  side:SideView;details:boolean;
  leftWidth:number;rightWidth:number;terminalHeight:number;
- wordWrap:boolean;diffInline:boolean;
+ wordWrap:boolean;diffInline:boolean;currentCheckoutExpanded:boolean;worktreesExpanded:boolean;
 }
 
-export const ui:WorkspaceUI={project:"",repo:"",checkout:"",side:"Files",details:false,leftWidth:260,rightWidth:280,terminalHeight:240,wordWrap:false,diffInline:false};
+export const ui:WorkspaceUI={project:"",repo:"",checkout:"",side:"Files",details:false,leftWidth:260,rightWidth:280,terminalHeight:240,wordWrap:false,diffInline:false,currentCheckoutExpanded:true,worktreesExpanded:true};
 const checkouts=new Map<string,CheckoutState>();
 let version=0;
 const listeners=new Set<()=>void>();
@@ -45,7 +47,7 @@ const listeners=new Set<()=>void>();
 export function checkoutState(key:string):CheckoutState{
  let state=checkouts.get(key);
  if(!state){
-  state={tabs:[],active:"",views:new Map(),expanded:new Set([""]),listings:new Map(),listingErrors:new Map(),focused:"",gitError:"",gitLoading:false};
+  state={tabs:[],active:"",preview:"",views:new Map(),expanded:new Set([""]),listings:new Map(),listingErrors:new Map(),focused:"",gitError:"",gitLoading:false};
   checkouts.set(key,state);
  }
  return state;
@@ -55,20 +57,34 @@ export function changed(){version++;listeners.forEach(listener=>listener());}
 export function subscribeWorkspace(listener:()=>void){listeners.add(listener);return()=>{listeners.delete(listener)}}
 export function useWorkspaceStore(){return useSyncExternalStore(subscribeWorkspace,()=>version);}
 
-export function openTab(state:CheckoutState,tab:EditorTab){
+export function openTab(state:CheckoutState,tab:EditorTab,preview=false):EditorTab|undefined{
  const id=tabId(tab);
  const existing=state.tabs.findIndex(t=>tabId(t)===id);
- if(existing<0){
+ let replaced:EditorTab|undefined;
+ if(existing>=0){
+  state.tabs[existing]=tab;
+  if(!preview&&state.preview===id)state.preview="";
+ }else if(preview&&tab.kind==="file"){
+  const at=state.tabs.findIndex(t=>tabId(t)===state.preview);
+  if(at>=0){replaced=state.tabs[at];state.views.delete(tabId(replaced));state.tabs[at]=tab;}
+  else state.tabs.push(tab);
+  state.preview=id;
+ }else{
   const at=state.tabs.findIndex(t=>tabId(t)===state.active);
   state.tabs.splice(at<0?state.tabs.length:at+1,0,tab);
- }else state.tabs[existing]=tab;
+ }
  state.active=id;
  changed();
+ return replaced;
+}
+export function pinTab(state:CheckoutState,id:string){
+ if(state.preview===id){state.preview="";changed();}
 }
 export function closeTab(state:CheckoutState,id:string){
  const index=state.tabs.findIndex(t=>tabId(t)===id);
  if(index<0)return;
  state.tabs.splice(index,1);
+ if(state.preview===id)state.preview="";
  state.views.delete(id);
  if(state.active===id)state.active=state.tabs.length?tabId(state.tabs[Math.min(index,state.tabs.length-1)]):"";
  changed();
@@ -83,6 +99,6 @@ export function reveal(state:CheckoutState,path:string){
 /** Test hook: forget all Workspace state. */
 export function resetWorkspaceStore(){
  checkouts.clear();
- Object.assign(ui,{project:"",repo:"",checkout:"",side:"Files",details:false,wordWrap:false,diffInline:false});
+ Object.assign(ui,{project:"",repo:"",checkout:"",side:"Files",details:false,wordWrap:false,diffInline:false,currentCheckoutExpanded:true,worktreesExpanded:true});
  changed();
 }

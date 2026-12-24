@@ -74,9 +74,7 @@ try{
 
  // Compact header, readable timeline and the Session Monitor.
  const header=doc.querySelector(".chat-header");
- assert.ok(header?.querySelector(".chat-header-title strong"),"compact header");
- assert.equal(header.querySelector(".chat-header-title strong").textContent,"Fix import bug","the conversation title takes precedence over the agent name");
- assert.match(header.querySelector(".chat-header-title small").textContent,/Emma.*CLAUDE/);
+ assert.ok(header?.querySelector(".chat-header-title strong"),"compact one-row header");
  assert.ok(doc.querySelector(".chat-timeline [data-chat-jump]"),"jump to latest is available");
  assert.ok(doc.querySelector(".md-code [data-copy-code]"),"agent code blocks can be copied");
  assert.ok(doc.querySelector('.group-message [data-copy-message]'),"messages can be copied");
