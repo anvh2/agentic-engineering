@@ -1,4 +1,4 @@
-import {cloneElement,useEffect,useState,useSyncExternalStore} from "react";
+import {useEffect,useState,useSyncExternalStore} from "react";
 import {Activity,AlertCircle,ArrowUpRight,BookOpen,CheckCircle2,Clock3,GitPullRequest,Inbox,RefreshCw,ShieldCheck,Square,Workflow} from "lucide-react";
 import type {ReactNode} from "react";
 import type {ViewContext} from "../view-context";
@@ -15,6 +15,7 @@ import {checkPullRequest} from "../services/delivery";
 import {pullRequestLines,type PullRequestStatusView} from "../services/pr-status";
 import {playbooks,playbookDescription} from "./playbooks";
 import "./daily.css";
+import {OverviewDashboard,type AttentionItem} from "./Overview";
 import {ContextHandoff} from "./productivity";
 import {Workspace} from "./workspace";
 
@@ -48,34 +49,23 @@ function usePRRows(ctx:ViewContext,enabled:boolean){
  },[enabled,projectKey,version]);
  return {rows,loading,error,reload:()=>setVersion(v=>v+1)};
 }
-function AttentionInbox({ctx,filter,rows,loading,error}:{ctx:ViewContext;filter:string;rows:PRRow[];loading:boolean;error:string}){
- const scoped=issues().filter(i=>filter==="all"||i.project===filter);
- const executions=allExecutions().filter(x=>filter==="all"||x.projectId===filter);
- const chats=harnesses.filter(h=>consoles[h].running&&(filter==="all"||String(consoles[h].chatKey?.project_id??0)===filter));
- const reviews=scoped.filter(i=>i.status==="IN_REVIEW"),failed=executions.filter(x=>["FAILED","INTERRUPTED","QUARANTINED"].includes(x.phase)&&!x.active&&scoped.some(i=>i.id===x.issueId&&i.status!=="DONE"));
- const prFailures=rows.filter(r=>(filter==="all"||r.project===filter)&&checkedPRs.get(prKey(r))?.ci==="FAILED");
- const approvals=chats.flatMap(h=>pending(h).map(b=>({h,b})));
- const groups=[
-  {key:"approvals",label:"Approvals",count:approvals.length,items:approvals.map(({h,b})=><div className="daily-row" key={h+":"+b.id}><AlertCircle className="daily-warn" size={16}/><div className="daily-grow"><b>{b.title||"Agent decision"}</b><small>{provider(h)} · {b.kind==="permission"?"Permission required":"Decision required"}</small></div><ChatLink h={h}/></div>)},
-  {key:"reviews",label:"Owner review",count:reviews.length,items:reviews.map(i=><div className="daily-row" key={i.id}><div className="daily-grow"><b>{i.issueKey} · {i.title}</b><small>{titleFor(ctx,i.project)}</small></div><IssueLink id={i.id} project={i.project}>Review issue</IssueLink></div>)},
-  {key:"failures",label:"Blocked / failed",count:failed.length,items:failed.map(x=><div className="daily-row" key={x.issueId}><div className="daily-grow"><b>{x.issueKey} · {x.title}</b><small>{titleFor(ctx,x.projectId)} · {x.error||x.detail||enumLabel(x.phase)}</small></div><IssueLink id={x.issueId} project={x.projectId}>Inspect</IssueLink></div>)},
-  {key:"pr",label:"PR checks failed",count:prFailures.length,items:prFailures.map(r=><div className="daily-row" key={prKey(r)}><div className="daily-grow"><b>{r.repo.name}</b><small>{titleFor(ctx,r.project)} · Last checked {time(checkedPRs.get(prKey(r))?.checkedAt)}</small></div><button data-page="Pull Requests">View pull requests</button></div>)},
- ];
- const [selected,setSelected]=useState("");
- const [limit,setLimit]=useState(5);
- const active=groups.find(g=>g.key===selected&&g.count>0);
- const next=groups.find(g=>g.count>0);
- return <Section title="Needs attention" action={<small>{groups.reduce((n,g)=>n+g.count,0)} pending{loading?" · checking delivery records":error?" · delivery records unavailable":""}</small>}>
-  <div className="overview-attention-grid">{groups.map(g=><button key={g.key} type="button" className="overview-attention-stat" data-attention={g.key} aria-expanded={active?.key===g.key} disabled={!g.count} onClick={()=>{setSelected(selected===g.key?"":g.key);setLimit(5)}}><strong data-pending={g.count>0}>{g.count}</strong><small>{g.label}</small>{g.count>0&&<ArrowUpRight size={13}/>}</button>)}</div>
-  {!active&&next&&<div className="overview-attention-focus"><small>Next · {next.label}</small>{cloneElement(next.items[0],{className:"overview-focus-item"})}</div>}
-  {active&&<div className="overview-attention-detail" aria-label={active.label}><div className="daily-list">{active.items.slice(0,limit)}</div>{active.items.length>limit&&<button onClick={()=>setLimit(v=>v+5)}>Show {Math.min(5,active.items.length-limit)} more</button>}</div>}
- </Section>;
-}
 export function OverviewAttention({ctx}:{ctx:ViewContext}){
  useSyncExternalStore(subscribe,revision);useChatState();
- const filter=ctx.nav.projectFilter||"all";
- const pr=usePRRows(ctx,true);
- return <div className="overview-attention daily-view"><AttentionInbox ctx={ctx} filter={filter} {...pr}/></div>;
+ const filter=ctx.nav.projectFilter||"all", scoped=(id:string)=>filter==="all"?ctx.state.projects.some(p=>p.id===id):filter===id;
+ const pr=usePRRows(ctx,true), records=issues().filter(i=>scoped(i.project)), runs=allExecutions().filter(x=>scoped(x.projectId));
+ const items:AttentionItem[]=[];
+ for(const h of harnesses) {
+  if(filter!=="all"&&String(consoles[h].chatKey?.project_id??0)!==filter)continue;
+  for(const b of pending(h))items.push({key:h+":"+b.id,kind:"approvals",title:b.title||"Agent decision",subtitle:provider(h)+" · "+(b.kind==="permission"?"Permission required":"Decision required"),detail:b.kind==="permission"?b.input:b.message,action:"Decide",link:<ChatLink h={h}/>});
+ }
+ for(const i of records.filter(i=>i.status==="IN_REVIEW")) {
+  const run=runs.find(x=>x.issueId===i.id);
+  const evidence=run?.verification;
+  items.push({key:"review:"+i.id,kind:"reviews",title:i.title,subtitle:i.issueKey+" · Owner review",detail:[i.description,evidence?"Runtime verification: "+evidence.tests+(evidence.incomplete?" (incomplete evidence)":"")+"\n"+evidence.checks.map(c=>c.command+" — "+c.result+(c.stale?" (stale)":"")).join("\n"):""].filter(Boolean).join("\n\n"),action:"Review",link:<IssueLink id={i.id} project={i.project}>Open review</IssueLink>});
+ }
+ for(const x of runs.filter(x=>["FAILED","INTERRUPTED","QUARANTINED"].includes(x.phase)&&!x.active&&records.some(i=>i.id===x.issueId&&i.status!=="DONE")))items.push({key:"failure:"+x.issueId,kind:"failures",title:x.title,subtitle:x.issueKey+" · "+enumLabel(x.phase),detail:x.error||x.detail,action:"Inspect",link:<IssueLink id={x.issueId} project={x.projectId}>Open issue</IssueLink>});
+ for(const r of pr.rows.filter(r=>scoped(r.project)&&checkedPRs.get(prKey(r))?.ci==="FAILED"))items.push({key:prKey(r),kind:"pr",title:r.repo.name,subtitle:titleFor(ctx,r.project)+" · PR checks failed",detail:"Last checked "+time(checkedPRs.get(prKey(r))?.checkedAt),action:"Inspect",link:<button data-page="Pull Requests">Open pull requests <ArrowUpRight size={13}/></button>});
+ return <OverviewDashboard ctx={ctx} attention={items}/>;
 }
 function Runtime({ctx,filter}:{ctx:ViewContext;filter:string}){
  const active=allExecutions().filter(x=>x.active&&(filter==="all"||x.projectId===filter));

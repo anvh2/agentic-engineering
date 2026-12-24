@@ -1,3 +1,4 @@
+import {ui as workspaceUI} from "./services/workspace-store";
 import { budgetCentsFrom, syncDesktopSettings } from "./services/desktop-settings";
 import { persistKnowledgeSource } from "./services/knowledge-source";
 import { reviewerIsAssignee } from "./services/review-independence";
@@ -203,6 +204,24 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     }
     if(page==="Projects"&&"back" in data){detail="";tab="";render();return;}
     if(data.viewTrace){page="Execution Tracer";detail=data.viewTrace;tab="";render();return;}
+    // Overview shortcuts use existing screens and conversation lifecycle; none start inference.
+    if(page==="Overview"&&(data.overviewNewChat||data.overviewConversation)){
+      const id=data.overviewNewChat||data.overviewAgent||"",target=projectFilter;
+      if(!profiles(state).some(a=>a.id===id))return;
+      page="Chat";tab="";detail="agent:"+id;
+      const update=()=>{if(page==="Chat"&&detail==="agent:"+id&&projectFilter===target&&!modal)render()};
+      if(data.overviewConversation){await loadThreadList(id,target,()=>{});if(page==="Chat"&&detail==="agent:"+id&&projectFilter===target)selectConversation(id,target,data.overviewConversation,update);}
+      else {render();await loadThreadList(id,target,()=>{});if(page==="Chat"&&detail==="agent:"+id&&projectFilter===target)await newConversation(id,target,update);}
+      return;
+    }
+    if(page==="Overview"&&data.overviewWorkspace){
+      const target=getProject(data.overviewProject||"");
+      if(!target||!target.repos.includes(data.overviewWorkspace)||!state.repos.some(r=>r.id===data.overviewWorkspace))return;
+      projectFilter=target.id;Object.assign(workspaceUI,{project:target.id,repo:data.overviewWorkspace,checkout:data.overviewCheckout||""});page="Workspace";tab="";detail="";render();return;
+    }
+    if(page==="Overview"&&data.overviewNewIssue&&getProject(data.overviewNewIssue)){
+      projectFilter=data.overviewNewIssue;page="Objectives";tab="";detail="new-issue:TODO";render();return;
+    }
     if(data.dailyIssue){const issue=issues().find(i=>i.id===data.dailyIssue&&i.project===data.dailyProject);if(!issue)return;projectFilter=issue.project;page="Objectives";tab=issue.status==="BACKLOG"?"Backlog":"";detail=issue.id;render();return;}
     if(data.dailyChat){
       const harness=data.dailyChat;if(harness!=="CLAUDE"&&harness!=="CODEX")return;
@@ -651,7 +670,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   });
 
   render();
-  initIssueRuntime(()=>{if((page==="Usage & Cost"||page==="Overview"||(page==="Chat"&&detail.startsWith("issue:")))&&!modal)render();});
+  initIssueRuntime(()=>{if(page==="Overview"&&root.querySelector(".overview-command")){syncStatus();syncOwnerAttention(root);return;}if((page==="Usage & Cost"||page==="Overview"||(page==="Chat"&&detail.startsWith("issue:")))&&!modal)render();});
   void scanAgents().then(()=>{syncStatus();if((page==="Overview"||page==="Chat"||page==="Team"&&tab!=="Roles")&&!modal)render();});
   void loadChatUsage().then(syncStatus);
 }
