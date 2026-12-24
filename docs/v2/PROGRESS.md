@@ -2,6 +2,8 @@
 
 Current architecture: [system baseline](../architecture/system-baseline.md). Decisions: [decisions.md](decisions.md). Dated entries follow, newest first; each describes the state at its date. The 2026-11-26 consolidation checkpoint is in [evidence](evidence/progress-checkpoint-2026-11-26.md).
 
+> **Overnight native validation — 2026-12-24 (after PRs #240 and #241, target `hardening/m1-alpha3`).** Evidence: [m1-overnight-validation](evidence/m1-overnight-validation.md). Real Claude Code and Codex agents in an isolated Antra instance and lab repository: Direct Chat, an issue with three independent review rounds, Stop then Continue (ADR-019), an application restart mid-work and acceptance all passed; hidden tests passed and the lab's canonical checkout stayed clean. Verdict CONDITIONAL GO: the macOS Wails app was not driven with real agents and no real-provider fault was injected. `TestStopContinue` is new; its corrected assertion was checked against the recorded run, not re-run live.
+>
 > **CI fix: DuckDB telemetry — 2026-12-22 (PR #220).** Evidence: [m1-duckdb-telemetry-ci-2026-12-22](evidence/m1-duckdb-telemetry-ci-2026-12-22.md). The `launch.effective` span event added by #236 used attribute keys the DuckDB store does not allow and a `+` fingerprint outside its identifier alphabet, so eight DuckDB-backed execution tests reported `telemetry persistence incomplete`. The event now carries allowlisted keys and a comma-joined `launch_fingerprint`; the store's validation and `LaunchConfig.Fingerprint()` are unchanged. No native inference was run.
 >
 ---
