@@ -9,7 +9,7 @@ const run={issue_id:41,issue_key:"ANT-41",project_id:1,title:"Fix import reliabi
 const issue={id:41,key:"ANT-41",project_id:1,title:run.title,description:"",status:"IN_PROGRESS",priority:"NO_PRIORITY",version:1,workspace_policy:"ISOLATED",commit_policy:"NO_COMMITS",assignee_id:7,reviewer_id:8};
 
 const calls=[],terminalCalls=[];
-let sequence=0,deferRead=false,finishRead;
+let sequence=0,deferRead=false,finishRead,deferGit=false,finishGit;
 const where=t=>[t.project_id,t.repository_id,t.issue_id,t.attempt].join(":");
 const tree={
  "1:5:0:0":{"":[{name:"src",path:"src",directory:true,size:0},{name:"README.md",path:"README.md",directory:false,size:9}],src:[{name:"import.ts",path:"src/import.ts",directory:false,size:26}]},
@@ -27,7 +27,7 @@ const backend=defaultBackend({IssueRuntime:{
  ReadCheckoutFile:async(target,path)=>{calls.push(["read",where(target),path]);if(deferRead)return new Promise(resolve=>{finishRead=()=>resolve({path,content:"stale preview",size:13})});const text=content[where(target)+"|"+path];if(text===undefined)throw new Error("Path unavailable");return {path,content:text,size:text.length}},
  ReadCheckoutFileAtHead:async(target,path)=>{calls.push(["head",where(target),path]);return {path,content:"export const fixed = false;",size:27,exists:true}},
  IndexCheckoutFiles:async(target)=>{calls.push(["index",where(target)]);return {paths:Object.keys(content).filter(k=>k.startsWith(where(target)+"|")).map(k=>k.split("|")[1]),truncated:false}},
- CheckoutGitStatus:async(target)=>{calls.push(["git",where(target)]);const root=where(target)==="1:5:0:0";return {branch:root?"main":"antra/ANT-41",detached:false,head:"def4567890",upstream:"",ahead:root?1:0,behind:0,files:root?[{path:"src/import.ts",original:"",status:"MODIFIED",staged:false,unstaged:true}]:[],hidden:root?1:0,truncated:false,inspected_at:"2026-12-23T09:00:00Z"}},
+ CheckoutGitStatus:async(target)=>{calls.push(["git",where(target)]);const root=where(target)==="1:5:0:0";if(root&&deferGit)return new Promise(resolve=>{finishGit=()=>resolve({branch:"stale-root",detached:false,head:"old",upstream:"",ahead:0,behind:0,files:[],hidden:0,truncated:false,inspected_at:"2026-12-23T09:00:00Z"})});return {branch:root?"main":target.repository_id===7?"client-main":target.repository_id===6?"ops-main":"antra/ANT-41",detached:false,head:"def4567890",upstream:"",ahead:root?1:0,behind:0,files:root?[{path:"src/import.ts",original:"",status:"MODIFIED",staged:false,unstaged:true}]:[],hidden:root?1:0,truncated:false,inspected_at:"2026-12-23T09:00:00Z"}},
  StartWorkspaceTerminal:async(project,repo,issueId,attempt,cols,rows)=>{const id="pty-"+(++sequence);terminalCalls.push(["start",id,project,repo,issueId,attempt]);return id},
  ReadWorkspaceTerminal:async()=>({data:"",truncated:false,ended:false,exit_code:-1}),
  WriteWorkspaceTerminal:async(id,input)=>{terminalCalls.push(["write",id,input])},
@@ -60,7 +60,9 @@ try{
  assert.deepEqual(calls.filter(c=>c[0]==="list"),[["list","1:5:0:0",""]],"only the root folder is listed");
  assert.ok(!calls.some(c=>c[0]==="read"),"no file is opened automatically");
  assert.match(q(".ws-empty").textContent,/No file open/);
- assert.equal(q('[aria-label="Select checkout"]').options.length,2,"root plus the recorded agent worktree");
+ assert.equal(q('[aria-label="Select current checkout"]').getAttribute("aria-current"),"true");
+ assert.ok(q('[aria-label="Select worktree ANT-41"]'),"recorded agent worktree is directly accessible");
+ assert.match(q('[aria-label="Checkouts"]').textContent,/Current checkout.*Issue worktrees.*ANT-41.*Running/s);
  // Git status is read-only and decorates the tree; the status bar shows it.
  assert.ok(calls.some(c=>c[0]==="git"&&c[1]==="1:5:0:0"));
  assert.equal(q('.ws-git-mark',item("src")).textContent,"•","folders with changes are marked");
@@ -110,7 +112,8 @@ try{
  assert.ok(await key("w"));assert.deepEqual(tabs(),["README.md"]);
 
  // Git changes open a HEAD ↔ working tree diff, side by side or inline.
- await click(side("Changes"));
+ await click(q('[aria-label="Review current checkout changes"]'));
+ assert.equal(side("Changes").getAttribute("aria-selected"),"true");
  assert.match(q(".ws-branch").textContent,/main/);
  assert.match(q('[aria-label="Changed files"]').textContent,/import\.ts/);
  assert.match(q(".ws-changes").textContent,/1 excluded path .* also changed/,"excluded paths are counted, not named");
@@ -137,14 +140,20 @@ try{
 
  // Browsing the agent worktree uses its own scope: separate tree, tabs, Git.
  await click(q('[aria-label="Browse checkout of ANT-41"]'));await settle(40);
- assert.equal(q('[aria-label="Select checkout"]').value!=="",true);
+ assert.equal(q('[aria-label="Select worktree ANT-41"]').getAttribute("aria-current"),"true");
+ assert.ok(q('[aria-label="Open delivery for ANT-41"]').disabled,"running agents cannot be sent to delivery from Workspace");
  assert.ok(calls.some(c=>c[0]==="list"&&c[1]==="1:5:41:2"));
  assert.ok(item("AGENT.md"));assert.equal(item("src"),null);
  assert.deepEqual(tabs(),[],"root tabs stay with the root checkout");
  assert.match(app.doc.querySelector(".app-statusbar [data-status-branch]").textContent,/api · .*ANT-41.* · antra\/ANT-41/);
  await click(item("AGENT.md"));await settle(40);
  assert.deepEqual(calls.filter(c=>c[0]==="read").at(-1),["read","1:5:41:2","AGENT.md"]);
- await change(q('[aria-label="Select checkout"]'),"");
+ await click(q('[aria-label="Review worktree ANT-41"]'));
+ assert.equal(side("Changes").getAttribute("aria-selected"),"true");
+ assert.match(q(".wk-changes").textContent,/src\/import\.ts/,"committed/captured review evidence opens in the worktree editor, not Issue Detail");
+ assert.ok(tabs().includes("AGENT.md"),"review keeps that worktree's open editors");
+ await click(side("Files"));
+ await click(q('[aria-label="Select current checkout"]'));
  assert.ok(item("src"));assert.ok(tabs().includes("import.ts"),"returning to the root restores its tabs");
 
  // A late file answer never renders in another repository.
@@ -157,6 +166,16 @@ try{
  assert.ok(item("client.md"));
  assert.doesNotMatch(view().textContent,/stale preview/);
  await change(q('[aria-label="Select repository"]'),"5");
+
+ // A late status response must not overwrite the selected checkout's branch.
+ await click(side("Changes"));deferGit=true;
+ await click(q('[aria-label="Refresh Git status"]'));assert.ok(finishGit);
+ await change(q('[aria-label="Select repository"]'),"7");
+ assert.match(app.doc.querySelector(".app-statusbar [data-status-branch]").textContent,/client-main/);
+ finishGit();deferGit=false;await settle(30);
+ assert.match(app.doc.querySelector(".app-statusbar [data-status-branch]").textContent,/client-main/);
+ await change(q('[aria-label="Select repository"]'),"5");
+ await click(side("Files"));
 
  // Terminal: Cmd+J toggles a docked shell; hiding keeps the session.
  assert.equal(terminal(),null);
@@ -194,6 +213,23 @@ try{
  await click(q('[aria-label="Clear terminal"]',terminal()));
  await click(q('[aria-label="Close terminal"]',terminal()));
  assert.equal(terminal(),null);assert.deepEqual(stops().map(s=>s[1]),[agentShell,starts()[0][1]]);
+ // Quick push opens a fresh terminal at the exact current checkout, never
+ // sends a Git command, and does not select another worktree.
+ const writeCount=terminalCalls.filter(c=>c[0]==="write").length;
+ await click(q('[aria-label="Push from current checkout terminal"]'));
+ await new Promise(r=>setTimeout(r,250));await settle(20);
+ assert.deepEqual(starts().at(-1).slice(2),[1,5,0,0]);
+ assert.equal(terminalCalls.filter(c=>c[0]==="write").length,writeCount);
+ await click(q('[aria-label="Close terminal"]',terminal()));
+ // A replaced attempt is no longer a valid target: never silently switch to root.
+ await click(q('[aria-label="Select worktree ANT-41"]'));
+ run.attempt=3;
+ await app.emit("issue-execution",41);await settle(40);
+ assert.match(view().textContent,/Checkout no longer available/);
+ assert.equal(q('[aria-label="Push from current checkout terminal"]'),null);
+ assert.equal(q('[aria-label="Search workspace files"]'),null);
+ await click(q('[aria-label="Select current checkout"]'));
+ assert.ok(item("src"));
  assert.equal(backend.calls["HarnessConsole.RunAgentContextChat"]??0,0);
  // Unmounting stops the Git refresh timer.
  await app.click('.app-rail [data-page="Overview"]');
