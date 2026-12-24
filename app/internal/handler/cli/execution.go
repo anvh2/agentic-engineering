@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
 	workapi "github.com/anvh2/agentic-engineering/app/api/work"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
@@ -194,7 +195,7 @@ func (s *Server) startIssue(ctx context.Context, c *call) (any, *Error) {
 	if parsed, err := uuid.Parse(req.Key); err != nil || parsed.String() != req.Key {
 		return nil, failure(CodeInvalid, "key must be a lower-case UUID")
 	}
-	issue, executions, failed := s.leadControl(ctx, c)
+	issue, lead, executions, failed := s.leadControl(ctx, c)
 	if failed != nil {
 		return nil, failed
 	}
@@ -202,13 +203,13 @@ func (s *Server) startIssue(ctx context.Context, c *call) (any, *Error) {
 	if err != nil {
 		return nil, serviceError(err)
 	}
-	s.attribute(ctx, c, issue, "start:"+req.Key, fmt.Sprintf("Started by lead %s through the antra CLI (execution %d).", c.scope.AgentName, started.ID))
+	s.attribute(ctx, c, issue, "start:"+req.Key, fmt.Sprintf("Started by lead %s through the antra CLI (execution %d).", lead.Username, started.ID))
 	s.notify(issue.ID)
 	return ExecutionResult{Execution: executionView(started)}, nil
 }
 
 func (s *Server) stopIssue(ctx context.Context, c *call) (any, *Error) {
-	issue, executions, failed := s.leadControl(ctx, c)
+	issue, lead, executions, failed := s.leadControl(ctx, c)
 	if failed != nil {
 		return nil, failed
 	}
@@ -217,7 +218,7 @@ func (s *Server) stopIssue(ctx context.Context, c *call) (any, *Error) {
 		return nil, serviceError(err)
 	}
 	key := fmt.Sprintf("stop:%d:%d", stopped.ID, stopped.Version)
-	s.attribute(ctx, c, issue, key, fmt.Sprintf("Stopped by lead %s through the antra CLI (execution %d).", c.scope.AgentName, stopped.ID))
+	s.attribute(ctx, c, issue, key, fmt.Sprintf("Stopped by lead %s through the antra CLI (execution %d).", lead.Username, stopped.ID))
 	s.notify(issue.ID)
 	return ExecutionResult{Execution: executionView(stopped)}, nil
 }
@@ -243,33 +244,36 @@ func (s *Server) issueExecution(ctx context.Context, c *call) (any, *Error) {
 
 // leadControl loads the issue of the request and refuses every caller whose
 // agent is not an active Lead. The check runs before any workflow call.
-func (s *Server) leadControl(ctx context.Context, c *call) (workapi.Issue, Executions, *Error) {
+func (s *Server) leadControl(ctx context.Context, c *call) (workapi.Issue, teamapi.Agent, Executions, *Error) {
 	records, issue, failed := s.loadIssue(ctx, c)
 	if failed != nil {
-		return workapi.Issue{}, nil, failed
+		return workapi.Issue{}, teamapi.Agent{}, nil, failed
 	}
-	if failed := requireLead(ctx, records, c.scope, "start or stop an execution"); failed != nil {
-		return workapi.Issue{}, nil, failed
+	lead, failed := requireLead(ctx, records, c.scope, "start or stop an execution")
+	if failed != nil {
+		return workapi.Issue{}, teamapi.Agent{}, nil, failed
 	}
 	executions, failed := s.executions()
 	if failed != nil {
-		return workapi.Issue{}, nil, failed
+		return workapi.Issue{}, teamapi.Agent{}, nil, failed
 	}
-	return issue, executions, nil
+	return issue, lead, executions, nil
 }
 
-// requireLead refuses every caller whose agent is not an active Lead.
-func requireLead(ctx context.Context, records Records, scope Scope, action string) *Error {
+// requireLead returns the caller's agent, or refuses every caller whose
+// agent is not an active Lead. The name comes from the team records: a
+// runtime grant carries the agent id only.
+func requireLead(ctx context.Context, records Records, scope Scope, action string) (teamapi.Agent, *Error) {
 	agents, failed := allAgents(ctx, records)
 	if failed != nil {
-		return failed
+		return teamapi.Agent{}, failed
 	}
 	for _, agent := range agents {
 		if agent.ID == scope.AgentID && agent.Status == models.AgentStatusActive && strings.EqualFold(agent.Role.Name, leadRole) {
-			return nil
+			return agent, nil
 		}
 	}
-	return failure(CodeForbidden, "only an active Lead agent may "+action)
+	return teamapi.Agent{}, failure(CodeForbidden, "only an active Lead agent may "+action)
 }
 
 // attribute records who started or stopped the execution as an agent

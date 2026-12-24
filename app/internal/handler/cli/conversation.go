@@ -93,7 +93,7 @@ func (s *Server) issueConversation(ctx context.Context, c *call) (any, *Error) {
 	if failed != nil {
 		return nil, failed
 	}
-	if failed := requireLead(ctx, records, c.scope, "read an execution conversation"); failed != nil {
+	if _, failed := requireLead(ctx, records, c.scope, "read an execution conversation"); failed != nil {
 		return nil, failed
 	}
 	conversations, failed := s.conversations()

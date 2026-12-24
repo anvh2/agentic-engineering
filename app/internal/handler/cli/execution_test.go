@@ -86,8 +86,9 @@ func (r *runs) counts() (starts, stops int) {
 }
 
 var (
-	leadAgent   = Scope{AgentID: 11, AgentName: "lead", ProjectID: 1, Label: "lead chat"}
-	retiredLead = Scope{AgentID: 12, AgentName: "gone", ProjectID: 1, Label: "lead chat"}
+	// Runtime grants carry the agent id only, like cmd/cli.go agentAccess.
+	leadAgent   = Scope{AgentID: 11, ProjectID: 1, Label: "chat"}
+	retiredLead = Scope{AgentID: 12, ProjectID: 1, Label: "chat"}
 )
 
 // withLeads adds an active Lead (11) and an inactive Lead (12) to the team.
@@ -95,7 +96,7 @@ func withLeads(h *harness) {
 	lead := models.Role{ID: 4, Name: "lead", Status: models.RoleStatusActive}
 	h.backend.mu.Lock()
 	h.backend.agents = append(h.backend.agents,
-		teamapi.Agent{Agent: models.Agent{ID: 11, Username: "lead", Name: "Lead Agent", Status: models.AgentStatusActive}, Role: lead},
+		teamapi.Agent{Agent: models.Agent{ID: 11, Username: "alex", Name: "Lead Agent", Status: models.AgentStatusActive}, Role: lead},
 		teamapi.Agent{Agent: models.Agent{ID: 12, Username: "gone", Name: "Gone Lead", Status: models.AgentStatusInactive}, Role: lead},
 	)
 	h.backend.mu.Unlock()
@@ -131,7 +132,7 @@ func TestLeadStartsAnExecutionAndTheStartIsAttributedToTheAgent(t *testing.T) {
 	if starts, _ := h.runs.counts(); starts != 1 {
 		t.Fatalf("starts = %d", starts)
 	}
-	if got := commentBodies(h, 1); len(got) != 1 || got[0] != "RUNTIME: Started by lead lead through the antra CLI (execution 101)." {
+	if got := commentBodies(h, 1); len(got) != 1 || got[0] != "RUNTIME: Started by lead alex through the antra CLI (execution 101)." {
 		t.Fatalf("attribution = %q", got)
 	}
 	notified, actors := h.backend.snapshot()
@@ -172,11 +173,11 @@ func TestOnlyAnActiveLeadMayStartOrStop(t *testing.T) {
 		for _, op := range []string{"start", "stop"} {
 			code, _, stderr := h.run(t, scope, "issue", op, "AEP-1", "--json")
 			if code != ExitUnauthorized {
-				t.Fatalf("%s by %s = %d, %q", op, scope.AgentName, code, stderr)
+				t.Fatalf("%s by agent %d = %d, %q", op, scope.AgentID, code, stderr)
 			}
 			var body struct{ Error Error }
 			if err := json.Unmarshal([]byte(stderr), &body); err == nil && body.Error.Code != CodeForbidden {
-				t.Fatalf("%s by %s error = %+v", op, scope.AgentName, body.Error)
+				t.Fatalf("%s by agent %d error = %+v", op, scope.AgentID, body.Error)
 			}
 		}
 	}
@@ -231,7 +232,7 @@ func TestLeadStopsTheExecutionAndAnyProjectAgentReadsIt(t *testing.T) {
 	if strings.Contains(stdout, "secret") {
 		t.Fatalf("the JSON view leaked turn text: %q", stdout)
 	}
-	if got := commentBodies(h, 1); len(got) != 2 || !strings.Contains(got[1], "Stopped by lead lead") {
+	if got := commentBodies(h, 1); len(got) != 2 || !strings.Contains(got[1], "Stopped by lead alex") {
 		t.Fatalf("attributions = %q", got)
 	}
 }

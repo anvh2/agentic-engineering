@@ -60,7 +60,7 @@ func TestALeadStartsStopsAndContinuesAnExecutionThroughTheCLI(t *testing.T) {
 		}
 	})
 	clientFor := func(member models.Agent) *cli.Client {
-		creds, revoke := grants.Issue(cli.Scope{AgentID: member.ID, AgentName: member.Username, ProjectID: f.Project, Label: "integration"}, time.Hour)
+		creds, revoke := grants.Issue(cli.Scope{AgentID: member.ID, ProjectID: f.Project, Label: "chat"}, time.Hour)
 		t.Cleanup(revoke)
 		return cli.NewClient(creds.Socket, creds.Token)
 	}

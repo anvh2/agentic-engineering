@@ -78,7 +78,7 @@ func TestOnlyALeadReadsAConversationOfItsProject(t *testing.T) {
 	withLeads(h)
 	for _, scope := range []Scope{projectAgent, directorChat, retiredLead} {
 		if code, _, _ := h.run(t, scope, "issue", "conversation", "AEP-1"); code != ExitUnauthorized {
-			t.Fatalf("conversation by %s = %d", scope.AgentName, code)
+			t.Fatalf("conversation by agent %d = %d", scope.AgentID, code)
 		}
 	}
 	if code, _, _ := h.run(t, leadAgent, "issue", "conversation", "OTH-2"); code != ExitUnauthorized {
