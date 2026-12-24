@@ -23,7 +23,7 @@ What it does, in order, writing `state.json` after each step:
 2. Finds the instance that holds `runtime.lock` and stops it with SIGTERM, which runs the application's shutdown path. After 60 seconds it uses SIGKILL and records that; crash recovery then reconciles the executions on the next start. It waits for the orphan-process watcher to end.
 3. Backs up the database with SQLite's online backup and checks its integrity (and copies the DuckDB file).
 4. Starts the candidate against the same data directory, at most twice. A start is healthy when, without inference: the process holds the runtime lock; the CLI socket accepts a connection (Antra opens it only after its runtime is ready); the schema is not older than before; `antra.log` has no `start issue runtime` error; and for a quiet period (20 seconds) no execution starts, no turn is created and no harness process runs under it.
-5. If both attempts fail, it keeps the evidence in `failed-<time>/`, restores the backup when the candidate migrated the database, starts the known-good bundle and checks it the same way. If that also fails it stops, leaves no instance running and keeps the backup.
+5. If the backup fails, the candidate is not started: the known-good bundle is started instead. If both candidate attempts fail, it keeps the evidence in `failed-<time>/`, restores the backup when the candidate migrated the database, starts the known-good bundle and checks it the same way. If that also fails it stops, leaves no instance running and keeps the backup.
 
 Exit codes: 0 upgraded; 1 rolled back or safe-stopped; 2 usage; 3 refused before any change.
 
@@ -35,4 +35,5 @@ Exit codes: 0 upgraded; 1 rolled back or safe-stopped; 2 usage; 3 refused before
 
 - An agent's chat is a child of Antra. After a restart, nothing resumes it on its own (ADR-019); your next message in the same conversation continues its native session when the harness supports it.
 - The health check proves readiness and idleness, not that the window paints. Look at the window after an upgrade.
-- Tests: `app/tests/supervisor` (upgrade, two failed attempts and rollback, a migrated database restored, an idle turn rejected, active executions and STOP refused, failed rollback stops safely), run against a fake Antra executable.
+- Tests: `app/tests/supervisor` (upgrade, two failed attempts and rollback, a migrated database restored, an idle turn rejected, active executions and STOP refused, failed backup starts the known-good bundle, failed rollback stops safely), run against a fake Antra executable.
+- Verified on 2026-12-25 with real builds on a copy of a production database (schema 59): `ee98873d` to `fa51c0ff` upgraded (graceful stop in 1 second, 208 turns unchanged during the quiet period), and a crashing candidate was rolled back to `ee98873d` after two attempts. That run found the read-only WAL backup failure fixed here.

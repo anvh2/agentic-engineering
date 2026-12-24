@@ -77,7 +77,10 @@ func newEnv(t *testing.T) *env {
 	if err := os.MkdirAll(e.data, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	e.sql(`create table schema_migrations(version integer primary key);
+	// WAL like Antra's database: once the last connection closes, the -shm
+	// file is gone and a read-only connection can no longer open it.
+	e.sql(`pragma journal_mode=wal;
+		create table schema_migrations(version integer primary key);
 		create table executions(id integer primary key, phase text not null);
 		create table execution_turns(id integer primary key);
 		create table launches(id integer primary key, mode text);
@@ -311,5 +314,28 @@ func TestAFailedRollbackStopsSafelyAndKeepsTheBackup(t *testing.T) {
 	}
 	if _, err := os.Stat(s["backup"]); err != nil {
 		t.Fatalf("backup: %v", err)
+	}
+}
+
+func TestAFailedBackupStartsTheKnownGoodBundleInsteadOfTheCandidate(t *testing.T) {
+	e := newEnv(t)
+	e.startInstance(e.bundle("old", "good-old"))
+	backups := filepath.Join(e.state, "backups")
+	if err := os.MkdirAll(backups, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(backups, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(backups, 0o700) })
+	code, out := e.upgrade(e.bundle("candidate", "good-candidate"), e.bundle("known", "good-known"))
+	if code != 1 || !strings.Contains(out, "the database backup failed") {
+		t.Fatalf("upgrade = %d\n%s", code, out)
+	}
+	if got := e.sql("select group_concat(mode) from launches"); got != "good-old,good-known" {
+		t.Fatalf("launches = %q: the candidate must not start without a backup", got)
+	}
+	if s := e.snapshot(); s["phase"] != "rolled-back" || e.holder() == 0 {
+		t.Fatalf("state = %v, holder %d", s, e.holder())
 	}
 }

@@ -70,7 +70,10 @@ os.replace(tmp, path)
 PY
 }
 
-sql() { sqlite3 -readonly "file:$1?mode=ro" "$2" 2>/dev/null || true; }
+# sql reads through a normal connection with query_only: a read-only
+# connection cannot open a WAL database whose -shm file the stopped
+# application removed. A read failure is an error, never an empty answer.
+sql() { sqlite3 -cmd 'pragma query_only=1;' "$1" "$2"; }
 schema_version() { sql "$1" "select coalesce(max(version),0) from schema_migrations;"; }
 active_executions() { sql "$db" "select count(*) from executions where phase in ('PREPARING','RUNNING','STOPPING','ACCEPTING');"; }
 turn_count() { sql "$db" "select count(*) from execution_turns;"; }
@@ -172,11 +175,43 @@ healthy() {
   checkpoint schema_version="$schema_after"
 }
 
+# rollback starts the known-good bundle after a failure that happened once
+# the previous instance was stopped. It restores the backup only when the
+# database schema changed, and keeps the evidence of the failure.
+rollback() {
+  log "rolling back to the known-good bundle: $1"
+  checkpoint phase=rolling-back reason="$1"
+  local failed; failed="$state/failed-$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir -p "$failed"
+  cp -p "$state/app-output.log" "$failed/" 2>/dev/null || true
+  tail -n 400 "$data_dir/antra.log" >"$failed/antra.log.tail" 2>/dev/null || true
+  local schema_now; schema_now=$(schema_version "$db") || schema_now=unreadable
+  if [[ "$schema_now" != "$schema_before" ]]; then
+    [[ -n "${backup:-}" && -f "$backup" ]] || { checkpoint phase=safe-stopped result=no-backup failed_evidence="$failed"; die "the schema is $schema_now (was $schema_before) and there is no backup; nothing was started" 1; }
+    # The candidate migrated the database; the known-good build refuses a
+    # newer schema. Keep the migrated files as evidence, restore the backup.
+    for f in "$db" "$db-wal" "$db-shm"; do [[ -e "$f" ]] && mv "$f" "$failed/"; done
+    cp -p "$backup" "$db"
+    log "restored the database backup (schema was $schema_now); the changed copy is kept in $failed"
+  fi
+  local mark old; mark=$(($(wc -l <"$data_dir/antra.log" 2>/dev/null || echo 0) + 1))
+  old=$(launch "$known_good")
+  if healthy "$old" "$schema_before" "$mark"; then
+    checkpoint phase=rolled-back result=rolled-back failed_evidence="$failed"
+    log "rollback complete: known-good pid=$old; evidence in $failed"
+    exit 1
+  fi
+  stop_instance "$old"
+  checkpoint phase=safe-stopped result=rollback-failed failed_evidence="$failed"
+  log "rollback failed; no instance is running. Backup ${backup:-none} and evidence $failed are preserved"
+  exit 1
+}
+
 case "$cmd" in
 status)
   pid=$(instance_pid)
   printf 'data dir:   %s\ninstance:   %s\nschema:     %s\nactive:     %s executions\nturns:      %s\nsocket:     %s\nstate:      %s\n' \
-    "$data_dir" "${pid:-none}" "$(schema_version "$db")" "$(active_executions)" "$(turn_count)" \
+    "$data_dir" "${pid:-none}" "$(schema_version "$db" || echo '?')" "$(active_executions || echo '?')" "$(turn_count || echo '?')" \
     "$(socket_accepts && echo serving || echo closed)" "$state/state.json"
   [[ -n "$pid" ]] && ps -o pid=,etime=,command= -p "$pid" | cut -c1-200
   [[ -f "$state/state.json" ]] && cat "$state/state.json"
@@ -210,10 +245,13 @@ upgrade)
   check_abort
   stop_instance "$pid"
 
-  backup="$state/backups/collaboration-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
-  sqlite3 "file:$db?mode=ro" ".backup '$backup'"
-  [[ "$(sqlite3 "$backup" 'pragma integrity_check;')" == ok ]] || die "backup integrity check failed: $backup" 1
-  [[ -f "$data_dir/observability.duckdb" ]] && cp -p "$data_dir/observability.duckdb" "$backup.duckdb"
+  # The application is stopped: a normal connection makes a consistent copy.
+  candidate_backup="$state/backups/collaboration-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
+  if ! sqlite3 "$db" ".backup '$candidate_backup'" || [[ "$(sqlite3 "$candidate_backup" 'pragma integrity_check;')" != ok ]]; then
+    rollback "the database backup failed or is not intact; the candidate was not started"
+  fi
+  backup=$candidate_backup
+  if [[ -f "$data_dir/observability.duckdb" ]]; then cp -p "$data_dir/observability.duckdb" "$backup.duckdb"; fi
   checkpoint phase=backed-up backup="$backup"
   log "backup: $backup (integrity ok, schema $schema_before)"
 
@@ -231,30 +269,7 @@ upgrade)
     stop_instance "$new"
   done
 
-  log "rolling back to the known-good bundle"
-  checkpoint phase=rolling-back
-  failed="$state/failed-$(date -u +%Y%m%dT%H%M%SZ)"
-  mkdir -p "$failed"
-  cp -p "$state/app-output.log" "$failed/" 2>/dev/null || true
-  tail -n 400 "$data_dir/antra.log" >"$failed/antra.log.tail" 2>/dev/null || true
-  if [[ "$(schema_version "$db")" != "$schema_before" ]]; then
-    # The candidate migrated the database; the known-good build refuses a
-    # newer schema. Keep the migrated files as evidence, restore the backup.
-    for f in "$db" "$db-wal" "$db-shm"; do [[ -e "$f" ]] && mv "$f" "$failed/"; done
-    cp -p "$backup" "$db"
-    log "restored the database backup (the candidate had migrated it); migrated copy kept in $failed"
-  fi
-  mark=$(($(wc -l <"$data_dir/antra.log" 2>/dev/null || echo 0) + 1))
-  old=$(launch "$known_good")
-  if healthy "$old" "$schema_before" "$mark"; then
-    checkpoint phase=rolled-back result=rolled-back failed_evidence="$failed"
-    log "rollback complete: known-good pid=$old; evidence in $failed"
-    exit 1
-  fi
-  stop_instance "$old"
-  checkpoint phase=safe-stopped result=rollback-failed failed_evidence="$failed"
-  log "rollback failed; no instance is running. Backup $backup and evidence $failed are preserved"
-  exit 1
+  rollback "the candidate failed $MAX_ATTEMPTS attempts"
   ;;
 *) usage ;;
 esac
