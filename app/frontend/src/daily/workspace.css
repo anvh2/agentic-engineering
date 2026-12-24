@@ -1,5 +1,5 @@
 /* Workspace: a code-first, read-only inspection environment.
- * Layout: scope bar / [sidebar | splitter | editor + terminal | details].
+ * Layout: [sidebar | splitter | editor + terminal | details] / scope bar.
  * Colors come from the shell tokens; semantic colors only mark Git status. */
 .desktop-shell>main:has(.workspace-view){overflow:hidden}
 .desktop-shell>main:has(.workspace-view)>.page-content{display:flex;flex:1 1 0;min-height:0;flex-direction:column;padding:0;overflow:hidden}
@@ -30,8 +30,8 @@
 .ws-spin{animation:ws-spin 1s linear infinite}
 @keyframes ws-spin{to{transform:rotate(360deg)}}
 
-/* Scope bar */
-.ws-scope-bar{display:flex;align-items:center;gap:var(--space-8);height:34px;padding:0 var(--space-8) 0 var(--space-12);border-bottom:1px solid var(--antra-shell-border,#303034);background:var(--antra-shell-surface,#1b1b1e);min-width:0;flex-shrink:0}
+/* Bottom scope bar */
+.ws-scope-bar{display:flex;align-items:center;gap:var(--space-8);height:34px;margin:0;padding:0 var(--space-8) 0 var(--space-12);border-top:1px solid var(--antra-shell-border,#303034);background:var(--antra-shell-surface,#1b1b1e);min-width:0;flex-shrink:0}
 .ws-scope,.ws-scope-actions{display:flex;align-items:center;gap:var(--space-4);min-width:0}
 .ws-scope{flex:1}
 .ws-scope>svg{flex-shrink:0;color:var(--subtle)}
@@ -180,7 +180,7 @@
 
 /* Checkout navigator: one current checkout plus recorded issue worktrees.
  * Keep it compact and scroll only the worktree list, leaving space for files. */
-.ws-checkouts{flex:0 0 auto;min-height:0;max-height:42%;display:flex;flex-direction:column;overflow:hidden;border-bottom:1px solid var(--antra-shell-border,#303034);padding:4px 0}
+.ws-checkouts{flex:0 0 auto;min-height:0;max-height:38%;display:flex;flex-direction:column;overflow:hidden;margin-top:auto;border-top:1px solid var(--antra-shell-border,#303034);padding:4px 0}
 .ws-checkout-group-label{display:flex;align-items:center;gap:4px;padding:4px 10px;color:var(--subtle);font-size:var(--type-meta);font-weight:var(--weight-strong);line-height:16px;min-width:0;flex-shrink:0}
 .workspace-view .ws-checkout-disclosure{width:100%;height:auto;min-height:0;background:transparent;border:0;border-radius:0;color:var(--subtle);text-align:left;justify-content:flex-start}
 .ws-checkout-disclosure span{flex:1}.ws-checkout-disclosure small{font-size:var(--type-xs);font-weight:normal}

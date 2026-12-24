@@ -252,35 +252,17 @@ export function Workspace({ctx}:{ctx:ViewContext}){
 
  const side=ui.side;
  return <div className="daily-view workspace-view ws-ide" style={{"--ws-left":ui.leftWidth+"px","--ws-right":ui.rightWidth+"px"} as React.CSSProperties}>
-  <header className="ws-scope-bar">
-   <h1 className="ws-sr-only">Workspace</h1>
-   <div className="ws-scope">
-    <FolderGit2 size={15}/>
-    <select aria-label="Select project" value={project} onChange={e=>select({project:e.currentTarget.value,repo:"",checkout:""})}><option value="">Select project</option>{ctx.state.projects.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select>
-    <ChevronRight size={13}/>
-    <select aria-label="Select repository" title={repo?.path} value={repo?.id??""} onChange={e=>select({repo:e.currentTarget.value,checkout:""})}>{!repo&&<option value="">No repository</option>}{repos.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select>
-    {repo&&<><ChevronRight size={13}/><span className="ws-selected-checkout" title={rootPath}>{missingCheckout?"Checkout unavailable":checkout?checkout.run.issueKey:"Current checkout"}</span></>}
-    {repo&&<small className="ws-root-path" title={rootPath}>{rootPath}</small>}
-   </div>
-   <div className="ws-scope-actions">{repo&&!missingCheckout&&<>
-    {!checkout?<button className="ws-quiet ws-push-action" aria-label="Push from current checkout terminal" disabled={rootBusy} title={rootBusy?"An agent is working in the current checkout":"Open a fresh shell in the current checkout to review, commit and push manually"} onClick={openGitTerminal}><Upload size={14}/><span>Push via terminal</span></button>
-     :<button className="ws-quiet ws-push-action" aria-label={"Open delivery for "+checkout.run.issueKey} disabled={checkout.run.active||!["IN_REVIEW","ACCEPTED"].includes(checkout.run.phase)} title={checkout.run.active?"Agent is running; delivery is unavailable":!["IN_REVIEW","ACCEPTED"].includes(checkout.run.phase)?"Delivery is available after independent review":"Open issue for Owner acceptance and delivery; no push is automatic"} onClick={()=>openIssue(checkout.run)}><Upload size={14}/><span>Delivery</span></button>}
-    <button className="ws-icon-button" title="Quick open (⌘P)" aria-label="Search workspace files" aria-keyshortcuts="Meta+P Control+P" onClick={()=>setQuickOpen(true)}><Search size={15}/></button>
-    <button className="ws-icon-button" title="Toggle terminal (⌘J)" aria-label="Toggle integrated terminal" aria-keyshortcuts="Meta+J Control+J" aria-pressed={terminalVisible()&&projectTerminals(project).length>0} onClick={toggleTerminal}><TerminalSquare size={15}/></button>
-    <button className="ws-icon-button" title="Toggle details panel" aria-label="Toggle details panel" aria-pressed={ui.details} onClick={()=>{ui.details=!ui.details;changed()}}><PanelRight size={15}/></button>
-    <CopyButton value={rootPath} label="Copy checkout path"/>
-   </>}{p&&<button className="ws-icon-button" title="Manage repositories" aria-label="Manage repositories" onClick={()=>navigateProductivity({kind:"project",id:p.id,tab:"Repositories"})}><Settings2 size={15}/></button>}</div>
-  </header>
+  <h1 className="ws-sr-only">Workspace</h1>
   {!workspaceBrowserAvailable()&&!browseCheckouts?<Empty title="Workspace requires the desktop app" detail="File browsing, Git status and terminals are provided by the native backend."/>
   :!repo?<Empty title="No linked repositories" detail="Select a project with a linked repository, or link one in project settings."/>
   :<div className="ws-body">
    <aside className="ws-left" aria-label="Workspace sidebar">
-    <CheckoutList repository={repo} worktrees={checkouts} selected={ui.checkout} rootGit={rootGit} rootBusy={rootBusy} canBrowse={browseCheckouts} onSelect={key=>select({checkout:key})} onReview={reviewCheckout}/>
     {!missingCheckout&&<><nav className="ws-side-tabs" role="tablist" aria-label="Workspace views">{(["Files","Changes","Activity"] as const).map(name=><button key={name} role="tab" aria-selected={side===name} onClick={()=>{ui.side=name;changed()}}>
      {name==="Files"?<Folder size={14}/>:name==="Changes"?<GitCompare size={14}/>:<History size={14}/>}<span>{name}</span>{sideCounts[name]>0&&<small>{sideCounts[name]}</small>}</button>)}</nav>
     {side==="Files"?<Explorer target={target} state={state} rootLabel={rootLabel} rootPath={rootPath} activePath={active&&active.kind!=="capture"?active.path:""} decorations={decorations} onOpen={path=>openFile(path)} onReveal={revealActive}/>
      :side==="Changes"?<ChangesView status={git} loading={state.gitLoading} error={state.gitError} available={gitStatusAvailable()} activePath={active&&active.kind!=="capture"?active.path:""} captured={capturedChanges} onOpenDiff={openDiff} onOpenFile={path=>openFile(path,true)} onRefresh={()=>refreshGit()} onShowCaptured={()=>{if(checkout?.repo.files.length)openCapture(checkout);else{ui.side="Activity";changed()}}}/>
      :<ActivityView rows={rows} selected={active?.kind==="capture"?active.issue+":"+active.attempt:""} canBrowse={browseCheckouts} onSelect={openCapture} onBrowse={browse} onTerminal={c=>showTerminal(terminalTarget(c),terminalLabel(c))}/>}</>}
+    <CheckoutList repository={repo} worktrees={checkouts} selected={ui.checkout} rootGit={rootGit} rootBusy={rootBusy} canBrowse={browseCheckouts} onSelect={key=>select({checkout:key})} onReview={reviewCheckout}/>
    </aside>
    <Splitter label="Resize sidebar" value={ui.leftWidth} min={180} max={480} onChange={v=>{ui.leftWidth=v;changed()}}/>
    <section className="ws-center" aria-label="Editor">
@@ -298,6 +280,24 @@ export function Workspace({ctx}:{ctx:ViewContext}){
    {ui.details&&!missingCheckout&&<><Splitter label="Resize details panel" value={ui.rightWidth} min={200} max={480} invert onChange={v=>{ui.rightWidth=v;changed()}}/>
     <aside className="ws-right" aria-label="Details"><div className="ws-pane-head"><strong>Details</strong><button className="ws-icon-button" aria-label="Close details panel" title="Close" onClick={()=>{ui.details=false;changed()}}><X size={14}/></button></div>{details}</aside></>}
   </div>}
+  <footer className="ws-scope-bar" aria-label="Workspace controls">
+   <div className="ws-scope">
+    <FolderGit2 size={15}/>
+    <select aria-label="Select project" value={project} onChange={e=>select({project:e.currentTarget.value,repo:"",checkout:""})}><option value="">Select project</option>{ctx.state.projects.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select>
+    <ChevronRight size={13}/>
+    <select aria-label="Select repository" title={repo?.path} value={repo?.id??""} onChange={e=>select({repo:e.currentTarget.value,checkout:""})}>{!repo&&<option value="">No repository</option>}{repos.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select>
+    {repo&&<><ChevronRight size={13}/><span className="ws-selected-checkout" title={rootPath}>{missingCheckout?"Checkout unavailable":checkout?checkout.run.issueKey:"Current checkout"}</span></>}
+    {repo&&<small className="ws-root-path" title={rootPath}>{rootPath}</small>}
+   </div>
+   <div className="ws-scope-actions">{repo&&!missingCheckout&&<>
+    {!checkout?<button className="ws-quiet ws-push-action" aria-label="Push from current checkout terminal" disabled={rootBusy} title={rootBusy?"An agent is working in the current checkout":"Open a fresh shell in the current checkout to review, commit and push manually"} onClick={openGitTerminal}><Upload size={14}/><span>Push via terminal</span></button>
+     :<button className="ws-quiet ws-push-action" aria-label={"Open delivery for "+checkout.run.issueKey} disabled={checkout.run.active||!["IN_REVIEW","ACCEPTED"].includes(checkout.run.phase)} title={checkout.run.active?"Agent is running; delivery is unavailable":!["IN_REVIEW","ACCEPTED"].includes(checkout.run.phase)?"Delivery is available after independent review":"Open issue for Owner acceptance and delivery; no push is automatic"} onClick={()=>openIssue(checkout.run)}><Upload size={14}/><span>Delivery</span></button>}
+    <button className="ws-icon-button" title="Quick open (⌘P)" aria-label="Search workspace files" aria-keyshortcuts="Meta+P Control+P" onClick={()=>setQuickOpen(true)}><Search size={15}/></button>
+    <button className="ws-icon-button" title="Toggle terminal (⌘J)" aria-label="Toggle integrated terminal" aria-keyshortcuts="Meta+J Control+J" aria-pressed={terminalVisible()&&projectTerminals(project).length>0} onClick={toggleTerminal}><TerminalSquare size={15}/></button>
+    <button className="ws-icon-button" title="Toggle details panel" aria-label="Toggle details panel" aria-pressed={ui.details} onClick={()=>{ui.details=!ui.details;changed()}}><PanelRight size={15}/></button>
+    <CopyButton value={rootPath} label="Copy checkout path"/>
+   </>}{p&&<button className="ws-icon-button" title="Manage repositories" aria-label="Manage repositories" onClick={()=>navigateProductivity({kind:"project",id:p.id,tab:"Repositories"})}><Settings2 size={15}/></button>}</div>
+  </footer>
   {repo&&!missingCheckout&&quickOpen&&<WorkspaceFileSearch target={target} label={rootLabel} onSelect={path=>{setQuickOpen(false);openFile(path,true)}} onClose={()=>setQuickOpen(false)}/>}
  </div>;
 }
