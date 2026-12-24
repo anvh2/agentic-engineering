@@ -34,6 +34,10 @@ export function CurrentRepository() {
   return window['go']['cmd']['HarnessConsole']['CurrentRepository']();
 }
 
+export function DeleteChatConversation(arg1) {
+  return window['go']['cmd']['HarnessConsole']['DeleteChatConversation'](arg1);
+}
+
 export function DetectProjectTools() {
   return window['go']['cmd']['HarnessConsole']['DetectProjectTools']();
 }

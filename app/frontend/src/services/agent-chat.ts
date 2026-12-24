@@ -3,7 +3,7 @@ import type {AppState,Agent} from "../types";
 import type {NativeResult} from "./native-result";
 import {contextLabel,costLabel,turnCacheLabel,turnInputOutputLabel} from "./acp-usage";
 import {runPrompt,consoles,stopPrompt} from "./harness-console";
-import {agentKey,archiveConversation,listConversations,readConversation,recordNote,renameConversation,restoreConversation,startConversation,type ConversationSummary} from "./chat-history";
+import {agentKey,archiveConversation,deleteConversation,listConversations,readConversation,recordNote,renameConversation,restoreConversation,startConversation,type ConversationSummary} from "./chat-history";
 export const profiles=(state:AppState)=>Object.entries(state.agentProfiles??{}).map(([id,profile])=>({...profile,id,name:profile.name||profile.username||id}));
 export const conversations:Record<string,{repositoryDir?:string;messages:ChatMessage[];running:boolean;error:string;loaded?:boolean;loading?:Promise<void>;active?:{harness:Agent;name:string};cancelled?:boolean;lastResult?:NativeResult}>={};
 export interface Thread {list:ConversationSummary[];selected:string;loaded:boolean;loading?:Promise<void>;renaming?:string}
@@ -75,6 +75,24 @@ export function archiveThread(id:string,projectId:string,conversationId:string,u
 }
 export function restoreThread(id:string,projectId:string,conversationId:string,update:()=>void){
  return change(id,projectId,update,()=>restoreConversation(agentKey(id,projectId,conversationId)));
+}
+
+const deleting=new Set<string>();
+/** Delete the stored conversation first; discard its local state only on success. */
+export async function deleteThread(id:string,projectId:string,conversationId:string,update:()=>void){
+ const cacheKey=JSON.stringify([projectId,id,conversationId]),t=thread(id,projectId);
+ if(!conversationId||deleting.has(cacheKey)||!t.list.some(c=>c.id===conversationId))return;
+ if(conversations[cacheKey]?.running){failed(id,projectId,"Stop the running conversation before deleting it.");update();return}
+ deleting.add(cacheKey);
+ try{
+  await deleteConversation(agentKey(id,projectId,conversationId));
+  delete conversations[cacheKey];agentChatDrafts.delete(cacheKey);
+  t.list=t.list.filter(c=>c.id!==conversationId);
+  if(t.renaming===conversationId)t.renaming=undefined;
+  if(t.selected===conversationId)t.selected=t.list.find(c=>!c.archived)?.id??"";
+  update();
+  await loadConversation(id,projectId,update);
+ }finally{deleting.delete(cacheKey)}
 }
 
 /** The conversation on screen, started first when the agent has none yet. */

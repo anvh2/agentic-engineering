@@ -21,6 +21,8 @@ export function Confirm(arg1:string,arg2:string):Promise<boolean>;
 
 export function CurrentRepository():Promise<string>;
 
+export function DeleteChatConversation(arg1:collaboration.ChatKey):Promise<void>;
+
 export function DetectProjectTools():Promise<Array<desktop.MachineTool>>;
 
 export function InitializeRepository(arg1:string):Promise<desktop.GitInit>;

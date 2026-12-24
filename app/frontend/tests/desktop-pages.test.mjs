@@ -14,6 +14,13 @@ try{
  assert.equal(doc.querySelectorAll(".home-overview table,.home-overview .daily-row").length,0,"Overview has no lists by default");
  assert.match(doc.querySelector(".overview-distribution").textContent,/Todo1/);
  assert.match(doc.querySelector(".overview-team-stats").textContent,/Registered/);
+ assert.equal(doc.querySelectorAll(".overview-quick button").length,8);
+ assert.match(doc.querySelector(".overview-today-heading").textContent,/Today/);
+ assert.match(doc.querySelector(".overview-focus-item").textContent,/Verify terminal/);
+ assert.ok(doc.querySelector('.overview-item[data-home-issue="41"]'),"queue links to an actual issue");
+ await app.click('.overview-quick [data-page="Objectives"]');
+ assert.ok(doc.querySelector("#work-root"));
+ await nav("Overview");
  await nav("Objectives");
  assert.equal(doc.querySelectorAll(".desk-board .wk-card").length,2);
  await app.click('.desk-segment button[aria-pressed="false"]');

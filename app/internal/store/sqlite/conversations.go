@@ -137,6 +137,23 @@ func requireConversationTargets(ctx context.Context, db *gorm.DB, conversation m
 	return nil
 }
 
+// DeleteAgentConversation deletes only direct agent conversations. Foreign
+// keys cascade to their messages and associated chat usage in the same statement.
+func (s *Store) DeleteAgentConversation(ctx context.Context, id int64) error {
+	result, err := s.db.ExecContext(ctx, `DELETE FROM conversations WHERE id = ? AND type = 'AGENT'`, id)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return store.ErrMissing
+	}
+	return nil
+}
+
 func (s *Store) SaveConversationMetadata(ctx context.Context, id int64, metadata models.ConversationMetadata) error {
 	conversation := models.Conversation{ID: id, Metadata: metadata, UpdatedAt: time.Now().UTC()}
 	result := s.orm.WithContext(ctx).Model(&conversation).Select([]string{"metadata", "updated_at"}).Updates(&conversation)

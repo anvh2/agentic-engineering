@@ -138,3 +138,24 @@
 .overview-team-stats strong{font-size:24px;font-variant-numeric:tabular-nums}
 .overview-team-stats small{color:var(--subtle)}
 @media(max-width:960px){.antra-shell .home-overview .desk-overview-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* Today + Overview: compact action previews and consistently aligned cards. */
+.overview-quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.antra-shell .overview-quick>button{display:flex;justify-content:space-between;align-items:center;min-width:0;min-height:36px;padding:8px 12px;text-align:left;background:var(--surface);border:1px solid var(--edge)}
+.antra-shell .overview-quick>button:hover{background:var(--antra-shell-hover)}
+.overview-quick>button span:last-child,.overview-arrow{color:var(--subtle)}
+.overview-today-heading h2{margin:0;font-size:var(--type-title)}
+.antra-shell .home-overview .overview-item{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:8px 14px;background:transparent;border:0;border-bottom:1px solid var(--edge);border-radius:0;text-align:left;justify-content:flex-start;white-space:normal}
+.antra-shell .home-overview .overview-item:hover{background:var(--antra-shell-hover)}
+.antra-shell .home-overview .overview-item:last-child{border-bottom:0;border-radius:0 0 var(--radius-panel) var(--radius-panel)}
+.overview-item-label{display:grid;gap:3px;flex:1;min-width:0}
+.overview-item-label strong,.overview-item-label small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.overview-item-label strong{font-weight:var(--weight-medium)}
+.overview-item .overview-dot,.overview-agent-avatar{flex-shrink:0}
+.overview-agent-avatar{width:26px;height:26px;display:grid;place-items:center;border-radius:var(--radius-control);background:var(--raised)}
+.overview-empty{color:var(--subtle);margin:0;padding:18px 14px}
+.overview-attention.daily-view{max-width:none;margin:0;padding:0;gap:0}
+.overview-attention-focus{padding-top:8px;border-top:1px solid var(--edge);display:grid;gap:6px}
+.overview-focus-item{display:flex;align-items:center;gap:10px;min-width:0}
+.overview-focus-item .daily-grow{gap:2px}
+.overview-focus-item .daily-grow b,.overview-focus-item .daily-grow small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

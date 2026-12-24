@@ -350,7 +350,7 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 /* Activity mark: four neutral wings that beat in turn while the agent works,
    hold still while it waits for the Owner, and never move with reduced motion. */
 .chat-transcript .chat-activity-mark{flex:0 0 20px;width:20px;height:20px;overflow:visible}
-.chat-transcript .chat-activity-mark .wing{fill:var(--subtle);transform-box:view-box;transform-origin:12px 12px;opacity:.8;animation:chat-wing-beat 1.6s ease-in-out infinite}
+.chat-transcript .chat-activity-mark .wing{fill:#c8423f;transform-box:view-box;transform-origin:12px 12px;opacity:.8;animation:chat-wing-beat 1.6s ease-in-out infinite}
 .chat-transcript .chat-activity-mark .wing-1{animation-delay:.4s}
 .chat-transcript .chat-activity-mark .wing-2{animation-delay:.8s}
 .chat-transcript .chat-activity-mark .wing-3{animation-delay:1.2s}

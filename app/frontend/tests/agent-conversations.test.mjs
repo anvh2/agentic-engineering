@@ -16,7 +16,7 @@ try{
  // The desktop bridge the runtime binds. It keeps conversations the way the
  // backend does: an agent and project scope holds several, each with its own
  // messages, and a title comes from the first prompt.
- const stored=[],calls={run:[],rename:[],archive:[],restore:[],history:[]};
+ const stored=[],calls={run:[],rename:[],archive:[],restore:[],delete:[],history:[]};
  let next=1;
  const key=k=>JSON.stringify([k.agent_id,k.project_id]);
  const summary=c=>({id:c.id,agent_id:c.agent_id,project_id:c.project_id,title:c.title||"New conversation",archived:c.archived,messages:c.messages.length,updated_at:"2026-12-17T10:00:00Z"});
@@ -28,6 +28,7 @@ try{
   RenameChatConversation:async(k,title)=>{calls.rename.push([k,title]);find(k).title=title},
   ArchiveChatConversation:async k=>{calls.archive.push(k);find(k).archived=true},
   RestoreChatConversation:async k=>{calls.restore.push(k);find(k).archived=false},
+  DeleteChatConversation:async k=>{calls.delete.push(k);const c=find(k);if(!c)throw Error("unknown conversation");stored.splice(stored.indexOf(c),1)},
   RecordChatNote:async()=>{},
   SaveChatRepository:async()=>{},
   RunAgentContextChat:async(...args)=>{
@@ -95,6 +96,23 @@ try{
  assert.equal(calls.run.length,3);
  assert.equal(calls.run[2][5],1);
 
+ // Delete an archived conversation and keep the selected conversation, drafts
+ // and messages of other threads intact. No inference is involved.
+ await chat.archiveThread(agent,project,"1",render);
+ chat.agentChatDrafts.set(JSON.stringify([project,agent,"1"]),"junk");
+ await chat.deleteThread(agent,project,"1",render);
+ assert.equal(calls.delete[0].conversation_id,1);
+ assert.equal(chat.agentChatDrafts.has(JSON.stringify([project,agent,"1"])),false);
+ assert.equal(chat.thread(agent,project).selected,"2");
+ assert.deepEqual(chat.thread(agent,project).list.map(c=>c.id),["2"]);
+ assert.equal(chat.conversation(agent,project).messages.length,2);
+ const selected=chat.conversation(agent,project);
+ selected.running=true;
+ await chat.deleteThread(agent,project,"2",render);
+ assert.equal(calls.delete.length,1,"running conversations cannot be deleted");
+ selected.running=false;
+ assert.equal(calls.run.length,3,"deletion never starts an agent");
  // Another project's scope is another set of conversations.
  assert.equal(chat.thread(agent,"3").list.length,0);
 }finally{await rm(dir,{recursive:true,force:true})}
+

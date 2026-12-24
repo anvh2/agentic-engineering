@@ -112,6 +112,35 @@ func (h *service) RestoreConversation(ctx context.Context, key api.ChatKey) erro
 	})
 }
 
+// DeleteConversation permanently removes an idle direct conversation and its
+// local history. An explicit ID and matching agent/project are required.
+func (h *service) DeleteConversation(ctx context.Context, key api.ChatKey) error {
+	if key.ConversationID <= 0 {
+		return erp.Invalidf("choose a conversation")
+	}
+	history, err := h.agentStore(key)
+	if err != nil {
+		return err
+	}
+	h.metadataMu.Lock()
+	defer h.metadataMu.Unlock()
+	conversation, err := h.resolve(ctx, history, key, false)
+	if err != nil {
+		return err
+	}
+	// Reserve the ID, rather than only checking busy, to prevent a turn
+	// from beginning between the check and the database delete.
+	if !h.markBusy(conversation.ID) {
+		return erp.Conflictf("a turn is running in this conversation; stop it first")
+	}
+	defer h.releaseBusy(conversation.ID)
+	if err := history.DeleteAgentConversation(ctx, conversation.ID); err != nil {
+		h.log.WithName("Chat.DeleteConversation").Error(err, "Store.DeleteAgentConversation", "conversation_id", conversation.ID)
+		return erp.Internal
+	}
+	return nil
+}
+
 func (h *service) changeLifecycle(ctx context.Context, key api.ChatKey, change func(*models.ConversationMetadata) error) error {
 	logger := h.log.WithName("Chat.changeLifecycle")
 	if key.ConversationID <= 0 {

@@ -93,6 +93,7 @@ type Service interface {
 	RenameConversation(ctx context.Context, key api.ChatKey, title string) error
 	ArchiveConversation(ctx context.Context, key api.ChatKey) error
 	RestoreConversation(ctx context.Context, key api.ChatKey) error
+	DeleteConversation(ctx context.Context, key api.ChatKey) error
 	Note(ctx context.Context, key api.ChatKey, prompt, reply string) error
 	ChooseRepository(ctx context.Context, key api.ChatKey, directory string) error
 	Usage(ctx context.Context) (api.ChatUsageSummary, error)
@@ -108,6 +109,7 @@ type Store interface {
 	AgentConversations(ctx context.Context, agentID int64, projectID *int64) ([]api.ConversationRow, error)
 	EnsureConversation(ctx context.Context, conversation models.Conversation) (models.Conversation, error)
 	SaveConversationMetadata(ctx context.Context, id int64, metadata models.ConversationMetadata) error
+	DeleteAgentConversation(ctx context.Context, id int64) error
 	ChatMessages(ctx context.Context, conversationID int64, limit int) ([]models.Message, error)
 	AppendChatMessages(ctx context.Context, conversationID int64, entries []api.ChatEntry) error
 	ChatUsage(ctx context.Context) ([]api.ChatUsageRow, int64, error)
