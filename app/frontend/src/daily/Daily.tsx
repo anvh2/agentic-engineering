@@ -48,27 +48,32 @@ function usePRRows(ctx:ViewContext,enabled:boolean){
  },[enabled,projectKey,version]);
  return {rows,loading,error,reload:()=>setVersion(v=>v+1)};
 }
-function AttentionInbox({ctx,filter,rows,loading,error,onFilter}:{ctx:ViewContext;filter:string;rows:PRRow[];loading:boolean;error:string;onFilter:(value:string)=>void}){
+function AttentionInbox({ctx,filter,rows,loading,error}:{ctx:ViewContext;filter:string;rows:PRRow[];loading:boolean;error:string}){
  const scoped=issues().filter(i=>filter==="all"||i.project===filter);
  const executions=allExecutions().filter(x=>filter==="all"||x.projectId===filter);
  const chats=harnesses.filter(h=>consoles[h].running&&(filter==="all"||String(consoles[h].chatKey?.project_id??0)===filter));
- const reviews=scoped.filter(i=>i.status==="IN_REVIEW"), failed=executions.filter(x=>["FAILED","INTERRUPTED","QUARANTINED"].includes(x.phase)&&!x.active&&scoped.some(i=>i.id===x.issueId&&i.status!=="DONE"));
+ const reviews=scoped.filter(i=>i.status==="IN_REVIEW"),failed=executions.filter(x=>["FAILED","INTERRUPTED","QUARANTINED"].includes(x.phase)&&!x.active&&scoped.some(i=>i.id===x.issueId&&i.status!=="DONE"));
  const prFailures=rows.filter(r=>(filter==="all"||r.project===filter)&&checkedPRs.get(prKey(r))?.ci==="FAILED");
- const count=reviews.length+failed.length+chats.reduce((n,h)=>n+pending(h).length,0)+prFailures.length;
- return <Section title="Attention inbox" action={<div className="overview-attention-actions"><small>{count} pending</small><ProjectFilter ctx={ctx} value={filter} onChange={onFilter}/></div>}>
- {count===0?<Empty title="No known items need attention" detail="Approvals, failures and review requests appear here as they are reported."/>:<div className="daily-list">
- {chats.flatMap(h=>pending(h).map(b=><div className="daily-row" key={h+":"+b.id}><AlertCircle className="daily-warn" size={19}/><div className="daily-grow"><b>{b.title||"Agent decision"}</b><small>{provider(h)} · {b.kind==="permission"?"Permission required":"Decision required"} · {titleFor(ctx,String(consoles[h].chatKey?.project_id||""))}</small></div><Tag tone="warning">Waiting</Tag><ChatLink h={h}/></div>))}
- {failed.map(x=><div className="daily-row" key={"failed"+x.issueId}><AlertCircle className="daily-danger" size={19}/><div className="daily-grow"><b>{x.issueKey} · {x.title}</b><small>{titleFor(ctx,x.projectId)} · {x.error||x.detail||enumLabel(x.phase)}</small></div><Tag tone="danger">{enumLabel(x.phase)}</Tag><IssueLink id={x.issueId} project={x.projectId}>Inspect</IssueLink></div>)}
- {reviews.map(i=><div className="daily-row" key={"review"+i.id}><CheckCircle2 size={19}/><div className="daily-grow"><b>{i.issueKey} · {i.title}</b><small>{titleFor(ctx,i.project)} · Owner review</small></div><Tag>Review</Tag><IssueLink id={i.id} project={i.project}>Review issue</IssueLink></div>)}
- {prFailures.map(r=><div className="daily-row" key={prKey(r)}><GitPullRequest className="daily-danger" size={19}/><div className="daily-grow"><b>{r.repo.name} · PR checks failed</b><small>{titleFor(ctx,r.project)} · Last checked {time(checkedPRs.get(prKey(r))?.checkedAt)}</small></div><button data-page="Pull Requests">View pull requests</button></div>)}
- </div>}
- <p className="daily-note">PR alerts reflect the last manual check in this app session.{loading?" Loading delivery records…":error?" Some delivery records are unavailable.":""}</p></Section>;
+ const approvals=chats.flatMap(h=>pending(h).map(b=>({h,b})));
+ const groups=[
+  {key:"approvals",label:"Approvals",count:approvals.length,items:approvals.map(({h,b})=><div className="daily-row" key={h+":"+b.id}><AlertCircle className="daily-warn" size={16}/><div className="daily-grow"><b>{b.title||"Agent decision"}</b><small>{provider(h)} · {b.kind==="permission"?"Permission required":"Decision required"}</small></div><ChatLink h={h}/></div>)},
+  {key:"reviews",label:"Owner review",count:reviews.length,items:reviews.map(i=><div className="daily-row" key={i.id}><div className="daily-grow"><b>{i.issueKey} · {i.title}</b><small>{titleFor(ctx,i.project)}</small></div><IssueLink id={i.id} project={i.project}>Review issue</IssueLink></div>)},
+  {key:"failures",label:"Blocked / failed",count:failed.length,items:failed.map(x=><div className="daily-row" key={x.issueId}><div className="daily-grow"><b>{x.issueKey} · {x.title}</b><small>{titleFor(ctx,x.projectId)} · {x.error||x.detail||enumLabel(x.phase)}</small></div><IssueLink id={x.issueId} project={x.projectId}>Inspect</IssueLink></div>)},
+  {key:"pr",label:"PR checks failed",count:prFailures.length,items:prFailures.map(r=><div className="daily-row" key={prKey(r)}><div className="daily-grow"><b>{r.repo.name}</b><small>{titleFor(ctx,r.project)} · Last checked {time(checkedPRs.get(prKey(r))?.checkedAt)}</small></div><button data-page="Pull Requests">View pull requests</button></div>)},
+ ];
+ const [selected,setSelected]=useState("");
+ const [limit,setLimit]=useState(5);
+ const active=groups.find(g=>g.key===selected&&g.count>0);
+ return <Section title="Needs attention" action={<small>{groups.reduce((n,g)=>n+g.count,0)} pending{loading?" · checking delivery records":error?" · delivery records unavailable":""}</small>}>
+  <div className="overview-attention-grid">{groups.map(g=><button key={g.key} type="button" className="overview-attention-stat" data-attention={g.key} aria-expanded={active?.key===g.key} disabled={!g.count} onClick={()=>{setSelected(selected===g.key?"":g.key);setLimit(5)}}><strong data-pending={g.count>0}>{g.count}</strong><small>{g.label}</small>{g.count>0&&<ArrowUpRight size={13}/>}</button>)}</div>
+  {active&&<div className="overview-attention-detail" aria-label={active.label}><div className="daily-list">{active.items.slice(0,limit)}</div>{active.items.length>limit&&<button onClick={()=>setLimit(v=>v+5)}>Show {Math.min(5,active.items.length-limit)} more</button>}</div>}
+ </Section>;
 }
 export function OverviewAttention({ctx}:{ctx:ViewContext}){
  useSyncExternalStore(subscribe,revision);useChatState();
- const [filter,setFilter]=useState("all");
+ const filter=ctx.nav.projectFilter||"all";
  const pr=usePRRows(ctx,true);
- return <div className="overview-attention daily-view"><AttentionInbox ctx={ctx} filter={filter} onFilter={setFilter} {...pr}/></div>;
+ return <div className="overview-attention daily-view"><AttentionInbox ctx={ctx} filter={filter} {...pr}/></div>;
 }
 function Runtime({ctx,filter}:{ctx:ViewContext;filter:string}){
  const active=allExecutions().filter(x=>x.active&&(filter==="all"||x.projectId===filter));

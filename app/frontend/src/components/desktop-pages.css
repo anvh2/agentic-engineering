@@ -113,3 +113,28 @@
 .team-view .desk-team-tabs { margin:14px 20px 0; }
 .team-view .team-directory { padding-top:12px; }
 .desk-explorer-heading { display:flex; align-items:center; justify-content:space-between; padding:6px 12px; border-bottom:1px solid var(--edge); }
+
+/* Overview is a summary dashboard, not a second work list. The same
+ * content edge is shared by the heading, metrics and both card rows. */
+.antra-shell .home-overview.desk-page{width:100%;max-width:none;margin:0;gap:14px;box-sizing:border-box}
+.antra-shell .home-overview .desk-page-head{padding:0;margin:0;min-width:0}
+.antra-shell .home-overview .desk-overview-grid{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:stretch;gap:14px}
+.antra-shell .home-overview .home-section{margin:0;min-width:0}
+.overview-work-body{padding:14px;display:grid;gap:14px}
+.overview-progress{display:flex;height:8px;gap:2px;border-radius:4px;overflow:hidden;background:var(--edge)}
+.overview-progress [data-status],.overview-dot{background:#71717a}
+.overview-progress [data-status="BACKLOG"],.overview-dot[data-status="BACKLOG"]{background:#52525b}
+.overview-progress [data-status="TODO"],.overview-dot[data-status="TODO"]{background:#777780}
+.overview-progress [data-status="IN_PROGRESS"],.overview-dot[data-status="IN_PROGRESS"]{background:#d5b36b}
+.overview-progress [data-status="IN_REVIEW"],.overview-dot[data-status="IN_REVIEW"]{background:#96a3c0}
+.overview-progress [data-status="DONE"],.overview-dot[data-status="DONE"]{background:#89b6a1}
+.overview-distribution{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.overview-distribution>div{display:grid;grid-template-columns:8px minmax(0,1fr);align-items:center;gap:5px}
+.overview-distribution strong{grid-column:2;font-size:20px;font-variant-numeric:tabular-nums}
+.overview-distribution small{white-space:normal}
+.overview-dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.overview-team-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:14px;gap:12px}
+.overview-team-stats>div{display:grid;gap:4px}
+.overview-team-stats strong{font-size:24px;font-variant-numeric:tabular-nums}
+.overview-team-stats small{color:var(--subtle)}
+@media(max-width:960px){.antra-shell .home-overview .desk-overview-grid{grid-template-columns:minmax(0,1fr)}}

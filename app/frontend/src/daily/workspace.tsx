@@ -1,10 +1,10 @@
 import {useEffect,useRef,useState} from "react";
-import {ChevronRight,Clipboard,Columns2,Copy,FileCode2,Folder,FolderGit2,GitCompare,History,ListOrdered,LocateFixed,PanelRight,RefreshCw,Rows2,Search,Settings2,TerminalSquare,Upload,WrapText,X} from "lucide-react";
+import {ChevronRight,Clipboard,Columns2,Copy,FileCode2,Folder,FolderGit2,GitCompare,History,ListOrdered,LocateFixed,ListX,PanelRight,RefreshCw,Rows2,Search,Settings2,TerminalSquare,Upload,WrapText,X} from "lucide-react";
 import type {ViewContext} from "../view-context";
 import type {Repository} from "../types";
 import {allExecutions,subscribe as subscribeExecutions} from "../services/issue-runtime";
-import {checkoutBrowserAvailable,checkoutGitStatus,gitStatusAvailable,headFileAvailable,readCheckoutFile,readCheckoutFileAtHead,rootTarget,targetKey,workspaceBrowserAvailable,type ChangedFile,type WorkspaceFile,type WorkspaceTarget} from "../services/workspace-browser";
-import {changed,checkoutState,closeTab,openTab,reveal,tabId,ui,useWorkspaceStore,type CheckoutState,type EditorTab,type SideView} from "../services/workspace-store";
+import {checkoutBrowserAvailable,checkoutGitStatus,gitStatusAvailable,headFileAvailable,imagePreviewURL,readCheckoutFile,readCheckoutFileAtHead,rootTarget,targetKey,workspaceBrowserAvailable,type ChangedFile,type WorkspaceFile,type WorkspaceTarget} from "../services/workspace-browser";
+import {changed,checkoutState,closeTab,openTab,pinTab,reveal,tabId,ui,useWorkspaceStore,type CheckoutState,type EditorTab,type SideView} from "../services/workspace-store";
 import {setWorkspaceContext} from "../services/workspace-context";
 import type {TerminalTarget} from "../services/workspace-terminal";
 import {navigateProductivity} from "./navigation";
@@ -38,7 +38,7 @@ function loadFile(target:WorkspaceTarget,path:string,force=false){
  const key=targetKey(target)+"|"+path;
  if(inflight.has(key)||(!force&&files.has(key)))return;
  inflight.add(key);
- readCheckoutFile(target,path).then(value=>files.set(key,{value}),error=>files.set(key,{error:message(error)})).finally(()=>{inflight.delete(key);changed()});
+ readCheckoutFile(target,path).then(value=>{if(checkoutState(targetKey(target)).tabs.some(t=>t.kind==="file"&&t.path===path))files.set(key,{value})},error=>{if(checkoutState(targetKey(target)).tabs.some(t=>t.kind==="file"&&t.path===path))files.set(key,{error:message(error)})}).finally(()=>{inflight.delete(key);changed()});
 }
 function loadDiff(target:WorkspaceTarget,tab:Extract<EditorTab,{kind:"diff"}>,force=false){
  const key="diff|"+targetKey(target)+"|"+tab.path;
@@ -46,8 +46,8 @@ function loadDiff(target:WorkspaceTarget,tab:Extract<EditorTab,{kind:"diff"}>,fo
  inflight.add(key);
  Promise.all([
   readCheckoutFileAtHead(target,tab.original||tab.path),
-  tab.status==="DELETED"?Promise.resolve({content:""}):readCheckoutFile(target,tab.path),
- ]).then(([head,work])=>diffs.set(key,{value:{original:head.exists?head.content:"",modified:work.content,originalExists:head.exists}}),error=>diffs.set(key,{error:message(error)}))
+  tab.status==="DELETED"?Promise.resolve({content:""} as Pick<WorkspaceFile,"content"|"image_base64">):readCheckoutFile(target,tab.path),
+ ]).then(([head,work])=>{if(work.image_base64&&!work.content)throw Error("Binary image diff is unavailable. Open the file to preview it.");diffs.set(key,{value:{original:head.exists?head.content:"",modified:work.content,originalExists:head.exists}})},error=>diffs.set(key,{error:message(error)})).catch(error=>diffs.set(key,{error:message(error)}))
   .finally(()=>{inflight.delete(key);changed()});
 }
 
@@ -137,10 +137,12 @@ export function Workspace({ctx}:{ctx:ViewContext}){
  },[scope,state.active]);
 
  const select=(patch:Partial<typeof ui>)=>{Object.assign(ui,patch);setQuickOpen(false);changed()};
- const openFile=(path:string,revealIt=false)=>{openTab(state,{kind:"file",path});if(revealIt){reveal(state,path);for(const folder of state.expanded)loadFolder(target,state,folder)}};
+ const releaseFile=(tab:EditorTab)=>{if(tab.kind==="file"){files.delete(scope+"|"+tab.path);disposeModel(scope,tab.path)}};
+ const openFile=(path:string,revealIt=false,preview=false)=>{const replaced=openTab(state,{kind:"file",path},preview);if(replaced)releaseFile(replaced);if(revealIt){reveal(state,path);for(const folder of state.expanded)loadFolder(target,state,folder)}};
  const openDiff=(file:ChangedFile)=>openTab(state,{kind:"diff",path:file.path,original:file.original,status:file.status});
  const openCapture=(c:Capture)=>openTab(state,{kind:"capture",issue:c.run.issueId,attempt:c.run.attempt,title:c.run.issueKey});
- const close=(id:string)=>{const tab=state.tabs.find(t=>tabId(t)===id);if(tab?.kind==="file")disposeModel(scope,tab.path);closeTab(state,id)};
+ const close=(id:string)=>{const tab=state.tabs.find(t=>tabId(t)===id);if(tab)releaseFile(tab);closeTab(state,id)};
+ const closeAll=()=>{for(const tab of [...state.tabs])close(tabId(tab))};
  const revealActive=()=>{if(active&&active.kind!=="capture"){ui.side="Files";reveal(state,active.path);for(const folder of state.expanded)loadFolder(target,state,folder)}};
  const terminalTarget=(c?:Capture):TerminalTarget=>({project,repo:repo!.id,issue:c?.run.issueId??"",attempt:c?.run.attempt??0,path:c?.repo.assigneeDir||repo!.path});
  const terminalLabel=(c?:Capture)=>c?c.run.issueKey:repo!.name;
@@ -192,6 +194,7 @@ export function Workspace({ctx}:{ctx:ViewContext}){
  const capture=active?.kind==="capture"?rows.find(c=>c.run.issueId===active.issue&&c.run.attempt===active.attempt):undefined;
  const fileKey=active&&active.kind!=="capture"?scope+"|"+active.path:"";
  const file=active?.kind==="file"?files.get(fileKey):undefined;
+ const imageURL=imagePreviewURL(file?.value);
  const diff=active?.kind==="diff"?diffs.get("diff|"+fileKey):undefined;
  const capturedChanges=checkout?Number(checkout.repo.files.length>0):rows.filter(c=>c.repo.files.length>0).length;
  const sideCounts:Record<SideView,number>={Files:0,Changes:git?.files.length??0,Activity:rows.length};
@@ -203,13 +206,15 @@ export function Workspace({ctx}:{ctx:ViewContext}){
  </nav>:null;
 
  const toolbar=active?.kind==="file"?<div className="ws-editor-tools">
+  {!imageURL&&<>
   <button className="ws-icon-button" aria-pressed={ui.wordWrap} title="Toggle word wrap" aria-label="Toggle word wrap" onClick={()=>{ui.wordWrap=!ui.wordWrap;changed()}}><WrapText size={14}/></button>
   <button className="ws-icon-button" title="Find in file (⌘F)" aria-label="Find in file" aria-keyshortcuts="Meta+F" disabled={!file?.value} onClick={()=>editor.current?.find()}><Search size={14}/></button>
   <button className="ws-icon-button" title="Go to line (⌘G)" aria-label="Go to line" aria-keyshortcuts="Meta+G" disabled={!file?.value} onClick={()=>editor.current?.gotoLine()}><ListOrdered size={14}/></button>
   <button className="ws-icon-button" title="Copy selection, or the whole file" aria-label="Copy code" disabled={!file?.value} onClick={()=>void editor.current?.copy()}><Copy size={14}/></button>
+  </>}
   <button className="ws-icon-button" title="Reveal in Explorer" aria-label="Reveal in Explorer" onClick={revealActive}><LocateFixed size={14}/></button>
   <button className="ws-icon-button" title="Reload from disk" aria-label="Reload file" onClick={()=>loadFile(target,active.path,true)}><RefreshCw size={14}/></button>
-  {changedFile&&<button className="ws-icon-button" title="Compare with HEAD" aria-label="Compare with HEAD" onClick={()=>openDiff(changedFile)}><GitCompare size={14}/></button>}
+  {changedFile&&(!imageURL||!!file?.value?.content)&&<button className="ws-icon-button" title="Compare with HEAD" aria-label="Compare with HEAD" onClick={()=>openDiff(changedFile)}><GitCompare size={14}/></button>}
  </div>:active?.kind==="diff"?<div className="ws-editor-tools">
   <button className="ws-icon-button" aria-pressed={!ui.diffInline} title="Side by side" aria-label="Side-by-side diff" onClick={()=>{ui.diffInline=false;changed()}}><Columns2 size={14}/></button>
   <button className="ws-icon-button" aria-pressed={ui.diffInline} title="Inline" aria-label="Inline diff" onClick={()=>{ui.diffInline=true;changed()}}><Rows2 size={14}/></button>
@@ -226,6 +231,7 @@ export function Workspace({ctx}:{ctx:ViewContext}){
    :<DiffViewer scope={scope} path={active.path} original={diff.value.original} modified={diff.value.modified} inline={ui.diffInline}/>)
   :file?.error?<div className="ws-inline"><p className="daily-error" role="alert">{file.error}</p><button onClick={()=>loadFile(target,active.path,true)}>Retry</button></div>
   :!file?.value?<small className="ws-inline" role="status">Reading file…</small>
+  :imageURL?<div className="ws-image-preview"><img key={imageURL} src={imageURL} alt={active.path} onError={e=>{e.currentTarget.hidden=true;e.currentTarget.parentElement?.querySelector("small")?.removeAttribute("hidden")}}/><small hidden>Image could not be decoded.</small></div>
   :<CodeEditor ref={editor} scope={scope} tabKey={state.active} path={active.path} content={file.value.content} views={state.views} wordWrap={ui.wordWrap} onCursor={setCursor}/>;
 
  const details=!active?<Empty title="No selection" detail="Details of the open file or captured attempt appear here."/>
@@ -244,8 +250,8 @@ export function Workspace({ctx}:{ctx:ViewContext}){
    <dt>Path</dt><dd className="ws-mono">{active.path}</dd>
    <dt>Location</dt><dd className="ws-mono">{rootPath}</dd>
    <dt>Checkout</dt><dd>{checkout?checkoutLabel(checkout.run):"Repository root"}{git?.branch?" · "+git.branch:""}</dd>
-   <dt>Language</dt><dd>{languageLabel(languageOf(active.path))}</dd>
-   {file?.value&&<><dt>Size</dt><dd>{sizeLabel(file.value.size)} · {file.value.content.split("\n").length.toLocaleString()} lines</dd></>}
+   <dt>Type</dt><dd>{imageURL?file?.value?.image_mime:languageLabel(languageOf(active.path))}</dd>
+   {file?.value&&<><dt>Size</dt><dd>{sizeLabel(file.value.size)}{!imageURL?" · "+file.value.content.split("\n").length.toLocaleString()+" lines":""}</dd></>}
    <dt>Git</dt><dd>{changedFile?statusLabel(changedFile.status)+(changedFile.staged?" · staged":"")+(changedFile.unstaged?" · unstaged":""):git?"Unchanged":"Not read"}</dd>
    <dd className="ws-details-actions"><CopyButton value={active.path} label="Copy relative path" text="Relative path"/>{rootPath&&<CopyButton value={rootPath.replace(/\/$/,"")+"/"+active.path} label="Copy absolute path" text="Absolute path"/>}</dd>
   </dl>;
@@ -276,7 +282,7 @@ export function Workspace({ctx}:{ctx:ViewContext}){
   :<div className="ws-body">
    <aside className="ws-left" aria-label="Workspace sidebar">
     {!missingCheckout&&<>
-    {side==="Files"?<Explorer target={target} state={state} rootLabel={rootLabel} rootPath={rootPath} activePath={active&&active.kind!=="capture"?active.path:""} decorations={decorations} onOpen={path=>openFile(path)} onReveal={revealActive}/>
+    {side==="Files"?<Explorer target={target} state={state} rootLabel={rootLabel} rootPath={rootPath} activePath={active&&active.kind!=="capture"?active.path:""} decorations={decorations} onOpen={(path,pin)=>openFile(path,false,!pin)} onReveal={revealActive}/>
      :side==="Changes"?<ChangesView status={git} loading={state.gitLoading} error={state.gitError} available={gitStatusAvailable()} activePath={active&&active.kind!=="capture"?active.path:""} captured={capturedChanges} onOpenDiff={openDiff} onOpenFile={path=>openFile(path,true)} onRefresh={()=>refreshGit()} onShowCaptured={()=>{if(checkout?.repo.files.length)openCapture(checkout);else{ui.side="Activity";changed()}}}/>
      :<ActivityView rows={rows} selected={active?.kind==="capture"?active.issue+":"+active.attempt:""} canBrowse={browseCheckouts} onSelect={openCapture} onBrowse={browse} onTerminal={c=>showTerminal(terminalTarget(c),terminalLabel(c))}/>}
     </>}
@@ -287,13 +293,13 @@ export function Workspace({ctx}:{ctx:ViewContext}){
    <Splitter label="Resize sidebar" value={ui.leftWidth} min={180} max={480} onChange={v=>{ui.leftWidth=v;changed()}}/>
    <section className="ws-center" aria-label="Editor">
     {missingCheckout?<Empty title="Checkout no longer available" detail="Select Current checkout or an available issue worktree to continue."/>:<><div className="ws-editor-area">
-     {state.tabs.length>0&&<div className="ws-tabbar" role="tablist" aria-label="Open editors">{state.tabs.map(tab=>{const id=tabId(tab);const name=tab.kind==="capture"?tab.title:tab.path.slice(tab.path.lastIndexOf("/")+1);return <div key={id} className="ws-tab" data-active={id===state.active} data-kind={tab.kind}>
-      <button role="tab" aria-selected={id===state.active} title={tab.kind==="capture"?"Captured changes · "+tab.title:tab.path} onClick={()=>{state.active=id;changed()}}
+     {state.tabs.length>0&&<div className="ws-editor-tabs"><div className="ws-tabbar" role="tablist" aria-label="Open editors">{state.tabs.map(tab=>{const id=tabId(tab);const name=tab.kind==="capture"?tab.title:tab.path.slice(tab.path.lastIndexOf("/")+1);return <div key={id} className="ws-tab" data-active={id===state.active} data-kind={tab.kind} data-preview={state.preview===id}>
+      <button role="tab" aria-selected={id===state.active} title={tab.kind==="capture"?"Captured changes · "+tab.title:tab.path+(state.preview===id?" · Preview (double-click to keep)":"")} onClick={()=>{state.active=id;changed()}} onDoubleClick={()=>pinTab(state,id)}
        onAuxClick={e=>{if(e.button===1)close(id)}}>{tab.kind==="capture"?<History size={13}/>:tab.kind==="diff"?<GitCompare size={13}/>:<FileIcon path={tab.path} size={13}/>}<span>{name}</span>{tab.kind==="diff"&&<small>diff</small>}</button>
-      <button className="ws-tab-close" aria-label={"Close "+name} title="Close (⌘W)" onClick={()=>close(id)}><X size={12}/></button></div>})}</div>}
+      <button className="ws-tab-close" aria-label={"Close "+name} title="Close (⌘W)" onClick={()=>close(id)}><X size={12}/></button></div>})}</div><button className="ws-icon-button ws-close-all" title="Close all editor tabs" aria-label="Close all editor tabs" onClick={closeAll}><ListX size={15}/></button></div>}
      {(breadcrumbs||toolbar)&&<div className="ws-editor-bar">{breadcrumbs}{toolbar}</div>}
      <div className="ws-editor-content">{content}</div>
-     {active?.kind==="file"&&file?.value&&<div className="ws-editor-foot"><small>{cursor?"Ln "+cursor.line+", Col "+cursor.column+(cursor.selected?" ("+cursor.selected+" selected)":""):""}</small><small>{languageLabel(languageOf(active.path))}</small><small>{sizeLabel(file.value.size)}</small><small>Read-only</small></div>}
+     {active?.kind==="file"&&file?.value&&<div className="ws-editor-foot"><small>{!imageURL&&cursor?"Ln "+cursor.line+", Col "+cursor.column+(cursor.selected?" ("+cursor.selected+" selected)":""):""}</small><small>{imageURL?file.value.image_mime:languageLabel(languageOf(active.path))}</small><small>{sizeLabel(file.value.size)}</small><small>Read-only</small></div>}
     </div>
     <TerminalDock project={project} height={ui.terminalHeight} onResize={h=>{ui.terminalHeight=h;changed()}} onNew={()=>openTerminal(terminalTarget(checkout),terminalLabel(checkout))}/></>}
    </section>

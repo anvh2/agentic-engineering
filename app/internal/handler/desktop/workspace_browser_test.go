@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,5 +71,40 @@ func TestWorkspaceBrowserReadOnly(t *testing.T) {
 	original, err := os.ReadFile(filepath.Join(root, "src", "main.go"))
 	if err != nil || string(original) != "package main\n" {
 		t.Fatalf("source changed: %q, %v", original, err)
+	}
+}
+
+func TestWorkspaceImagePreview(t *testing.T) {
+	root := t.TempDir()
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+9f1kAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "pixel.png"), png, 0600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := readWorkspaceFile(root, "pixel.png")
+	if err != nil || file.ImageMIME != "image/png" || file.ImageBase64 != base64.StdEncoding.EncodeToString(png) || file.Content != "" || file.Size != int64(len(png)) {
+		t.Fatalf("bad PNG preview: %+v, %v", file, err)
+	}
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>`
+	for name, data := range map[string][]byte{"icon.svg": []byte(svg), "fake.png": []byte("<script>alert(1)</script>"), "large.png": make([]byte, maxWorkspaceImageBytes+1)} {
+		if err := os.WriteFile(filepath.Join(root, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file, err = readWorkspaceFile(root, "icon.svg")
+	if err != nil || file.ImageMIME != "image/svg+xml" || file.Content != svg {
+		t.Fatalf("bad SVG: %+v %v", file, err)
+	}
+	file, err = readWorkspaceFile(root, "fake.png")
+	if err != nil || file.ImageMIME != "" {
+		t.Fatalf("mislabeled HTML was treated as image: %+v %v", file, err)
+	}
+	if _, err := readWorkspaceFile(root, "large.png"); err != errWorkspaceImageTooLarge {
+		t.Fatalf("size limit: %v", err)
+	}
+	if _, err := readWorkspaceFile(root, "../pixel.png"); err == nil {
+		t.Fatal("accepted traversal")
 	}
 }

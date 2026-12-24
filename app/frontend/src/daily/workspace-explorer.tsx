@@ -38,7 +38,7 @@ function visibleRows(state:CheckoutState):Row[]{
 type Menu={x:number;y:number;row:Row};
 export function Explorer({target,state,rootLabel,rootPath,activePath,decorations,onOpen,onReveal}:{
  target:WorkspaceTarget;state:CheckoutState;rootLabel:string;rootPath:string;activePath:string;
- decorations:Map<string,string>;onOpen:(path:string)=>void;onReveal:()=>void;
+ decorations:Map<string,string>;onOpen:(path:string,pin?:boolean)=>void;onReveal:()=>void;
 }){
  const tree=useRef<HTMLDivElement>(null);
  const [menu,setMenu]=useState<Menu|null>(null),[copied,setCopied]=useState("");
@@ -57,7 +57,7 @@ export function Explorer({target,state,rootLabel,rootPath,activePath,decorations
   if(open){state.expanded.add(row.path);loadFolder(target,state,row.path)}else state.expanded.delete(row.path);
   state.focused=row.path;changed();
  };
- const activate=(row:Row)=>row.directory?toggle(row):(state.focused=row.path,onOpen(row.path));
+ const activate=(row:Row,pin=false)=>row.directory?toggle(row):(state.focused=row.path,onOpen(row.path,pin));
  const focusRow=(path:string)=>{state.focused=path;changed();requestAnimationFrame(()=>tree.current?.querySelector<HTMLElement>(byPath(path))?.focus())};
  const copy=async(value:string,label:string)=>{setMenu(null);try{await navigator.clipboard.writeText(value);setCopied(label+" copied")}catch{setCopied("Copy failed")}};
  const onKey=(e:React.KeyboardEvent)=>{
@@ -71,7 +71,7 @@ export function Explorer({target,state,rootLabel,rootPath,activePath,decorations
    case "End":return go(rows.length-1);
    case "ArrowRight":if(row?.directory){e.preventDefault();if(!state.expanded.has(row.path))toggle(row,true);else go(index+1)}return;
    case "ArrowLeft":if(row){e.preventDefault();if(row.directory&&state.expanded.has(row.path))toggle(row,false);else{const parent=row.path.split("/").slice(0,-1).join("/");if(parent)focusRow(parent)}}return;
-   case "Enter":case " ":if(row){e.preventDefault();activate(row)}return;
+   case "Enter":case " ":if(row){e.preventDefault();activate(row,true)}return;
    case "ContextMenu":if(row){e.preventDefault();const box=(e.target as HTMLElement).getBoundingClientRect();setMenu({x:box.left+24,y:box.bottom,row})}return;
   }
  };
@@ -95,7 +95,7 @@ export function Explorer({target,state,rootLabel,rootPath,activePath,decorations
      return [<div key={row.path} role="treeitem" data-path={row.path} aria-level={row.depth+1} aria-expanded={row.directory?open:undefined} aria-selected={row.path===activePath}
       aria-label={row.name} tabIndex={row.path===(state.focused||rows[0].path)?0:-1} title={row.path+(row.directory?"":" · "+sizeLabel(row.size))}
       className={"ws-tree-row"+(row.path===activePath?" active":"")+(row.path===state.focused?" focused":"")} style={{paddingLeft:6+row.depth*12}}
-      onClick={()=>activate(row)} onFocus={()=>{if(state.focused!==row.path){state.focused=row.path}}}
+      onClick={()=>activate(row)} onDoubleClick={()=>{if(!row.directory)activate(row,true)}} onFocus={()=>{if(state.focused!==row.path){state.focused=row.path}}}
       onContextMenu={e=>{e.preventDefault();setMenu({x:e.clientX,y:e.clientY,row})}}>
       <span className="ws-twisty" aria-hidden="true">{row.directory?(open?<ChevronDown size={13}/>:<ChevronRight size={13}/>):null}</span>
       <FileIcon path={row.path} directory={row.directory} open={open}/>
@@ -109,7 +109,7 @@ export function Explorer({target,state,rootLabel,rootPath,activePath,decorations
    {rootListing?.truncated&&<small className="ws-tree-note">Showing the first 500 entries.</small>}
   </div>
   {menu&&<div className="ws-context-menu" role="menu" style={{left:menu.x,top:menu.y}}>
-   {!menu.row.directory&&<button role="menuitem" onClick={()=>{setMenu(null);onOpen(menu.row.path)}}>Open</button>}
+   {!menu.row.directory&&<button role="menuitem" onClick={()=>{setMenu(null);onOpen(menu.row.path,true)}}>Open</button>}
    <button role="menuitem" onClick={()=>void copy(menu.row.path,"Relative path")}>Copy relative path</button>
    {rootPath&&<button role="menuitem" onClick={()=>void copy(absolute(menu.row.path),"Absolute path")}>Copy absolute path</button>}
   </div>}
