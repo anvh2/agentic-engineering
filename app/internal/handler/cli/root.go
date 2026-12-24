@@ -44,7 +44,7 @@ type group struct {
 }
 
 var (
-	issueCommands = []command{listCommand, getCommand, createCommand, updateCommand, assignCommand, commentCommand, startCommand, stopCommand, executionCommand}
+	issueCommands = []command{listCommand, getCommand, createCommand, updateCommand, assignCommand, commentCommand, startCommand, stopCommand, executionCommand, conversationCommand}
 	groups        = []group{
 		{name: "issue", summary: "List, read, create, update, assign, comment on, start and stop issues", commands: issueCommands,
 			note: "Issues are named by their numeric id or their key, such as AEP-12."},

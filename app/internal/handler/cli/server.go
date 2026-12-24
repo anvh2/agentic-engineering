@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-logr/logr"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
 	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
@@ -60,6 +61,12 @@ type Executions interface {
 	Get(context.Context, int64) (executionapi.Execution, error)
 }
 
+// Conversations reads an issue's execution conversation through the
+// collaboration service, the same read the desktop issue page makes.
+type Conversations interface {
+	Conversation(context.Context, int64, collaborationapi.ConversationQuery) (collaborationapi.ConversationPage, error)
+}
+
 // Sources resolve the application services when a request arrives, so the
 // server answers "not ready" until the issue runtime has started. Notify is
 // the desktop's issue change notification.
@@ -70,7 +77,9 @@ type Sources struct {
 	// Executions is optional; without it the execution commands answer
 	// "not ready".
 	Executions func() (Executions, error)
-	Notify     func(issueID int64)
+	// Conversations is optional like Executions.
+	Conversations func() (Conversations, error)
+	Notify        func(issueID int64)
 }
 
 // SocketPath returns the CLI socket path inside the data directory.
@@ -201,6 +210,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /v1/issues/{ref}/start", s.handle("issue.start", s.startIssue))
 	mux.Handle("POST /v1/issues/{ref}/stop", s.handle("issue.stop", s.stopIssue))
 	mux.Handle("GET /v1/issues/{ref}/execution", s.handle("issue.execution", s.issueExecution))
+	mux.Handle("GET /v1/issues/{ref}/conversation", s.handle("issue.conversation", s.issueConversation))
 	mux.Handle("GET /v1/projects", s.handle("project.list", s.listProjects))
 	mux.Handle("GET /v1/projects/{ref}", s.handle("project.get", s.getProject))
 	mux.Handle("GET /v1/agents", s.handle("agent.list", s.listAgents))
@@ -304,6 +314,17 @@ func (s *Server) executions() (Executions, *Error) {
 		return nil, notReady()
 	}
 	return executions, nil
+}
+
+func (s *Server) conversations() (Conversations, *Error) {
+	if s.sources.Conversations == nil {
+		return nil, notReady()
+	}
+	conversations, err := s.sources.Conversations()
+	if err != nil || conversations == nil {
+		return nil, notReady()
+	}
+	return conversations, nil
 }
 
 func (s *Server) notify(issueID int64) {

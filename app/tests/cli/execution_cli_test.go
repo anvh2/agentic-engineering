@@ -44,11 +44,12 @@ func TestALeadStartsStopsAndContinuesAnExecutionThroughTheCLI(t *testing.T) {
 	socket := filepath.Join(dir, cli.SocketName)
 	grants := cli.NewGrants(socket)
 	server, err := cli.Listen(socket, grants, cli.Sources{
-		Records:    func() (cli.Records, error) { return f.DB, nil },
-		Work:       func() (cli.Work, error) { return f.Work, nil },
-		Comments:   func() (cli.Comments, error) { return f.Service, nil },
-		Executions: func() (cli.Executions, error) { return f.Service, nil },
-		Notify:     (&notifications{}).notify,
+		Records:       func() (cli.Records, error) { return f.DB, nil },
+		Work:          func() (cli.Work, error) { return f.Work, nil },
+		Comments:      func() (cli.Comments, error) { return f.Service, nil },
+		Executions:    func() (cli.Executions, error) { return f.Service, nil },
+		Conversations: func() (cli.Conversations, error) { return f.Conversations, nil },
+		Notify:        (&notifications{}).notify,
 	}, testr.New(t))
 	if err != nil {
 		t.Fatal(err)
@@ -129,6 +130,24 @@ func TestALeadStartsStopsAndContinuesAnExecutionThroughTheCLI(t *testing.T) {
 	}
 	if after.Execution.ContinuedFrom != stopped.ID || len(after.Execution.Repositories) == 0 || after.Execution.Repositories[0].Dir != worktree {
 		t.Fatalf("continued view = %+v, want continued from %d in %s", after.Execution, stopped.ID, worktree)
+	}
+
+	// The Lead reads what the agents handed over; a Developer may not.
+	conversation, err := leadClient.IssueConversation(ctx, ref, 0, 50, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summaries := 0
+	for _, m := range conversation.Messages {
+		if m.Attempt == 2 && strings.HasPrefix(m.Body, "Execution summary, attempt 2.") {
+			summaries++
+		}
+	}
+	if len(conversation.Attempts) != 2 || summaries != 1 {
+		t.Fatalf("conversation = %+v, want both attempts and the runtime summary of attempt 2", conversation)
+	}
+	if _, err := clientFor(f.Assignee).IssueConversation(ctx, ref, 0, 50, 0); !errors.As(err, &refused) || refused.Code != cli.CodeForbidden {
+		t.Fatalf("developer conversation read = %v", err)
 	}
 
 	issue, err := f.DB.Issue(ctx, f.IssueID)

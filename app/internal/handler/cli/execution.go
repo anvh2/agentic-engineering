@@ -248,25 +248,28 @@ func (s *Server) leadControl(ctx context.Context, c *call) (workapi.Issue, Execu
 	if failed != nil {
 		return workapi.Issue{}, nil, failed
 	}
-	agents, failed := allAgents(ctx, records)
-	if failed != nil {
+	if failed := requireLead(ctx, records, c.scope, "start or stop an execution"); failed != nil {
 		return workapi.Issue{}, nil, failed
-	}
-	lead := false
-	for _, agent := range agents {
-		if agent.ID == c.scope.AgentID {
-			lead = agent.Status == models.AgentStatusActive && strings.EqualFold(agent.Role.Name, leadRole)
-			break
-		}
-	}
-	if !lead {
-		return workapi.Issue{}, nil, failure(CodeForbidden, "only an active Lead agent may start or stop an execution")
 	}
 	executions, failed := s.executions()
 	if failed != nil {
 		return workapi.Issue{}, nil, failed
 	}
 	return issue, executions, nil
+}
+
+// requireLead refuses every caller whose agent is not an active Lead.
+func requireLead(ctx context.Context, records Records, scope Scope, action string) *Error {
+	agents, failed := allAgents(ctx, records)
+	if failed != nil {
+		return failed
+	}
+	for _, agent := range agents {
+		if agent.ID == scope.AgentID && agent.Status == models.AgentStatusActive && strings.EqualFold(agent.Role.Name, leadRole) {
+			return nil
+		}
+	}
+	return failure(CodeForbidden, "only an active Lead agent may "+action)
 }
 
 // attribute records who started or stopped the execution as an agent

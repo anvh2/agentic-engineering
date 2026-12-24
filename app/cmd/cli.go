@@ -150,6 +150,13 @@ func (a *application) cliSources() cli.Sources {
 			}
 			return issues, nil
 		},
+		Conversations: func() (cli.Conversations, error) {
+			conversations, err := a.readyConversations()
+			if err != nil {
+				return nil, err
+			}
+			return conversations, nil
+		},
 		Notify: a.notifyIssue,
 	}
 }

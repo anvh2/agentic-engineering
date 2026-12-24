@@ -31,6 +31,7 @@ Every command accepts `--json` (structured result or error on stdout) and
 | `antra issue start <id\|key>` | `--fresh` or `--continue`, `--key <uuid>`; active Lead agents only (ADR-021) | `workflow.Service.Start` + attribution comment |
 | `antra issue stop <id\|key>` | active Lead agents only (ADR-021) | `workflow.Service.Stop` + attribution comment |
 | `antra issue execution <id\|key>` | read-only: phase, attempts, turns with native session ids, worktrees, reported usage | `workflow.Service.Get` |
+| `antra issue conversation <id\|key>` | `--attempt <n>` (0 = every attempt), `--limit <n>` (1 to 200, default 20), `--before <message id>`; read-only, active Lead agents only (ADR-021) | `collaboration.Service.Conversation` |
 | `antra project list` | | `Records.Projects` (only the grant's project for a project grant) |
 | `antra project get <id\|key>` | | `Records.Projects` |
 | `antra agent list` | `--all` (include inactive) | `Records.Agents` |
@@ -229,7 +230,7 @@ issue executions (they keep using the embedded MCP with turn-bound tokens).
 | Executions | `AcceptIssue`, `AcceptIssueWithDelivery` / `workflow.Service.Accept*` | none | human acceptance | not exposed: human acceptance boundary |
 | Executions | `GetIssueExecution`, `ListIssueExecutions` / `workflow.Service.Get/List` | `antra issue execution` (get only) | none | implemented (get); list not yet |
 | Executions | `ListAttemptSummaries`, `GetExecutionTrace` / tracer | `antra execution trace` | none | not yet |
-| Conversations | `IssueConversation` / `collaboration.Service.Conversation` | `antra issue conversation` | none | not yet (needs per-project scoping of messages) |
+| Conversations | `IssueConversation` / `collaboration.Service.Conversation` | `antra issue conversation` | none | implemented for active Lead agents only, scoped by the issue's project (ADR-021) |
 | Messages | `SendConversationMessage` / `workflow.Service.SendConversationMessage` | none | Director message to running agents | not exposed: Director message; agents use MCP `send_message` inside executions |
 | Messages | MCP `send_message`, `read_messages`, `submit_review` (turn principal) | none | execution mailbox | not exposed: already served by the embedded MCP with turn-bound tokens |
 | Projects | `ListProjects` / `Records.Projects` | `antra project list\|get` | none | implemented (read-only) |

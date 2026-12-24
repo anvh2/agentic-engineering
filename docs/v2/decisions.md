@@ -369,11 +369,11 @@ Date: 2026-12-25. Status: implemented on `mission/m1-alpha4-overnight`; Lead dec
 
 Without it a Lead agent could create and assign issues but every Start and Stop waited for the Owner's click, so delegation stopped whenever the Owner was away and the Lead could not halt a run it saw misbehave (dogfooding DG-01, DG-12).
 
-- **Who.** `antra issue start` and `antra issue stop` serve only an agent whose role is Lead and whose status is active, for an issue of its grant project. The check runs at the CLI server before the workflow is called; everyone else gets `forbidden` and nothing happens. `antra issue execution` is read-only and open to every agent of the grant project.
+- **Who.** `antra issue start` and `antra issue stop` serve only an agent whose role is Lead and whose status is active, for an issue of its grant project. The check runs at the CLI server before the workflow is called; everyone else gets `forbidden` and nothing happens. `antra issue execution` is read-only and open to every agent of the grant project. `antra issue conversation` (handoffs, reviews with findings, the runtime's attempt summaries) is read-only and Lead-only: agents inside an execution already read their own messages through MCP.
 - **What it is not.** Acceptance, delivery, manual completion and Director messages stay desktop-only. The budget, attempt and review caps of the workflow apply unchanged, because the CLI calls the same `workflow.Service.Start` and `Stop` as the desktop.
 - **Attribution.** The request runs as the runtime actor and the server records an agent comment, "Started by lead <name> through the antra CLI (execution N)", keyed by the request key so a replay records it once.
 - **Idempotency.** A start carries a lower-case UUID key; the workflow replays a repeated key without a second launch.
 
 Limits: a Lead's own chat runs as a child of the application, so a Lead cannot restart Antra and continue; restart and upgrade stay Owner or external-supervisor actions.
 
-Tests: `internal/handler/cli/execution_test.go`, `tests/cli/execution_cli_test.go` (real store, workflow and AgentMock: Developer refused, replayed key launches once, Stop reaches the running turn, Continue reuses the worktree).
+Tests: `internal/handler/cli/execution_test.go`, `internal/handler/cli/conversation_test.go`, `tests/cli/execution_cli_test.go` (real store, workflow and AgentMock: Developer refused, replayed key launches once, Stop reaches the running turn, Continue reuses the worktree, the Lead reads both attempts' runtime summaries and a Developer may not).
