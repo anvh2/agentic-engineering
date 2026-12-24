@@ -2,9 +2,24 @@
 
 Purpose: the smallest set of native checks that deterministic tests cannot give. Do not repeat anything listed under "Already verified" below.
 
-- **Candidate:** the head recorded in `m1-release-readiness-2026-12-23.md` section 2. Build from that exact SHA.
-- **Machine:** the Mac you accept on (macOS arm64). Total time: about 60 minutes. Native inference: Part D only, about 6 short turns; skip Part D to stay at zero inference.
+- **Candidate:** the head recorded in `m1-release-readiness-2026-12-23.md` section 16 (overnight update of 2026-12-25). Build from that exact SHA.
+- **Machine:** the Mac you accept on (macOS arm64). Native inference: Parts F2 to F4 and D only.
+- **60-minute path (recommended):** Part F (upgrade your Antra with the supervisor and let Alex dispatch through the new Lead commands, 30 min), Part A (10 min), Part B steps B1, B8, B10, B11 (10 min), Part E (decisions, 10 min). Parts C and D are optional when time remains.
 - **Stop conditions (any part):** a white screen; an `ACP request failed` or `peer connection closed` that repeats on retry; a process from this run still alive after you quit; a cost above $1.00 on a turn of this checklist; anything that asks for a password or a credential. Stop, keep the evidence, tell the developer. Do not retry more than once.
+
+## Part F: upgrade with the supervisor and dogfood the Lead commands (30 min)
+
+Why: overnight, the Lead could create and assign issues but not start them (the CLI had no start; the Lead may not use your desktop bridge), so Andrew and Matthew could not be dispatched. The candidate adds `antra issue start|stop|execution|conversation` for an active Lead (ADR-021, pending your ratification) and a tested upgrade supervisor. Both were verified with tests and on an isolated copy of your database, never on your running app.
+
+| Step | Action | Expected | Failure indicator |
+|---|---|---|---|
+| F0 | Read ADR-021 in `docs/v2/decisions.md` | You accept that an active Lead may start and stop executions (budget, attempt and review caps unchanged; acceptance stays yours) | If not, skip F2 to F4 and tell Alex; the supervisor part F1 still applies |
+| F1 | In Terminal.app (not inside Antra, not in the integrated terminal): build the candidate (`git worktree add --detach /tmp/antra-rc <sha> && cd /tmp/antra-rc/app/frontend && npm ci && cd .. && wails build -skipbindings -ldflags "$(tools/ldflags.sh)"`), keep a known-good bundle (the overnight build of `ee98873d` is at `.worktrees/kg-ee98873d/app/build/bin/Antra.app`), then run `app/tools/antra-supervisor.sh upgrade --candidate /tmp/antra-rc/app/build/bin/Antra.app --known-good <known-good bundle>` | The supervisor stops your running app (a `wails dev` session ends with it), backs up the database and starts the candidate. Exit 0, "upgrade complete"; `antra-supervisor.sh status` shows the new pid, schema 59, 0 active executions; the window paints | Exit 1 (it rolled back by itself; keep `<data dir>.supervisor/failed-*`) or 3 (refused, nothing changed) |
+| F2 | In Chat, send Alex (same conversation as last night): "Continue the overnight mission from the checkpoint." | Alex answers in the same native session (Session Monitor shows the session resumed, not new) and reads `.worktrees/mission-m1-alpha4/.mission/checkpoint.json` | A new session with no memory of the night: the native session was not reused; report it |
+| F3 | Alex runs `antra issue start AEP-38` (Matthew's QA of the new commands) | One execution starts; the issue shows the comment "Started by lead alex through the antra CLI (execution N)"; Today shows one running issue | Two executions; a comment that names nobody; a start refused for Alex |
+| F4 | Alex follows with `antra issue execution AEP-38` and `antra issue conversation AEP-38` until review, then reports | Phase, turns with native session ids, worktree and usage match the desktop; the handoff and review are readable; you accept or reject in the desktop | Values differ from the desktop; the Lead could accept (it must not) |
+
+Evidence: the supervisor's `events.log` and `state.json`, the AEP-38 comments, the Session Monitor entry for F2.
 
 ## Already verified, do not repeat
 
@@ -81,9 +96,13 @@ Evidence: the trace page, Session monitor screenshot, `pgrep` output after quit.
 
 ## Part E: decisions that only you can make
 
+New on 2026-12-25: ADR-021 (an active Lead may start, stop and read executions from the CLI); whether AEP-39 (labelled Lead messages into an execution, ADR-022 draft) should proceed.
+
 D-1 network and private dependencies; D-2 signing secrets; D-3 chat "Always allow"; D-4 release name, chat knowledge on demand versus inline, accepting C-02 and C-05; D-5 isolation from your own Claude setup; D-6 worktree location; QA-018 option 2; per-role MCP and plugin exclusions on Codex; the historical token and cost benchmarks (the manifest-first saving does not reproduce on the current packs, see the capability audit section 6); budget scope in Direct Chat (CX-1); names of the Playbooks and Context Handoff pages. Details: `m1-release-readiness-2026-12-23.md` section 14.
 
 ## Rollback
+
+After Part F: `app/tools/antra-supervisor.sh upgrade --candidate <known-good bundle> --known-good <candidate bundle>` returns to the earlier build the same checked way (the schema is unchanged at 59, so no database restore is needed). Manual path:
 
 Quit Antra, then restore the backup from Preconditions:
 `cp $HOME/antra-backup-YYYYMMDD.sqlite ~/Library/Application\ Support/agentic-engineering/v2/collaboration.sqlite`

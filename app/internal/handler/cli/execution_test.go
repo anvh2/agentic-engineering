@@ -264,3 +264,30 @@ func TestExecutionCommandsAnswerNotReadyWithoutTheWorkflow(t *testing.T) {
 		t.Fatalf("start while not ready = %d", code)
 	}
 }
+
+func TestALeadCannotStartFreshOrContinueWorkWhoseAttemptsAreUsedUp(t *testing.T) {
+	h := newHarness(t)
+	withLeads(h)
+	if code, _, stderr := h.run(t, leadAgent, "issue", "start", "AEP-1", "--fresh"); code != ExitUnauthorized || !strings.Contains(stderr, "only the Director starts fresh") {
+		t.Fatalf("fresh start by a Lead = %d, %q", code, stderr)
+	}
+	h.runs.mu.Lock()
+	h.runs.byIssue[1] = executionapi.Execution{
+		Execution: models.Execution{ID: 90, IssueID: 1, Phase: models.ExecutionPhaseFailed}, IssueKey: "AEP-1", AttemptsLeft: 0,
+	}
+	h.runs.mu.Unlock()
+	if code, _, stderr := h.run(t, leadAgent, "issue", "start", "AEP-1", "--continue"); code != ExitUnauthorized || !strings.Contains(stderr, "the Director decides") {
+		t.Fatalf("continue of exhausted work = %d, %q", code, stderr)
+	}
+	if starts, _ := h.runs.counts(); starts != 0 {
+		t.Fatalf("starts = %d", starts)
+	}
+	h.runs.mu.Lock()
+	stopped := h.runs.byIssue[1]
+	stopped.Phase, stopped.AttemptsLeft = models.ExecutionPhaseStopped, 2
+	h.runs.byIssue[1] = stopped
+	h.runs.mu.Unlock()
+	if code, _, stderr := h.run(t, leadAgent, "issue", "start", "AEP-1", "--continue"); code != 0 {
+		t.Fatalf("continue of stopped work with attempts left = %d, %q", code, stderr)
+	}
+}

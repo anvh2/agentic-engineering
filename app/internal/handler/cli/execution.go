@@ -110,8 +110,8 @@ var (
 		args:    1,
 		setup: func(fs *flag.FlagSet) action {
 			var req StartRequest
-			fs.BoolVar(&req.Fresh, "fresh", false, "replace the stopped execution with new worktrees")
-			fs.BoolVar(&req.Continue, "continue", false, "continue in the worktrees of the stopped execution")
+			fs.BoolVar(&req.Fresh, "fresh", false, "replace the stopped execution with new worktrees (the server refuses it for a Lead: Director only)")
+			fs.BoolVar(&req.Continue, "continue", false, "continue in the worktrees of the stopped execution while it has attempts left")
 			fs.StringVar(&req.Key, "key", "", "idempotency key (UUID) to make a retry safe; generated when empty")
 			return func(ctx context.Context, client *Client, args []string) (any, func(io.Writer), error) {
 				if req.Fresh && req.Continue {
@@ -199,6 +199,9 @@ func (s *Server) startIssue(ctx context.Context, c *call) (any, *Error) {
 	if failed != nil {
 		return nil, failed
 	}
+	if failed := leadMayStart(ctx, executions, issue.ID, req); failed != nil {
+		return nil, failed
+	}
 	started, err := executions.Start(ctx, executionapi.StartRequest{IssueID: issue.ID, Key: req.Key, Fresh: req.Fresh, Continue: req.Continue})
 	if err != nil {
 		return nil, serviceError(err)
@@ -258,6 +261,28 @@ func (s *Server) leadControl(ctx context.Context, c *call) (workapi.Issue, teama
 		return workapi.Issue{}, teamapi.Agent{}, nil, failed
 	}
 	return issue, lead, executions, nil
+}
+
+// leadMayStart keeps Lead-driven work inside the attempt limit. Every new
+// execution (fresh or continued) opens a new attempt window, which is the
+// Director's call: a fresh start discards the change, and continuing work
+// whose attempts are used up would let a Lead retry without bound. Stops and
+// interruptions do not use attempts (ADR-019), so a Lead may continue those.
+func leadMayStart(ctx context.Context, executions Executions, issueID int64, req StartRequest) *Error {
+	if req.Fresh {
+		return failure(CodeForbidden, "a fresh start discards the work in the worktrees; only the Director starts fresh")
+	}
+	if !req.Continue {
+		return nil
+	}
+	current, err := executions.Get(ctx, issueID)
+	if err != nil {
+		return serviceError(err)
+	}
+	if current.ID != 0 && current.AttemptsLeft == 0 {
+		return failure(CodeForbidden, "this work used all its attempts; the Director decides whether to continue it")
+	}
+	return nil
 }
 
 // requireLead returns the caller's agent, or refuses every caller whose
