@@ -80,72 +80,6 @@ try{
  assert.ok(dialog());assert.match(dialog().textContent,/Antra.*Create issue/s);
  assert.equal(app.doc.activeElement,dialog().querySelector("#issue-title"));
  await click(dialog().querySelector('[data-board-close]'));assert.equal(dialog(),null);
- // Compact activity-first workspace has no persistent file/sidebar panes.
- await palette("Workspace");assert.equal(view().querySelector("h1").textContent,"Workspace");assert.ok(app.doc.querySelector('.app-rail [data-page="Workspace"]'));await change(view().querySelector('[aria-label="Select project"]'),"1");
- assert.ok(view().querySelector(".ws-activity-table"));assert.equal(view().querySelector(".ws-repositories"),null);assert.equal(view().querySelector(".ws-source"),null);
- assert.equal(fileCalls.length,0,"activity does not access the filesystem");
- assert.match(view().textContent,/Active attempt/);assert.match(view().textContent,/def456/);
- const tab=async name=>click([...view().querySelectorAll(".ws-tabs button")].find(b=>b.textContent.includes(name)));
- const filterActivity=async name=>click([...view().querySelectorAll(".ws-filters button")].find(b=>b.textContent.startsWith(name)));
- await filterActivity("Worktrees");assert.match(view().textContent,/ANT-41/);
- await click(view().querySelector('[aria-label="Copy checkout path"]'));assert.equal(copied,"/private/dev/api/.worktrees/ANT-41");
- await filterActivity("Changes");await click(view().querySelector(".ws-change-link"));
- assert.match(view().querySelector(".wk-changes").textContent,/src\/import.ts/);
- assert.match(view().querySelector(".wk-changes").textContent,/\+fixed/);
- await click(view().querySelector('[aria-label="Back to issue"]'));
- await change(view().querySelector('[aria-label="Search activity"]'),"not found");assert.match(view().textContent,/No matching activity/);
- await change(view().querySelector('[aria-label="Search activity"]'),"Emma");assert.match(view().textContent,/ANT-41/);
- await tab("Files");assert.equal(view().querySelector(".ws-source"),null);
- assert.ok(!fileCalls.some(c=>c[0]==="read"),"no file is opened automatically");
- await click(view().querySelector('[aria-label="src"]'));await change(view().querySelector('[aria-label="Filter files"]'),"import");await click(view().querySelector('[aria-label="import.ts"]'));
- assert.match(view().querySelector(".ws-code").textContent,/export const fixed/);
- assert.ok(view().querySelector(".ws-file-list"),"explorer stays available beside the preview");
- assert.equal(view().querySelector(".ws-line-number").textContent,"1");
- assert.deepEqual(fileCalls.at(-1),["read",1,5,"src/import.ts"]);
- await change(view().querySelector('[aria-label="Find in displayed lines"]'),"fixed");assert.equal(view().querySelector(".ws-code mark").textContent,"fixed");
- await click(view().querySelector('[aria-label="Copy relative path"]'));assert.equal(copied,"src/import.ts");
- await click(view().querySelector('[aria-label="Copy contents"]'));assert.equal(copied,"export const fixed = true;");
- await click(view().querySelector(".ws-preview-toolbar button"));assert.equal(view().querySelector('[aria-label="Filter files"]').value,"import");
- assert.ok(view().querySelector('[aria-label="import.ts"]'),"folder selection survives closing preview");
- await change(view().querySelector('[aria-label="Select project"]'),"2");
- assert.match(view().textContent,/operations.md/);assert.doesNotMatch(view().textContent,/def456|\/private\/dev\/api|export const fixed/);
- assert.deepEqual(fileCalls.at(-1),["list",2,6,""]);
- // A delayed native preview must never render in another linked repository.
- await change(view().querySelector('[aria-label="Select project"]'),"1");
- deferPreview=true;await click(view().querySelector('[aria-label="src"]'));await click(view().querySelector('[aria-label="import.ts"]'));assert.ok(finishPreview);
- await change(view().querySelector('[aria-label="Select repository"]'),"7");finishPreview();await settle(20);
- assert.match(view().textContent,/client.md/);
- assert.doesNotMatch(view().textContent,/stale preview|export const fixed/);
- assert.deepEqual(fileCalls.at(-1),["list",1,7,""]);
-
- // Workspace-local shortcuts: file quick open never starts a shell or model.
- deferPreview=false;
- await change(view().querySelector('[aria-label="Select repository"]'),"5");
- const workspaceShortcut=async key=>{const event=new app.w.KeyboardEvent("keydown",{key,metaKey:true,bubbles:true,cancelable:true});app.w.dispatchEvent(event);await settle(40);return event.defaultPrevented};
- assert.equal(terminalCalls.length,0);
- assert.ok(await workspaceShortcut("p"));
- const fileSearch=()=>app.doc.querySelector('[aria-label="Search workspace files"][role="dialog"]');
- assert.ok(fileSearch());assert.deepEqual(fileCalls.at(-1),["index",1,5]);
- const query=fileSearch().querySelector('[aria-label="Search file by name or path"]');
- assert.equal(app.doc.activeElement,query);
- await change(query,"import");assert.equal(fileSearch().querySelectorAll('[role="option"]').length,1);
- query.dispatchEvent(new app.w.KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));await settle(40);
- assert.equal(fileSearch(),null);assert.match(view().querySelector(".ws-code").textContent,/export const fixed/);
- assert.deepEqual(fileCalls.at(-1),["read",1,5,"src/import.ts"]);
- // Real panel lifecycle and keyboard forwarding, with only the xterm renderer mocked.
- assert.ok(await workspaceShortcut("j"));await new Promise(r=>setTimeout(r,400));const terminalPanel=()=>view().querySelector('[aria-label="Integrated terminal"]');
- assert.ok(terminalPanel());assert.ok(!terminalPanel().hidden);
- const rootStart=terminalCalls.find(c=>c[0]==="start");assert.deepEqual(rootStart.slice(2,6),[1,5,0,0]);
- await change(terminalPanel().querySelector('[aria-label="Mock terminal input"]'),"pwd\n");assert.deepEqual(terminalCalls.find(c=>c[0]==="write"),["write",rootStart[1],"pwd\n"]);
- // Ctrl+P and Ctrl+J typed in the shell belong to the shell: no file search, no hide.
- for(const key of ["p","j","k"]){const input=terminalPanel().querySelector('[aria-label="Mock terminal input"]');const event=new app.w.KeyboardEvent("keydown",{key,ctrlKey:true,bubbles:true,cancelable:true});input.dispatchEvent(event);await settle(20);assert.equal(event.defaultPrevented,false,"Ctrl+"+key+" was taken from the terminal");}
- assert.equal(fileSearch(),null);assert.ok(!terminalPanel().hidden);
- await workspaceShortcut("j");assert.ok(terminalPanel().hidden);assert.equal(terminalCalls.filter(c=>c[0]==="stop").length,0);
- await workspaceShortcut("j");assert.ok(!terminalPanel().hidden);assert.equal(terminalCalls.filter(c=>c[0]==="start").length,1);
- await click(terminalPanel().querySelector('[aria-label="Close terminal"]'));assert.equal(terminalPanel(),null);assert.deepEqual(terminalCalls.at(-1),["stop",rootStart[1]]);
- await tab("Activity");await click(view().querySelector('[aria-label="Open terminal for ANT-41"]'));await new Promise(r=>setTimeout(r,350));await settle(40);
- const checkoutStart=terminalCalls.filter(c=>c[0]==="start").at(-1);assert.deepEqual(checkoutStart.slice(2,6),[1,5,41,2]);
- await change(view().querySelector('[aria-label="Select repository"]'),"7");assert.equal(terminalPanel(),null);assert.deepEqual(terminalCalls.at(-1),["stop",checkoutStart[1]]);
  // Context handoff is scoped, truthful, and explicit; no chat or filesystem
  // output is included, and drafts don't leak to another project.
  await palette("Context Handoff");await change(view().querySelector('[aria-label="Select project"]'),"1");await change(view().querySelector('[aria-label="Select issue"]'),"41");
@@ -160,6 +94,6 @@ try{
  await click(button("Clear draft"));assert.doesNotMatch(preview(),/Reproduced the failure/);
  assert.equal(backend.calls["IssueRuntime.StartIssue"]??0,0);
  assert.equal(backend.calls["HarnessConsole.RunAgentContextChat"]??0,0);
- console.log("Productivity UI: global navigation, shared issue composer, scoped workspace browsing, captured diff, and isolated handoff passed");
+ console.log("Productivity UI: global navigation, shared issue composer and isolated handoff passed");
 }finally{await cleanup()}
 

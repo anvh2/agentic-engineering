@@ -10,6 +10,10 @@ export function AcceptIssueWithDelivery(arg1, arg2, arg3) {
   return window['go']['cmd']['IssueRuntime']['AcceptIssueWithDelivery'](arg1, arg2, arg3);
 }
 
+export function CheckoutGitStatus(arg1) {
+  return window['go']['cmd']['IssueRuntime']['CheckoutGitStatus'](arg1);
+}
+
 export function CommentOnIssue(arg1, arg2, arg3) {
   return window['go']['cmd']['IssueRuntime']['CommentOnIssue'](arg1, arg2, arg3);
 }
@@ -38,12 +42,20 @@ export function GetIssueExecution(arg1) {
   return window['go']['cmd']['IssueRuntime']['GetIssueExecution'](arg1);
 }
 
+export function IndexCheckoutFiles(arg1) {
+  return window['go']['cmd']['IssueRuntime']['IndexCheckoutFiles'](arg1);
+}
+
 export function IndexWorkspaceFiles(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['IndexWorkspaceFiles'](arg1, arg2);
 }
 
 export function IssueConversation(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['cmd']['IssueRuntime']['IssueConversation'](arg1, arg2, arg3, arg4, arg5);
+}
+
+export function ListCheckoutFiles(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['ListCheckoutFiles'](arg1, arg2);
 }
 
 export function ListInactiveTeamAgents() {
@@ -92,6 +104,14 @@ export function PreviewExecutionContext(arg1, arg2) {
 
 export function PreviewRoleLaunch(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['PreviewRoleLaunch'](arg1, arg2);
+}
+
+export function ReadCheckoutFile(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['ReadCheckoutFile'](arg1, arg2);
+}
+
+export function ReadCheckoutFileAtHead(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['ReadCheckoutFileAtHead'](arg1, arg2);
 }
 
 export function ReadWorkspaceFile(arg1, arg2, arg3) {

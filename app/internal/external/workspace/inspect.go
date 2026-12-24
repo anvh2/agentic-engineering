@@ -1,0 +1,157 @@
+package workspace
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// Inspection is read-only. GIT_OPTIONAL_LOCKS=0 stops `git status` from
+// refreshing the index, so looking at a checkout an agent is using never
+// writes to it or competes for its index lock.
+var inspectEnv = map[string]string{"GIT_OPTIONAL_LOCKS": "0"}
+
+// ErrBlobTooLarge reports a HEAD blob above the caller's limit.
+var ErrBlobTooLarge = errors.New("file at HEAD exceeds the preview limit")
+
+// StatusEntry is one changed path. Index and Worktree are porcelain status
+// letters ('M', 'A', 'D', 'R', 'C', 'T', 'U', '?' or '.' for unchanged).
+type StatusEntry struct {
+	Path     string
+	Original string
+	Index    byte
+	Worktree byte
+}
+
+// StatusReport is the branch and changed paths of one checkout.
+type StatusReport struct {
+	Branch    string
+	Detached  bool
+	Head      string
+	Upstream  string
+	Ahead     int
+	Behind    int
+	Entries   []StatusEntry
+	Truncated bool
+}
+
+// InspectStatus reads the branch and changed paths of the checkout at dir,
+// excluding runtime worktrees kept below it. At most limit entries are kept.
+func InspectStatus(ctx context.Context, dir string, limit int) (StatusReport, error) {
+	out, err := run(ctx, inspectEnv, "-C", dir, "status", "--porcelain=v2", "-z", "--branch",
+		"--untracked-files=all", "--ignore-submodules=dirty", "--", ".", ":(exclude,top,glob).worktrees/**")
+	if err != nil {
+		return StatusReport{}, fmt.Errorf("inspect checkout status: %w", err)
+	}
+	return parseStatus(out, limit), nil
+}
+
+func parseStatus(out string, limit int) StatusReport {
+	report := StatusReport{Entries: []StatusEntry{}}
+	records := strings.Split(out, "\x00")
+	for i := 0; i < len(records); i++ {
+		record := records[i]
+		if record == "" {
+			continue
+		}
+		if header, ok := strings.CutPrefix(record, "# "); ok {
+			parseBranchHeader(&report, header)
+			continue
+		}
+		entry, renamed, ok := parseStatusEntry(record)
+		if renamed && i+1 < len(records) {
+			i++
+			entry.Original = records[i]
+		}
+		if !ok {
+			continue
+		}
+		if len(report.Entries) >= limit {
+			report.Truncated = true
+			continue
+		}
+		report.Entries = append(report.Entries, entry)
+	}
+	return report
+}
+
+func parseBranchHeader(report *StatusReport, header string) {
+	key, value, _ := strings.Cut(header, " ")
+	switch key {
+	case "branch.oid":
+		if value != "(initial)" {
+			report.Head = value
+		}
+	case "branch.head":
+		if value == "(detached)" {
+			report.Detached = true
+		} else {
+			report.Branch = value
+		}
+	case "branch.upstream":
+		report.Upstream = value
+	case "branch.ab":
+		for _, field := range strings.Fields(value) {
+			n, err := strconv.Atoi(field[1:])
+			if err != nil {
+				continue
+			}
+			if field[0] == '+' {
+				report.Ahead = n
+			} else if field[0] == '-' {
+				report.Behind = n
+			}
+		}
+	}
+}
+
+// parseStatusEntry decodes one porcelain v2 record. renamed reports that the
+// rename source follows as the next NUL-separated record.
+func parseStatusEntry(record string) (entry StatusEntry, renamed, ok bool) {
+	switch record[0] {
+	case '?':
+		if len(record) < 3 {
+			return entry, false, false
+		}
+		return StatusEntry{Path: record[2:], Index: '?', Worktree: '?'}, false, true
+	case '1', '2', 'u':
+		// Field counts before the path: ordinary 8, rename 9, unmerged 10.
+		fields := map[byte]int{'1': 8, '2': 9, 'u': 10}[record[0]]
+		parts := strings.SplitN(record, " ", fields+1)
+		if len(parts) != fields+1 || len(parts[1]) != 2 {
+			return entry, record[0] == '2', false
+		}
+		return StatusEntry{Path: parts[fields], Index: parts[1][0], Worktree: parts[1][1]}, record[0] == '2', true
+	}
+	return entry, false, false
+}
+
+// HeadBlob reads relative (slash-separated, relative to the checkout root) as
+// committed at HEAD. found is false when HEAD or the path does not exist.
+func HeadBlob(ctx context.Context, dir, relative string, limit int64) (content []byte, found bool, err error) {
+	object := "HEAD:" + relative
+	size, err := run(ctx, inspectEnv, "-C", dir, "cat-file", "-s", object)
+	if err != nil {
+		// cat-file reports a missing path, an unborn HEAD and a bad revision
+		// the same way; none of them is a failure of the inspection.
+		return nil, false, nil
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(size), 10, 64)
+	if err != nil {
+		return nil, false, fmt.Errorf("read blob size: %w", err)
+	}
+	if n > limit {
+		return nil, true, ErrBlobTooLarge
+	}
+	kind, err := run(ctx, inspectEnv, "-C", dir, "cat-file", "-t", object)
+	if err != nil || strings.TrimSpace(kind) != "blob" {
+		return nil, false, nil
+	}
+	blob, err := run(ctx, inspectEnv, "-C", dir, "cat-file", "blob", object)
+	if err != nil {
+		return nil, true, fmt.Errorf("read blob: %w", err)
+	}
+	return []byte(blob), true, nil
+}

@@ -19,6 +19,11 @@ const (
 	maxWorkspacePreviewBytes     = 256 * 1024
 )
 
+var (
+	errWorkspaceFileTooLarge = errors.New("file exceeds the 256 KiB preview limit")
+	errWorkspaceFileBinary   = errors.New("binary files cannot be previewed")
+)
+
 type WorkspaceEntry struct {
 	Name      string `json:"name"`
 	Path      string `json:"path"`
@@ -40,29 +45,15 @@ type WorkspaceFile struct {
 
 // Workspace browsing is an owner-only, read-only desktop operation. Resolve
 // the linked repository from the authoritative project registry on every call;
-// the frontend never supplies a filesystem root or agent worktree path.
+// the frontend never supplies a filesystem root or agent worktree path. These
+// methods browse the repository root; the Checkout variants also open a
+// recorded agent checkout.
 func (r *IssueRuntime) ListWorkspaceFiles(projectID, repositoryID int64, relative string) (WorkspaceDirectory, error) {
-	projects, err := r.ListProjects()
-	if err != nil {
-		return WorkspaceDirectory{}, err
-	}
-	directory, err := linkedWorkspaceRoot(projects, projectID, repositoryID)
-	if err != nil {
-		return WorkspaceDirectory{}, err
-	}
-	return listWorkspaceDirectory(directory, relative)
+	return r.ListCheckoutFiles(WorkspaceTarget{ProjectID: projectID, RepositoryID: repositoryID}, relative)
 }
 
 func (r *IssueRuntime) ReadWorkspaceFile(projectID, repositoryID int64, relative string) (WorkspaceFile, error) {
-	projects, err := r.ListProjects()
-	if err != nil {
-		return WorkspaceFile{}, err
-	}
-	directory, err := linkedWorkspaceRoot(projects, projectID, repositoryID)
-	if err != nil {
-		return WorkspaceFile{}, err
-	}
-	return readWorkspaceFile(directory, relative)
+	return r.ReadCheckoutFile(WorkspaceTarget{ProjectID: projectID, RepositoryID: repositoryID}, relative)
 }
 
 func linkedWorkspaceRoot(projects []projectapi.Project, projectID, repositoryID int64) (string, error) {
@@ -218,10 +209,10 @@ func readWorkspaceFile(directory, relative string) (WorkspaceFile, error) {
 		return WorkspaceFile{}, errors.New("workspace file could not be read")
 	}
 	if len(content) > maxWorkspacePreviewBytes {
-		return WorkspaceFile{}, errors.New("file exceeds the 256 KiB preview limit")
+		return WorkspaceFile{}, errWorkspaceFileTooLarge
 	}
 	if !utf8.Valid(content) || strings.ContainsRune(string(content), 0) {
-		return WorkspaceFile{}, errors.New("binary files cannot be previewed")
+		return WorkspaceFile{}, errWorkspaceFileBinary
 	}
 	return WorkspaceFile{Path: relative, Content: string(content), Size: int64(len(content))}, nil
 }

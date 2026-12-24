@@ -23,19 +23,7 @@ type WorkspaceFileIndex struct {
 // IndexWorkspaceFiles indexes names only in the authoritative linked repository.
 // The same exclusions and root confinement as the file browser apply.
 func (r *IssueRuntime) IndexWorkspaceFiles(projectID, repositoryID int64) (WorkspaceFileIndex, error) {
-	ctx, err := r.session.get()
-	if err != nil {
-		return WorkspaceFileIndex{}, err
-	}
-	projects, err := r.ListProjects()
-	if err != nil {
-		return WorkspaceFileIndex{}, err
-	}
-	directory, err := linkedWorkspaceRoot(projects, projectID, repositoryID)
-	if err != nil {
-		return WorkspaceFileIndex{}, err
-	}
-	return indexWorkspaceFiles(ctx, directory)
+	return r.IndexCheckoutFiles(WorkspaceTarget{ProjectID: projectID, RepositoryID: repositoryID})
 }
 
 func indexWorkspaceFiles(ctx context.Context, directory string) (WorkspaceFileIndex, error) {

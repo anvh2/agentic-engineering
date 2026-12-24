@@ -1,189 +1,262 @@
-import {lazy,Suspense,useEffect,useMemo,useRef,useState} from "react";
-import {ArrowLeft,ArrowUpRight,ChevronDown,ChevronRight,ChevronUp,Clipboard,FileCode2,Folder,FolderGit2,GitCompare,GitFork,RefreshCw,Search,Settings2,TerminalSquare,Workflow} from "lucide-react";
+import {useEffect,useRef,useState} from "react";
+import {ChevronRight,Clipboard,Columns2,Copy,FileCode2,Folder,FolderGit2,GitCompare,History,ListOrdered,LocateFixed,PanelRight,RefreshCw,Rows2,Search,Settings2,TerminalSquare,WrapText,X} from "lucide-react";
 import type {ViewContext} from "../view-context";
 import type {Repository} from "../types";
-import {allExecutions,type Execution} from "../services/issue-runtime";
-import type {RepositoryView} from "../services/views";
-import {enumLabel} from "../services/work-board";
-import {listWorkspaceFiles,readWorkspaceFile,workspaceBrowserAvailable,type WorkspaceDirectory,type WorkspaceFile} from "../services/workspace-browser";
-import {ReviewChanges} from "../work/ReviewChanges";
+import {allExecutions,subscribe as subscribeExecutions} from "../services/issue-runtime";
+import {checkoutBrowserAvailable,checkoutGitStatus,gitStatusAvailable,headFileAvailable,readCheckoutFile,readCheckoutFileAtHead,targetKey,workspaceBrowserAvailable,type ChangedFile,type WorkspaceFile,type WorkspaceTarget} from "../services/workspace-browser";
+import {changed,checkoutState,closeTab,openTab,reveal,tabId,ui,useWorkspaceStore,type CheckoutState,type EditorTab,type SideView} from "../services/workspace-store";
+import {setWorkspaceContext} from "../services/workspace-context";
+import type {TerminalTarget} from "../services/workspace-terminal";
 import {navigateProductivity} from "./navigation";
 import {WorkspaceFileSearch} from "./workspace-file-search";
-import type {TerminalTarget} from "../services/workspace-terminal";
+import {Explorer,gitDecorations,loadFolder} from "./workspace-explorer";
+import {ChangesView} from "./workspace-changes";
+import {ActivityView,CaptureView,captureKey,checkoutLabel,openIssue,openTrace,type Capture} from "./workspace-activity";
+import {CodeEditor,DiffViewer,disposeModel,type Cursor,type EditorApi} from "./code-editor";
+import {FileIcon,languageLabel,languageOf,sizeLabel,statusLabel} from "./workspace-files";
+import {TerminalDock,openTerminal,projectTerminals,setTerminalVisible,showTerminal,terminalVisible,useTerminals} from "./workspace-terminal";
 import "./workspace.css";
 
-const WorkspaceTerminal=lazy(()=>import("./workspace-terminal").then(module=>({default:module.WorkspaceTerminal})));
-
-type Capture={run:Execution;repo:RepositoryView};
 const message=(error:unknown)=>error instanceof Error?error.message:String(error);
+const gitPollMs=15000;
+
 function captures(project:string,repo:Repository):Capture[]{
  return allExecutions().filter(r=>r.projectId===project).flatMap(run=>run.repositories
   .filter(r=>r.id?r.id===repo.id:r.path===repo.path).map(repo=>({run,repo})))
   .sort((a,b)=>Number(b.run.active)-Number(a.run.active)||(b.run.updatedAt||"").localeCompare(a.run.updatedAt||""));
 }
-const captureKey=({run}:Capture)=>run.issueId+":"+run.attempt;
-const hasChanges=({repo}:Capture)=>repo.files.length>0;
-const sizeLabel=(size:number)=>size<1024?size+" B":size<1024*1024?(size/1024).toFixed(1)+" KB":(size/(1024*1024)).toFixed(1)+" MB";
-function Empty({title,detail}:{title:string;detail:string}){
- return <div className="ws-empty"><strong>{title}</strong><small>{detail}</small></div>;
-}
-function Copy({value,label="Copy path",compact=false}:{value:string;label?:string;compact?:boolean}){
- const [feedback,setFeedback]=useState("");
- useEffect(()=>{if(!feedback)return;const timer=setTimeout(()=>setFeedback(""),1800);return()=>clearTimeout(timer)},[feedback]);
- return <button type="button" className={compact?"ws-icon-button":undefined} aria-label={label} title={feedback||label} onClick={async()=>{try{await navigator.clipboard.writeText(value);setFeedback("Copied")}catch{setFeedback("Copy failed")}}}><Clipboard size={14}/>{compact?<span className="ws-sr-only" role="status">{feedback}</span>:feedback||label}</button>;
-}
-function issueLink(run:Execution){navigateProductivity({kind:"issue",id:run.issueId,project:run.projectId})}
-function traceLink(run:Execution){navigateProductivity({kind:"trace",id:run.issueId,project:run.projectId})}
 
-// Keep the native path read-only. Preview is opened only on explicit file
-// selection beside the explorer, preserving folder/filter state.
-function SourcePreview({file,content,error,onBack,onRetry}:{file:string;content:WorkspaceFile|null;error:string;onBack:()=>void;onRetry:()=>void}){
- const [search,setSearch]=useState(""),[match,setMatch]=useState(0);
- const codeRef=useRef<HTMLDivElement>(null);
- const allLines=useMemo(()=>content?.content.split("\n")??[],[content]);
- const lines=useMemo(()=>allLines.slice(0,5000),[allLines]);
- const query=search.toLowerCase();
- const matches=useMemo(()=>query?lines.flatMap((line,i)=>line.toLowerCase().includes(query)?[i]:[]):[],[lines,query]);
- const selected=matches.length?matches[Math.min(match,matches.length-1)]:-1;
- useEffect(()=>{if(selected>=0)codeRef.current?.querySelector('[data-line="'+selected+'"]')?.scrollIntoView?.({block:"center",inline:"nearest"})},[selected]);
- const renderLine=(line:string)=>{
-  if(!query)return line;
-  const lower=line.toLowerCase(),parts:(string|React.ReactNode)[]=[];let from=0,index=lower.indexOf(query);
-  while(index!==-1){parts.push(line.slice(from,index),<mark key={index}>{line.slice(index,index+query.length)}</mark>);from=index+query.length;index=lower.indexOf(query,from)}
-  parts.push(line.slice(from));return parts;
- };
- return <section className="ws-source" aria-label="Source preview" onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();onBack()}}}>
-  <div className="ws-toolbar ws-preview-toolbar"><button className="ws-quiet" onClick={onBack}><ArrowLeft size={15}/> Files</button><div className="ws-file-title"><FileCode2 size={15}/><span title={file}>{file}</span></div>
-   {content&&<small>{sizeLabel(content.size)} · {allLines.length.toLocaleString()} lines</small>}
-   {content&&<><Copy value={file} label="Copy relative path" compact/><Copy value={content.content} label="Copy contents"/></>}
-  </div>
-  {error?<div className="ws-inline"><p className="daily-error" role="alert">{error}</p><button onClick={onRetry}>Retry</button></div>:!content?<small className="ws-inline" role="status">Reading file…</small>:<>
-   <div className="ws-toolbar ws-find-bar">
-    <small>Read-only preview{allLines.length>lines.length?" · First 5,000 lines shown":""}</small>
-    <label className="ws-search"><Search size={14}/><input aria-label="Find in displayed lines" placeholder="Find in file" value={search} onChange={e=>{setSearch(e.currentTarget.value);setMatch(0)}} onKeyDown={e=>{if(e.key==="Enter"&&matches.length){e.preventDefault();setMatch(v=>(v+(e.shiftKey?matches.length-1:1))%matches.length)}}}/></label>
-    {query&&<><small role="status">{matches.length?Math.min(match,matches.length-1)+1:0}/{matches.length} lines</small><button className="ws-icon-button" aria-label="Previous match" disabled={!matches.length} onClick={()=>setMatch(v=>(v+matches.length-1)%matches.length)}><ChevronUp size={15}/></button><button className="ws-icon-button" aria-label="Next match" disabled={!matches.length} onClick={()=>setMatch(v=>(v+1)%matches.length)}><ChevronDown size={15}/></button></>}
-   </div>
-   <div className="ws-code" ref={codeRef} aria-label="File content">{lines.map((line,i)=><div className={"ws-code-line"+(i===selected?" current":"")} data-line={i} key={i}><span className="ws-line-number" aria-hidden="true">{i+1}</span><code>{renderLine(line)||" "}</code></div>)}</div>
-  </>}
- </section>;
+// File and diff contents per checkout. Results are keyed by checkout, so a
+// late answer can never show in another repository or worktree.
+type Loaded<T>={value?:T;error?:string};
+const files=new Map<string,Loaded<WorkspaceFile>>();
+const diffs=new Map<string,Loaded<{original:string;modified:string;originalExists:boolean}>>();
+const inflight=new Set<string>();
+function loadFile(target:WorkspaceTarget,path:string,force=false){
+ const key=targetKey(target)+"|"+path;
+ if(inflight.has(key)||(!force&&files.has(key)))return;
+ inflight.add(key);
+ readCheckoutFile(target,path).then(value=>files.set(key,{value}),error=>files.set(key,{error:message(error)})).finally(()=>{inflight.delete(key);changed()});
 }
-function FileBrowser({project,repo,initialFile=""}:{project:string;repo:Repository;initialFile?:string}){
- const [directory,setDirectory]=useState(initialFile.split("/").slice(0,-1).join("/")),[file,setFile]=useState(initialFile),[filter,setFilter]=useState(""),[version,reload]=useState(0);
- const [listing,setListing]=useState<WorkspaceDirectory|null>(null),[preview,setPreview]=useState<WorkspaceFile|null>(null);
- const [listError,setListError]=useState(""),[fileError,setFileError]=useState("");
- const available=workspaceBrowserAvailable();
- useEffect(()=>{
-  if(!available)return;
-  let current=true;setListing(null);setListError("");
-  listWorkspaceFiles(project,repo.id,directory).then(d=>{if(current)setListing(d)},e=>{if(current)setListError(message(e))});
-  return()=>{current=false};
- },[project,repo.id,directory,version,available]);
- useEffect(()=>{
-  setPreview(null);setFileError("");
-  if(!file||!available)return;
-  let current=true;
-  readWorkspaceFile(project,repo.id,file).then(f=>{if(current)setPreview(f)},e=>{if(current)setFileError(message(e))});
-  return()=>{current=false};
- },[project,repo.id,file,version,available]);
- const goto=(path:string)=>{if(path===directory)return;setDirectory(path);setFile("");setFilter("");setListing(null);setPreview(null);setListError("");setFileError("")};
- const select=(path:string)=>{if(file===path)return;setFile(path);setPreview(null);setFileError("")};
- const refresh=()=>{setListing(null);setPreview(null);setListError("");setFileError("");reload(v=>v+1)};
- const closePreview=()=>{setFile("");setPreview(null);setFileError("")};
- const parts=directory?directory.split("/"):[];
- const current=listing?.path===directory?listing:null;
- const content=preview?.path===file?preview:null;
- const visible=current?.entries.filter(e=>e.name.toLowerCase().includes(filter.toLowerCase()))??[];
- if(!available)return <Empty title="File browser requires the updated desktop build" detail="Captured execution activity is still available."/>;
- return <div className={"desk-workspace-explorer"+(file?" has-file":"")}><aside className="ws-browser" aria-label="Explorer">
-  <div className="desk-explorer-heading"><strong>Explorer</strong><button className="ws-icon-button" title="Refresh files" aria-label="Refresh files" onClick={refresh}><RefreshCw size={14}/></button></div>
-  <div className="ws-toolbar ws-folder-toolbar"><nav aria-label="Directory path" className="ws-crumbs"><button onClick={()=>goto("")} title={repo.path}><FolderGit2 size={14}/>{repo.name}</button>{parts.map((part,i)=><span key={i}><ChevronRight size={13}/><button onClick={()=>goto(parts.slice(0,i+1).join("/"))}>{part}</button></span>)}</nav>
-   <label className="ws-search"><Search size={14}/><input aria-label="Filter files" placeholder="Filter this folder" value={filter} onChange={e=>setFilter(e.currentTarget.value)}/></label>
-  </div>
-  <div className="ws-file-list">
-   <div className="ws-file-list-header"><span>Name</span><span>Size</span><span/></div>
-   {directory&&<button className="ws-file-row" onClick={()=>goto(parts.slice(0,-1).join("/"))}><span><Folder size={15}/> ..</span><small>—</small><ArrowUpRight size={14}/></button>}
-   {listError?<div className="ws-inline"><p role="alert" className="daily-error">{listError}</p><button onClick={refresh}>Retry</button></div>:!current?<small className="ws-inline" role="status">Reading folder…</small>:<>
-    {visible.map(e=><button className="ws-file-row" key={e.path} aria-current={e.path===file?"true":undefined} aria-label={e.name} title={e.path} onClick={()=>e.directory?goto(e.path):select(e.path)}><span>{e.directory?<Folder size={15}/>:<FileCode2 size={15}/>}<span>{e.name}</span></span><small>{e.directory?"—":sizeLabel(e.size)}</small><ChevronRight size={14}/></button>)}
-    {!visible.length&&<small className="ws-inline">{filter?"No matching files.":"No browsable files in this folder."}</small>}
-    {current.truncated&&<small className="ws-inline">Listing limited to 500 directory entries.</small>}
-   </>}
-  </div>
- </aside>{file?<SourcePreview key={file} file={file} content={content} error={fileError} onBack={closePreview} onRetry={refresh}/>:<div className="desk-workspace-empty"><Empty title="Select a file" detail="Open a file from Explorer, or press ⌘P to find a file."/></div>}</div>;
+function loadDiff(target:WorkspaceTarget,tab:Extract<EditorTab,{kind:"diff"}>,force=false){
+ const key="diff|"+targetKey(target)+"|"+tab.path;
+ if(inflight.has(key)||(!force&&diffs.has(key)))return;
+ inflight.add(key);
+ Promise.all([
+  readCheckoutFileAtHead(target,tab.original||tab.path),
+  tab.status==="DELETED"?Promise.resolve({content:""}):readCheckoutFile(target,tab.path),
+ ]).then(([head,work])=>diffs.set(key,{value:{original:head.exists?head.content:"",modified:work.content,originalExists:head.exists}}),error=>diffs.set(key,{error:message(error)}))
+  .finally(()=>{inflight.delete(key);changed()});
 }
-type ActivityFilter="All"|"Active"|"Changes"|"Worktrees";
-function Activity({rows,onOpenCheckout}:{rows:Capture[];onOpenCheckout:(run:Execution,repo:RepositoryView)=>void}){
- const [selected,setSelected]=useState(""),[search,setSearch]=useState(""),[filter,setFilter]=useState<ActivityFilter>("All");
- const row=rows.find(r=>captureKey(r)===selected);
- const matchesFilter=(item:Capture,name:ActivityFilter)=>name==="All"||(name==="Active"&&item.run.active)||(name==="Changes"&&hasChanges(item))||(name==="Worktrees"&&Boolean(item.repo.assigneeDir));
- const visible=rows.filter(item=>matchesFilter(item,filter)&&[item.run.issueKey,item.run.title,item.run.assignee.name,item.run.phase,enumLabel(item.run.phase),item.repo.assigneeDir].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
- if(row)return <div className="ws-review"><div className="ws-toolbar"><div className="ws-record-main"><strong>{row.run.issueKey} · {row.run.title}</strong><small>Attempt {row.run.attempt} · Repository snapshot; review evidence is issue-wide</small></div><button onClick={()=>issueLink(row.run)}>Open issue <ArrowUpRight size={13}/></button></div><ReviewChanges key={selected} run={{...row.run,repositories:[row.repo]}} onClose={()=>setSelected("")}/></div>;
- return <section className="ws-activity" aria-label="Repository activity">
-  <div className="ws-toolbar ws-activity-toolbar"><div className="ws-filters" role="group" aria-label="Filter activity">{(["All","Active","Changes","Worktrees"] as const).map(name=><button className="ws-quiet" key={name} aria-pressed={filter===name} onClick={()=>setFilter(name)}>{name}<small>{rows.filter(r=>matchesFilter(r,name)).length}</small></button>)}</div><label className="ws-search"><Search size={14}/><input aria-label="Search activity" placeholder="Search issues or agents" value={search} onChange={e=>setSearch(e.currentTarget.value)}/></label></div>
-  {!visible.length?<Empty title={rows.length?"No matching activity":"No captured activity"} detail={rows.length?"Try another filter or search.":"Agent attempts for this repository will appear here with their recorded checkout and changes."}/>:<div className="ws-activity-scroll">
-   <table className="ws-activity-table"><thead><tr><th>Issue</th><th>Agent / attempt</th><th>Status</th><th>Changes</th><th>Checkout</th><th>Trace</th></tr></thead><tbody>
-    {visible.map(item=>{const {run,repo}=item;const checkout=repo.assigneeDir?.split(/[\\/]/).filter(Boolean).at(-1);return <tr key={captureKey(item)}>
-     <td><button className="ws-issue-link" onClick={()=>issueLink(run)} title={run.title}><small>{run.issueKey}</small><span>{run.title}</span></button></td>
-     <td><div className="ws-cell"><span>{run.assignee.name||"Unassigned"}</span><small>Attempt {run.attempt}</small></div></td>
-     <td><div className="ws-cell"><span className="ws-state" data-active={run.active}><i/>{enumLabel(run.phase)}</span><small>{run.active?"Active attempt":"Inactive attempt"}</small></div></td>
-     <td>{hasChanges(item)?<button className="ws-quiet ws-change-link" title={repo.patchTruncated?"Patch preview truncated":"View captured changes"} onClick={()=>setSelected(captureKey(item))}><GitCompare size={14}/>{repo.files.length} {repo.files.length===1?"file":"files"}</button>:<small>—</small>}{repo.snapshotCommit&&<small className="ws-commit" title={repo.snapshotCommit}>{repo.snapshotCommit.slice(0,10)}</small>}</td>
-     <td>{checkout?<div className="ws-checkout"><GitFork size={14}/><small title={repo.assigneeDir}>{checkout}</small><Copy key={repo.assigneeDir} compact value={repo.assigneeDir} label="Copy checkout path"/><button className="ws-icon-button" title="Open checkout terminal" aria-label={"Open terminal for "+run.issueKey} onClick={()=>onOpenCheckout(run,repo)}><TerminalSquare size={14}/></button></div>:<small>—</small>}</td>
-     <td><div className="ws-row-actions"><button className="ws-icon-button" title="Open execution trace" aria-label={"Open trace for "+run.issueKey} onClick={()=>traceLink(run)}><Workflow size={15}/></button></div></td>
-    </tr>})}
-   </tbody></table>
-  </div>}
-  <div className="ws-statusbar"><small>{visible.length} of {rows.length} recorded attempts · Latest observed attempt per issue</small><small>Captured evidence · not live Git status</small></div>
- </section>;
+
+function Empty({title,detail,children}:{title:string;detail:string;children?:React.ReactNode}){
+ return <div className="ws-empty"><strong>{title}</strong><small>{detail}</small>{children}</div>;
 }
+function CopyButton({value,label,text}:{value:string;label:string;text?:string}){
+ const [feedback,setFeedback]=useState("");
+ useEffect(()=>{if(!feedback)return;const t=setTimeout(()=>setFeedback(""),1600);return()=>clearTimeout(t)},[feedback]);
+ return <button type="button" className={text?"ws-quiet":"ws-icon-button"} aria-label={label} title={feedback||label} onClick={async()=>{try{await navigator.clipboard.writeText(value);setFeedback("Copied")}catch{setFeedback("Copy failed")}}}><Clipboard size={14}/>{text&&<span>{feedback||text}</span>}{!text&&<span className="ws-sr-only" role="status">{feedback}</span>}</button>;
+}
+function Splitter({label,value,min,max,invert=false,onChange}:{label:string;value:number;min:number;max:number;invert?:boolean;onChange:(v:number)=>void}){
+ const clamp=(v:number)=>Math.round(Math.max(min,Math.min(max,v)));
+ return <div className="ws-splitter" role="separator" aria-orientation="vertical" aria-label={label} aria-valuenow={value} aria-valuemin={min} aria-valuemax={max} tabIndex={0}
+  onKeyDown={e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();onChange(clamp(value+((e.key==="ArrowRight")!==invert?16:-16)))}}}
+  onPointerDown={e=>{if(e.button!==0)return;const start=e.clientX,base=value,el=e.currentTarget;el.setPointerCapture(e.pointerId);el.onpointermove=ev=>onChange(clamp(base+(invert?start-ev.clientX:ev.clientX-start)));el.onpointerup=el.onpointercancel=()=>{el.onpointermove=null;el.onpointerup=null;el.onpointercancel=null}}}/>;
+}
+
+let lastFilter="";
 export function Workspace({ctx}:{ctx:ViewContext}){
- const [project,setProject]=useState(ctx.getProject(ctx.nav.projectFilter)?.id??ctx.state.projects[0]?.id??"");
- const [repository,setRepository]=useState("");
- const [tab,setTab]=useState<"Activity"|"Files">("Activity");
- const p=ctx.getProject(project),repos=ctx.state.repos.filter(r=>p?.repos.includes(r.id));
- const repo=repos.find(r=>r.id===repository)??repos[0];
+ useWorkspaceStore();
+ useTerminals();
+ const [, setRevision]=useState(0);
+ useEffect(()=>subscribeExecutions(()=>setRevision(v=>v+1)),[]);
+ // Follow the global project selection when it names one project.
+ if(ctx.nav.projectFilter!==lastFilter){lastFilter=ctx.nav.projectFilter;if(ctx.getProject(ctx.nav.projectFilter))ui.project=ctx.nav.projectFilter}
+ if(!ctx.getProject(ui.project))ui.project=ctx.state.projects[0]?.id??"";
+ const project=ui.project,p=ctx.getProject(project);
+ const repos=ctx.state.repos.filter(r=>p?.repos.includes(r.id));
+ const repo=repos.find(r=>r.id===ui.repo)??repos[0];
  const rows=repo?captures(project,repo):[];
- const [terminalTarget,setTerminalTarget]=useState<TerminalTarget|null>(null),[terminalVisible,setTerminalVisible]=useState(false),[terminalNotice,setTerminalNotice]=useState("");
- const [quickOpen,setQuickOpen]=useState(false),[fileRequest,setFileRequest]=useState<{path:string;key:number}|null>(null);
- const scope=project+":"+repo?.id+":"+repo?.path;
- const scopeRef=useRef(scope);
- // Never reuse a terminal, file search or preview across repository scopes.
- useEffect(()=>{if(scopeRef.current!==scope){scopeRef.current=scope;setTerminalTarget(null);setTerminalVisible(false);setTerminalNotice("");setQuickOpen(false);setFileRequest(null)}},[scope]);
- const openTerminal=(run?:Execution,checkout?:RepositoryView)=>{
-  if(!repo)return;
-  const next:TerminalTarget={project,repo:repo.id,issue:run?.issueId??"",attempt:run?.attempt??0,path:checkout?.assigneeDir||repo.path};
-  if(terminalTarget&&(terminalTarget.project!==next.project||terminalTarget.repo!==next.repo||terminalTarget.issue!==next.issue||terminalTarget.attempt!==next.attempt)){
-   setTerminalNotice("Close the current terminal before opening another checkout.");setTerminalVisible(true);return;
-  }
-  setTerminalNotice("");if(!terminalTarget)setTerminalTarget(next);setTerminalVisible(true);
+ const browseCheckouts=checkoutBrowserAvailable();
+ const checkouts=browseCheckouts?rows.filter(c=>c.repo.assigneeDir&&c.repo.assigneeDir!==repo?.path):[];
+ const checkout=checkouts.find(c=>captureKey(c)===ui.checkout);
+ const target:WorkspaceTarget={project,repo:repo?.id??"",issue:checkout?.run.issueId??"",attempt:checkout?.run.attempt??0};
+ const scope=targetKey(target);
+ const state=checkoutState(scope);
+ const rootPath=checkout?.repo.assigneeDir||repo?.path||"";
+ const rootLabel=checkout?checkout.run.issueKey+" checkout":repo?.name??"";
+ const active=state.tabs.find(t=>tabId(t)===state.active);
+ const [quickOpen,setQuickOpen]=useState(false);
+ const [cursor,setCursor]=useState<Cursor|null>(null);
+ const editor=useRef<EditorApi>(null);
+
+ const refreshGit=(quiet=false)=>{
+  if(!repo||!gitStatusAvailable())return;
+  const forScope=scope,s=state,label=checkout?checkoutLabel(checkout.run):"",path=rootPath,repoName=repo.name,repoId=repo.id;
+  if(!quiet){s.gitLoading=true;changed()}
+  checkoutGitStatus(target).then(git=>{s.git=git;s.gitError="";
+   if(forScope===targetKey(target))setWorkspaceContext({project,repo:repoId,repoName,path,checkout:label,branch:git.branch,detached:git.detached,head:git.head,changes:git.files.length,inspectedAt:git.inspected_at,error:""});
+  },error=>{s.gitError=message(error);setWorkspaceContext({project,repo:repoId,repoName,path,checkout:label,branch:"",detached:false,head:"",changes:0,inspectedAt:"",error:s.gitError})})
+   .finally(()=>{s.gitLoading=false;changed()});
  };
- const toggleTerminal=()=>{if(terminalTarget)setTerminalVisible(v=>!v);else openTerminal()};
- const closeTerminal=()=>{setTerminalTarget(null);setTerminalVisible(false);setTerminalNotice("")};
+ useEffect(()=>{
+  if(!repo)return;
+  refreshGit();
+  const poll=setInterval(()=>{if(document.visibilityState!=="hidden")refreshGit(true)},gitPollMs);
+  const focus=()=>refreshGit(true);
+  window.addEventListener("focus",focus);
+  return()=>{clearInterval(poll);window.removeEventListener("focus",focus)};
+ },[scope]);
+ useEffect(()=>{
+  if(active?.kind==="file")loadFile(target,active.path);
+  else if(active?.kind==="diff"&&headFileAvailable())loadDiff(target,active);
+ },[scope,state.active]);
+
+ const select=(patch:Partial<typeof ui>)=>{Object.assign(ui,patch);setQuickOpen(false);changed()};
+ const openFile=(path:string,revealIt=false)=>{openTab(state,{kind:"file",path});if(revealIt){reveal(state,path);for(const folder of state.expanded)loadFolder(target,state,folder)}};
+ const openDiff=(file:ChangedFile)=>openTab(state,{kind:"diff",path:file.path,original:file.original,status:file.status});
+ const openCapture=(c:Capture)=>openTab(state,{kind:"capture",issue:c.run.issueId,attempt:c.run.attempt,title:c.run.issueKey});
+ const close=(id:string)=>{const tab=state.tabs.find(t=>tabId(t)===id);if(tab?.kind==="file")disposeModel(scope,tab.path);closeTab(state,id)};
+ const revealActive=()=>{if(active&&active.kind!=="capture"){ui.side="Files";reveal(state,active.path);for(const folder of state.expanded)loadFolder(target,state,folder)}};
+ const terminalTarget=(c?:Capture):TerminalTarget=>({project,repo:repo!.id,issue:c?.run.issueId??"",attempt:c?.run.attempt??0,path:c?.repo.assigneeDir||repo!.path});
+ const terminalLabel=(c?:Capture)=>c?c.run.issueKey:repo!.name;
+ const toggleTerminal=()=>{
+  if(!repo)return;
+  if(terminalVisible()&&projectTerminals(project).length){setTerminalVisible(false);return}
+  showTerminal(terminalTarget(checkout),terminalLabel(checkout));
+ };
+ const browse=(c:Capture)=>select({checkout:captureKey(c),side:"Files"});
+
+ // Workspace shortcuts. Ctrl+J/P/K typed in the shell belong to the shell;
+ // inside the terminal only Command is an application shortcut.
  useEffect(()=>{
   const shortcut=(e:KeyboardEvent)=>{
    if(!(e.metaKey||e.ctrlKey)||e.altKey||e.shiftKey||e.repeat||!repo)return;
-   // Ctrl+J, Ctrl+P and Ctrl+K are shell editing keys. Inside the terminal only the Command key is an app shortcut.
-   if(e.ctrlKey&&!e.metaKey&&e.target instanceof Element&&e.target.closest(".ws-terminal-panel"))return;
+   const inTerminal=e.target instanceof Element&&Boolean(e.target.closest(".ws-terminal-panel"));
+   if(e.ctrlKey&&!e.metaKey&&inTerminal)return;
+   if(document.querySelector('.quick-backdrop:not(.ws-file-search-backdrop),[role="dialog"][aria-label="Create issue"]'))return;
    const key=e.key.toLowerCase();
-   if(key==="j"){e.preventDefault();e.stopPropagation();toggleTerminal()}
-   if(key==="p"){e.preventDefault();e.stopPropagation();setQuickOpen(value=>!value)}
+   const take=()=>{e.preventDefault();e.stopPropagation()};
+   if(key==="j"){take();toggleTerminal()}
+   else if(key==="p"){take();setQuickOpen(v=>!v)}
+   else if(inTerminal||quickOpen)return;
+   else if(key==="f"&&active?.kind==="file"&&editor.current){take();editor.current.find()}
+   else if(key==="g"&&active?.kind==="file"&&editor.current){take();editor.current.gotoLine()}
+   else if(key==="w"&&active){take();close(tabId(active))}
   };
   window.addEventListener("keydown",shortcut,true);
   return()=>window.removeEventListener("keydown",shortcut,true);
- },[repo,terminalTarget,project]);
- const chooseFile=(path:string)=>{setQuickOpen(false);setFileRequest(prev=>({path,key:(prev?.key??0)+1}));setTab("Files")};
- return <div className="daily-view workspace-view">
+ });
+
+ const git=state.git;
+ const decorations=gitDecorations(git?.files);
+ const changedFile=active&&active.kind!=="capture"?git?.files.find(f=>f.path===active.path):undefined;
+ const capture=active?.kind==="capture"?rows.find(c=>c.run.issueId===active.issue&&c.run.attempt===active.attempt):undefined;
+ const fileKey=active&&active.kind!=="capture"?scope+"|"+active.path:"";
+ const file=active?.kind==="file"?files.get(fileKey):undefined;
+ const diff=active?.kind==="diff"?diffs.get("diff|"+fileKey):undefined;
+ const capturedChanges=rows.filter(c=>c.repo.files.length>0).length;
+ const sideCounts:Record<SideView,number>={Files:0,Changes:git?.files.length??0,Activity:rows.length};
+
+ const breadcrumbs=active&&active.kind!=="capture"?<nav className="ws-breadcrumbs" aria-label="File path">
+  <button onClick={()=>{ui.side="Files";changed()}} title={rootPath}><FolderGit2 size={13}/>{rootLabel}</button>
+  {active.path.split("/").map((part,i,all)=><span key={i}><ChevronRight size={12}/>{i===all.length-1?<span className="ws-crumb-file"><FileIcon path={active.path} size={13}/>{part}</span>:<button onClick={()=>{ui.side="Files";reveal(state,all.slice(0,i+1).join("/"));for(const f of state.expanded)loadFolder(target,state,f)}}>{part}</button>}</span>)}
+  {active.kind==="diff"&&<small className="ws-diff-badge">{statusLabel(active.status)} · HEAD ↔ working tree</small>}
+ </nav>:null;
+
+ const toolbar=active?.kind==="file"?<div className="ws-editor-tools">
+  <button className="ws-icon-button" aria-pressed={ui.wordWrap} title="Toggle word wrap" aria-label="Toggle word wrap" onClick={()=>{ui.wordWrap=!ui.wordWrap;changed()}}><WrapText size={14}/></button>
+  <button className="ws-icon-button" title="Find in file (⌘F)" aria-label="Find in file" aria-keyshortcuts="Meta+F" disabled={!file?.value} onClick={()=>editor.current?.find()}><Search size={14}/></button>
+  <button className="ws-icon-button" title="Go to line (⌘G)" aria-label="Go to line" aria-keyshortcuts="Meta+G" disabled={!file?.value} onClick={()=>editor.current?.gotoLine()}><ListOrdered size={14}/></button>
+  <button className="ws-icon-button" title="Copy selection, or the whole file" aria-label="Copy code" disabled={!file?.value} onClick={()=>void editor.current?.copy()}><Copy size={14}/></button>
+  <button className="ws-icon-button" title="Reveal in Explorer" aria-label="Reveal in Explorer" onClick={revealActive}><LocateFixed size={14}/></button>
+  <button className="ws-icon-button" title="Reload from disk" aria-label="Reload file" onClick={()=>loadFile(target,active.path,true)}><RefreshCw size={14}/></button>
+  {changedFile&&<button className="ws-icon-button" title="Compare with HEAD" aria-label="Compare with HEAD" onClick={()=>openDiff(changedFile)}><GitCompare size={14}/></button>}
+ </div>:active?.kind==="diff"?<div className="ws-editor-tools">
+  <button className="ws-icon-button" aria-pressed={!ui.diffInline} title="Side by side" aria-label="Side-by-side diff" onClick={()=>{ui.diffInline=false;changed()}}><Columns2 size={14}/></button>
+  <button className="ws-icon-button" aria-pressed={ui.diffInline} title="Inline" aria-label="Inline diff" onClick={()=>{ui.diffInline=true;changed()}}><Rows2 size={14}/></button>
+  <button className="ws-icon-button" title="Reload" aria-label="Reload diff" onClick={()=>loadDiff(target,active,true)}><RefreshCw size={14}/></button>
+  {active.status!=="DELETED"&&<button className="ws-icon-button" title="Open file" aria-label="Open file" onClick={()=>openFile(active.path,true)}><FileCode2 size={14}/></button>}
+ </div>:null;
+
+ const content=!active?<Empty title="No file open" detail="Open a file from Explorer, or press ⌘P to find one. Changes and Activity open diffs and captured agent work here."/>
+  :active.kind==="capture"?(capture?<CaptureView capture={capture} canBrowse={browseCheckouts} onClose={()=>close(state.active)} onOpenFile={path=>{if(capture.repo.assigneeDir&&browseCheckouts&&capture.repo.assigneeDir!==repo?.path){const next=targetKey({...target,issue:capture.run.issueId,attempt:capture.run.attempt});ui.checkout=captureKey(capture);const s=checkoutState(next);openTab(s,{kind:"file",path});reveal(s,path)}else openFile(path,true)}} onBrowse={()=>browse(capture)} onTerminal={()=>showTerminal(terminalTarget(capture),terminalLabel(capture))}/>
+   :<Empty title="Attempt no longer recorded" detail="This execution is not in the current runtime list."/>)
+  :active.kind==="diff"?(!headFileAvailable()?<Empty title="Diff requires the updated desktop build" detail="Open the file to inspect its current content."/>
+   :diff?.error?<div className="ws-inline"><p className="daily-error" role="alert">{diff.error}</p><button onClick={()=>loadDiff(target,active,true)}>Retry</button></div>
+   :!diff?.value?<small className="ws-inline" role="status">Reading HEAD and working copy…</small>
+   :<DiffViewer scope={scope} path={active.path} original={diff.value.original} modified={diff.value.modified} inline={ui.diffInline}/>)
+  :file?.error?<div className="ws-inline"><p className="daily-error" role="alert">{file.error}</p><button onClick={()=>loadFile(target,active.path,true)}>Retry</button></div>
+  :!file?.value?<small className="ws-inline" role="status">Reading file…</small>
+  :<CodeEditor ref={editor} scope={scope} tabKey={state.active} path={active.path} content={file.value.content} views={state.views} wordWrap={ui.wordWrap} onCursor={setCursor}/>;
+
+ const details=!active?<Empty title="No selection" detail="Details of the open file or captured attempt appear here."/>
+  :active.kind==="capture"?(capture?<dl className="ws-details">
+   <dt>Issue</dt><dd>{capture.run.issueKey} · {capture.run.title}</dd>
+   <dt>Phase</dt><dd>{statusLabel(capture.run.phase||"UNKNOWN")}{capture.run.active?" · active":""}</dd>
+   <dt>Attempt</dt><dd>{capture.run.attempt}</dd>
+   <dt>Assignee</dt><dd>{capture.run.assignee.name||"Unassigned"}{capture.run.assignee.harness?" · "+capture.run.assignee.harness:""}</dd>
+   <dt>Reviewer</dt><dd>{capture.run.reviewer?.name||"—"}</dd>
+   <dt>Checkout</dt><dd className="ws-mono">{capture.repo.assigneeDir||"Repository root"}</dd>
+   <dt>Snapshot</dt><dd className="ws-mono">{capture.repo.baseCommit.slice(0,10)||"—"} → {capture.repo.snapshotCommit.slice(0,10)||"—"}</dd>
+   <dt>Captured files</dt><dd>{capture.repo.files.length}</dd>
+   <dd className="ws-details-actions"><button className="ws-quiet" onClick={()=>openTrace(capture.run)}>Trace</button><button className="ws-quiet" onClick={()=>openIssue(capture.run)}>Open issue</button></dd>
+  </dl>:null)
+  :<dl className="ws-details">
+   <dt>Path</dt><dd className="ws-mono">{active.path}</dd>
+   <dt>Location</dt><dd className="ws-mono">{rootPath}</dd>
+   <dt>Checkout</dt><dd>{checkout?checkoutLabel(checkout.run):"Repository root"}{git?.branch?" · "+git.branch:""}</dd>
+   <dt>Language</dt><dd>{languageLabel(languageOf(active.path))}</dd>
+   {file?.value&&<><dt>Size</dt><dd>{sizeLabel(file.value.size)} · {file.value.content.split("\n").length.toLocaleString()} lines</dd></>}
+   <dt>Git</dt><dd>{changedFile?statusLabel(changedFile.status)+(changedFile.staged?" · staged":"")+(changedFile.unstaged?" · unstaged":""):git?"Unchanged":"Not read"}</dd>
+   <dd className="ws-details-actions"><CopyButton value={active.path} label="Copy relative path" text="Relative path"/>{rootPath&&<CopyButton value={rootPath.replace(/\/$/,"")+"/"+active.path} label="Copy absolute path" text="Absolute path"/>}</dd>
+  </dl>;
+
+ const side=ui.side;
+ return <div className="daily-view workspace-view ws-ide" style={{"--ws-left":ui.leftWidth+"px","--ws-right":ui.rightWidth+"px"} as React.CSSProperties}>
   <header className="ws-scope-bar">
    <h1 className="ws-sr-only">Workspace</h1>
-   <div className="ws-scope"><FolderGit2 size={17}/><select aria-label="Select project" value={project} onChange={e=>{closeTerminal();setQuickOpen(false);setFileRequest(null);setProject(e.currentTarget.value);setRepository("")}}><option value="">Select project</option>{ctx.state.projects.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select><ChevronRight size={14}/><select aria-label="Select repository" title={repo?.path} value={repo?.id??""} onChange={e=>{closeTerminal();setQuickOpen(false);setFileRequest(null);setRepository(e.currentTarget.value)}}>{!repo&&<option value="">No repository</option>}{repos.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></div>
-   <div className="ws-scope-actions">{repo&&<><button className="ws-icon-button" title="Search files (⌘P)" aria-label="Search workspace files" aria-keyshortcuts="Meta+P Control+P" onClick={()=>setQuickOpen(true)}><Search size={15}/></button><button className="ws-terminal-toggle" title="Toggle terminal (⌘J)" aria-label="Toggle integrated terminal" aria-keyshortcuts="Meta+J Control+J" aria-pressed={terminalVisible} onClick={toggleTerminal}><TerminalSquare size={16}/><span>Terminal</span><kbd>⌘J</kbd></button></>}{repo&&<Copy key={project+":"+repo.id+":"+repo.path} compact value={repo.path} label="Copy repository path"/>}{p&&<button className="ws-icon-button" title="Manage repositories" aria-label="Manage repositories" onClick={()=>navigateProductivity({kind:"project",id:p.id,tab:"Repositories"})}><Settings2 size={16}/></button>}</div>
+   <div className="ws-scope">
+    <FolderGit2 size={15}/>
+    <select aria-label="Select project" value={project} onChange={e=>select({project:e.currentTarget.value,repo:"",checkout:""})}><option value="">Select project</option>{ctx.state.projects.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select>
+    <ChevronRight size={13}/>
+    <select aria-label="Select repository" title={repo?.path} value={repo?.id??""} onChange={e=>select({repo:e.currentTarget.value,checkout:""})}>{!repo&&<option value="">No repository</option>}{repos.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select>
+    {repo&&checkouts.length>0&&<><ChevronRight size={13}/><select aria-label="Select checkout" title={rootPath} value={checkout?captureKey(checkout):""} onChange={e=>select({checkout:e.currentTarget.value})}><option value="">Repository root</option>{checkouts.map(c=><option key={captureKey(c)} value={captureKey(c)}>{checkoutLabel(c.run)}</option>)}</select></>}
+    {repo&&<small className="ws-root-path" title={rootPath}>{rootPath}</small>}
+   </div>
+   <div className="ws-scope-actions">{repo&&<>
+    <button className="ws-icon-button" title="Quick open (⌘P)" aria-label="Search workspace files" aria-keyshortcuts="Meta+P Control+P" onClick={()=>setQuickOpen(true)}><Search size={15}/></button>
+    <button className="ws-icon-button" title="Toggle terminal (⌘J)" aria-label="Toggle integrated terminal" aria-keyshortcuts="Meta+J Control+J" aria-pressed={terminalVisible()&&projectTerminals(project).length>0} onClick={toggleTerminal}><TerminalSquare size={15}/></button>
+    <button className="ws-icon-button" title="Toggle details panel" aria-label="Toggle details panel" aria-pressed={ui.details} onClick={()=>{ui.details=!ui.details;changed()}}><PanelRight size={15}/></button>
+    <CopyButton value={rootPath} label="Copy checkout path"/>
+   </>}{p&&<button className="ws-icon-button" title="Manage repositories" aria-label="Manage repositories" onClick={()=>navigateProductivity({kind:"project",id:p.id,tab:"Repositories"})}><Settings2 size={15}/></button>}</div>
   </header>
-  {!repo?<Empty title="No linked repositories" detail="Select a project with a linked repository, or link one in project settings."/>:
-   <section className="ws-main" key={project+":"+repo.id+":"+repo.path}>
-    <div className="ws-tabs" role="group" aria-label="Workspace views">{(["Activity","Files"] as const).map(name=><button key={name} aria-pressed={tab===name} onClick={()=>{setTab(name);setFileRequest(null)}}>{name==="Activity"?<Workflow size={15}/>:<Folder size={15}/>}{name}{name==="Activity"&&<small>{rows.length}</small>}</button>)}<small className="ws-local-path" title={repo.path}>{repo.path}</small></div>
-    {tab==="Files"?<FileBrowser key={fileRequest?.key??0} project={project} repo={repo} initialFile={fileRequest?.path}/>:<Activity rows={rows} onOpenCheckout={openTerminal}/>}
-    {terminalNotice&&<p role="status" className="ws-terminal-notice">{terminalNotice}</p>}
-    {scopeRef.current===scope&&terminalTarget&&terminalTarget.project===project&&terminalTarget.repo===repo.id&&<Suspense fallback={terminalVisible?<div className="ws-inline" role="status">Loading terminal…</div>:null}><WorkspaceTerminal target={terminalTarget} visible={terminalVisible} onHide={()=>setTerminalVisible(false)} onClose={closeTerminal}/></Suspense>}
-    {scopeRef.current===scope&&quickOpen&&<WorkspaceFileSearch project={project} repo={repo.id} onSelect={chooseFile} onClose={()=>setQuickOpen(false)}/>}
-   </section>}
+  {!workspaceBrowserAvailable()&&!browseCheckouts?<Empty title="Workspace requires the desktop app" detail="File browsing, Git status and terminals are provided by the native backend."/>
+  :!repo?<Empty title="No linked repositories" detail="Select a project with a linked repository, or link one in project settings."/>
+  :<div className="ws-body">
+   <aside className="ws-left" aria-label="Workspace sidebar">
+    <nav className="ws-side-tabs" role="tablist" aria-label="Workspace views">{(["Files","Changes","Activity"] as const).map(name=><button key={name} role="tab" aria-selected={side===name} onClick={()=>{ui.side=name;changed()}}>
+     {name==="Files"?<Folder size={14}/>:name==="Changes"?<GitCompare size={14}/>:<History size={14}/>}<span>{name}</span>{sideCounts[name]>0&&<small>{sideCounts[name]}</small>}</button>)}</nav>
+    {side==="Files"?<Explorer target={target} state={state} rootLabel={rootLabel} rootPath={rootPath} activePath={active&&active.kind!=="capture"?active.path:""} decorations={decorations} onOpen={path=>openFile(path)} onReveal={revealActive}/>
+     :side==="Changes"?<ChangesView status={git} loading={state.gitLoading} error={state.gitError} available={gitStatusAvailable()} activePath={active&&active.kind!=="capture"?active.path:""} captured={capturedChanges} onOpenDiff={openDiff} onOpenFile={path=>openFile(path,true)} onRefresh={()=>refreshGit()} onShowCaptured={()=>{ui.side="Activity";changed()}}/>
+     :<ActivityView rows={rows} selected={active?.kind==="capture"?active.issue+":"+active.attempt:""} canBrowse={browseCheckouts} onSelect={openCapture} onBrowse={browse} onTerminal={c=>showTerminal(terminalTarget(c),terminalLabel(c))}/>}
+   </aside>
+   <Splitter label="Resize sidebar" value={ui.leftWidth} min={180} max={480} onChange={v=>{ui.leftWidth=v;changed()}}/>
+   <section className="ws-center" aria-label="Editor">
+    <div className="ws-editor-area">
+     {state.tabs.length>0&&<div className="ws-tabbar" role="tablist" aria-label="Open editors">{state.tabs.map(tab=>{const id=tabId(tab);const name=tab.kind==="capture"?tab.title:tab.path.slice(tab.path.lastIndexOf("/")+1);return <div key={id} className="ws-tab" data-active={id===state.active} data-kind={tab.kind}>
+      <button role="tab" aria-selected={id===state.active} title={tab.kind==="capture"?"Captured changes · "+tab.title:tab.path} onClick={()=>{state.active=id;changed()}}
+       onAuxClick={e=>{if(e.button===1)close(id)}}>{tab.kind==="capture"?<History size={13}/>:tab.kind==="diff"?<GitCompare size={13}/>:<FileIcon path={tab.path} size={13}/>}<span>{name}</span>{tab.kind==="diff"&&<small>diff</small>}</button>
+      <button className="ws-tab-close" aria-label={"Close "+name} title="Close (⌘W)" onClick={()=>close(id)}><X size={12}/></button></div>})}</div>}
+     {(breadcrumbs||toolbar)&&<div className="ws-editor-bar">{breadcrumbs}{toolbar}</div>}
+     <div className="ws-editor-content">{content}</div>
+     {active?.kind==="file"&&file?.value&&<div className="ws-editor-foot"><small>{cursor?"Ln "+cursor.line+", Col "+cursor.column+(cursor.selected?" ("+cursor.selected+" selected)":""):""}</small><small>{languageLabel(languageOf(active.path))}</small><small>{sizeLabel(file.value.size)}</small><small>Read-only</small></div>}
+    </div>
+    <TerminalDock project={project} height={ui.terminalHeight} onResize={h=>{ui.terminalHeight=h;changed()}} onNew={()=>openTerminal(terminalTarget(checkout),terminalLabel(checkout))}/>
+   </section>
+   {ui.details&&<><Splitter label="Resize details panel" value={ui.rightWidth} min={200} max={480} invert onChange={v=>{ui.rightWidth=v;changed()}}/>
+    <aside className="ws-right" aria-label="Details"><div className="ws-pane-head"><strong>Details</strong><button className="ws-icon-button" aria-label="Close details panel" title="Close" onClick={()=>{ui.details=false;changed()}}><X size={14}/></button></div>{details}</aside></>}
+  </div>}
+  {repo&&quickOpen&&<WorkspaceFileSearch target={target} label={rootLabel} onSelect={path=>{setQuickOpen(false);openFile(path,true)}} onClose={()=>setQuickOpen(false)}/>}
  </div>;
 }
-

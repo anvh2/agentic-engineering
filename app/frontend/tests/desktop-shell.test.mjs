@@ -19,8 +19,37 @@ try {
  primaryToggle.click();
  assert.equal(primaryToggle.getAttribute("aria-expanded"),"false");
  assert.ok(app.doc.querySelector(".desktop-shell.primary-nav-collapsed"));
+ // Collapsed navigation is icon-only; every item names itself in a tooltip.
+ const railItems=[...nav().querySelectorAll(".rail-item")];
+ assert.ok(railItems.every(el=>el.dataset.tooltip||el.getAttribute("aria-label")),"collapsed items keep an accessible name");
+ railItems[1].dispatchEvent(new app.w.MouseEvent("pointerover",{bubbles:true}));
+ const tip=app.doc.querySelector(".shell-tooltip");
+ assert.ok(tip&&!tip.hidden,"collapsed navigation shows a tooltip");
+ assert.equal(tip.textContent,railItems[1].dataset.tooltip);
  primaryToggle.click();
  assert.equal(primaryToggle.getAttribute("aria-expanded"),"true");
+ const resize=app.doc.querySelector(".primary-resize-handle");
+ assert.ok(resize,"primary navigation is resizable");
+ assert.equal(resize.getAttribute("role"),"separator");
+
+ // No harness indicators in the navigation; status lives in the status bar.
+ assert.equal(app.doc.querySelector(".primary-nav-foot"),null);
+ assert.equal(app.doc.querySelector(".app-rail .harness-indicator"),null);
+ const bar=app.doc.querySelector("footer.app-statusbar");
+ assert.ok(bar,"global status bar is present");
+ assert.equal(bar.closest(".desktop-shell"),null,"the status bar sits below the shell, not over content");
+ const runtime=bar.querySelector("[data-status-runtime]");
+ assert.ok(runtime);assert.match(runtime.textContent,/2\/2 harnesses ready/,"scanned harness state, not an assumed one");
+ assert.match(runtime.getAttribute("title"),/Claude Code.*Codex|Codex.*Claude Code/s);
+ assert.equal(runtime.dataset.pageTab,"Harnesses");
+ assert.match(bar.querySelector("[data-status-executions]").textContent,/0 active executions/);
+ assert.equal(bar.querySelector("[data-status-waiting]"),null,"nothing is waiting, so nothing is shown");
+ assert.equal(bar.querySelector("[data-status-branch]"),null,"no branch is shown before a checkout is read");
+ assert.match(bar.querySelector("[data-status-usage]").textContent,/No issue usage recorded/);
+ await app.click("footer.app-statusbar [data-status-runtime]");
+ assert.equal(selected().dataset.page,"Team");
+ assert.equal(app.doc.querySelector('.desk-team-tabs [data-tab="Harnesses"]').getAttribute("aria-pressed"),"true","status bar opens Agents → Harnesses");
+ await page("Overview");
 
  await app.click('[data-switch-project="1"]');
  await page("Today");

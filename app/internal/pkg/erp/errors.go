@@ -102,6 +102,9 @@ const (
 	IssueScopeInvalid
 	IssueBaseBranchMissing
 	WorkspaceTerminalFailed
+	WorkspacePathUnavailable
+	WorkspaceFileUnpreviewable
+	WorkspaceGitUnavailable
 	end
 )
 
@@ -200,6 +203,9 @@ var messages = [end]string{
 	IssueScopeInvalid:            "choose repositories linked to the issue's project and a base branch name Git accepts; a base branch needs an isolated workspace",
 	IssueBaseBranchMissing:       "a repository has no branch with the issue's base branch name; fetch it or choose another base branch",
 	WorkspaceTerminalFailed:      "integrated terminal operation failed; close the terminal and try again (see the Antra log)",
+	WorkspacePathUnavailable:     "this path is excluded from Workspace browsing, or it no longer exists in the checkout",
+	WorkspaceFileUnpreviewable:   "the file is binary or larger than the 256 KiB preview limit, so it cannot be shown",
+	WorkspaceGitUnavailable:      "Git status could not be read for this checkout; check that the folder is still a Git repository",
 }
 
 func (code Code) Error() string {

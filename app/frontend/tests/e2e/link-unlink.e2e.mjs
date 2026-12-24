@@ -40,12 +40,11 @@ test("link a workspace folder with several repositories, then unlink one", async
  await go.call("IssueRuntime","SaveProject",[{id:0,name:"Demo",description:"",key:"DEMO",delivery_policy:"KEEP_ISOLATED",metadata:{},repositories:[]}]);
  const app=await boot(backend);
  await app.click('[data-page="Projects"]');
- const row=[...app.doc.querySelectorAll("main button, .content button, button.between")].find(b=>/Demo/.test(b.textContent)&&b.className.includes("between"));
+ // Each project is a card whose "Project settings" button opens it.
+ const row=[...app.doc.querySelectorAll("[data-project-row]")].find(card=>/Demo/.test(card.querySelector("h2")?.textContent??""));
  assert.ok(row,"project row");
- console.log("ROW",row.outerHTML.slice(0,200));
- row.dispatchEvent(new app.w.MouseEvent("click",{bubbles:true}));await settle(40);
+ row.querySelector("[data-project]").dispatchEvent(new app.w.MouseEvent("click",{bubbles:true}));await settle(40);
  await app.click('[data-project-setting-tab="Repositories"]');
- console.log("HAS ADD",!!app.doc.querySelector("[data-project-add-folder]"));
  await app.click("[data-project-add-folder]");
  await settle(200);
  const stored=await reposOf();
@@ -70,6 +69,8 @@ test("link a workspace folder with several repositories, then unlink one", async
 
  // Rescan says it links the folder's repositories again, and it does.
  await click(app.doc.querySelector("[data-project-rescan]"));
+ // The rescan makes several real bridge calls; wait for it instead of a fixed number of ticks.
+ for(let i=0;i<50&&(await reposOf()).length<5;i++)await new Promise(r=>setTimeout(r,100));
  assert.equal((await reposOf()).length,5,"a rescan links web again");
 
  // Unlink folder asks first; declining changes nothing.

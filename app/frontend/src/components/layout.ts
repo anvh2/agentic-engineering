@@ -1,23 +1,18 @@
 import {mountTracer,mountExecutions,unmountTracer} from "../observability/mount";
-import {issues,enumLabel} from "../services/work-board";
-import {execution} from "../services/issue-runtime";
-import {profiles,thread,conversationOf} from "../services/agent-chat";
-import type {ConversationSummary} from "../services/chat-history";
-import {renderConversationMenu} from "./conversation-actions";
+import {profiles} from "../services/agent-chat";
+import {renderConversationSidebar,installConversationSearch,waitsForOwner} from "./conversation-sidebar";
 import { mountWork, unmountWork } from "../work/mount";
 import { isDailyPage, mountDaily, unmountDaily } from "../daily/mount";
-import { agentLabel, harnessLabel, harnessReady } from "../services/agent-connection";
+import { renderStatusBar } from "./status-bar";
 import type { ViewContext } from "../view-context";
 import { escapeHTML } from "./primitives";
 import { renderPage } from "../pages";
 import { renderDialog } from "./dialog";
 import { workspace } from "../pages/knowledge-workspace";
 import { knowledgeDisplayName } from "../services/knowledge-source";
-import { agentChatAvatar } from "../services/chat-conversation";
-import { renderChatAvatar } from "./chat-view";
-import { consoles } from "../services/harness-console";
 import "./desktop-shell.css";
 import "./desktop-pages.css";
+import "./chat.css";
 const groups = [
  {name:"Home", pages:["Overview","Today","Projects","Context Handoff"]},
  {name:"Work", pages:["Objectives","Workspace","Pull Requests","Playbooks"]},
@@ -76,14 +71,8 @@ function primaryNavigation(page:string,tab:string):string {
    const active=name==="Backlog"?page==="Objectives"&&tab==="Backlog":name===page&&!(name==="Objectives"&&tab==="Backlog");
    const action=name==="Backlog"?'data-board-view="Backlog"':'data-page="'+escapeHTML(name)+'"';
    const label=navigationLabel(name);
-   return '<button type="button" class="rail-item'+(active?' active':'')+'" '+action+' aria-label="'+escapeHTML(label)+'" title="'+escapeHTML(label)+'" aria-current="'+(active?"page":"false")+'">'+icon(name)+'<span class="rail-label">'+escapeHTML(label)+'</span>'+(name==="Chat"&&waitsForOwner()?'<span class="rail-waiting" role="status">Needs your approval</span>':'')+'</button>';
+   return '<button type="button" class="rail-item'+(active?' active':'')+'" '+action+' aria-label="'+escapeHTML(label)+'" data-tooltip="'+escapeHTML(label)+'" aria-current="'+(active?"page":"false")+'">'+icon(name)+'<span class="rail-label">'+escapeHTML(label)+'</span>'+(name==="Chat"&&waitsForOwner()?'<span class="rail-waiting" role="status">Needs your approval</span>':'')+'</button>';
   }).join("")+'</div>').join("");
-}
-function harnessIndicators():string {
- return '<div class="sidebar-foot primary-nav-foot"><small>Native harnesses</small>'+(['CLAUDE','CODEX'] as const).map(name=>{
-  const label=harnessLabel(name);
-  return '<div class="harness-indicator" title="'+escapeHTML(label)+'" aria-label="'+escapeHTML(agentLabel(name)+": "+label)+'"><i aria-hidden="true" class="'+(harnessReady(name)?"online":label==="Checking"?"checking":"unavailable")+'"></i><span class="harness-name">'+escapeHTML(agentLabel(name))+'</span><small class="harness-state">'+escapeHTML(label)+'</small></div>';
- }).join("")+'</div>';
 }
 function sidebarHeading(title:string,first=false){
  return '<small style="display:block;opacity:.65;margin:'+(first?14:20)+'px 10px 6px">'+escapeHTML(title)+'</small>';
@@ -91,9 +80,80 @@ function sidebarHeading(title:string,first=false){
 let sidebarCollapsed = false;
 let primaryCollapsed: boolean | undefined;
 let sidebarWidth: number | undefined;
-// A chat turn that waits on the Owner's permission or answer times out if
-// nobody sees it, so it shows outside the open conversation too.
-export const waitsForOwner=(harness?:string)=>(["CLAUDE","CODEX"] as const).some(n=>(!harness||harness===n)&&consoles[n].running&&consoles[n].blocks.some(b=>(b.kind==="permission"||b.kind==="decision")&&b.status==="pending"));
+let primaryWidth: number | undefined;
+let membersWidth: number | undefined;
+// The Session Monitor beside a conversation can be widened to read long
+// session IDs and usage rows; the width holds across conversations.
+function installMembersResize(panel:HTMLElement){
+ const layout=panel.closest<HTMLElement>(".chat-members-layout");
+ if(!layout)return;
+ const handle=document.createElement("div");
+ handle.className="members-resize-handle";
+ handle.tabIndex=0;
+ handle.setAttribute("role","separator");
+ handle.setAttribute("aria-label","Resize session monitor");
+ handle.setAttribute("aria-orientation","vertical");
+ handle.setAttribute("aria-controls",panel.id);
+ const min=240,max=()=>Math.max(min,Math.min(640,layout.clientWidth-360));
+ const setWidth=(width:number)=>{
+  membersWidth=Math.round(Math.max(min,Math.min(max(),width)));
+  layout.style.setProperty("--members-width",membersWidth+"px");
+  handle.setAttribute("aria-valuenow",String(membersWidth));
+ };
+ handle.setAttribute("aria-valuemin",String(min));
+ handle.setAttribute("aria-valuemax","640");
+ // A render re-applies the chosen width as is; CSS bounds it on a narrow
+ // window without overwriting the choice.
+ if(membersWidth!==undefined){layout.style.setProperty("--members-width",membersWidth+"px");handle.setAttribute("aria-valuenow",String(membersWidth));}
+ else handle.setAttribute("aria-valuenow","300");
+ panel.before(handle);
+ const sync=()=>{handle.hidden=panel.hidden;};
+ new MutationObserver(sync).observe(panel,{attributes:true,attributeFilter:["hidden"]});
+ sync();
+ handle.addEventListener("pointerdown",event=>{
+  if(event.button!==0)return;
+  event.preventDefault();
+  handle.setPointerCapture(event.pointerId);
+  const startX=event.clientX,startWidth=panel.getBoundingClientRect().width;
+  const move=(e:PointerEvent)=>setWidth(startWidth-(e.clientX-startX));
+  const finish=()=>{handle.removeEventListener("pointermove",move);handle.removeEventListener("lostpointercapture",finish);};
+  handle.addEventListener("pointermove",move);
+  handle.addEventListener("lostpointercapture",finish);
+ });
+ handle.addEventListener("keydown",event=>{
+  if(event.key!=="ArrowLeft"&&event.key!=="ArrowRight")return;
+  event.preventDefault();
+  setWidth((membersWidth??(panel.getBoundingClientRect().width||300))+(event.key==="ArrowLeft"?12:-12));
+ });
+ handle.addEventListener("dblclick",()=>{membersWidth=undefined;layout.style.removeProperty("--members-width");handle.setAttribute("aria-valuenow","300");});
+}
+// One floating label for icon-only navigation. It lives outside the
+// re-rendered root so a render never leaves a stale tooltip behind.
+let tooltipInstalled=false;
+function installNavigationTooltips(root:HTMLElement){
+ if(tooltipInstalled)return;
+ tooltipInstalled=true;
+ const tip=document.createElement("div");
+ tip.className="shell-tooltip";
+ tip.setAttribute("role","tooltip");
+ tip.hidden=true;
+ document.body.append(tip);
+ const target=(node:EventTarget|null)=>node instanceof Element?node.closest<HTMLElement>(".primary-nav-collapsed [data-tooltip]"):null;
+ const show=(el:HTMLElement)=>{
+  const box=el.getBoundingClientRect();
+  tip.textContent=el.dataset.tooltip||"";
+  tip.style.top=Math.round(box.top+box.height/2)+"px";
+  tip.style.left=Math.round(box.right+8)+"px";
+  tip.hidden=false;
+ };
+ const hide=()=>{tip.hidden=true;};
+ root.addEventListener("pointerover",e=>{const el=target(e.target);if(el)show(el);else hide();});
+ root.addEventListener("pointerleave",hide);
+ root.addEventListener("focusin",e=>{const el=target(e.target);if(el)show(el);else hide();});
+ root.addEventListener("focusout",hide);
+ root.addEventListener("click",hide);
+}
+export {waitsForOwner};
 // A card that arrives while the Owner is on another page shows on the Chat
 // rail item at once, without re-rendering the page they are working in.
 export function syncOwnerAttention(root:ParentNode){
@@ -120,24 +180,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const doc=pack?.entries.find(e=>e.id===workspace.active);
  const category=pack?.groups?.find(g=>knowledgeTab==="Group:"+g.id);
  const knowledgeBreadcrumb=doc?knowledgeDisplayName(doc):category?.title||knowledgeTab;
- const conversations=issues().filter(i=>(nav.projectFilter==="all"||i.project===nav.projectFilter)&&execution(i.id));
- const issueLink=(i:typeof conversations[number])=>'<button class="nav chat-person '+(nav.detail==="issue:"+i.id?"active":"")+'" data-issue-chat="'+escapeHTML(i.id)+'" title="'+escapeHTML(i.title)+'">'+'<span style="min-width:0;flex:1;text-align:left;overflow:hidden"><span class="issue-chat-title">'+escapeHTML(i.title)+'</span><small><span class="issue-chat-dot" data-status="'+escapeHTML(i.status)+'"></span>'+escapeHTML(i.issueKey||i.id)+' · '+escapeHTML(enumLabel(i.status))+'</small></span></button>';
  const archivedOpen=Boolean(root.querySelector("details.chat-archived-section[open]"));
- const directAgent=nav.page==="Chat"&&nav.detail.startsWith("agent:")?nav.detail.slice(6):"";
- const agentProfiles=profiles(state);
- // One conversation of an agent. An archived one names its agent, since the
- // single Archived list holds every agent's and the issues that are Done.
- const directRow=(agentId:string,c:ConversationSummary,named:boolean)=>{
-  const t=thread(agentId,nav.projectFilter),running=conversationOf(agentId,nav.projectFilter,c.id).running,renaming=t.renaming===c.id&&!c.archived;
-  const waiting=running&&waitsForOwner(agentProfiles.find(p=>p.id===agentId)?.harness);
-  const agent=named?agentProfiles.find(p=>p.id===agentId)?.name:"";
-  const label=renaming?'<input class="conversation-rename" data-conversation-rename="'+escapeHTML(c.id)+'" value="'+escapeHTML(c.title)+'" maxlength="80" aria-label="Conversation title">':'<button type="button" class="conversation-title" data-conversation-select="'+escapeHTML(c.id)+'" data-conversation-agent="'+escapeHTML(agentId)+'" title="'+escapeHTML((agent?agent+" · ":"")+c.title)+'">'+(waiting?'<span class="issue-chat-dot" data-status="WAITING" title="Waiting for your approval"></span>':running?'<span class="issue-chat-dot" data-status="IN_PROGRESS"></span>':"")+'<span class="conversation-label"><span class="conversation-primary">'+escapeHTML(c.title)+'</span>'+(agent?'<small class="conversation-secondary">'+escapeHTML(agent)+'</small>':"")+'</span></button>';
-  return '<div class="conversation-row'+(directAgent===agentId&&t.selected===c.id?" active":"")+'">'+label+renderConversationMenu(c.id,c.archived,!running,agentId)+'</div>';
- };
- const nested=(agentId:string)=>'<div class="conversation-list">'+(thread(agentId,nav.projectFilter).list.filter(c=>!c.archived).map(c=>directRow(agentId,c,false)).join("")||'<small class="conversation-empty">No conversations yet</small>')+'</div>';
- const archivedDirect=agentProfiles.flatMap(p=>thread(p.id,nav.projectFilter).list.filter(c=>c.archived).map(c=>directRow(p.id,c,true)));
- const archivedIssues=conversations.filter(i=>i.status==="DONE").map(issueLink);
- const issueSidebar=sidebarHeading("Working conversations")+(conversations.filter(i=>i.status!=="DONE").map(issueLink).join("")||'<small style="margin:8px 10px">No active conversations</small>')+'<details class="chat-archived-section"'+(archivedOpen?" open":"")+'><summary style="cursor:pointer;padding:8px 10px;font-size:12px">Archived'+(archivedDirect.length+archivedIssues.length?" · "+(archivedDirect.length+archivedIssues.length):"")+'</summary>'+(archivedDirect.concat(archivedIssues).join("")||'<small style="margin:8px 10px">No archived conversations</small>')+'</details>';
  const previousMembers=root.querySelector<HTMLElement>("[data-member-scope]");
  const previousScope=previousMembers?.dataset.memberScope;
  const monitorOpen=Boolean(previousMembers&&!previousMembers.hidden);
@@ -156,22 +199,21 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const nativeDesktop = Boolean((window as unknown as {go?: {cmd?: {IssueRuntime?: unknown}}}).go?.cmd?.IssueRuntime);
  // Context navigation is intentionally reserved for pages with nested resources.
  const contextTitle=selectedProject?"Project settings":group.name==="Chat"?"Conversations":group.name==="Team"?"Team":"Knowledge";
- const contextContent=selectedProject?projectSidebar:group.name==="Chat"?
-  sidebarHeading("Direct messages",true)+agentProfiles.map(a=>'<button class="nav chat-person '+(nav.detail==="agent:"+a.id&&!thread(a.id,nav.projectFilter).selected?"active":"")+'" data-agent-chat="'+escapeHTML(a.id)+'">'+renderChatAvatar(agentChatAvatar(a.name,a.harness,undefined,a.id),"chat-avatar")+escapeHTML(a.name)+'</button>'+(directAgent===a.id?nested(a.id):"")).join("")+issueSidebar:
-  group.name==="Knowledge"?knowledgeSidebar:"";
+ const contextContent=selectedProject?projectSidebar:group.name==="Chat"?renderConversationSidebar(ctx,archivedOpen):group.name==="Knowledge"?knowledgeSidebar:"";
  const hasContext=Boolean(selectedProject)||["Chat","Knowledge"].includes(group.name);
  const primaryScroll=root.querySelector<HTMLElement>(".primary-nav-scroll")?.scrollTop??0;
  const shellClass=nav.page==="Chat"?"chat-page":nav.page==="Objectives"?"issues-page":nav.page==="Execution Tracer"||nav.page==="Sessions"?"tracer-page":"";
- const breadcrumb=nav.page==="Chat"?(nav.detail==="agent:group"?"Group":agentProfiles.find(a=>"agent:"+a.id===nav.detail)?.name||"Chat"):group.name==="Team"?teamTab:group.name==="Knowledge"?knowledgeBreadcrumb:pageLabel(nav.page);
+ const breadcrumb=nav.page==="Chat"?(nav.detail==="agent:group"?"Group":profiles(state).find(a=>"agent:"+a.id===nav.detail)?.name||"Chat"):group.name==="Team"?teamTab:group.name==="Knowledge"?knowledgeBreadcrumb:pageLabel(nav.page);
  const pageContent=nav.page==="Objectives"?'<div id="work-root"></div>':nav.page==="Execution Tracer"||nav.page==="Sessions"?'<div id="trace-root"></div>':isDailyPage(nav.page)?'<div id="daily-root"></div>':renderPage(ctx);
  const platformShortcut=/Mac|iPhone|iPad/i.test(navigator.platform)?"⌘ K":"Ctrl K";
  const collapseIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>';
 
+ const activeSearch=document.activeElement instanceof HTMLInputElement&&document.activeElement.matches("[data-conversation-search]")?[document.activeElement.selectionStart,document.activeElement.selectionEnd]:null;
  // Keep Wails' drag region and existing quick-action handler. Issue creation stays inside its page.
  root.innerHTML='<div class="native-dragbar antra-titlebar"><button class="native-top-action" type="button" data-quick-actions aria-label="Quick actions" aria-keyshortcuts="Meta+K Control+K" title="Search pages, projects, issues and agents (⌘K / Ctrl+K)">'+icon("Search")+'<span class="native-command-label">Search anything…</span><kbd class="native-command-shortcut">'+platformShortcut+'</kbd></button></div>'+
- '<div class="layout desktop-shell antra-shell"><nav id="primary-navigation" class="app-rail" aria-label="Primary navigation"><div class="primary-nav-header">'+projectAvatar+'<button type="button" class="primary-nav-toggle" aria-controls="primary-navigation">'+collapseIcon+'</button></div><div class="primary-nav-scroll">'+primaryNavigation(nav.page,nav.tab)+'</div>'+harnessIndicators()+'</nav>'+
+ '<div class="layout desktop-shell antra-shell"><nav id="primary-navigation" class="app-rail" aria-label="Primary navigation"><div class="primary-nav-header">'+projectAvatar+'<button type="button" class="primary-nav-toggle" aria-controls="primary-navigation" data-tooltip="Expand navigation">'+collapseIcon+'</button></div><div class="primary-nav-scroll">'+primaryNavigation(nav.page,nav.tab)+'</div></nav>'+
  (hasContext?'<aside id="context-sidebar" class="section-sidebar'+(group.name==="Chat"?" chat-context-sidebar":"")+'"><div class="section-heading">'+escapeHTML(contextTitle)+'</div><div class="context-nav-scroll">'+contextContent+'</div></aside>':"")+
- '<main class="'+shellClass+'"><div class="app-breadcrumb">'+escapeHTML(group.name)+'<span>/</span>'+escapeHTML(breadcrumb)+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?"":'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+pageContent+'</div></main></div>'+(nav.modal?renderDialog(ctx):"");
+ '<main class="'+shellClass+'"><div class="app-breadcrumb">'+escapeHTML(group.name==="Team"?pageLabel("Team"):group.name)+'<span>/</span>'+escapeHTML(breadcrumb)+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?"":'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+pageContent+'</div></main></div>'+renderStatusBar(ctx)+(nav.modal?renderDialog(ctx):"");
  const shell=root.querySelector<HTMLElement>(".desktop-shell")!;
  const rail=shell.querySelector<HTMLElement>(".app-rail")!;
  const primaryToggle=root.querySelector<HTMLButtonElement>(".primary-nav-toggle")!;
@@ -181,11 +223,46 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const applyPrimary=()=>{
   shell.classList.toggle("primary-nav-collapsed",Boolean(primaryCollapsed));
   primaryToggle.setAttribute("aria-expanded",String(!primaryCollapsed));
-  primaryToggle.title=primaryCollapsed?"Expand primary navigation":"Collapse primary navigation";
-  primaryToggle.setAttribute("aria-label",primaryToggle.title);
+  const toggleLabel=primaryCollapsed?"Expand navigation":"Collapse navigation";
+  primaryToggle.dataset.tooltip=toggleLabel;
+  primaryToggle.title=primaryCollapsed?"":toggleLabel;
+  primaryToggle.setAttribute("aria-label",toggleLabel);
  };
  primaryToggle.addEventListener("click",()=>{primaryCollapsed=!primaryCollapsed;applyPrimary();});
  applyPrimary();
+ installNavigationTooltips(root);
+ // The expanded primary navigation can be widened for long project names.
+ const primaryHandle=document.createElement("div");
+ primaryHandle.className="primary-resize-handle";
+ primaryHandle.tabIndex=0;
+ primaryHandle.setAttribute("role","separator");
+ primaryHandle.setAttribute("aria-label","Resize navigation");
+ primaryHandle.setAttribute("aria-orientation","vertical");
+ primaryHandle.setAttribute("aria-valuemin","168");
+ primaryHandle.setAttribute("aria-valuemax","300");
+ const setPrimaryWidth=(width:number)=>{
+  primaryWidth=Math.round(Math.max(168,Math.min(300,width)));
+  shell.style.setProperty("--primary-nav-user-size",primaryWidth+"px");
+  primaryHandle.setAttribute("aria-valuenow",String(primaryWidth));
+ };
+ if(primaryWidth!==undefined)setPrimaryWidth(primaryWidth);
+ rail.append(primaryHandle);
+ primaryHandle.addEventListener("pointerdown",event=>{
+  if(event.button!==0||primaryCollapsed)return;
+  event.preventDefault();
+  primaryHandle.setPointerCapture(event.pointerId);
+  const startX=event.clientX,startWidth=rail.getBoundingClientRect().width;
+  const move=(e:PointerEvent)=>setPrimaryWidth(startWidth+e.clientX-startX);
+  const finish=()=>{primaryHandle.removeEventListener("pointermove",move);primaryHandle.removeEventListener("lostpointercapture",finish);};
+  primaryHandle.addEventListener("pointermove",move);
+  primaryHandle.addEventListener("lostpointercapture",finish);
+ });
+ primaryHandle.addEventListener("keydown",event=>{
+  if(primaryCollapsed||(event.key!=="ArrowLeft"&&event.key!=="ArrowRight"))return;
+  event.preventDefault();
+  setPrimaryWidth(rail.getBoundingClientRect().width+(event.key==="ArrowRight"?12:-12));
+ });
+ primaryHandle.addEventListener("dblclick",()=>{primaryWidth=undefined;shell.style.removeProperty("--primary-nav-user-size");});
  const sidebar=shell.querySelector<HTMLElement>(".section-sidebar");
  if(sidebar){
   const toggle=document.createElement("button");
@@ -243,6 +320,12 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
   });
   resizeHandle.addEventListener("dblclick",()=>{sidebarWidth=undefined;shell.style.removeProperty("--sidebar-user-width");resizeHandle.setAttribute("aria-valuenow",String(Math.round(sidebar.getBoundingClientRect().width)));});
  }
+ const chatSidebar=shell.querySelector<HTMLElement>(".chat-context-sidebar");
+ if(chatSidebar){
+  installConversationSearch(chatSidebar);
+  const search=chatSidebar.querySelector<HTMLInputElement>("[data-conversation-search]");
+  if(search&&activeSearch){search.focus({preventScroll:true});search.setSelectionRange(activeSearch[0],activeSearch[1]);}
+ }
  const memberPanel=root.querySelector<HTMLElement>("[data-member-scope]");
  const memberToggle=root.querySelector<HTMLButtonElement>("[data-toggle-chat-members]");
  if(memberPanel&&memberToggle){
@@ -258,6 +341,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
   setOpen(sameScope?monitorOpen:true);
   if(sameScope){memberPanel.querySelectorAll<HTMLDetailsElement>("details[data-member-key]").forEach(d=>{d.open=openMembers.has(d.dataset.memberKey)});memberPanel.querySelectorAll<HTMLDetailsElement>("details[data-member-turn]").forEach(d=>{d.open=openTurns.has(d.dataset.memberTurn)});}
   memberToggle.addEventListener("click",()=>setOpen(memberPanel.hidden));
+  installMembersResize(memberPanel);
  }
  if(nav.page==="Execution Tracer") mountTracer(root.querySelector<HTMLElement>("#trace-root")!,nav.detail,Number(nav.tab)||0,nav.projectFilter);
  if(nav.page==="Sessions") mountExecutions(root.querySelector<HTMLElement>("#trace-root")!,nav.projectFilter);

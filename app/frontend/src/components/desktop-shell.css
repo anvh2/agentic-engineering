@@ -13,6 +13,7 @@
   --antra-shell-selected-line: #a8a8b2;
   --antra-shell-control: #29292e;
   --antra-shell-height: 44px;
+  --antra-status-height: 26px;
 }
 
 /* The title bar is still a Wails drag surface; every interactive control is
@@ -48,9 +49,9 @@
 }
 .antra-titlebar .native-top-action:hover { background: var(--antra-shell-hover); }
 .desktop-shell.antra-shell {
-  --primary-nav-size: 204px;
+  --primary-nav-size: var(--primary-nav-user-size, 204px);
   --sidebar-header-height: 40px;
-  height: calc(100vh - var(--antra-shell-height));
+  height: calc(100vh - var(--antra-shell-height) - var(--antra-status-height));
   background: var(--antra-shell-canvas);
   padding: 0;
 }
@@ -145,42 +146,65 @@
 }
 .antra-shell .app-rail .rail-item svg { flex-shrink: 0; width: var(--icon-nav); height: var(--icon-nav); }
 .antra-shell .app-rail .rail-item > .rail-waiting { right: 8px; top: 6px; background: #d9ad6b; }
-.antra-shell .primary-nav-foot {
-  margin: 0 -8px;
-  padding: 9px 12px 11px;
-  border-top: 1px solid var(--antra-shell-border);
-  color: var(--antra-shell-muted);
-  flex-shrink: 0;
-}
-.antra-shell .primary-nav-foot .harness-indicator {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  min-width: 0;
-  width: 100%;
-  margin: 6px 0 0;
-}
-.antra-shell .primary-nav-foot .harness-name {
-  margin: 0;
-  flex: 1 1 auto;
-  color: var(--antra-shell-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: var(--type-meta);
-}
-.antra-shell .primary-nav-foot .harness-state { max-width: 52%; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--type-xs); }
 .antra-shell.primary-nav-collapsed .primary-nav-heading,
 .antra-shell.primary-nav-collapsed .rail-label,
 .antra-shell.primary-nav-collapsed .project-switcher-name,
-.antra-shell.primary-nav-collapsed .project-switcher-chevron,
-.antra-shell.primary-nav-collapsed .primary-nav-foot small,
-.antra-shell.primary-nav-collapsed .primary-nav-foot .harness-name { display: none; }
+.antra-shell.primary-nav-collapsed .project-switcher-chevron { display: none; }
 .antra-shell.primary-nav-collapsed .project-switcher > .rail-logo { padding: 3px; border-color: transparent; background: transparent; height: 32px; justify-content: center; }
 .antra-shell.primary-nav-collapsed .app-rail .rail-item { justify-content: center; padding: 3px 0; }
 .antra-shell.primary-nav-collapsed .primary-nav-group { margin: 5px 0 7px; }
-.antra-shell.primary-nav-collapsed .primary-nav-foot { padding: 8px; }
-.antra-shell.primary-nav-collapsed .primary-nav-foot .harness-indicator { justify-content: center; }
+.antra-shell > .app-rail { position: relative; }
+.antra-shell .primary-resize-handle { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; cursor: col-resize; z-index: 5; }
+.antra-shell .primary-resize-handle:hover,
+.antra-shell .primary-resize-handle:focus-visible { background: var(--antra-shell-selected-line); opacity: .35; outline: none; }
+.antra-shell.primary-nav-collapsed .primary-resize-handle { display: none; }
+
+/* Floating label for icon-only navigation; shown only while collapsed. */
+.shell-tooltip {
+  position: fixed; z-index: 1000; transform: translateY(-50%);
+  padding: 3px 8px; border-radius: var(--radius-small);
+  background: #2c2c31; color: var(--ink); border: 1px solid #3d3d43;
+  font-size: var(--type-control); white-space: nowrap; pointer-events: none;
+  box-shadow: 0 4px 14px #0007;
+}
+.shell-tooltip[hidden] { display: none; }
+
+/* Global status bar: real runtime, execution, Git and usage state. */
+/* The generic footer rule in style.css adds a top margin; the bar must not
+ * have one, or it is pushed below the window. */
+.app-statusbar {
+  margin: 0;
+  height: var(--antra-status-height);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 0 6px; box-sizing: border-box;
+  background: var(--antra-shell-sidebar);
+  border-top: 1px solid var(--antra-shell-border);
+  color: var(--antra-shell-muted);
+  font-size: var(--type-meta);
+  overflow: hidden;
+}
+.app-statusbar .sb-group { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
+.app-statusbar .sb-right { flex-shrink: 0; }
+.app-statusbar .sb-item {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 340px;
+  height: 20px; padding: 0 7px; border: 0; border-radius: var(--radius-small);
+  background: transparent; color: inherit; font: inherit; cursor: pointer; white-space: nowrap;
+}
+.app-statusbar .sb-item > span { overflow: hidden; text-overflow: ellipsis; }
+.app-statusbar .sb-item:hover { background: var(--antra-shell-hover); color: var(--ink); }
+.app-statusbar .sb-item:focus-visible { outline: 1px solid var(--antra-shell-selected-line); outline-offset: -1px; }
+.app-statusbar .sb-static { cursor: default; }
+.app-statusbar .sb-static:hover { background: transparent; color: inherit; }
+.app-statusbar .sb-item + .sb-item { position: relative; }
+.app-statusbar .sb-group > .sb-item + .sb-item::before {
+  content: ""; position: absolute; left: -1px; top: 5px; bottom: 5px; width: 1px; background: var(--antra-shell-border);
+}
+.app-statusbar .sb-branch > span { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--type-xs); }
+.sb-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 7px; background: #6f6f78; }
+.sb-dot[data-tone="ok"] { background: #79b98e; }
+.sb-dot[data-tone="warn"] { background: #d9ad6b; }
+.sb-dot[data-tone="error"] { background: #d18b8b; }
+@media (max-width: 760px) { .app-statusbar .sb-item { max-width: 180px; } }
 
 /* Chat, Team, Knowledge and selected project settings retain their existing
  * contextual navigation. Simple pages consume only the primary sidebar.
@@ -296,13 +320,6 @@
 /* Workspace, transcript and knowledge stay full height and keep all native
  * controls. Neutral selected/hover states are shared with the shell.
  */
-.antra-shell .workspace-view .ws-scope-bar,
-.antra-shell .workspace-view .ws-tabs,
-.antra-shell .workspace-view .ws-toolbar { background: var(--antra-shell-surface); border-color: var(--antra-shell-border); }
-.antra-shell .workspace-view .ws-tabs button[aria-pressed=true] { border-bottom-color: var(--antra-shell-selected-line); }
-.antra-shell .workspace-view .ws-quiet:hover,
-.antra-shell .workspace-view .ws-icon-button:hover,
-.antra-shell .workspace-view .ws-filters button[aria-pressed=true] { background: var(--antra-shell-hover); }
 .antra-shell .chat-page .group-header,
 .antra-shell .chat-page .chat-members-panel { border-color: var(--antra-shell-border); }
 .antra-shell .chat-page .chat-composer { background: var(--antra-shell-surface); border-color: #3d3d43; }
