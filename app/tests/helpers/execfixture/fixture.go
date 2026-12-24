@@ -114,6 +114,7 @@ type Fixture struct {
 
 	mu      sync.Mutex
 	resolve func(harness models.Harness, model string) (string, error)
+	version string
 }
 
 type settingsStore struct {
@@ -288,11 +289,11 @@ func (f *Fixture) start(t *testing.T) {
 		Launcher:   runtime.NewLauncher(records.Settings, f.options.RolePreferences),
 		Harness: func(_ context.Context, harness models.Harness, model string) (agent.Binary, string, error) {
 			f.mu.Lock()
-			resolve := f.resolve
+			resolve, version := f.resolve, cmp.Or(f.version, "mock-1")
 			f.mu.Unlock()
 			resolved, err := resolve(harness, model)
 			kind := KindOf(harness)
-			return agent.Binary{Kind: kind, Path: "/mock/" + string(kind), Version: "mock-1"}, resolved, err
+			return agent.Binary{Kind: kind, Path: "/mock/" + version + "/" + string(kind), Version: version}, resolved, err
 		},
 		EvidenceDir: filepath.Join(f.Dir, "evidence"),
 		Limits:      f.options.Limits,
@@ -362,6 +363,13 @@ func (f *Fixture) saveDesktop(t *testing.T, change func(*models.DesktopSettings)
 		return nil
 	})
 	must(t, "save desktop settings", err)
+}
+
+// SetVersion updates the installed harnesses, which also moves their binaries.
+func (f *Fixture) SetVersion(version string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.version = version
 }
 
 func (f *Fixture) SetResolver(resolve func(harness models.Harness, model string) (string, error)) {

@@ -136,6 +136,8 @@ func reviewChanges(e *execution, previous, commits []string) string {
 	for i, c := range e.checkouts {
 		if previous[i] != "" && previous[i] != commits[i] {
 			fmt.Fprintf(&changes, "- %s: since the previous review run `git diff %s %s`\n", c.Repository.Name, previous[i], commits[i])
+		} else if previous[i] == "" && commits[i] != "" {
+			fmt.Fprintf(&changes, "- %s: not part of the previous review; run `git diff %s %s`\n", c.Repository.Name, c.Base, commits[i])
 		}
 	}
 	return changes.String()
@@ -186,6 +188,8 @@ func (s *service) resumesSession(ctx context.Context, m *member, binary agent.Bi
 	}
 	return resumes
 }
+
+const objectiveUpdate = "\n\nThe Director changed the objective after your last turn. The text below replaces the earlier one. Check the work that is already in the worktrees against it: keep what still fits and change what does not."
 
 func objectiveContext(e *execution) string {
 	const cut = "\n[cut by the runtime: call get_objective for the full text]"

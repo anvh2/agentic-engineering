@@ -308,6 +308,8 @@ func (r *Runner) RunTurn(ctx context.Context, req exemodels.TurnRequest) (exemod
 	report.ToolFailures = result.ToolFailures
 	report.ModelRejected = agent.ModelRejected(result.NativeError)
 	report.ProviderLimited = agent.ProviderLimited(result.NativeError)
+	report.ProviderUnavailable = agent.ProviderUnavailable(result.NativeError)
+	report.SessionMissing = result.SessionMissing
 	report.BudgetReached = result.NativeError == agent.ErrBudgetReached
 	report.Transport = result.Transport
 	report.CommandTelemetry, report.CommandTelemetryReason = result.CommandTelemetry, result.CommandTelemetryReason
@@ -424,6 +426,7 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 	result, runErr := adapter.Run(runCtx, spec, emit)
 	result.NativeError = agent.Redact(result.NativeError, spec.Token)
 	result.FinalText = agent.Redact(result.FinalText, spec.Token)
+	result.SessionMissing = spec.NativeSessionID != "" && (agent.SessionMissing(result.NativeError) || agent.SessionMissing(result.Stderr))
 	if identityChanged {
 		if result.NativeSessionID == "" {
 			result.NativeSessionID = lastNativeID

@@ -21,6 +21,13 @@ func (s *Store) ActiveSession(ctx context.Context, participantID int64) (models.
 	return session, missing(err)
 }
 
+// LatestSession is the session a participant used last, whatever its state.
+func (s *Store) LatestSession(ctx context.Context, participantID int64) (models.ExecutionSession, error) {
+	var session models.ExecutionSession
+	err := models.NewExecutionSessionQuerySet(ctx, s.orm).ParticipantIDEq(participantID).OrderDescByID().One(&session)
+	return session, missing(err)
+}
+
 func (s *Store) LatestTurn(ctx context.Context, sessionID int64) (models.ExecutionTurn, error) {
 	var turn models.ExecutionTurn
 	err := models.NewExecutionTurnQuerySet(ctx, s.orm).SessionIDEq(sessionID).OrderDescByID().One(&turn)

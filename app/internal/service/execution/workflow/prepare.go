@@ -126,7 +126,10 @@ func (s *service) prepare(ctx context.Context, e *execution) error {
 		s.discardUnusedWorktrees(ctx, e, bound)
 		return err
 	}
-	return s.saveParticipants(ctx, e, previews)
+	if err := s.saveParticipants(ctx, e, previews); err != nil {
+		return err
+	}
+	return s.takeOver(ctx, e)
 }
 
 func (s *service) saveParticipants(ctx context.Context, e *execution, previews map[models.Duty]exemodels.ContextPreview) error {
@@ -134,7 +137,7 @@ func (s *service) saveParticipants(ctx context.Context, e *execution, previews m
 	rows := make([]models.ExecutionParticipant, 0, 2)
 	for _, m := range e.members() {
 		preview := previews[m.duty]
-		rows = append(rows, models.ExecutionParticipant{
+		row := models.ExecutionParticipant{
 			ExecutionID: e.row.ID,
 			AgentID:     m.agent.ID,
 			Username:    m.agent.Username,
@@ -156,7 +159,15 @@ func (s *service) saveParticipants(ctx context.Context, e *execution, previews m
 					BuiltAt:            time.Now().UTC(),
 				},
 			},
-		})
+		}
+		held, err := s.heldBootstrap(ctx, e, m)
+		if err != nil {
+			return err
+		}
+		if held != nil {
+			row.Metadata.ContextText, row.Metadata.Context = held.ContextText, held.Context
+		}
+		rows = append(rows, row)
 	}
 	if err := s.store.SaveParticipants(ctx, rows); err != nil {
 		logger.Error(err, "Store.SaveParticipants", "execution_id", e.row.ID)
@@ -376,6 +387,8 @@ func modelRejection(err error) string {
 	}
 	return ""
 }
+
+const inheritedNotice = "[The Director wrote this during an earlier attempt of this same work, whose changes are in your worktrees.]\n"
 
 const carriedNotice = "[Carried over: the Director wrote this before a fresh start, about earlier work that is not in this workspace. " +
 	"Apply it only where it still fits the task; it does not replace the task.]\n"

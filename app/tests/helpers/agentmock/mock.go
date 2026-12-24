@@ -150,6 +150,19 @@ func CommandEvents(kind agent.Kind, seq int, command string, success bool) []age
 	}
 }
 
+// EditEvents is a Claude session changing a file with its edit tool.
+func EditEvents(seq int, path string) []agent.Event {
+	message := func(seq int, name string, block map[string]any) agent.Event {
+		raw, _ := json.Marshal(map[string]any{"type": name, "message": map[string]any{"content": []map[string]any{block}}})
+		return agent.Event{Seq: seq, Type: name, Raw: raw}
+	}
+	id := fmt.Sprintf("toolu_%d", seq)
+	return []agent.Event{
+		message(seq, "assistant", map[string]any{"type": "tool_use", "id": id, "name": "Edit", "input": map[string]any{"file_path": path}}),
+		message(seq+1, "user", map[string]any{"type": "tool_result", "tool_use_id": id, "content": "ok"}),
+	}
+}
+
 func (a *Adapter) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, error) {
 	a.mu.Lock()
 	a.Received = append(a.Received, spec)

@@ -28,6 +28,9 @@ const (
 	IssueKnowledgeRequired
 	IssueRepositoryRequired
 	IssueRetryChanged
+	IssueNothingToContinue
+	IssueContinueChanged
+	IssueReviewerWroteWork
 	IssueAttemptsExhausted
 	IssueModelUnavailable
 	IssueHarnessUnavailable
@@ -91,6 +94,7 @@ const (
 	TurnBudgetReached
 	IssueEscalationNeedsDecision
 	IssueProviderLimited
+	IssueProviderUnavailable
 	DeliveryStatusUnavailable
 	AppNewerDatabase
 	AppAlreadyRunning
@@ -124,10 +128,14 @@ var messages = [end]string{
 	IssueAssignmentRequired:      "select a configured assignee and a different configured reviewer",
 	IssueKnowledgeRequired:       "connect engineering knowledge before running the issue",
 	IssueRepositoryRequired:      "link the project to an existing Git repository root",
-	IssueRetryChanged:            "retry needs the original agents, repositories, workspace policy and issue scope; choose Start fresh (next to Retry) to apply changes",
-	IssueAttemptsExhausted:       "this issue reached its retry limit; choose Start fresh (next to Retry) to continue",
+	IssueRetryChanged:            "retry needs the original agents, repositories, workspace policy and base branch; choose Continue to keep the work with other agents, or Start fresh to apply the other changes",
+	IssueNothingToContinue:       "there is no earlier work to continue; start the execution instead",
+	IssueContinueChanged:         "the work can only continue with the repositories, workspace policy, commit policy and base branch it began with; restore them on the issue, or choose Start fresh",
+	IssueReviewerWroteWork:       "the chosen reviewer implemented part of this work, so its review would not be independent; choose another reviewer, or start fresh",
+	IssueAttemptsExhausted:       "this issue reached its retry limit; choose Continue to keep the work in a new execution, or Start fresh",
 	IssueModelUnavailable:        "the configured model is not available to this account; choose a listed model or Default and retry",
 	IssueProviderLimited:         "the model provider's usage or rate limit was reached; wait for it to reset (the run evidence shows when) and retry",
+	IssueProviderUnavailable:     "the model provider was temporarily unavailable; the partial work is kept, retry when it answers again",
 	IssueHarnessUnavailable:      "the native harness login could not be verified",
 	IssueWorkspaceDirty:          "the current checkout has uncommitted changes; commit or move them before running",
 	IssueWorkspaceChanged:        "an execution worktree is missing or was changed; resolve it before retrying",

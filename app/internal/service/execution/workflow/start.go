@@ -24,6 +24,9 @@ func (s *service) Start(ctx context.Context, req executionapi.StartRequest) (exe
 	if len(req.Key) > maxRequestKeyBytes {
 		return executionapi.Execution{}, fmt.Errorf("%w: request key is too long", erp.IssueInvalid)
 	}
+	if req.Fresh && req.Continue {
+		return executionapi.Execution{}, fmt.Errorf("%w: a start is either fresh or a continuation", erp.IssueInvalid)
+	}
 	s.mu.Lock()
 	replayed, err := s.replayLocked(ctx, req)
 	if err != nil || replayed != nil {
@@ -86,7 +89,9 @@ func (s *service) Start(ctx context.Context, req executionapi.StartRequest) (exe
 	}
 	fresh := req.Fresh || previous == nil || previous.row.Phase == models.ExecutionPhaseAccepted || previous.row.Phase == models.ExecutionPhaseCancelled
 	var e *execution
-	if fresh {
+	if req.Continue {
+		e, err = s.continueLocked(ctx, previous, req, issue, project, assignee, reviewer, repositories)
+	} else if fresh {
 		e, err = s.freshLocked(ctx, previous, req, issue, project, assignee, reviewer, repositories)
 	} else {
 		e, err = s.retryLocked(ctx, previous, req, issue, project, assignee, reviewer, repositories)
@@ -117,8 +122,9 @@ func (s *service) replayLocked(ctx context.Context, req executionapi.StartReques
 		logger.Error(err, "Store.Execution", "execution_id", attempt.ExecutionID)
 		return nil, erp.IssueExecutionFailed
 	}
-	fresh := attempt.Number > 1 && attempt.Number == row.Metadata.FirstAttemptNumber
-	if row.IssueID != req.IssueID || fresh != req.Fresh {
+	first := attempt.Number > 1 && attempt.Number == row.Metadata.FirstAttemptNumber
+	continued := first && row.Metadata.ContinuedFrom != 0
+	if row.IssueID != req.IssueID || continued != req.Continue || (first && !continued) != req.Fresh {
 		return nil, erp.Conflict
 	}
 	e, err := s.executionLocked(ctx, req.IssueID)
@@ -154,6 +160,7 @@ func (s *service) freshLocked(ctx context.Context, previous *execution, req exec
 	row.Metadata.QueuedComments = queuedFrom(issue, number, previous != nil)
 	if previous != nil {
 		row.Metadata.EscalatedAttemptNumbers = slices.Clone(previous.row.Metadata.EscalatedAttemptNumbers)
+		row.Metadata.UncountedAttemptNumbers = slices.Clone(previous.row.Metadata.UncountedAttemptNumbers)
 	}
 	attempt := models.ExecutionAttempt{Number: number, Key: keyOf(req.Key)}
 	row, attempt, err = s.store.StartExecution(ctx, row, attempt, cancelActive)
@@ -198,8 +205,13 @@ func (s *service) retryLocked(ctx context.Context, e *execution, req executionap
 		e.row.Metadata.ReviewRounds = 0
 	}
 	e.row.Metadata.Cause = ""
+	if request := e.row.Metadata.Request; e.prepared() && (request.Title != issue.Title || request.Description != issue.Description) {
+		e.changeObjective(issue)
+	}
 	if !e.prepared() {
-		e.row.Metadata.Repositories = initialRepositories(repositories)
+		// Worktrees that are already bound stay; an execution that continues
+		// earlier work holds the change in them.
+		e.row.Metadata.Repositories = bindable(e.row.Metadata.Repositories[:len(e.checkouts)], repositories)
 		e.row.Metadata.Request = requestOf(issue, assignee, reviewer)
 		snapshot := project.Metadata
 		e.row.Metadata.Project = &snapshot
@@ -210,11 +222,26 @@ func (s *service) retryLocked(ctx context.Context, e *execution, req executionap
 	e.assignee.model, e.reviewer.model = assignee.Model, reviewer.Model
 	e.transition(models.ExecutionPhasePreparing, "Starting")
 	e.attempt = models.ExecutionAttempt{Number: number, Key: keyOf(req.Key)}
-	e.trace, e.turnSeq = nil, 0
+	e.trace, e.turnSeq, e.dispatched = nil, 0, false
 	if err := s.persistLocked(e); err != nil {
 		return nil, err
 	}
+	if len(e.row.Metadata.ObjectiveChangedFor) > 0 {
+		s.notice(ctx, e, "objective-changed", "The Director changed the issue's title or description after the work began. The work continues in the same worktrees: both agents receive the new text, and an earlier submission is checked against it again")
+	}
 	return e, nil
+}
+
+// changeObjective makes the edited issue the objective of the work in
+// progress. Both sessions hold the earlier text, so each is told once, and a
+// submission made against it returns to the assignee.
+func (e *execution) changeObjective(issue workapi.Issue) {
+	metadata := &e.row.Metadata
+	metadata.Request.Title, metadata.Request.Description = issue.Title, issue.Description
+	metadata.ObjectiveChangedFor = []models.Duty{models.DutyAssignee, models.DutyReviewer}
+	metadata.Submitted = false
+	dropApproval(metadata)
+	e.issue = issue
 }
 
 func (s *service) retryError(ctx context.Context, e *execution, issue workapi.Issue, project projectapi.Project, assignee, reviewer teamapi.Agent) error {
@@ -235,6 +262,8 @@ func (s *service) retryError(ctx context.Context, e *execution, issue workapi.Is
 		for _, repository := range e.row.Metadata.Repositories {
 			bound = append(bound, repository.RepositoryID)
 		}
+		slices.Sort(linked)
+		slices.Sort(bound)
 		if !slices.Equal(linked, bound) || request.WorkspacePolicy != issue.WorkspacePolicy || request.CommitPolicy != issue.CommitPolicy ||
 			request.BaseBranch != issue.Scope.BaseBranch {
 			return erp.IssueRetryChanged
@@ -252,14 +281,19 @@ func (s *service) retryError(ctx context.Context, e *execution, issue workapi.Is
 	if !e.prepared() {
 		return nil
 	}
-	if !sameAgent(e.assignee.agent, assignee) || !sameAgent(e.reviewer.agent, reviewer) ||
-		request.Title != issue.Title || request.Description != issue.Description {
+	if !e.assignee.still(assignee) || !e.reviewer.still(reviewer) {
 		return erp.IssueRetryChanged
 	}
-	if e.attempt.Number-e.firstAttempt()+1-e.escalatedSince() >= maxAttempts {
+	if e.failedAttempts() >= maxAttempts {
 		return erp.IssueAttemptsExhausted
 	}
 	return nil
+}
+
+// still reports whether an agent can go on as this participant. The harness it
+// joined with is on the participant; the profile can have changed since.
+func (m *member) still(a teamapi.Agent) bool {
+	return sameAgent(m.agent, a) && (m.row.ID == 0 || m.row.Harness == a.Harness)
 }
 
 func sameAgent(a, b teamapi.Agent) bool {
@@ -270,10 +304,12 @@ func sameAgent(a, b teamapi.Agent) bool {
 		slices.Equal(a.Metadata.AssignedGroups, b.Metadata.AssignedGroups)
 }
 
-func (e *execution) escalatedSince() int {
-	first, n := e.firstAttempt(), 0
-	for _, attempt := range e.row.Metadata.EscalatedAttemptNumbers {
-		if attempt >= first {
+// failedAttempts counts the attempts in the current worktrees that the agents
+// themselves failed. Escalated and interrupted attempts are not among them.
+func (e *execution) failedAttempts() int {
+	n := 0
+	for number := e.firstAttempt(); number <= e.attempt.Number; number++ {
+		if !slices.Contains(e.row.Metadata.EscalatedAttemptNumbers, number) && !slices.Contains(e.row.Metadata.UncountedAttemptNumbers, number) {
 			n++
 		}
 	}
@@ -387,9 +423,17 @@ func requestOf(issue workapi.Issue, assignee, reviewer teamapi.Agent) models.Exe
 }
 
 func initialRepositories(repositories []workspace.Repository) []models.ExecutionRepository {
-	out := make([]models.ExecutionRepository, 0, len(repositories))
+	return bindable(nil, repositories)
+}
+
+// bindable keeps the worktrees that are bound, in their order, and adds an
+// entry without one for every other repository.
+func bindable(bound []models.ExecutionRepository, repositories []workspace.Repository) []models.ExecutionRepository {
+	out := append(make([]models.ExecutionRepository, 0, len(repositories)), bound...)
 	for _, repository := range repositories {
-		out = append(out, models.ExecutionRepository{RepositoryID: repository.ID})
+		if !slices.ContainsFunc(bound, func(r models.ExecutionRepository) bool { return r.RepositoryID == repository.ID }) {
+			out = append(out, models.ExecutionRepository{RepositoryID: repository.ID})
+		}
 	}
 	return out
 }

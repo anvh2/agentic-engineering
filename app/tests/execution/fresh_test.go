@@ -17,19 +17,12 @@ import (
 
 func exhaustRetries(t *testing.T, f *execfixture.Fixture) agent.TurnSpec {
 	t.Helper()
-	started := make(chan agent.TurnSpec, 1)
-	f.AssigneeAdapter().Queue(f.Hang(map[string]string{"0/hello.txt": "partial\n"}, started))
-	f.Start(t)
-	first := <-started
-	if _, err := f.Service.Stop(context.Background(), f.IssueID); err != nil {
-		t.Fatal(err)
-	}
-	f.Wait(t, models.ExecutionPhaseStopped)
-	for range 2 {
-		f.AssigneeAdapter().QueueNativeError("provider unavailable")
+	for _, files := range []map[string]string{{"0/hello.txt": "partial\n"}, nil, nil} {
+		f.AssigneeAdapter().Queue(partialTurn(files, "provider unavailable"))
 		f.Start(t)
 		f.Wait(t, models.ExecutionPhaseFailed)
 	}
+	first := f.AssigneeAdapter().Specs()[0]
 	if _, err := f.Service.Start(context.Background(), executionapi.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueAttemptsExhausted) {
 		t.Fatalf("fourth attempt: %v", err)
 	}
