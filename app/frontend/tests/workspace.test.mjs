@@ -56,6 +56,9 @@ try{
  assert.ok(view(),"Workspace mounts");
  // Files is the default view; the tree is read lazily and nothing is opened.
  assert.equal(side("Files").getAttribute("aria-selected"),"true");
+ const follows=(after,before)=>Boolean(before.compareDocumentPosition(after)&app.w.Node.DOCUMENT_POSITION_FOLLOWING);
+ assert.ok(follows(q('[aria-label="Checkouts"]'),q('.ws-explorer')),"checkout navigator is below the file explorer");
+ assert.ok(follows(q('[aria-label="Workspace controls"]'),q('.ws-body')),"scope controls are below the editor and sidebar");
  assert.ok(item("src"));assert.ok(item("README.md"));
  assert.deepEqual(calls.filter(c=>c[0]==="list"),[["list","1:5:0:0",""]],"only the root folder is listed");
  assert.ok(!calls.some(c=>c[0]==="read"),"no file is opened automatically");
