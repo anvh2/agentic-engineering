@@ -219,6 +219,16 @@ func (s *Server) stopIssue(ctx context.Context, c *call) (any, *Error) {
 	if failed != nil {
 		return nil, failed
 	}
+	current, err := executions.Get(ctx, issue.ID)
+	if err != nil {
+		return nil, serviceError(err)
+	}
+	if current.ID == 0 {
+		return nil, failure(CodeNotFound, fmt.Sprintf("issue %s has no execution", issue.Key))
+	}
+	if !current.Active {
+		return nil, failure(CodeConflict, fmt.Sprintf("issue %s has no running execution", issue.Key))
+	}
 	stopped, err := executions.Stop(ctx, issue.ID)
 	if err != nil {
 		return nil, serviceError(err)
@@ -254,6 +264,9 @@ func (s *Server) leadControl(ctx context.Context, c *call) (workapi.Issue, teama
 	records, issue, failed := s.loadIssue(ctx, c)
 	if failed != nil {
 		return workapi.Issue{}, teamapi.Agent{}, nil, failed
+	}
+	if c.scope.ProjectID == 0 {
+		return workapi.Issue{}, teamapi.Agent{}, nil, forbidden()
 	}
 	lead, failed := requireLead(ctx, records, c.scope, "start or stop an execution")
 	if failed != nil {
