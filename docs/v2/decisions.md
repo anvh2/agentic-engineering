@@ -378,3 +378,33 @@ Without it a Lead agent could create and assign issues but every Start and Stop 
 Limits: a Lead's own chat runs as a child of the application, so a Lead cannot restart Antra and continue; restart and upgrade stay Owner or external-supervisor actions.
 
 Tests: `internal/handler/cli/execution_test.go`, `internal/handler/cli/conversation_test.go`, `tests/cli/execution_cli_test.go` (real store, workflow and AgentMock: Developer refused, replayed key launches once, Stop reaches the running turn, Continue reuses the worktree, the Lead reads both attempts' runtime summaries and a Developer may not).
+
+## ADR-022 — Project documents hold plans; an approved revision lets Antra run its issues
+
+Date: 2026-12-25. Status: implemented on `feat/project-documents`, for PR #220 (`hardening/m1-alpha3`); Owner mission "Project-level Planning, Documents & Lead Orchestration", **pending Owner acceptance**.
+
+A Lead used to plan in chat text that nobody could approve, find again or tie to issues. The Owner had to start every issue of a multi-issue change by hand.
+
+- **Storage.** Migration 060 adds `documents`, `document_revisions` and `document_links`. A document belongs to one project and has a type (Plan, Design, Decision, Specification, Guideline, Retrospective or General) and a project-scoped key such as `AEP-PLAN-1`. It also has a UUID. Each revision has a UUID, a number and the base it was edited from. It stores the Markdown with its SHA-256, the author and whether the author was an agent or the Owner. Triggers keep revision content immutable, make an approval permanent once given, and refuse deletes. Documents are not stored in the repository or in `.antra/`, so every repository of a project sees the same documents. `knowledge` is not reused because it is global engineering DNA, with no project and no revisions.
+- **Revisions, not overwrites.** An edit names its base. A base that is no longer the latest is a conflict, so nothing is silently overwritten. Saving content identical to the latest revision stores nothing. Only the latest revision can be approved, and only by the Owner, through the desktop binding. Agents cannot approve.
+- **Sync readiness.** There is no remote project sync to integrate with, so none is built. Stable UUIDs, base revisions, content hashes and author attribution are what a later sync needs. The sync status is `LOCAL`. Paths, sessions and credentials are not part of a document.
+- **Templates.** There are built-in templates per type; the Plan template is the one the mission gave. A file `<data dir>/document-templates/<type>.md` replaces a built-in template, and any other `*.md` file there is an extra General template. Adding templates needs no migration. Templates are only a starting point: no section is required and the Markdown is never parsed.
+- **Agents.** `antra documents list|search|get|history|create|update|templates` work for every agent of the grant project. Search scans titles and content in SQLite: there is no vector database and no MCP. `link` and `pause` are for the Lead, and so are `antra issue create --plan <key> --depends-on <issue>`. Documents are not injected into prompts. A Lead's first prompt says to search them, plan before coding and wait for approval.
+- **Orchestration.** Approving a revision sets the plan to RUNNING, unless the Owner stopped it. One worker per process starts each TODO issue of a RUNNING plan when four conditions hold: the issue has an assignee and a different reviewer, it has no execution yet, every dependency is DONE, and the start goes through `workflow.Service.Start`. The start uses a UUID v5 idempotency key derived from the plan and the issue, so recovery never launches twice. A dependency counts as satisfied only when DONE, which requires the Owner's acceptance. Issue changes reach the worker through the workflow's notification. A reconcile pass on launch picks up anything missed. The worker never calls a model itself: nothing runs for an idle Lead.
+- **Owner control.** Pause stops new starts, and running work finishes. Stop also stops the plan's running executions with the workflow's own Stop: worktrees and sessions are kept, and nothing resumes until the Owner resumes the plan. A Lead may pause; only the Owner resumes or stops. Chat with the Lead is not tied to orchestration, so the composer stays available.
+- **Material changes.** A change within the approved scope needs no new revision. A change of scope, architecture or acceptance criteria is a new revision. While it awaits approval, Antra refuses new issues for the plan; existing issues go on, and the Lead can pause them. Each issue keeps the revision it was created from.
+- **UI.** Context › Knowledge has a "Project documents" view, with no new navigation item. A direct conversation shows a card for every revision written or shown in it. A card reads the stored revision and keeps no copy. Approving a plan from its card sends the Lead a kickoff message in that conversation, an Owner-triggered turn. The Documents view asks first ("Ask the Lead to start").
+
+Limits:
+- Executions read the plan reference in the issue description, because they reach Antra through MCP and not the CLI.
+- An issue's dependencies are kept only for plan issues.
+- The worker starts issues only in their plan's project.
+
+Tests:
+- `internal/store/sqlite/documents_test.go`
+- `internal/service/document/*_test.go`
+- `internal/handler/cli/document_test.go`
+- `internal/handler/desktop/documents_test.go`
+- `tests/cli/plan_cli_test.go`: real store, workflow, AgentMock and CLI. Covers approval gating, parallel starts, dependency order, restart without a second launch, and Stop.
+- `frontend/tests/plan-card.test.mjs`
+- `frontend/tests/documents-view.test.mjs`

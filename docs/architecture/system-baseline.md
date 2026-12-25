@@ -25,7 +25,7 @@ service/collaboration/chat ──▶ external/acpclient (pooled ACP adapters) �
 
 | Layer | Packages under `app/internal` | Owns |
 |---|---|---|
-| Entry | `app/main.go`, `cmd` | Composition, startup and shutdown, Wails bindings (6 objects, 66 methods), the process watcher mode |
+| Entry | `app/main.go`, `cmd` | Composition, startup and shutdown, Wails bindings (7 objects, 107 methods), the process watcher mode |
 | Handlers | `handler/desktop`, `handler/mcp`, `handler/otlp` | Adapting Wails, MCP and OTLP to services; coalesced issue notifications |
 | Project | `service/project` | Projects, repositories and their configuration |
 | Team | `service/team`, `team/doctor` | The agent registry, roles, native capability diagnostics |
@@ -87,7 +87,7 @@ Boundaries that stay enforced:
 
 ## 5. Storage
 
-- **SQLite** is the authority for all domain state: 22 business tables, 19 declared indexes, migrations 001 to 056.
+- **SQLite** is the authority for all domain state: 25 business tables (`TestCleanInstallHasExactlyTheBusinessTables`), migrations 001 to 060. Migration 060 adds the project documents: `documents`, append-only `document_revisions` and `document_links` (ADR-022).
   - WAL with full synchronization, eight open connections, 10 s lock wait.
   - `journal_size_limit` keeps the WAL at 4 MiB after a checkpoint.
   - Migrations are forward-only, checksummed, preceded by a backup, and a build refuses a newer schema.
@@ -112,7 +112,8 @@ Owner decision, 2026-12-13. They apply to every module and to agents that change
 ## 6. Interfaces and configuration
 
 - **MCP tools (4):** `send_message`, `read_messages`, `get_objective`, `submit_review`. Streamable HTTP on loopback, stateless JSON, per-turn bearer.
-- **Wails bindings:** `AgentConnection`, `DeliveryRuntime`, `ExecutionTracer`, `HarnessConsole`, `IssueRuntime`, `KnowledgeSource`. A binding test fixes the set.
+- **Wails bindings:** `AgentConnection`, `DeliveryRuntime`, `ExecutionTracer`, `HarnessConsole`, `IssueRuntime`, `KnowledgeSource`, `ProjectDocuments`. A binding test fixes the set.
+- **Project documents in the antra CLI:** `antra documents list|search|get|history|create|update|templates` for every agent of the grant project; `link`, `pause` and `antra issue create --plan` for the Lead. Approval, resume and stop are the Owner's, in the desktop (ADR-022).
 - **Environment options (18,** `app/config/config.go`**):**
   - Paths and chat: `AE_DATA_DIR`, `AE_ACP_IDLE_TIMEOUT`, `AE_CHAT_TIMEOUT` (12 h, at most 24 h), `AE_CHAT_SILENCE` (30 min).
   - Turn limits: `AE_TURN_TIMEOUT`, `AE_TURN_SILENCE`, `AE_TURN_TOOL_CALLS`, `AE_TURN_REPEATED_FAILURES`.
