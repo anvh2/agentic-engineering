@@ -64,6 +64,9 @@ type Options struct {
 	Records            func(workflow.Store) workflow.Store
 	Delivery           *Delivery
 	RolePreferences    exemodels.RolePreferences
+	// Notify is told when an issue changes, as the composition root tells
+	// the plan orchestration.
+	Notify func(issueID int64)
 }
 
 type Delivery struct {
@@ -296,6 +299,7 @@ func (f *Fixture) start(t *testing.T) {
 			return agent.Binary{Kind: kind, Path: "/mock/" + version + "/" + string(kind), Version: version}, resolved, err
 		},
 		EvidenceDir: filepath.Join(f.Dir, "evidence"),
+		Notify:      f.options.Notify,
 		Limits:      f.options.Limits,
 		Log:         log,
 		Tracer:      f.options.Tracer,
