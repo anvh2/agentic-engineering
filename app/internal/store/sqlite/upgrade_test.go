@@ -611,6 +611,12 @@ func seedEveryTargetTable(t *testing.T, db *sql.DB) {
 	put(&deliveryRepo)
 	put(&models.DeliveryEvent{DeliveryID: delivery.ID, DeliveryRepositoryID: &deliveryRepo.ID, Kind: models.DeliveryEventKindPROpened,
 		Actor: models.ActorRuntime, Summary: "Opened draft pull request #1.", CreatedAt: at})
+	plan := models.Document{UID: "0b5e7d1c-3f4a-4c2b-9e8d-7a6f5e4d3c2b", Key: "AEP-PLAN-1", ProjectID: project.ID, Type: models.DocumentTypePlan,
+		Title: "Retry", Revision: 1, ApprovedRevision: 1, Orchestration: models.OrchestrationRunning, Author: "lead", Version: 1, CreatedAt: at, UpdatedAt: at}
+	put(&plan)
+	put(&models.DocumentRevision{UID: "1c6f8e2d-4a5b-4d3c-8f9e-8b7a6f5e4d3c", DocumentID: plan.ID, Number: 1, Title: "Retry", Content: "# Retry",
+		ContentSHA256: "ab", Author: "lead", Actor: models.ActorRuntime, ApprovedAt: &at, ApprovedBy: "Owner", CreatedAt: at},
+		&models.DocumentLink{DocumentID: plan.ID, Revision: 1, Kind: models.DocumentLinkIssue, TargetID: issue.ID, DependsOn: []int64{}, CreatedAt: at})
 }
 
 // tableDigests returns, per table, the row count and a SHA-256 of every row's
