@@ -55,5 +55,5 @@ export function renderOverview(ctx: ViewContext): string {
   const setup = !project || completed === steps.length ? "" : section("Get started", `<div class="home-list">${steps.map(step =>
     `<div class="home-row"><span class="home-status ${step.done ? "DONE" : ""}">${step.done ? "✓" : ""}</span><div class="home-grow"><b>${step.title}</b><small>${step.description}</small></div>${step.done ? "<small>Completed</small>" : step.cta}</div>`
   ).join("")}</div>${budget.configured ? "" : `<div class="home-notice between"><span>${e(budget.text)}</span>${button("Review in Settings", 'data-page="Settings"')}</div>`}`, `<small>${completed} of ${steps.length} completed</small>`);
-  return `<div class="home-overview desk-page"><div id="overview-attention-root"></div>${records.length?"":connectAgents()+setup}</div>`;
+  return `<div class="home-overview desk-page overview-dashboard-page"><div id="overview-attention-root"></div>${records.length?"":connectAgents()+setup}</div>`;
 }

@@ -1,17 +1,20 @@
 /* Overview only. Use the shell theme tokens; never override shared controls. */
-.antra-shell .home-overview.desk-page{max-width:1250px;margin-inline:auto;padding-inline:clamp(4px,2vw,32px);gap:26px}
-.overview-command{min-width:0;padding:14px 0 24px;color:var(--ink);font-size:13px}
-.ov-heading{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:36px}
+/* The shell owns the main landmark and sidebar. The dashboard owns its grid.
+ * Use the available content width (not window width) for responsive layout. */
+.antra-shell .home-overview.desk-page.overview-dashboard-page{width:100%;max-width:1440px;margin-inline:auto;padding-inline:clamp(0px,1vw,16px);gap:20px}
+.overview-command{min-width:0;padding:10px 0 24px;color:var(--ink);font-size:13px;container-type:inline-size;container-name:overview}
+.ov-heading{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:24px}
 .ov-heading h1{font-size:32px;letter-spacing:-.8px;line-height:1.16;margin:6px 0 8px;font-weight:600}
 .ov-heading p,.ov-heading small{color:var(--subtle);margin:0}
 .ov-quick{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .overview-command button{font:inherit;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;min-height:30px;padding:6px 10px;background:var(--surface);color:var(--ink);border:1px solid var(--edge);border-radius:6px;cursor:pointer}
 .overview-command button:hover{background:var(--antra-shell-hover)}
 .overview-command button.ov-primary{background:var(--antra-shell-selected);font-weight:600}
-.ov-grid{display:grid;grid-template-columns:minmax(0,1.92fr) minmax(230px,1fr);gap:32px;align-items:start}
-.ov-main,.ov-aside{display:flex;flex-direction:column;gap:28px;min-width:0}
-.ov-aside{border-left:1px solid var(--edge);padding-left:25px}
-.ov-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:27px;margin-bottom:12px}
+.ov-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr);gap:24px;align-items:start}
+.ov-main,.ov-aside{display:flex;flex-direction:column;gap:22px;min-width:0}
+.ov-main>section,.ov-aside>section{min-width:0}
+.ov-aside{border-left:1px solid var(--edge);padding-left:20px;background:transparent}
+.ov-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:27px;margin-bottom:9px}
 .ov-section-head h2{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:600;margin:0;min-width:0}
 .ov-count{color:var(--subtle);background:var(--raised);padding:2px 6px;border-radius:5px;font-size:11px;font-weight:500}
 .overview-command button.ov-text-button{background:transparent;border:0;color:var(--subtle);font-size:12px;padding:3px 0;min-height:24px}
@@ -26,6 +29,9 @@
 .ov-row-text{display:block;flex:1;min-width:0;text-align:left}
 .ov-row-text strong,.ov-row-text small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .ov-row-text strong{font-size:13px;line-height:1.4;font-weight:550}
+/* Long conversation and repository labels get two readable lines, while the
+ * native title attribute retains the full label. */
+.ov-aside .ov-row-text strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
 .ov-row-text small{font-size:12px;color:var(--subtle);margin-top:4px}
 .ov-row>button{flex:none;font-size:12px}
 .ov-run-state{display:inline-flex;gap:5px;align-items:center;color:var(--subtle);font-size:11px;white-space:nowrap;margin-top:5px}
@@ -51,5 +57,4 @@
 .ov-pin-edit{display:grid;gap:12px;padding-top:12px}
 .ov-pin-edit label{display:flex;align-items:center;gap:8px}
 .ov-pin-edit input{width:auto;accent-color:gray}
-@media(max-width:1100px){.ov-grid{gap:22px}.ov-aside{padding-left:18px}}
-@media(max-width:900px){.ov-grid{grid-template-columns:1fr}.ov-aside{border:0;padding:0}.ov-heading{margin-bottom:27px}}
+@container overview (max-width:809px){.ov-grid{grid-template-columns:minmax(0,1fr);gap:26px}.ov-aside{border-left:0;border-top:1px solid var(--edge);padding:20px 0 0}.ov-heading{margin-bottom:20px}}

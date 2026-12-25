@@ -17,6 +17,11 @@ try{
  await app.click('[data-switch-project="1"]');
  assert.equal(doc.querySelectorAll(".home-overview table,.home-overview .metric").length,0,"No vanity metrics or large tables");
  assert.equal(doc.querySelectorAll(".ov-quick button").length,3);
+ // Overview is inside the desktop shell's main landmark; layout tags must
+ // not inherit the shell's global main/aside sizing and sticky styles.
+ assert.equal(doc.querySelector(".overview-command main, .overview-command aside"),null);
+ assert.equal(doc.querySelector(".ov-main").tagName,"DIV");
+ assert.equal(doc.querySelector(".ov-aside").getAttribute("aria-label"),"Resume and shortcuts");
  assert.match(doc.querySelector(".ov-heading").textContent,/Today/);
  assert.match(doc.querySelector(".ov-attention-rows").textContent,/Verify terminal/);
  assert.match(doc.querySelector(".ov-main").textContent,/Review context memory/);
