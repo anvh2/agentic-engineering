@@ -2,7 +2,8 @@
 /* The shell owns the main landmark and sidebar. The dashboard owns its grid.
  * Use the available content width (not window width) for responsive layout. */
 .antra-shell .home-overview.desk-page.overview-dashboard-page{width:100%;max-width:1440px;margin-inline:auto;padding-inline:clamp(0px,1vw,16px);gap:20px}
-.overview-command{min-width:0;padding:10px 0 24px;color:var(--ink);font-size:13px;container-type:inline-size;container-name:overview}
+.overview-dashboard-page>#overview-attention-root{width:100%;min-width:0}
+.overview-command{width:100%;min-width:0;padding:10px 0 24px;color:var(--ink);font-size:13px;container-type:inline-size;container-name:overview}
 .ov-heading{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:24px}
 .ov-heading h1{font-size:32px;letter-spacing:-.8px;line-height:1.16;margin:6px 0 8px;font-weight:600}
 .ov-heading p,.ov-heading small{color:var(--subtle);margin:0}
@@ -31,7 +32,7 @@
 .ov-row-text strong{font-size:13px;line-height:1.4;font-weight:550}
 /* Long conversation and repository labels get two readable lines, while the
  * native title attribute retains the full label. */
-.ov-aside .ov-row-text strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+.ov-aside .ov-row-text strong,.ov-aside .ov-row-text small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
 .ov-row-text small{font-size:12px;color:var(--subtle);margin-top:4px}
 .ov-row>button{flex:none;font-size:12px}
 .ov-run-state{display:inline-flex;gap:5px;align-items:center;color:var(--subtle);font-size:11px;white-space:nowrap;margin-top:5px}
@@ -39,7 +40,7 @@
 .overview-command button.ov-row-button{display:flex;width:100%;justify-content:flex-start;border:0;border-bottom:1px solid var(--edge);border-radius:0;background:transparent;padding:13px 3px;color:var(--ink)}
 .ov-row-button>svg,.ov-resume>button>svg{color:var(--subtle);flex:none}
 .overview-command button.ov-row-button:hover,.ov-resume>button:hover{background:var(--antra-shell-hover)}
-.ov-resume{display:grid;gap:3px}
+.ov-resume{display:grid;grid-template-columns:minmax(0,1fr);gap:3px}
 .overview-command .ov-resume>button{display:flex;width:100%;justify-content:flex-start;gap:9px;background:transparent;border:1px solid transparent;padding:8px 6px;text-align:left;min-width:0}
 .ov-resume .ov-row-text strong{font-size:13px}
 .ov-aside .ov-run-state{margin:0}
@@ -58,3 +59,6 @@
 .ov-pin-edit label{display:flex;align-items:center;gap:8px}
 .ov-pin-edit input{width:auto;accent-color:gray}
 @container overview (max-width:809px){.ov-grid{grid-template-columns:minmax(0,1fr);gap:26px}.ov-aside{border-left:0;border-top:1px solid var(--edge);padding:20px 0 0}.ov-heading{margin-bottom:20px}}
+
+/* Older WebViews without container queries still get a safe stacked layout. */
+@supports not (container-type:inline-size){@media(max-width:1060px){.ov-grid{grid-template-columns:minmax(0,1fr)}.ov-aside{border-left:0;border-top:1px solid var(--edge);padding:20px 0 0}}}
