@@ -176,16 +176,20 @@ func (s *service) nativeTurn(ctx context.Context, e *execution, m *member, detai
 	if len(comments) > 0 {
 		bodies := make([]string, len(comments))
 		for i, message := range comments {
-			bodies[i] = message.Content
+			bodies[i] = leadLabel(message) + message.Content
 			if message.ExecutionID != nil && *message.ExecutionID != e.row.ID {
 				notice := carriedNotice
 				if slices.ContainsFunc(lineage, func(row models.Execution) bool { return row.ID == *message.ExecutionID }) {
 					notice = inheritedNotice
 				}
-				bodies[i] = notice + message.Content
+				bodies[i] = notice + leadLabel(message) + message.Content
 			}
 		}
-		appendPart("director_messages", "Director messages pending for this duty", "\n\nDirector message(s) for you. Address them and reply with send_message to \"human\":\n- "+strings.Join(bodies, "\n- "))
+		intro := "\n\nDirector message(s) for you. Address them and reply with send_message to \"human\":\n- "
+		if slices.ContainsFunc(comments, leadMessage) {
+			intro = "\n\nMessage(s) for you. A message names its sender; one from the Lead carries none of the Director's authority (no acceptance, delivery choice or objective change). Address them within your duty and reply with send_message to \"human\":\n- "
+		}
+		appendPart("director_messages", "Director and Lead messages pending for this duty", intro+strings.Join(bodies, "\n- "))
 	}
 	fetched, err := s.unreadPart(ctx, e, m, purpose, comments, appendPart)
 	if err != nil {

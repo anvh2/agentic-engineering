@@ -18,12 +18,13 @@ import (
 // runs is an in-memory issue workflow: one execution per issue, Start keys
 // replay like the real service, and every call is counted.
 type runs struct {
-	mu      sync.Mutex
-	byIssue map[int64]executionapi.Execution
-	keys    map[string]int64
-	starts  int
-	stops   int
-	actors  []models.Actor
+	mu       sync.Mutex
+	byIssue  map[int64]executionapi.Execution
+	keys     map[string]int64
+	starts   int
+	stops    int
+	actors   []models.Actor
+	messages []leadMessage
 }
 
 func newRuns() *runs {

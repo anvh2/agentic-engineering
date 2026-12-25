@@ -39,6 +39,7 @@ type Service interface {
 	AcceptWithDelivery(ctx context.Context, issueID int64, note string, choice executionapi.DeliveryChoice) (executionapi.Execution, error)
 	Comment(ctx context.Context, issueID int64, key, body string) (executionapi.CommentResult, error)
 	SendConversationMessage(ctx context.Context, issueID int64, key, body string, attempt int, agentIDs []int64) (executionapi.CommentResult, error)
+	LeadMessage(ctx context.Context, issueID int64, lead, to, key, body string) (executionapi.CommentResult, error)
 	Get(ctx context.Context, issueID int64) (executionapi.Execution, error)
 	List(ctx context.Context) ([]executionapi.Execution, error)
 	IssueState(ctx context.Context, issueID int64) observabilityapi.IssueState
@@ -85,6 +86,7 @@ type Mailbox interface {
 	UnreadMessages(ctx context.Context, participantID int64, maxBytes int) (collaborationapi.MessagePage, error)
 	MarkFetched(ctx context.Context, participantID, messageID int64) error
 	HandOff(ctx context.Context, input collaborationapi.HandoffInput) error
+	PostLeadMessage(ctx context.Context, issueID int64, lead, to, body, key string) (models.Message, error)
 	PostNotice(ctx context.Context, executionID, attemptID int64, key, body string) error
 }
 

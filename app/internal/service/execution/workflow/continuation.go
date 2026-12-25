@@ -205,7 +205,7 @@ func (s *service) unreadNotes(ctx context.Context, e *execution) (map[models.Dut
 	}
 	notes := map[models.Duty][]models.Message{}
 	for _, message := range messages {
-		if message.SenderType != models.SenderTypeHuman || message.Recipient != "" || len(message.Metadata.Deliveries) > 0 {
+		if !deliverable(message) || message.Recipient != "" || len(message.Metadata.Deliveries) > 0 {
 			continue
 		}
 		for _, participant := range participants {
@@ -488,8 +488,8 @@ func (s *service) directorSaid(ctx context.Context, lineage []models.Execution, 
 					return p.Duty == duty && p.Username == d.Recipient
 				})
 			})
-			if message.SenderType == models.SenderTypeHuman && received {
-				lines = append(lines, "  - "+strings.Join(strings.Fields(quote(message.Content, maxCheckpointMessage)), " "))
+			if deliverable(message) && received {
+				lines = append(lines, "  - "+strings.Join(strings.Fields(quote(leadLabel(message)+message.Content, maxCheckpointMessage)), " "))
 			}
 		}
 	}

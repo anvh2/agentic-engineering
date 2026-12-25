@@ -127,6 +127,10 @@ type MessageMetadata struct {
 	Attachments []MessageAttachment `json:"attachments,omitempty"`
 	// Steered marks a message the Owner sent while the agent's turn ran.
 	Steered bool `json:"steered,omitempty"`
+	// Lead marks an agent message sent by the issue's Lead into the
+	// execution. It is delivered like a Director comment and never carries
+	// the Director's authority.
+	Lead bool `json:"lead,omitempty"`
 	// PlanEvent marks a note Antra wrote in a plan's conversation about one
 	// of the plan's issues (ADR-024).
 	PlanEvent *MessagePlanEvent `json:"plan_event,omitempty"`

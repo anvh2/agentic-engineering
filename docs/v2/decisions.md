@@ -444,3 +444,20 @@ Why this is not ADR-015's removed wake: it is for the Lead of an approved plan o
 Limits: the turn is launched by the desktop, so no follow-up runs while Antra is closed; notes written meanwhile are given on the next launch. The provider-limit detection reads the error text.
 
 Tests: `internal/service/document/followup_test.go`, `internal/store/sqlite/documents_test.go` (`TestAPlanEventNoteIsWrittenOnceAndFollowUpsAreThePlansOwn`), `frontend/tests/follow-ups.test.mjs`, `frontend/tests/orchestration-card.test.mjs`.
+
+## ADR-025 — A Lead agent may send labelled messages into a running or reviewed execution
+
+Date: 2026-12-26. Status: implemented on `hardening/m1-alpha3`; Lead decision, **pending Owner ratification** like ADR-021 (dogfooding DG-10).
+
+Only the Director's comments reached an execution's agents; a Lead's comment was recorded and never delivered, so a Lead could not unblock an agent or ask for a change without the Owner.
+
+- **Command.** `antra issue message <id|key> --body <text> [--to <username>] [--key <uuid>]`, active Lead agents only (the `leadControl` check of ADR-021, before the workflow is called). `--to` names the execution's assignee or reviewer; the assignee when empty. `antra issue comment` is unchanged and stays record-only for every agent.
+- **Storage.** The message is stored with SenderType AGENT, Sender = the Lead's username and metadata `lead: true`, never as "human". `collaboration.Service.PostLeadMessage` and `PostHumanMessage` share one store path.
+- **Delivery.** One predicate, `deliverable`, replaces the places that accepted only SenderTypeHuman (undelivered messages, unread notes, the checkpoint's delivered messages). Delivery is the Director comment's: queued while a turn runs and given at the next turn; on IN_REVIEW exactly one revision turn starts. A repeated key replays the stored receipt; the same key with another body is a conflict.
+- **Label.** The prompt shows "Message from the Lead (<username>), not the Director:" before the body and says a Lead message carries no acceptance, delivery choice or objective change. Agents reply with `send_message` as today.
+- **Caps.** Only a Director comment sets `restartRounds`. A Lead message never resets the review-round or attempt counts, so a Lead and an agent cannot loop past them. Budget enforcement and the HARD turn-boundary check apply unchanged.
+- **Refused with nothing stored.** A non-Lead caller, an execution that is not prepared, accepting, accepted or cancelled, an unknown recipient and a malformed key.
+
+Limits: a Lead message does not reach an execution that has no worktrees yet (it is refused, not queued as a Director comment is).
+
+Tests: `internal/handler/cli/message_test.go`, `internal/service/execution/workflow/messages_test.go`, `tests/execution/lead_message_test.go`.

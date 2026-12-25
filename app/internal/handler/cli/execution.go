@@ -201,7 +201,7 @@ func (s *Server) startIssue(ctx context.Context, c *call) (any, *Error) {
 	if parsed, err := uuid.Parse(req.Key); err != nil || parsed.String() != req.Key {
 		return nil, failure(CodeInvalid, "key must be a lower-case UUID")
 	}
-	issue, lead, executions, failed := s.leadControl(ctx, c)
+	issue, lead, executions, failed := s.leadControl(ctx, c, "start or stop an execution")
 	if failed != nil {
 		return nil, failed
 	}
@@ -226,7 +226,7 @@ func (s *Server) startIssue(ctx context.Context, c *call) (any, *Error) {
 }
 
 func (s *Server) stopIssue(ctx context.Context, c *call) (any, *Error) {
-	issue, lead, executions, failed := s.leadControl(ctx, c)
+	issue, lead, executions, failed := s.leadControl(ctx, c, "start or stop an execution")
 	if failed != nil {
 		return nil, failed
 	}
@@ -261,12 +261,12 @@ func (s *Server) issueExecution(ctx context.Context, c *call) (any, *Error) {
 
 // leadControl loads the issue of the request and refuses every caller whose
 // agent is not an active Lead. The check runs before any workflow call.
-func (s *Server) leadControl(ctx context.Context, c *call) (workapi.Issue, teamapi.Agent, Executions, *Error) {
+func (s *Server) leadControl(ctx context.Context, c *call, action string) (workapi.Issue, teamapi.Agent, Executions, *Error) {
 	records, issue, failed := s.loadIssue(ctx, c)
 	if failed != nil {
 		return workapi.Issue{}, teamapi.Agent{}, nil, failed
 	}
-	lead, failed := requireLead(ctx, records, c.scope, "start or stop an execution")
+	lead, failed := requireLead(ctx, records, c.scope, action)
 	if failed != nil {
 		return workapi.Issue{}, teamapi.Agent{}, nil, failed
 	}

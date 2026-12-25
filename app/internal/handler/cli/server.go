@@ -58,6 +58,7 @@ type Comments interface {
 type Executions interface {
 	Start(context.Context, executionapi.StartRequest) (executionapi.Execution, error)
 	Stop(context.Context, int64) (executionapi.Execution, error)
+	LeadMessage(ctx context.Context, issueID int64, lead, to, key, body string) (executionapi.CommentResult, error)
 	Get(context.Context, int64) (executionapi.Execution, error)
 }
 
@@ -211,6 +212,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /v1/issues/{ref}/comments", s.handle("issue.comment", s.commentIssue))
 	mux.Handle("POST /v1/issues/{ref}/start", s.handle("issue.start", s.startIssue))
 	mux.Handle("POST /v1/issues/{ref}/stop", s.handle("issue.stop", s.stopIssue))
+	mux.Handle("POST /v1/issues/{ref}/message", s.handle("issue.message", s.messageIssue))
 	mux.Handle("GET /v1/issues/{ref}/execution", s.handle("issue.execution", s.issueExecution))
 	mux.Handle("GET /v1/issues/{ref}/conversation", s.handle("issue.conversation", s.issueConversation))
 	mux.Handle("GET /v1/projects", s.handle("project.list", s.listProjects))
