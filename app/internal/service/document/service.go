@@ -110,10 +110,14 @@ type service struct {
 
 	mu      sync.Mutex
 	pending map[int64]struct{}
-	wake    chan struct{}
-	done    chan struct{}
-	closed  bool
-	stopped sync.WaitGroup
+	// dispatching serialises a look at a plan with the Owner's Pause and
+	// Stop: a Stop waits for a running dispatch, then stops what it started,
+	// and a dispatch that follows reads the stopped state.
+	dispatching sync.Mutex
+	wake        chan struct{}
+	done        chan struct{}
+	closed      bool
+	stopped     sync.WaitGroup
 }
 
 // New starts the orchestration worker. It reconciles the running plans once,
@@ -220,14 +224,17 @@ func (s *service) Orchestrate(ctx context.Context, id int64, state models.Orches
 	if !slices.Contains([]models.Orchestration{models.OrchestrationRunning, models.OrchestrationPaused, models.OrchestrationStopped}, state) {
 		return api.Document{}, erp.Invalidf("orchestration is RUNNING, PAUSED or STOPPED")
 	}
-	if err := s.cfg.Store.SetOrchestration(ctx, id, state); err != nil {
+	s.dispatching.Lock()
+	err := s.cfg.Store.SetOrchestration(ctx, id, state)
+	if err == nil && state == models.OrchestrationStopped {
+		s.stopExecutions(ctx, id)
+	}
+	s.dispatching.Unlock()
+	if err != nil {
 		if errors.Is(err, store.ErrStale) {
 			return api.Document{}, erp.Conflictf("approve a revision of the plan before running it")
 		}
 		return api.Document{}, s.storeError(err, "Store.SetOrchestration")
-	}
-	if state == models.OrchestrationStopped {
-		s.stopExecutions(ctx, id)
 	}
 	s.changed(id)
 	if state == models.OrchestrationRunning {

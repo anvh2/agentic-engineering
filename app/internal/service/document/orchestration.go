@@ -105,6 +105,8 @@ func (s *service) dispatch(id int64) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), dispatchTimeout)
 	defer cancel()
+	s.dispatching.Lock()
+	defer s.dispatching.Unlock()
 	logger := s.log.WithValues("document_id", id)
 	plan, err := s.cfg.Store.Document(ctx, id, 0)
 	if err != nil {
