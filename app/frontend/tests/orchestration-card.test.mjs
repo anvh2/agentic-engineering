@@ -33,6 +33,8 @@ test("plan state is derived from approval, orchestration and the issues",()=>{
  assert.equal(planState(plan({orchestration:"STOPPED"}),[issue("AEP-1")]),"STOPPED");
  assert.equal(planState(plan({revision:2}),[issue("AEP-1",{phase:"RUNNING",active:true})]),"REVISION");
  assert.equal(planState(plan(),[issue("AEP-1",{status:"DONE"}),issue("AEP-2",{status:"DONE"})]),"COMPLETED");
+ // Seen in the overnight E2E: three reviewed issues read as "Running, 3 active".
+ assert.equal(planState(plan(),[issue("AEP-1",{status:"DONE"}),issue("AEP-2",{status:"IN_REVIEW",phase:"IN_REVIEW",verdict:"APPROVED"})]),"ACCEPTANCE");
  assert.equal(planState(plan(),[issue("AEP-1",{status:"IN_PROGRESS",phase:"RUNNING",active:true}),issue("AEP-2",{dependsOn:["AEP-1"]})]),"RUNNING");
  // Every open issue is failed, or waits on one that is: nothing can progress.
  assert.equal(planState(plan(),[issue("AEP-1",{status:"IN_PROGRESS",phase:"FAILED",attemptsLeft:1}),issue("AEP-2",{dependsOn:["AEP-1"]}),issue("AEP-3",{status:"DONE"})]),"BLOCKED");
@@ -47,7 +49,8 @@ test("issue words cover the execution phases",()=>{
  assert.equal(issueState(issue("AEP-1",{phase:"FAILED",attemptsLeft:0})).label,"Failed · attempts used");
  assert.equal(issueState(issue("AEP-1",{phase:"INTERRUPTED"})).tone,"blocked");
  assert.equal(issueState(issue("AEP-1",{assignee:undefined})).label,"Unassigned");
- assert.deepEqual(progress([issue("AEP-1",{status:"DONE"}),issue("AEP-2",{phase:"RUNNING",active:true}),issue("AEP-3")]),{done:1,active:1,total:3,percent:33});
+ assert.deepEqual(progress([issue("AEP-1",{status:"DONE"}),issue("AEP-2",{phase:"RUNNING",active:true}),issue("AEP-3")]),{done:1,active:1,ready:0,total:3,percent:33});
+ assert.deepEqual(progress([issue("AEP-1",{phase:"IN_REVIEW",verdict:"APPROVED"}),issue("AEP-2",{phase:"IN_REVIEW"})]),{done:0,active:1,ready:1,total:2,percent:0});
 });
 
 test("controls follow the plan state",()=>{

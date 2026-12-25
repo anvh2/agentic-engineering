@@ -155,7 +155,7 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .orchestration-header small{color:var(--subtle)}
 .orchestration-state{flex:none;font-size:var(--type-xs);padding:1px 7px;border-radius:10px;border:1px solid var(--edge);color:var(--subtle)}
 .orchestration-state[data-plan-state="RUNNING"]{color:#8cb4df}
-.orchestration-state[data-plan-state="BLOCKED"],.orchestration-state[data-plan-state="REVISION"]{color:#d5b579}
+.orchestration-state[data-plan-state="BLOCKED"],.orchestration-state[data-plan-state="REVISION"],.orchestration-state[data-plan-state="ACCEPTANCE"]{color:#d5b579}
 .orchestration-state[data-plan-state="COMPLETED"]{color:#8bc6a6}
 .orchestration-progress{height:3px;border-radius:2px;background:var(--raised);overflow:hidden}
 .orchestration-progress>span{display:block;height:100%;background:var(--subtle)}

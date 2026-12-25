@@ -17,8 +17,8 @@ export interface OrchestrationIssue {
 export interface PlanFollowUps {state:string;today:number;cap:number;pending:number}
 export interface OrchestrationPlan {id:number;key:string;title:string;project:string;revision:number;approvedRevision:number;orchestration:string;followUps?:PlanFollowUps}
 
-export type PlanState="AWAITING"|"REVISION"|"BREAKDOWN"|"RUNNING"|"BLOCKED"|"PAUSED"|"STOPPED"|"COMPLETED";
-const planWords:Record<PlanState,string>={AWAITING:"Awaiting approval",REVISION:"Revision awaits approval",BREAKDOWN:"Breaking down",RUNNING:"Running",BLOCKED:"Blocked",PAUSED:"Paused",STOPPED:"Stopped",COMPLETED:"Completed"};
+export type PlanState="AWAITING"|"REVISION"|"BREAKDOWN"|"RUNNING"|"ACCEPTANCE"|"BLOCKED"|"PAUSED"|"STOPPED"|"COMPLETED";
+const planWords:Record<PlanState,string>={AWAITING:"Awaiting approval",REVISION:"Revision awaits approval",BREAKDOWN:"Breaking down",RUNNING:"Running",ACCEPTANCE:"Awaiting your acceptance",BLOCKED:"Blocked",PAUSED:"Paused",STOPPED:"Stopped",COMPLETED:"Completed"};
 export const planStateLabel=(state:PlanState)=>planWords[state];
 
 export type IssueTone="done"|"active"|"review"|"waiting"|"blocked"|"idle";
@@ -52,6 +52,8 @@ export function planState(plan:OrchestrationPlan,issues:OrchestrationIssue[]):Pl
  if(plan.revision>plan.approvedRevision)return "REVISION";
  if(!issues.length)return "BREAKDOWN";
  const open=issues.filter(i=>i.status!=="DONE");
+ // Every open issue passed review and waits only for the Director.
+ if(open.every(i=>!i.active&&i.phase==="IN_REVIEW"&&i.verdict==="APPROVED"))return "ACCEPTANCE";
  const stuck=(issue:OrchestrationIssue,seen=new Set<string>()):boolean=>{
   if(seen.has(issue.key))return false;seen.add(issue.key);
   const tone=issueState(issue).tone;
@@ -63,17 +65,19 @@ export function planState(plan:OrchestrationPlan,issues:OrchestrationIssue[]):Pl
  return open.every(issue=>stuck(issue))?"BLOCKED":"RUNNING";
 }
 
+const readyToAccept=(i:OrchestrationIssue)=>i.status!=="DONE"&&!i.active&&i.phase==="IN_REVIEW"&&i.verdict==="APPROVED";
 export function progress(issues:OrchestrationIssue[]){
- const done=issues.filter(i=>i.status==="DONE").length;
- const active=issues.filter(i=>{const t=issueState(i).tone;return t==="active"||t==="review"}).length;
- return {done,active,total:issues.length,percent:issues.length?Math.round(done/issues.length*100):0};
+ const done=issues.filter(i=>i.status==="DONE").length,ready=issues.filter(readyToAccept).length;
+ const active=issues.filter(i=>{const t=issueState(i).tone;return (t==="active"||t==="review")&&!readyToAccept(i)}).length;
+ return {done,active,ready,total:issues.length,percent:issues.length?Math.round(done/issues.length*100):0};
 }
+const counts=(p:{done:number;total:number;active:number;ready:number})=>p.done+'/'+p.total+' complete'+(p.active?' · '+p.active+' active':'')+(p.ready?' · '+p.ready+' ready to accept':'');
 
 /** controls are the Owner's plan controls for a state: Pause while it runs,
  * Resume when paused or stopped, Stop while there is work to stop. */
 export function controls(state:PlanState):("PAUSED"|"RUNNING"|"STOPPED")[]{
  switch(state){
-  case "RUNNING":case "BLOCKED":case "BREAKDOWN":case "REVISION":return ["PAUSED","STOPPED"];
+  case "RUNNING":case "BLOCKED":case "BREAKDOWN":case "REVISION":case "ACCEPTANCE":return ["PAUSED","STOPPED"];
   case "PAUSED":return ["RUNNING","STOPPED"];
   case "STOPPED":return ["RUNNING"];
   default:return [];
@@ -114,9 +118,9 @@ export function renderOrchestrationCard(plan:OrchestrationPlan,issues:Orchestrat
  if(state==="AWAITING")return "";
  const body=issues.length?'<ul class="orchestration-list">'+issues.map(i=>row(i,issues,plan.project)).join("")+'</ul>':
   '<p class="orchestration-empty">'+(state==="BREAKDOWN"?"The Lead is breaking the plan into issues.":"No issues yet.")+'</p>';
- const footer=state==="REVISION"?"Revision "+plan.revision+" awaits your approval · existing issues go on":state==="COMPLETED"?"Every issue is done":state==="BLOCKED"?"Nothing can progress until a blocked issue is handled":state==="PAUSED"?"No new issue starts · running work finishes":state==="STOPPED"?"Nothing starts until you resume":"Chat stays available while the team works";
+ const footer=state==="REVISION"?"Revision "+plan.revision+" awaits your approval · existing issues go on":state==="COMPLETED"?"Every issue is done":state==="ACCEPTANCE"?"Every open issue passed review; accept them in Working":state==="BLOCKED"?"Nothing can progress until a blocked issue is handled":state==="PAUSED"?"No new issue starts · running work finishes":state==="STOPPED"?"Nothing starts until you resume":"Chat stays available while the team works";
  return '<section class="orchestration-card" data-plan-state="'+state+'" data-orchestration-plan="'+plan.id+'" aria-label="Orchestration of '+esc(plan.key)+'">'+
-  '<header class="orchestration-header"><strong>Orchestration</strong><small>'+p.done+'/'+p.total+' complete'+(p.active?' · '+p.active+' active':'')+'</small>'+
+  '<header class="orchestration-header"><strong>Orchestration</strong><small>'+esc(counts(p))+'</small>'+
   '<span class="orchestration-state" data-plan-state="'+state+'">'+esc(planWords[state])+'</span><span class="plan-card-grow"></span>'+
   '<button type="button" class="orchestration-link" data-plan-working="'+esc(plan.project)+'">Working</button></header>'+
   '<div class="orchestration-progress" role="progressbar" aria-label="'+esc(plan.key)+' issues done" aria-valuemin="0" aria-valuemax="'+p.total+'" aria-valuenow="'+p.done+'"><span style="width:'+p.percent+'%"></span></div>'+
@@ -130,7 +134,7 @@ export function renderPlanMonitor(plan:OrchestrationPlan,issues:OrchestrationIss
  const active=issues.filter(i=>{const t=issueState(i).tone;return t==="active"||t==="review"||t==="blocked"});
  const rows=active.map(i=>'<li><button type="button" class="orchestration-mini" data-plan-issue="'+esc(i.id)+'" data-plan-issue-project="'+esc(plan.project)+'"><span>'+esc(i.key)+'</span><small>'+esc(issueState(i).label+(i.assignee?" · "+i.assignee.name:""))+'</small></button></li>').join("");
  return '<section class="orchestration-monitor" data-plan-state="'+state+'" aria-label="Plan '+esc(plan.key)+'"><div class="orchestration-monitor-head"><strong>Plan</strong><button type="button" class="orchestration-link" data-open-plan="'+plan.id+'" data-plan-project="'+esc(plan.project)+'">'+esc(plan.key)+'</button></div>'+
-  '<small>'+esc(planWords[state])+' · '+p.done+' of '+p.total+' done'+(p.active?' · '+p.active+' active':'')+'</small>'+
+  '<small>'+esc(planWords[state])+' · '+p.done+' of '+p.total+' done'+(p.active?' · '+p.active+' active':'')+(p.ready?' · '+p.ready+' to accept':'')+'</small>'+
   '<div class="orchestration-progress"><span style="width:'+p.percent+'%"></span></div>'+
   (rows?'<ul class="orchestration-mini-list">'+rows+'</ul>':"")+
   (controls(state).length?'<div class="orchestration-monitor-controls">'+controlButtons(plan,state)+'</div>':"")+'</section>';
