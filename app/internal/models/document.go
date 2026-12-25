@@ -35,6 +35,17 @@ const (
 	OrchestrationStopped Orchestration = "STOPPED"
 )
 
+// FollowUps is whether Antra gives a plan's Lead a turn when something it
+// must act on happens to the plan's issues (ADR-024). HELD is OFF set by
+// Antra after a provider limit, until the Owner turns it on again.
+type FollowUps string
+
+const (
+	FollowUpsOff  FollowUps = "OFF"
+	FollowUpsOn   FollowUps = "ON"
+	FollowUpsHeld FollowUps = "HELD"
+)
+
 // DocumentLinkKind names what a document link points to.
 type DocumentLinkKind string
 
@@ -56,6 +67,7 @@ type Document struct {
 	Revision         int64         `json:"revision" gorm:"column:revision"`
 	ApprovedRevision int64         `json:"approved_revision" gorm:"column:approved_revision"`
 	Orchestration    Orchestration `json:"orchestration" gorm:"column:orchestration"`
+	FollowUps        FollowUps     `json:"follow_ups" gorm:"column:follow_ups;default:OFF"`
 	ConversationID   *int64        `json:"conversation_id" gorm:"column:conversation_id"`
 	Author           string        `json:"author" gorm:"column:author"`
 	Version          int64         `json:"version" gorm:"column:version"`

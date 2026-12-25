@@ -82,8 +82,8 @@ export function RestoreChatConversation(arg1) {
   return window['go']['cmd']['HarnessConsole']['RestoreChatConversation'](arg1);
 }
 
-export function RunAgentContextChat(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10) {
-  return window['go']['cmd']['HarnessConsole']['RunAgentContextChat'](arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10);
+export function RunAgentContextChat(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11) {
+  return window['go']['cmd']['HarnessConsole']['RunAgentContextChat'](arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11);
 }
 
 export function RunPrompt(arg1, arg2, arg3, arg4) {
@@ -98,8 +98,8 @@ export function ScanProjectFolder(arg1) {
   return window['go']['cmd']['HarnessConsole']['ScanProjectFolder'](arg1);
 }
 
-export function SteerAgentChat(arg1, arg2, arg3) {
-  return window['go']['cmd']['HarnessConsole']['SteerAgentChat'](arg1, arg2, arg3);
+export function SteerAgentChat(arg1, arg2, arg3, arg4) {
+  return window['go']['cmd']['HarnessConsole']['SteerAgentChat'](arg1, arg2, arg3, arg4);
 }
 
 export function StopPrompt(arg1) {

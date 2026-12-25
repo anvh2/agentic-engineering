@@ -360,3 +360,48 @@ func TestIssuePlansNameThePlanOfEachIssueInTheProject(t *testing.T) {
 		t.Fatalf("a project without plans = %+v, %v", none, err)
 	}
 }
+
+func TestAPlanEventNoteIsWrittenOnceAndFollowUpsAreThePlansOwn(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	project := seedProject(t, db, "AEP")
+	conversation, _ := agentConversation(t, db, project)
+	id := createDocument(t, db, project, models.DocumentTypePlan, "Plan", "first", conversation)
+	note := func(key string) models.Message {
+		return models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeSystem, Sender: models.UsernameSystem, Content: "AEP-PLAN-1: " + key,
+			Metadata: models.MessageMetadata{PlanEvent: &models.MessagePlanEvent{Key: key, DocumentID: id, Plan: "AEP-PLAN-1", Kind: "reviewed"}}}
+	}
+	for i, want := range []bool{true, false} {
+		written, err := db.RecordPlanEvent(ctx, conversation, note("p:1:10:reviewed"))
+		if err != nil || written != want {
+			t.Fatalf("write %d = %v, %v; want %v", i, written, err, want)
+		}
+	}
+	if _, err := db.RecordPlanEvent(ctx, conversation, models.Message{Content: "no key"}); err == nil {
+		t.Fatal("a note without a key was written")
+	}
+	if _, err := db.RecordPlanEvent(ctx, conversation, note("p:2:20:failed")); err != nil {
+		t.Fatal(err)
+	}
+	messages, err := db.PlanMessages(ctx, conversation, 1)
+	if err != nil || len(messages) != 1 || messages[0].Metadata.PlanEvent.Key != "p:2:20:failed" {
+		t.Fatalf("latest plan message = %+v, %v", messages, err)
+	}
+	if messages, _ := db.PlanMessages(ctx, conversation, 10); len(messages) != 2 || messages[0].Metadata.PlanEvent.Key != "p:1:10:reviewed" {
+		t.Fatalf("plan messages oldest first = %+v", messages)
+	}
+
+	document, err := db.Document(ctx, id, 0)
+	if err != nil || document.FollowUps != models.FollowUpsOff {
+		t.Fatalf("a new plan's follow-ups = %q, %v", document.FollowUps, err)
+	}
+	if err := db.SetFollowUps(ctx, id, models.FollowUpsOn); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetFollowUps(ctx, id, models.FollowUps("SOMETIMES")); err == nil {
+		t.Fatal("an unknown follow-up state was stored")
+	}
+	if document, _ := db.Document(ctx, id, 0); document.FollowUps != models.FollowUpsOn || document.Version != 2 {
+		t.Fatalf("after turning follow-ups on: %q version %d", document.FollowUps, document.Version)
+	}
+}

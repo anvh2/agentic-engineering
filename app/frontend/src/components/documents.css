@@ -183,3 +183,8 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .orchestration-mini{width:100%;display:flex;justify-content:space-between;gap:8px;padding:3px 4px;border:0;border-radius:var(--radius-control);background:transparent;color:inherit;font-size:12px}
 .orchestration-monitor-controls{display:flex;gap:6px}
 .orchestration-monitor-controls button{flex:1}
+.orchestration-follow-up-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--edge);padding-top:8px}
+.orchestration-follow-ups{background:transparent;border:1px solid var(--edge);color:var(--subtle);font-size:var(--type-xs);padding:2px 8px}
+.orchestration-follow-ups[aria-pressed="true"]{color:var(--ink);background:var(--raised)}
+.orchestration-follow-ups:hover{background:var(--selection);color:var(--ink)}
+.orchestration-pending{color:var(--subtle)}

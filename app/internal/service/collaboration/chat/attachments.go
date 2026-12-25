@@ -113,12 +113,18 @@ func uniqueName(name string, used map[string]bool) string {
 // question is the Owner's message as it is stored, with the files sent with
 // it.
 func question(prompt string, attachments ...models.MessageAttachment) api.ChatEntry {
+	return questionWith(prompt, models.MessageMetadata{Attachments: attachments})
+}
+
+// questionWith is the Owner's message with its metadata: attachments and the
+// plan-event notes it carried (ADR-024).
+func questionWith(prompt string, meta models.MessageMetadata) api.ChatEntry {
 	return api.ChatEntry{Message: models.Message{
 		Type:       models.MessageTypeText,
 		SenderType: models.SenderTypeHuman,
 		Sender:     models.UsernameHuman,
 		Content:    prompt,
-		Metadata:   models.MessageMetadata{Attachments: attachments},
+		Metadata:   meta,
 	}}
 }
 

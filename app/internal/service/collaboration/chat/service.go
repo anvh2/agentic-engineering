@@ -115,7 +115,7 @@ type Service interface {
 	AskSide(ctx context.Context, req api.ChatAgentPrompt, inProgress string) api.ChatResult
 	// SteerAgentPrompt sends a message into the turn running in the
 	// conversation key names, and records it.
-	SteerAgentPrompt(ctx context.Context, key api.ChatKey, text string, attachments []api.ChatAttachment) error
+	SteerAgentPrompt(ctx context.Context, key api.ChatKey, text string, attachments []api.ChatAttachment, followUp *models.MessageFollowUp) error
 	StopPrompt(harness models.Harness)
 	RespondPermission(ctx context.Context, key api.ChatKey, requestID, optionID string) error
 	RespondDecision(ctx context.Context, key api.ChatKey, requestID string, answer acpclient.DecisionAnswer) error
@@ -241,7 +241,7 @@ func (h *service) RunPrompt(ctx context.Context, req api.ChatPrompt, events api.
 		return api.ChatResult{Error: err.Error()}
 	}
 	key := api.ChatKey{Harness: req.Harness}
-	return h.recorded(ctx, key, agent.Kind(req.Harness).Label(), req.Text, nil, events, func(events api.ChatEvents, _ api.ChatConversation) runResult {
+	return h.recorded(ctx, key, agent.Kind(req.Harness).Label(), req.Text, models.MessageMetadata{}, events, func(events api.ChatEvents, _ api.ChatConversation) runResult {
 		params := runParams{ChatPrompt: req, conversation: "console", approvalScope: approvalScope(key), launch: launch}
 		return h.runPrompt(ctx, params, events.Chat)
 	})
@@ -625,7 +625,7 @@ func (h *service) RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, e
 	if err != nil {
 		return h.failure(err, "attach the files")
 	}
-	return h.recorded(ctx, key, req.Author, req.Text, saved, events, func(events api.ChatEvents, earlier api.ChatConversation) runResult {
+	return h.recorded(ctx, key, req.Author, req.Text, models.MessageMetadata{Attachments: saved, FollowUp: req.FollowUp}, events, func(events api.ChatEvents, earlier api.ChatConversation) runResult {
 		// The stored conversation is part of the identity: its own session,
 		// working directory and decisions, never another conversation's.
 		req.ConversationID = earlier.ConversationID
@@ -643,7 +643,7 @@ var (
 	errSteeringUnsupported = errors.New("this agent does not take messages while it works")
 )
 
-func (h *service) SteerAgentPrompt(ctx context.Context, key api.ChatKey, text string, attachments []api.ChatAttachment) error {
+func (h *service) SteerAgentPrompt(ctx context.Context, key api.ChatKey, text string, attachments []api.ChatAttachment, followUp *models.MessageFollowUp) error {
 	logger := h.log.WithName("Chat.SteerAgentPrompt")
 	if key.AgentID == 0 || key.ConversationID == 0 {
 		return erp.Invalidf("unknown conversation")
@@ -681,6 +681,7 @@ func (h *service) SteerAgentPrompt(ctx context.Context, key api.ChatKey, text st
 	}
 	entry := question(text, saved...)
 	entry.Message.Metadata.Steered = true
+	entry.Message.Metadata.FollowUp = followUp
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), historyTimeout)
 	defer cancel()
 	if err := history.AppendChatMessages(saveCtx, key.ConversationID, []api.ChatEntry{entry}); err != nil {

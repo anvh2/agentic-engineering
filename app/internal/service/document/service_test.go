@@ -33,6 +33,8 @@ type fakeExecutions struct {
 	stopped []int64
 	active  map[int64]bool
 	starts  chan int64
+	// views replaces the execution an issue reads, for follow-up tests.
+	views map[int64]executionapi.Execution
 }
 
 func newFakeExecutions() *fakeExecutions {
@@ -67,6 +69,9 @@ func (f *fakeExecutions) Stop(_ context.Context, issueID int64) (executionapi.Ex
 func (f *fakeExecutions) Get(_ context.Context, issueID int64) (executionapi.Execution, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if view, ok := f.views[issueID]; ok {
+		return view, nil
+	}
 	if _, ok := f.started[issueID]; !ok {
 		return executionapi.Execution{}, nil
 	}

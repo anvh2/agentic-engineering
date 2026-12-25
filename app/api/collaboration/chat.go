@@ -114,4 +114,6 @@ type ChatAgentPrompt struct {
 	Knowledge      knowledgeapi.KnowledgeContextRequest
 	Text           string
 	Attachments    []ChatAttachment
+	// FollowUp names the plan-event notes this prompt carries (ADR-024).
+	FollowUp *models.MessageFollowUp
 }

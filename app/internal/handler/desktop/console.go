@@ -115,7 +115,7 @@ func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
 	return erp.TerminalFailed
 }
 
-func (h *HarnessConsole) RunAgentContextChat(name, path, model string, agentID, projectID, conversationID int64, author string, request knowledgeapi.KnowledgeContextRequest, prompt string, attachments []collaborationapi.ChatAttachment) collaborationapi.ChatResult {
+func (h *HarnessConsole) RunAgentContextChat(name, path, model string, agentID, projectID, conversationID int64, author string, request knowledgeapi.KnowledgeContextRequest, prompt string, attachments []collaborationapi.ChatAttachment, followUp *models.MessageFollowUp) collaborationapi.ChatResult {
 	ctx, err := h.session.get()
 	if err != nil {
 		return collaborationapi.ChatResult{Error: err.Error()}
@@ -132,6 +132,7 @@ func (h *HarnessConsole) RunAgentContextChat(name, path, model string, agentID, 
 		Knowledge:      request,
 		Text:           prompt,
 		Attachments:    attachments,
+		FollowUp:       followUp,
 	}
 	return h.service.RunAgentPrompt(ctx, input, chatEvents(ctx))
 }
@@ -161,12 +162,12 @@ func (h *HarnessConsole) AskAgentSide(name, path, model string, agentID, project
 // SteerAgentChat sends a message into the turn running in a direct
 // conversation. It fails when no turn runs there or the agent cannot take
 // it, and the composer then sends the message when the turn ends.
-func (h *HarnessConsole) SteerAgentChat(key collaborationapi.ChatKey, prompt string, attachments []collaborationapi.ChatAttachment) error {
+func (h *HarnessConsole) SteerAgentChat(key collaborationapi.ChatKey, prompt string, attachments []collaborationapi.ChatAttachment, followUp *models.MessageFollowUp) error {
 	ctx, err := h.session.get()
 	if err != nil {
 		return err
 	}
-	return h.service.SteerAgentPrompt(ctx, key, prompt, attachments)
+	return h.service.SteerAgentPrompt(ctx, key, prompt, attachments, followUp)
 }
 
 func (h *HarnessConsole) ChatHistory(key collaborationapi.ChatKey) (collaborationapi.ChatConversation, error) {

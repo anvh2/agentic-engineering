@@ -168,7 +168,7 @@ func (h *service) ChooseRepository(ctx context.Context, key api.ChatKey, directo
 	return nil
 }
 
-func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt string, attachments []models.MessageAttachment, events api.ChatEvents,
+func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt string, meta models.MessageMetadata, events api.ChatEvents,
 	run func(api.ChatEvents, api.ChatConversation) runResult) api.ChatResult {
 	logger := h.log.WithName("Chat.recorded")
 	history, err := h.store(key)
@@ -210,7 +210,7 @@ func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt 
 			logger.Info("the earlier conversation is not recapped", "error", err.Error())
 		}
 	}
-	err = history.AppendChatMessages(saveCtx, conversation.ID, []api.ChatEntry{question(prompt, attachments...)})
+	err = history.AppendChatMessages(saveCtx, conversation.ID, []api.ChatEntry{questionWith(prompt, meta)})
 	if err != nil {
 		logger.Error(err, "Store.AppendChatMessages")
 		return api.ChatResult{Error: "The message could not be saved, so it was not sent"}

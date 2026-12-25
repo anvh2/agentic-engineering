@@ -426,3 +426,21 @@ Without it a plan stalls after its first wave whenever the Owner is away: a depe
 Alternatives rejected: counting an approved review as done for the worker (it would start dependents before anyone integrated the change, so they would build on a base without it); letting the Lead accept (acceptance is the Director's, ADR-002).
 
 Tests: `internal/service/document/service_test.go` (`TestAStartAfterReviewPassesOnlyDependenciesWhoseReviewApprovedThem`), `internal/handler/cli/execution_test.go` (`TestALeadStartsAfterReviewOnlyWhenEveryUnfinishedDependencyPassedReview`), `internal/handler/cli/plan_status_test.go`.
+
+## ADR-024 — Plan events reach the Lead; the Owner may let Antra give the Lead bounded follow-up turns
+
+Date: 2026-12-26. Status: implemented on `proto/lead-orchestration` for plan AEP-PLAN-2 section C; **pending Owner approval of AEP-PLAN-2 and ratification**. It adds a Lead-only, plan-scoped, Owner-enabled exception to ADR-015's "no automatic wakes".
+
+A Lead coordinated a plan only while one chat turn lasted. When an issue was reviewed, accepted, failed or was stopped by an application restart, nothing told the Lead; the Owner had to notice and prompt it. Dogfooding showed it: AEP-39 was started by the worker, stopped by a restart, and sat unnoticed with its plan still "running" (AEP-DESIGN-1, R-4).
+
+- **Notes.** When a plan issue reaches a state its Lead must act on, Antra writes one system note in the conversation the plan came from: reviewed and waiting for the Director, accepted, failed, stopped or interrupted for a reason other than a person's Stop (shutdown, turn limit, budget, provider limit or error, escalation), and once when every issue is done. Each note says the one next step and names `antra documents status`. A note has a key (plan, issue, execution, event); the check and the write are one transaction, so duplicated notifications and restarts write it once. Notes are written for running and paused plans, with follow-ups on or off.
+- **Follow-up turns.** Off by default per plan; the Owner turns them on from the orchestration card (migration 061, `documents.follow_ups`). When on, the plan runs and notes wait that the Lead was not given, the desktop gives the Lead one turn with those notes through the same path as an Owner message (same knowledge, model and launch settings). A turn already running in that conversation receives them as a mid-turn message. The prompt is stored as Antra's automatic follow-up, never as the Owner's, and records the notes it carried.
+- **Bounds.** At most 12 automatic turns per plan in a rolling day, counted from the stored prompts and shown on the card. None while the plan is paused or stopped. One in flight per plan; events that arrive meanwhile are carried by the next one. A follow-up that ends on a provider usage or rate limit sets the plan's follow-ups to HELD until the Owner turns them on again. A follow-up waiting for a busy harness, or while the Owner reads another conversation of the same Lead, is tried again a minute later; the Owner's screen is never moved. Chat Stop stops a follow-up turn like any other.
+- **Follow-ups off.** Notes the Lead was not given go with the Owner's next message in that conversation, so the Lead still learns them on the next turn without a turn of its own.
+- **Turn limit and mission are separate.** A mission is carried by the plan document, `antra documents status` and these notes, not by one long chat turn. `AE_CHAT_TIMEOUT` keeps the value the Owner chose; it bounds one inference turn only.
+
+Why this is not ADR-015's removed wake: it is for the Lead of an approved plan only, the Owner turns it on per plan, it is capped and visible, every turn is an ordinary chat turn the Owner can read and stop, and the issue workflow's own caps (attempts, review rounds, budget) are unchanged.
+
+Limits: the turn is launched by the desktop, so no follow-up runs while Antra is closed; notes written meanwhile are given on the next launch. The provider-limit detection reads the error text.
+
+Tests: `internal/service/document/followup_test.go`, `internal/store/sqlite/documents_test.go` (`TestAPlanEventNoteIsWrittenOnceAndFollowUpsAreThePlansOwn`), `frontend/tests/follow-ups.test.mjs`, `frontend/tests/orchestration-card.test.mjs`.

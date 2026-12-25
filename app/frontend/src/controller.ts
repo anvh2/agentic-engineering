@@ -45,6 +45,7 @@ import {followDistance,installChatActions,syncJumpToLatest} from "./components/c
 import {documentsView,installDocumentActions,installPlanCardActions,reloadDocuments,showDocument,type DocumentsTarget} from "./pages/documents";
 import {subscribeDocuments,watchDocuments} from "./services/documents";
 import {watchIssuePlans} from "./services/issue-plans";
+import {installFollowUps,subscribeFollowUps} from "./services/follow-ups";
 export function mountController(root: HTMLElement, ctx: ViewContext) {
   const {state,nav,getProject}=ctx;
   let {page,projectFilter,detail,tab,modal,roleSelected}=nav;
@@ -190,6 +191,10 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   installDocumentActions(root,ctx,()=>{if(page==="Documents"&&!modal)render()});
   installPlanCardActions(root,()=>{if(page==="Chat"&&!modal)render()},(agent,project,text)=>void sendAgentChat(state,agent,text,chatUpdate(agent),project));
   watchDocuments();watchIssuePlans();
+  // Lead follow-ups (ADR-024): a due follow-up is a Lead turn in the plan's
+  // conversation; the Owner's screen is never moved to it.
+  installFollowUps(state,{viewing:agent=>page==="Chat"&&detail==="agent:"+agent,update:chatUpdate});
+  subscribeFollowUps(()=>{if(page==="Chat"&&detail.startsWith("agent:")&&!modal)render()});
   subscribeDocuments(change=>{
     // The list and the open document are marked stale on every change, also
     // while another page is shown, so the next visit never shows an old list.

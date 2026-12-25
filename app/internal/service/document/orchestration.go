@@ -34,7 +34,8 @@ func (s *service) IssueChanged(issueID int64) {
 			s.log.Error(err, "Store.IssuePlan", "issue_id", issueID)
 			return
 		}
-		if found && plan.Orchestration == models.OrchestrationRunning {
+		// A paused plan is looked at too: its notes are still written.
+		if found && (plan.Orchestration == models.OrchestrationRunning || plan.Orchestration == models.OrchestrationPaused) {
 			s.enqueue(plan.ID)
 		}
 	}()
@@ -110,12 +111,16 @@ func (s *service) dispatch(id int64) {
 		logger.Error(err, "Store.Document")
 		return
 	}
-	if plan.Orchestration != models.OrchestrationRunning || plan.ApprovedRevision == 0 {
+	if plan.ApprovedRevision == 0 || plan.Orchestration != models.OrchestrationRunning && plan.Orchestration != models.OrchestrationPaused {
 		return
 	}
 	links, err := s.cfg.Store.PlanIssueLinks(ctx, id)
 	if err != nil {
 		logger.Error(err, "Store.PlanIssueLinks")
+		return
+	}
+	s.observe(ctx, plan.Document, links, executions)
+	if plan.Orchestration != models.OrchestrationRunning {
 		return
 	}
 	for _, link := range links {

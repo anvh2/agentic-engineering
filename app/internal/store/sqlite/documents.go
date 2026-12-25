@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -367,7 +368,7 @@ func (s *Store) CreateDocument(ctx context.Context, create api.Create, uid, revi
 		now := time.Now().UTC()
 		document := models.Document{
 			UID: uid, Key: fmt.Sprintf("%s%d", keyPrefix, number), ProjectID: create.ProjectID, Type: create.Type, Title: create.Title,
-			Revision: 1, Orchestration: models.OrchestrationIdle, Author: create.Author.Name, Version: 1, CreatedAt: now, UpdatedAt: now,
+			Revision: 1, Orchestration: models.OrchestrationIdle, FollowUps: models.FollowUpsOff, Author: create.Author.Name, Version: 1, CreatedAt: now, UpdatedAt: now,
 		}
 		if create.ConversationID > 0 {
 			conversation := create.ConversationID
@@ -504,6 +505,64 @@ func (s *Store) SetOrchestration(ctx context.Context, id int64, state models.Orc
 			SetOrchestration(state).SetVersion(document.Version + 1).SetUpdatedAt(time.Now().UTC())
 		return singleUpdate(updated.UpdateNum())
 	})
+}
+
+// SetFollowUps records whether Antra gives the plan's Lead follow-up turns.
+func (s *Store) SetFollowUps(ctx context.Context, id int64, state models.FollowUps) error {
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
+		var document models.Document
+		if err := models.NewDocumentQuerySet(ctx, db).IDEq(id).One(&document); err != nil {
+			return missing(err)
+		}
+		if document.FollowUps == state {
+			return nil
+		}
+		updated := models.NewDocumentQuerySet(ctx, db).IDEq(id).VersionEq(document.Version).GetUpdater().
+			SetFollowUps(state).SetVersion(document.Version + 1).SetUpdatedAt(time.Now().UTC())
+		return singleUpdate(updated.UpdateNum())
+	})
+}
+
+// RecordPlanEvent appends a plan-event note to a conversation unless a note
+// with the same key is already there. It reports whether it wrote one; the
+// check and the write are one transaction, so a repeated notification or a
+// restart never writes a note twice.
+func (s *Store) RecordPlanEvent(ctx context.Context, conversationID int64, note models.Message) (bool, error) {
+	if note.Metadata.PlanEvent == nil || note.Metadata.PlanEvent.Key == "" {
+		return false, store.ErrStale
+	}
+	written := false
+	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		var n int
+		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM messages WHERE conversation_id = ? AND json_valid(metadata)
+			AND json_extract(metadata, '$.plan_event.key') = ?`, conversationID, note.Metadata.PlanEvent.Key).Scan(&n)
+		if err != nil || n > 0 {
+			return err
+		}
+		now := time.Now().UTC()
+		note.ID, note.ConversationID, note.CreatedAt, note.UpdatedAt = 0, conversationID, now, now
+		if err := note.Create(bind(tx).WithContext(ctx)); err != nil {
+			return err
+		}
+		written = true
+		return nil
+	})
+	return written, err
+}
+
+// PlanMessages lists, oldest first, the latest messages of a conversation
+// that are plan-event notes or carried them, with the time of each.
+func (s *Store) PlanMessages(ctx context.Context, conversationID int64, limit int) ([]models.Message, error) {
+	var messages []models.Message
+	err := s.orm.WithContext(ctx).Raw(`SELECT * FROM messages WHERE conversation_id = ? AND json_valid(metadata)
+		AND (json_extract(metadata, '$.plan_event.key') IS NOT NULL OR json_extract(metadata, '$.follow_up') IS NOT NULL)
+		ORDER BY id DESC LIMIT ?`, conversationID, limit).Scan(&messages).Error
+	if err != nil {
+		return nil, err
+	}
+	slices.Reverse(messages)
+	return messages, nil
 }
 
 // LinkIssue ties an issue to the plan's approved revision, or updates the

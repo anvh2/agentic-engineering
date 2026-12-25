@@ -54,8 +54,9 @@ try{
  // runtime is told which one, and the message's files as the tenth argument.
  await chat.sendAgentChat(state,agent,"Why does the import fail?",render,project);
  assert.equal(calls.run.length,1);
- assert.equal(calls.run[0].length,10,"RunAgentContextChat takes ten arguments");
+ assert.equal(calls.run[0].length,11,"RunAgentContextChat takes eleven arguments");
  assert.deepEqual(calls.run[0][9],[],"a message without files sends none");
+ assert.equal(calls.run[0][10],null,"a message that carries no plan events sends no follow-up");
  assert.equal(calls.run[0][5],1,"the conversation ID is passed");
  assert.equal(calls.run[0][3],7);
  assert.equal(chat.thread(agent,project).selected,"1");

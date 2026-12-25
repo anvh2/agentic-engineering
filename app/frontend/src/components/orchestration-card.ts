@@ -13,7 +13,9 @@ export interface OrchestrationIssue {
  assignee?:OrchestrationAgent;reviewer?:OrchestrationAgent;
  phase?:string;active?:boolean;verdict?:string;cause?:string;attemptsLeft?:number;reviewRounds?:number;
 }
-export interface OrchestrationPlan {id:number;key:string;title:string;project:string;revision:number;approvedRevision:number;orchestration:string}
+/** PlanFollowUps is where the plan's Lead follow-ups stand (ADR-024). */
+export interface PlanFollowUps {state:string;today:number;cap:number;pending:number}
+export interface OrchestrationPlan {id:number;key:string;title:string;project:string;revision:number;approvedRevision:number;orchestration:string;followUps?:PlanFollowUps}
 
 export type PlanState="AWAITING"|"REVISION"|"BREAKDOWN"|"RUNNING"|"BLOCKED"|"PAUSED"|"STOPPED"|"COMPLETED";
 const planWords:Record<PlanState,string>={AWAITING:"Awaiting approval",REVISION:"Revision awaits approval",BREAKDOWN:"Breaking down",RUNNING:"Running",BLOCKED:"Blocked",PAUSED:"Paused",STOPPED:"Stopped",COMPLETED:"Completed"};
@@ -83,6 +85,18 @@ function controlButtons(plan:OrchestrationPlan,state:PlanState):string{
  return controls(state).map(target=>'<button type="button" class="orchestration-control" data-plan-orchestrate="'+target+'" data-plan-id="'+plan.id+'" data-plan-key="'+esc(plan.key)+'">'+controlLabel[target]+'</button>').join("");
 }
 
+/** followUpControl is the Owner's switch for the Lead's follow-up turns,
+ * with how many ran today and how many notes wait. */
+export function followUpControl(plan:OrchestrationPlan):string{
+ const f=plan.followUps;
+ if(!f)return "";
+ const on=f.state==="ON",held=f.state==="HELD";
+ const label=on?"Follow-ups on · "+f.today+" of "+f.cap+" today":held?"Follow-ups held after a provider limit":"Follow-ups off";
+ const title=on?"Antra gives the Lead a turn when an issue is reviewed, accepted, fails or stops. Click to turn off.":"Turn on: Antra gives the Lead a turn when an issue is reviewed, accepted, fails or stops, at most "+f.cap+" a day.";
+ return '<button type="button" class="orchestration-follow-ups" data-plan-follow-ups="'+(on?"OFF":"ON")+'" data-plan-id="'+plan.id+'" aria-pressed="'+on+'" title="'+esc(title)+'">'+esc(label)+'</button>'+
+  (f.pending&&!on?'<small class="orchestration-pending">'+f.pending+' event'+(f.pending===1?"":"s")+' go with your next message</small>':"");
+}
+
 function row(issue:OrchestrationIssue,issues:OrchestrationIssue[],project:string):string{
  const state=issueState(issue),waiting=state.tone==="idle"?waitingFor(issue,issues):[];
  const who=issue.assignee;
@@ -106,7 +120,8 @@ export function renderOrchestrationCard(plan:OrchestrationPlan,issues:Orchestrat
   '<span class="orchestration-state" data-plan-state="'+state+'">'+esc(planWords[state])+'</span><span class="plan-card-grow"></span>'+
   '<button type="button" class="orchestration-link" data-plan-working="'+esc(plan.project)+'">Working</button></header>'+
   '<div class="orchestration-progress" role="progressbar" aria-label="'+esc(plan.key)+' issues done" aria-valuemin="0" aria-valuemax="'+p.total+'" aria-valuenow="'+p.done+'"><span style="width:'+p.percent+'%"></span></div>'+
-  body+'<footer class="orchestration-footer"><small>'+esc(footer)+'</small><span class="plan-card-grow"></span>'+controlButtons(plan,state)+'</footer></section>';
+  body+'<footer class="orchestration-footer"><small>'+esc(footer)+'</small><span class="plan-card-grow"></span>'+controlButtons(plan,state)+'</footer>'+
+  (state==="COMPLETED"||state==="STOPPED"?"":'<div class="orchestration-follow-up-row">'+followUpControl(plan)+'</div>')+'</section>';
 }
 
 /** renderPlanMonitor is the plan section of Session Monitor. */

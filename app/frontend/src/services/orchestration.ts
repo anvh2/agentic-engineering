@@ -6,6 +6,7 @@ import {planDocument,type ShownRevision} from "./documents";
 import {issues} from "./work-board";
 import {execution} from "./issue-runtime";
 import {profiles} from "./agent-chat";
+import {planFollowUp} from "./follow-ups";
 import type {OrchestrationAgent,OrchestrationIssue,OrchestrationPlan} from "../components/orchestration-card";
 
 /** latestPlan is the plan most recently shown in a conversation. */
@@ -19,7 +20,9 @@ export function orchestrationOf(state:AppState,planId:number):{plan:Orchestratio
  const team=profiles(state);
  const agent=(id:string|undefined):OrchestrationAgent|undefined=>{const a=team.find(p=>p.id===id);return a?{id:a.id,name:a.name,harness:a.harness}:undefined};
  const board=issues();
- const plan:OrchestrationPlan={id:doc.id,key:doc.key,title:doc.title,project:String(doc.project_id),revision:doc.revision,approvedRevision:doc.approved_revision,orchestration:doc.orchestration};
+ const f=planFollowUp(planId);
+ const plan:OrchestrationPlan={id:doc.id,key:doc.key,title:doc.title,project:String(doc.project_id),revision:doc.revision,approvedRevision:doc.approved_revision,orchestration:doc.orchestration,
+  followUps:f?{state:f.state,today:f.today,cap:f.cap,pending:f.notes?.length??0}:undefined};
  return {plan,issues:(doc.issues??[]).map(linked=>{
   const id=String(linked.id),record=board.find(i=>i.id===id),run=execution(id);
   return {

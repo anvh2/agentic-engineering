@@ -163,3 +163,29 @@ type Shown struct {
 	Shown Revision  `json:"shown"`
 	At    time.Time `json:"at"`
 }
+
+// FollowUp is where a plan's Lead follow-ups stand (ADR-024). Notes are the
+// plan-event notes the Lead has not been given; Today counts the automatic
+// turns of the last day against Cap; Due says a follow-up turn may start now.
+type FollowUp struct {
+	DocumentID     int64                `json:"document_id"`
+	Plan           string               `json:"plan"`
+	State          models.FollowUps     `json:"state"`
+	Orchestration  models.Orchestration `json:"orchestration"`
+	ProjectID      int64                `json:"project_id"`
+	ConversationID int64                `json:"conversation_id"`
+	AgentID        int64                `json:"agent_id"`
+	Notes          []Note               `json:"notes"`
+	Today          int                  `json:"today"`
+	Cap            int                  `json:"cap"`
+	Due            bool                 `json:"due"`
+}
+
+// Note is one plan-event note.
+type Note struct {
+	Key   string    `json:"key"`
+	Issue string    `json:"issue,omitempty"`
+	Kind  string    `json:"kind"`
+	Text  string    `json:"text"`
+	At    time.Time `json:"at"`
+}

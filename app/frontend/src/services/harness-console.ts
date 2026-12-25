@@ -9,7 +9,9 @@ import { consoleKey, readConversation } from "./chat-history";
 import { permissionEvent } from "./chat-permission";
 import { decisionEvent, decisionValues, editDecision } from "./chat-decision";
 interface ContextRequest {repositoryDir?:string;agentId:string;root:string;role:string;languages:string[];assigned:string[];task:string}
-interface ConsoleBridge { DetectProjectTools():Promise<{name:string;path:string}[]>; ScanProjectFolder(path:string):Promise<FolderScan>; InitializeRepository(path:string):Promise<{root:string;files:number;excluded?:string[]}>; CommitInitialFiles(root:string):Promise<string>; RunAgentContextChat(name:string,path:string,model:string,agentId:number,projectId:number,conversationId:number,author:string,request:ContextRequest,prompt:string,attachments:AttachmentPayload[]):Promise<collaboration.ChatResult>; SteerAgentChat(key:ChatKeyInput,prompt:string,attachments:AttachmentPayload[]):Promise<void>; AskAgentSide(name:string,path:string,model:string,agentId:number,projectId:number,conversationId:number,author:string,request:ContextRequest,question:string,inProgress:string):Promise<collaboration.ChatResult>; BrowseRepository():Promise<string>; CurrentRepository():Promise<string>; RunPrompt(name:string,path:string,dir:string,prompt:string):Promise<collaboration.ChatResult>; StopPrompt(name:string):Promise<void>; RespondPermission(key:ChatKeyInput,requestId:string,optionId:string):Promise<void>; RespondDecision(key:ChatKeyInput,requestId:string,answer:{action:string;values?:Record<string,string[]>}):Promise<void>; OpenTerminal(name:string,path:string,dir:string):Promise<void> }
+/** FollowUpInput names the plan-event notes a prompt carries (ADR-024). */
+export interface FollowUpInput {plan:string;automatic?:boolean;carries:string[]}
+interface ConsoleBridge { DetectProjectTools():Promise<{name:string;path:string}[]>; ScanProjectFolder(path:string):Promise<FolderScan>; InitializeRepository(path:string):Promise<{root:string;files:number;excluded?:string[]}>; CommitInitialFiles(root:string):Promise<string>; RunAgentContextChat(name:string,path:string,model:string,agentId:number,projectId:number,conversationId:number,author:string,request:ContextRequest,prompt:string,attachments:AttachmentPayload[],followUp:FollowUpInput|null):Promise<collaboration.ChatResult>; SteerAgentChat(key:ChatKeyInput,prompt:string,attachments:AttachmentPayload[],followUp:FollowUpInput|null):Promise<void>; AskAgentSide(name:string,path:string,model:string,agentId:number,projectId:number,conversationId:number,author:string,request:ContextRequest,question:string,inProgress:string):Promise<collaboration.ChatResult>; BrowseRepository():Promise<string>; CurrentRepository():Promise<string>; RunPrompt(name:string,path:string,dir:string,prompt:string):Promise<collaboration.ChatResult>; StopPrompt(name:string):Promise<void>; RespondPermission(key:ChatKeyInput,requestId:string,optionId:string):Promise<void>; RespondDecision(key:ChatKeyInput,requestId:string,answer:{action:string;values?:Record<string,string[]>}):Promise<void>; OpenTerminal(name:string,path:string,dir:string):Promise<void> }
 type ChatKeyInput={agent_id:number;harness:string;project_id:number;conversation_id?:number};
 type AttachmentPayload={name:string;mime_type:string;data:string};
 const bridge=()=> (window as unknown as {go?:{cmd?:{HarnessConsole?:ConsoleBridge}}}).go?.cmd?.HarnessConsole;
@@ -28,12 +30,12 @@ export async function loadConsole(name:Agent,update:()=>void){
 const asResult=(r:collaboration.ChatResult):NativeResult=>({
  output:r.output,error:r.error,sessionId:r.session_id,sessionReused:r.session_reused,commands:(r.commands??[]).map(c=>({name:c.name,description:c.description})),acpUsage:r.acp_usage,acpContext:r.acp_context,
 });
-export async function runPrompt(name:Agent,override?:string,context?:{request:ContextRequest;model:string;author:string;projectId:string;conversationId:string;attachments?:AttachmentPayload[]}){
+export async function runPrompt(name:Agent,override?:string,context?:{request:ContextRequest;model:string;author:string;projectId:string;conversationId:string;attachments?:AttachmentPayload[];followUp?:FollowUpInput}){
  const c=consoles[name];if(c.running||!(override??c.prompt).trim())return;
  const prompt=override??c.prompt;if(override===undefined){c.prompt="";c.messages.push({author:"You",body:prompt});}c.running=true;c.error="";c.output="";c.blocks=[];c.activity="Connecting to agent…";c.acpContext=undefined;c.liveSessionId=undefined;c.chatKey=context?{agent_id:dbId(context.request.agentId),harness:"",project_id:dbId(context.projectId),conversation_id:dbId(context.conversationId)}:{agent_id:0,harness:name,project_id:0};
  try{
   const b=bridge();if(!b)throw Error("Native desktop required");
-  const raw=context?await b.RunAgentContextChat(name,agentStatus(name).path,context.model,dbId(context.request.agentId),dbId(context.projectId),dbId(context.conversationId),context.author,context.request,prompt,context.attachments??[]):await b.RunPrompt(name,agentStatus(name).path,c.dir,prompt);
+  const raw=context?await b.RunAgentContextChat(name,agentStatus(name).path,context.model,dbId(context.request.agentId),dbId(context.projectId),dbId(context.conversationId),context.author,context.request,prompt,context.attachments??[],context.followUp??null):await b.RunPrompt(name,agentStatus(name).path,c.dir,prompt);
   const r=asResult(raw);
   c.output="";c.error=r.error;
   if(!context){const stored=await readConversation(consoleKey(name));c.messages=stored.messages;if(stored.messages[stored.messages.length-1]?.error===r.error)c.error="";}
@@ -50,10 +52,10 @@ export async function askSide(name:Agent,context:{request:ContextRequest;model:s
 }
 /** Sends a message into the turn running in a direct conversation. It
  * rejects when no turn runs there or the agent cannot take it. */
-export async function steerChat(agentId:string,projectId:string,conversationId:string,prompt:string,attachments:AttachmentPayload[]){
+export async function steerChat(agentId:string,projectId:string,conversationId:string,prompt:string,attachments:AttachmentPayload[],followUp?:FollowUpInput){
  const b=bridge();if(!b)throw Error("Native desktop required");
  if(typeof b.SteerAgentChat!=="function")throw Error("this agent does not take messages while it works");
- await b.SteerAgentChat({agent_id:dbId(agentId),harness:"",project_id:dbId(projectId),conversation_id:dbId(conversationId)},prompt,attachments);
+ await b.SteerAgentChat({agent_id:dbId(agentId),harness:"",project_id:dbId(projectId),conversation_id:dbId(conversationId)},prompt,attachments,followUp??null);
 }
 /** Sends the Owner's decision for a live permission request. Only an option
  * the agent offered for that request, in the running conversation, is sent. */

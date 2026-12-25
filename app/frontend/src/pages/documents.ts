@@ -8,6 +8,7 @@ import {renderMarkdown} from "../services/markdown";
 import {dbId} from "../services/views";
 import {agentChatAvatar} from "../services/chat-conversation";
 import {renderChatAvatar} from "../components/chat-view";
+import {setFollowUps} from "../services/follow-ups";
 import {approval,approveDocument,createDocument,documentError,documentTemplates,documentTypes,getDocument,kickoffText,listDocuments,orchestratePlan,orchestrationLabel,refreshCards,typeLabel,updateDocument,type DocumentSummary,type DocumentTemplate,type ProjectDocument} from "../services/documents";
 import {expandedPlanCards} from "../components/plan-card";
 import type {ViewContext} from "../view-context";
@@ -475,6 +476,14 @@ function orchestrationAction(el:HTMLElement,refresh:()=>void){
  if(data.planIssue){window.dispatchEvent(new CustomEvent("ae:productivity-navigate",{detail:{kind:"issue",id:data.planIssue,project:data.planIssueProject}}));return;}
  if(data.planWorking!==undefined){window.dispatchEvent(new CustomEvent("ae:productivity-navigate",{detail:{kind:"page",page:"Objectives"}}));return;}
  if(data.openPlan){navigateDocuments({kind:"documents",project:data.planProject??"",id:Number(data.openPlan)});return;}
+ if(data.planFollowUps){
+  el.setAttribute("disabled","");
+  void setFollowUps(Number(data.planId),data.planFollowUps as "ON"|"OFF").then(refresh).catch(error=>{
+   el.removeAttribute("disabled");
+   el.closest(".orchestration-card")?.insertAdjacentHTML("beforeend",'<div class="orchestration-error plan-card-error" role="alert">'+esc(documentError(error,"change the follow-ups"))+'</div>');
+  });
+  return;
+ }
  if(!data.planOrchestrate)return;
  const state=data.planOrchestrate as "RUNNING"|"PAUSED"|"STOPPED";
  if(state==="STOPPED"&&!stopArmed.has(el)){

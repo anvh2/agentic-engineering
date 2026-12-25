@@ -66,5 +66,10 @@ export function harnessAvatar(harness:string,name:string):ChatAvatar {
 export function systemChatMessage(body:string,at?:string):ChatMessage {
  return {author:"System",body,at,markdown:true,avatar:{initial:"S",tone:"system",title:"System-generated message"}};
 }
+/** automaticFollowUp is a prompt Antra sent the Lead about its plan, shown
+ * as Antra's, never as the Owner's (ADR-024). */
+export function automaticFollowUp(body:string,at?:string):ChatMessage {
+ return {author:"Antra · follow-up",body,at,markdown:true,avatar:{initial:"A",tone:"system",title:"Automatic follow-up about a running plan"}};
+}
 export interface ChatConversation {messages:ChatMessage[];error:string;loaded?:boolean;loading?:boolean}
 export function freshConversation():ChatConversation{return {messages:[],error:""}}
