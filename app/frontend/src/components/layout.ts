@@ -19,6 +19,7 @@ const groups = [
  {name:"Team", pages:["Team"]},
  {name:"Chat", pages:["Chat"]},
  {name:"Knowledge", pages:["Engineering DNA"]},
+ {name:"Documents", pages:["Documents"]},
  {name:"Insights", pages:["Sessions","Usage & Cost","Execution Tracer"]},
  {name:"Settings",pages:["Settings"]}
 ];
@@ -51,7 +52,8 @@ const paths:Record<string,string> = {
  Objectives:'<path d="m3 6 2 2 4-4M11 6h10M3 13l2 2 4-4M11 13h10M3 20l2 2 4-4M11 20h10"/>',
  Projects:'<path d="M3 5h7l2 3h9v12H3Z"/>',
  Sessions:'<rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4H5v4m7-4h7v4"/>',
- "Engineering DNA":'<path d="M5 3c0 9 14 9 14 18M19 3c0 9-14 9-14 18M7 6h10M7 18h10"/>',
+ "Engineering DNA":'<path d="M12 5v16M3 4h5a4 4 0 0 1 4 3 4 4 0 0 1 4-3h5v15h-5a4 4 0 0 0-4 2 4 4 0 0 0-4-2H3Z"/>',
+ Documents:'<path d="M5 3h11l3 3v15H5zM15 3v4h4M8 11h8m-8 4h8"/>',
  "Execution Tracer":'<path d="M3 12h4l3-8 4 16 3-8h4"/>',
  "Usage & Cost":'<path d="M3 3v18h18M7 14l4-4 4 4 6-7M17 7h4v4"/>'
 };
@@ -60,7 +62,7 @@ function icon(name:string){return '<svg viewBox="0 0 24 24" fill="none" stroke="
 const navigationSections = [
  {title:"Workspace", pages:["Overview","Objectives","Workspace","Pull Requests"]},
  {title:"People", pages:["Team","Chat"]},
- {title:"Context", pages:["Engineering DNA"]},
+ {title:"Context", pages:["Engineering DNA","Documents"]},
  {title:"Operations", pages:["Sessions","Execution Tracer","Usage & Cost"]},
  {title:"Manage", pages:["Projects","Settings"]}
 ];
@@ -179,7 +181,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const knowledgeLink=(label:string,key=label,count="")=>'<button class="nav '+(knowledgeTab===key?'active':'')+'" data-tab="'+escapeHTML(key)+'"><span style="flex:1">'+escapeHTML(label)+'</span>'+(count?'<small>'+escapeHTML(count)+'</small>':'')+'</button>';
  const doc=pack?.entries.find(e=>e.id===workspace.active);
  const category=pack?.groups?.find(g=>knowledgeTab==="Group:"+g.id);
- const knowledgeBreadcrumb=knowledgeTab==="Documents"?"Project documents":doc?knowledgeDisplayName(doc):category?.title||knowledgeTab;
+ const knowledgeBreadcrumb=doc?knowledgeDisplayName(doc):category?.title||knowledgeTab;
  const archivedOpen=Boolean(root.querySelector("details.chat-archived-section[open]"));
  const previousMembers=root.querySelector<HTMLElement>("[data-member-scope]");
  const previousScope=previousMembers?.dataset.memberScope;
@@ -189,7 +191,6 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const teamTab=nav.tab==="Roles"||nav.tab==="Harnesses"?nav.tab:"Agents";
  const knowledgeSidebar='<small style="display:block;opacity:.65;margin:14px 10px 6px">Library</small>'+
  knowledgeLink("Overview")+knowledgeLink("All documents","All documents",String(pack?.entries.length||""))+knowledgeLink("Global documents","Global documents",String(Object.keys(ctx.state.knowledge).length||""))+
- '<small style="display:block;opacity:.65;margin:20px 10px 6px">Project</small>'+knowledgeLink("Project documents","Documents")+
  '<small style="display:block;opacity:.65;margin:20px 10px 6px">Groups</small>'+
  (pack?.groups||[]).map(g=>knowledgeLink(g.title,"Group:"+g.id,String(pack!.entries.filter(e=>e.group===g.id).length))).join("")+
  '<small style="display:block;opacity:.65;margin:20px 10px 6px">Management</small>'+

@@ -144,7 +144,7 @@ export function renderDocuments(ctx:ViewContext):string{
  if(view.mode==="view")loadDocument();
  if(view.mode==="create")loadTemplates();
  const name=ctx.state.projects.find(p=>p.id===project)?.name??"";
- const head='<header class="desk-page-head"><div><h1>Project documents</h1><small>Plans, designs and decisions of '+esc(name)+' · stored in Antra, not in the repository</small></div><button type="button" data-doc-new>New document</button></header>';
+ const head='<header class="desk-page-head"><div><h1>Documents</h1><small>Plans, designs and decisions of '+esc(name)+' · stored in Antra, not in the repository</small></div><button type="button" data-doc-new>New document</button></header>';
  const detail=view.mode==="create"?renderCreate():view.mode==="edit"&&view.doc?renderEdit(view.doc):view.doc&&view.doc.id===view.selected?renderDetail(view.doc):view.docError?'<section class="docs-detail"><div class="docs-error" role="alert">'+esc(view.docError)+'</div></section>':view.selected?'<section class="docs-detail"><small class="docs-empty">Loading…</small></section>':'<section class="docs-detail"><small class="docs-empty">Select a document.</small></section>';
  return '<div class="docs-page" data-documents>'+head+'<div class="docs-split">'+renderList(project,ctx)+detail+'</div></div>';
 }

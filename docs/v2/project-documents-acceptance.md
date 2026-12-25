@@ -41,7 +41,7 @@ Mission: "Implement Project-level Planning, Documents & Lead Orchestration". Dec
 
 These need the running desktop app, and a Lead on a real harness for items 1, 8 and 12. Use a test project.
 
-- [ ] Context › Knowledge › Project documents lists the selected project's documents. "All projects" shows a project picker.
+- [ ] Context › Documents lists the selected project's documents. "All projects" shows a project picker.
 - [ ] New document → Plan → Plan template: the title fills the first heading. Creating it shows revision 1, "Awaiting your approval", and sync status "Local · not synced".
 - [ ] Edit Markdown → change → Save revision: revision 2 appears in the history, and revision 1 opens read-only.
 - [ ] Edit in two windows: the second save says a newer revision was stored and keeps the draft.

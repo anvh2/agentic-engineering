@@ -8,7 +8,7 @@ try {
  const selected=()=>nav().querySelector('[aria-current="page"]');
  const page=async(name)=>app.click('.app-rail [data-page="'+name+'"]');
 
- assert.equal(nav().querySelectorAll(".rail-item").length,12,"only visible primary destinations share one navigation");
+ assert.equal(nav().querySelectorAll(".rail-item").length,13,"only visible primary destinations share one navigation");
  assert.equal(nav().querySelectorAll('[aria-current="page"]').length,1);
  assert.equal(selected().dataset.page,"Overview");
  assert.equal(app.doc.querySelector(".section-sidebar"),null,"simple pages do not allocate a context sidebar");

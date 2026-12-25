@@ -1,7 +1,7 @@
 // Navigation only. Palette actions never execute agents or mutate a project.
 export const productivityPages = [
  "Overview","Today","Projects","Objectives","Workspace",
- "Pull Requests","Playbooks","Context Handoff","Team","Chat","Engineering DNA",
+ "Pull Requests","Playbooks","Context Handoff","Team","Chat","Engineering DNA","Documents",
  "Sessions","Execution Tracer","Usage & Cost","Runtime Control","Settings",
 ] as const;
 export const visibleProductivityPages=productivityPages.filter(p=>!["Today","Context Handoff","Playbooks","Runtime Control"].includes(p));

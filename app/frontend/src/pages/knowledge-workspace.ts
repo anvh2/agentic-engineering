@@ -2,7 +2,6 @@ import { emptyState, action as emptyAction } from "../components/primitives";
 import { escapeHTML as esc } from "../components/primitives";
 import type { ViewContext } from "../view-context";
 import { knowledgeDisplayName, type KnowledgeEntry, type KnowledgePack } from "../services/knowledge-source";
-import { renderDocuments } from "./documents";
 
 export const workspace={
  active:"",removing:"",globalEdits:new Map<string,string>(),tabs:[] as string[],mode:"Preview",properties:false,query:"",kind:"All",load:"All",
@@ -104,7 +103,6 @@ function globalDocuments(ctx:ViewContext):string {
 }
 export function renderKnowledge(ctx:ViewContext):string {
  const pack=ctx.state.knowledgePack,tab=ctx.nav.tab||"Overview";
- if(tab==="Documents")return renderDocuments(ctx);
  if(tab==="Global documents")return globalDocuments(ctx);
  const entry=pack?.entries.find(e=>e.id===workspace.active);
  if(pack&&entry)return '<div class="kn-workspace">'+editor(ctx,pack,entry)+'</div>';

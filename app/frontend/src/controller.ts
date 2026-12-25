@@ -186,20 +186,20 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   // Chat. A card's approval asks the Lead, in the card's conversation, to
   // start; nothing else sends a message on the Owner's behalf.
   const chatUpdate=(agent:string)=>()=>{if(page==="Chat"&&detail==="agent:"+agent&&!modal)render()};
-  installDocumentActions(root,ctx,()=>{if(page==="Engineering DNA"&&tab==="Documents"&&!modal)render()});
+  installDocumentActions(root,ctx,()=>{if(page==="Documents"&&!modal)render()});
   installPlanCardActions(root,()=>{if(page==="Chat"&&!modal)render()},(agent,project,text)=>void sendAgentChat(state,agent,text,chatUpdate(agent),project));
   watchDocuments();
   subscribeDocuments(change=>{
     if(modal)return;
     if(page==="Chat"&&detail.startsWith("agent:")&&change==="cards")render();
-    else if(page==="Engineering DNA"&&tab==="Documents"&&change!=="cards"&&documentsView.mode==="view"){reloadDocuments();render();}
+    else if(page==="Documents"&&change!=="cards"&&documentsView.mode==="view"){reloadDocuments();render();}
   });
   window.addEventListener("ae:documents-navigate",event=>{
     const target=(event as CustomEvent<DocumentsTarget>).detail;
     if(!target||modal)return;
     if(target.kind==="documents"){
       if(getProject(target.project))projectFilter=target.project;
-      page="Engineering DNA";tab="Documents";detail="";workspace.active="";
+      page="Documents";tab="";detail="";
       showDocument(target);render();return;
     }
     if(!profiles(state).some(a=>a.id===target.agent))return;
