@@ -28,7 +28,7 @@ const issue={...base,id:41,key:"ANT-41",title:"Validate the desktop workflow",st
 const repo={id:5,name:"agentic-engineering-with-a-long-repository-name",local_path:"/synthetic/repository"};
 const execution={issue_id:41,issue_key:issue.key,project_id:1,title:issue.title,phase:"IMPLEMENTING",active:true,attempt:1,metadata:{},metrics:{current:{},historical:{}},assignee:{id:7,name:"Emma"},reviewer:{id:8,name:"Rex"},repositories:[],runs:[],commands:[],updated_at:"2026-12-24T10:00:00Z"};
 const backend=defaultBackend({IssueRuntime:{
- ListProjects:async()=>[{id:1,name:"Antra",key:"ANT",metadata:{},repositories:[repo]}],
+ ListProjects:async()=>[{id:1,name:"Antra",key:"ANT",metadata:{},repositories:[repo]},{id:2,name:"Empty workspace",key:"NEW",metadata:{},repositories:[]}],
  ListWorkingIssues:async()=>[issue,{...base,id:42,key:"ANT-42",title:"Review terminal lifecycle",status:"IN_REVIEW"},{...base,id:43,key:"ANT-43",title:"Plan repository index",status:"TODO"}],
  ListIssueExecutions:async()=>[execution],GetIssueExecution:async()=>execution,IssueConversation:async()=>({messages:[],attempts:[],has_more:false}),
 },HarnessConsole:{ChatConversations:async k=>k.agent_id===7?[{id:19,title:"Review the workspace repository index and plan the next engineering milestone",archived:false,messages:2,updated_at:"2026-12-24T10:00:00Z"}]:[]}});
@@ -96,6 +96,23 @@ test("Overview browser layout at desktop widths",{timeout:90000,skip:!chrome&&pr
    assert.equal(m.label.whiteSpace,"normal");assert.equal(m.label.clamp,"2");
    assert.ok(m.label.height>=m.label.lineHeight-1&&m.label.height<=m.label.lineHeight*2+1,"conversation label is limited to two readable lines");
    console.log("Overview",width+"px",JSON.stringify({grid:Math.round(m.grid.w),left:Math.round(m.left.w),right:Math.round(m.right.w),columns:m.columns,label:Math.round(m.label.width)}));
+  }
+  await evaluate(`document.querySelector('[data-switch-project="2"]').click()`);
+  await eventually(()=>evaluate('!!document.querySelector(".ov-empty-state") && !!document.querySelector(".ov-resume-empty")'),"empty project Overview");
+  for(const width of [1280,960]){
+   await send("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:false});
+   await evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+   const state=await evaluate(`(()=>{
+    const q=s=>document.querySelector(s),empty=q(".ov-empty-state"),grid=q(".ov-grid"),right=q(".ov-aside"),cta=empty.querySelector("button");
+    const r=empty.getBoundingClientRect(),b=cta.getBoundingClientRect(),g=grid.getBoundingClientRect();
+    return {width:r.width,height:r.height,ctaInside:b.x>=r.x&&b.right<=r.right&&b.y>=r.y&&b.bottom<=r.bottom,
+     fits:r.x>=g.x-1&&r.right<=g.right+1,overflow:[empty,grid,right].some(e=>e.scrollWidth>e.clientWidth+2),
+     title:empty.querySelector("h2").textContent,quick:q(".ov-quick").querySelectorAll("button").length};
+   })()`);
+   assert.equal(state.title,"Ready to start working?");
+   assert.equal(state.quick,3);
+   assert.ok(state.width>260&&state.height>=200&&state.ctaInside&&state.fits&&!state.overflow,"empty state fits and retains quick actions at "+width);
+   console.log("Overview empty state",width+"px",JSON.stringify(state));
   }
  }finally{
   socket?.close();if(child&&child.exitCode===null){child.kill();await Promise.race([new Promise(r=>child.once("exit",r)),delay(2000)])}

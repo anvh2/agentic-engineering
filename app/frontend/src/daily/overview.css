@@ -62,3 +62,12 @@
 
 /* Older WebViews without container queries still get a safe stacked layout. */
 @supports not (container-type:inline-size){@media(max-width:1060px){.ov-grid{grid-template-columns:minmax(0,1fr)}.ov-aside{border-left:0;border-top:1px solid var(--edge);padding:20px 0 0}}}
+
+/* One calm empty state replaces three empty work lists. Keep the resume and
+ * pinned column available, even before the Owner has created an issue. */
+.ov-empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:244px;padding:36px 20px;text-align:center;border:1px solid var(--edge);border-radius:var(--radius-panel);background:var(--antra-shell-canvas)}
+.ov-empty-mark{display:grid;place-items:center;width:48px;height:48px;border:1px solid var(--edge);border-radius:12px;background:var(--surface);color:var(--subtle);margin-bottom:12px}
+.ov-empty-state h2{font-size:16px;font-weight:600;margin:0}
+.ov-empty-state p{color:var(--subtle);font-size:12px;max-width:340px;margin:8px 0 16px}
+.ov-empty-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
+.overview-command .ov-resume-empty .ov-row-text small{white-space:normal}
