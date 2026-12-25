@@ -42,6 +42,8 @@ import { askFields } from "./services/ask-fields";
 import {installQuickActions,openQuickActions} from "./daily/quick-actions";
 import {productivityPages,type ProductivityTarget} from "./daily/navigation";
 import {followDistance,installChatActions,syncJumpToLatest} from "./components/chat-actions";
+import {documentsView,installDocumentActions,installPlanCardActions,reloadDocuments,showDocument,type DocumentsTarget} from "./pages/documents";
+import {subscribeDocuments,watchDocuments} from "./services/documents";
 export function mountController(root: HTMLElement, ctx: ViewContext) {
   const {state,nav,getProject}=ctx;
   let {page,projectFilter,detail,tab,modal,roleSelected}=nav;
@@ -180,6 +182,36 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   });
   const value=(id: string)=>document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("#"+id)?.value?.trim()||"";
   installChatActions(root);
+  // Project documents: the Documents view in Context and the plan cards in
+  // Chat. A card's approval asks the Lead, in the card's conversation, to
+  // start; nothing else sends a message on the Owner's behalf.
+  const chatUpdate=(agent:string)=>()=>{if(page==="Chat"&&detail==="agent:"+agent&&!modal)render()};
+  installDocumentActions(root,ctx,()=>{if(page==="Engineering DNA"&&tab==="Documents"&&!modal)render()});
+  installPlanCardActions(root,()=>{if(page==="Chat"&&!modal)render()},(agent,project,text)=>void sendAgentChat(state,agent,text,chatUpdate(agent),project));
+  watchDocuments();
+  subscribeDocuments(change=>{
+    if(modal)return;
+    if(page==="Chat"&&detail.startsWith("agent:")&&change==="cards")render();
+    else if(page==="Engineering DNA"&&tab==="Documents"&&change!=="cards"&&documentsView.mode==="view"){reloadDocuments();render();}
+  });
+  window.addEventListener("ae:documents-navigate",event=>{
+    const target=(event as CustomEvent<DocumentsTarget>).detail;
+    if(!target||modal)return;
+    if(target.kind==="documents"){
+      if(getProject(target.project))projectFilter=target.project;
+      page="Engineering DNA";tab="Documents";detail="";workspace.active="";
+      showDocument(target);render();return;
+    }
+    if(!profiles(state).some(a=>a.id===target.agent))return;
+    if(getProject(target.project))projectFilter=target.project;
+    page="Chat";detail="agent:"+target.agent;tab="";render();
+    const project=projectFilter,update=chatUpdate(target.agent);
+    void loadThreadList(target.agent,project,update).then(()=>{
+      if(page!=="Chat"||detail!=="agent:"+target.agent||projectFilter!==project)return;
+      selectConversation(target.agent,project,target.conversation,update);
+      if(target.send)void sendAgentChat(state,target.agent,target.send,update,project);
+    });
+  });
   root.addEventListener("click",async (event)=>{
     if (!(event.target instanceof Element)) return;
     if(toggleKnowledgeGroup(event.target,ctx))return;

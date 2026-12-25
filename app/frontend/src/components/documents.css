@@ -1,0 +1,51 @@
+/* Project documents in Context and the plan cards in Chat. */
+.docs-page{display:grid;gap:14px;min-width:0}
+.docs-split{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:14px;min-width:0;align-items:start}
+.docs-list,.docs-detail{background:var(--surface);border:1px solid var(--edge);border-radius:var(--radius-panel);min-width:0}
+.docs-list{display:grid;gap:8px;padding:10px}
+.docs-filters{display:grid;gap:6px}
+.docs-filters input,.docs-filters select,.docs-field input,.docs-field select{width:100%;background:var(--raised);border:1px solid var(--edge);border-radius:var(--radius-control);padding:6px 8px}
+.docs-rows{display:grid;gap:2px;max-height:calc(100vh - 260px);overflow:auto}
+.docs-row{display:grid;gap:2px;text-align:left;background:none;border:1px solid transparent;padding:8px}
+.docs-row[aria-current="true"]{background:var(--selection);border-color:var(--edge)}
+.docs-row-head{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0}
+.docs-row-head strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--weight-strong)}
+.docs-snippet{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.docs-chip{display:inline-block;flex:none;font-size:var(--type-xs);padding:1px 7px;border-radius:10px;border:1px solid var(--edge);color:var(--subtle)}
+.docs-chip[data-state="APPROVED"]{color:var(--ink);background:var(--raised)}
+.docs-chip[data-state="PENDING"]{color:var(--ink);border-color:#55555c}
+.docs-detail{padding:14px 16px;display:grid;gap:12px}
+.docs-detail-head{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+.docs-detail-head h2{margin:2px 0 6px;font-size:var(--type-heading)}
+.docs-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.docs-body{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:16px;min-width:0}
+.docs-rendered{min-width:0;overflow-wrap:anywhere}
+.docs-side h3{margin:14px 0 6px;color:var(--subtle);font-size:var(--type-meta);text-transform:uppercase;letter-spacing:.4px}
+.docs-facts{display:grid;gap:4px;margin:0}
+.docs-facts div{display:flex;justify-content:space-between;gap:8px}
+.docs-facts dt{color:var(--subtle)}.docs-facts dd{margin:0;text-align:right}
+.docs-history,.docs-links{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.docs-revision,.docs-link{display:grid;gap:2px;width:100%;text-align:left;background:none;border:1px solid transparent;padding:6px}
+.docs-revision span{display:flex;gap:6px;align-items:center}
+.docs-revision[aria-current="true"]{background:var(--selection);border-color:var(--edge)}
+.docs-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.docs-field{display:grid;gap:4px}.docs-field span{color:var(--subtle);font-size:var(--type-meta)}
+.docs-wide{grid-column:1/-1}
+.docs-markdown{width:100%;min-height:360px;resize:vertical;background:var(--canvas);border:1px solid var(--edge);border-radius:var(--radius-control);padding:10px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.docs-notice,.docs-error{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 10px;border:1px solid var(--edge);border-radius:var(--radius-control);background:var(--raised)}
+.docs-empty{padding:12px 4px}
+.docs-empty-page{display:grid;gap:4px;padding:40px;text-align:center}
+@media (max-width:1000px){.docs-split,.docs-body{grid-template-columns:minmax(0,1fr)}}
+
+.plan-card{margin:10px 0 14px 40px;border:1px solid var(--edge);border-radius:var(--radius-panel);background:var(--surface);padding:12px 14px;display:grid;gap:8px;min-width:0}
+.plan-card-header{display:flex;gap:8px;align-items:center;min-width:0}
+.plan-card-type{font-size:var(--type-xs);color:var(--subtle);text-transform:uppercase;letter-spacing:.4px}
+.plan-card-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--weight-strong)}
+.plan-card-status{flex:none;font-size:var(--type-xs);padding:1px 7px;border-radius:10px;border:1px solid var(--edge);color:var(--subtle)}
+.plan-card-status[data-state="APPROVED"]{color:var(--ink);background:var(--raised)}
+.plan-card-status[data-state="PENDING"]{color:var(--ink);border-color:#55555c}
+.plan-card-preview{min-width:0;overflow-wrap:anywhere}
+.plan-card-preview.compact{max-height:220px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent)}
+.plan-card-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.plan-card-grow{flex:1}
+.plan-card-error{color:var(--ink);border:1px solid var(--edge);border-radius:var(--radius-control);padding:6px 8px;background:var(--raised)}

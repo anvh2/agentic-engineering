@@ -562,7 +562,7 @@ func (s *Store) ConversationDocuments(ctx context.Context, conversationID int64)
 		}
 		view := revisionView(revision)
 		view.Content = revision.Content
-		result = append(result, api.Shown{Summary: byID[link.DocumentID], Revision: view, At: link.CreatedAt})
+		result = append(result, api.Shown{Summary: byID[link.DocumentID], Shown: view, At: link.CreatedAt})
 	}
 	return result, nil
 }

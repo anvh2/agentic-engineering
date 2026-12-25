@@ -179,7 +179,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const knowledgeLink=(label:string,key=label,count="")=>'<button class="nav '+(knowledgeTab===key?'active':'')+'" data-tab="'+escapeHTML(key)+'"><span style="flex:1">'+escapeHTML(label)+'</span>'+(count?'<small>'+escapeHTML(count)+'</small>':'')+'</button>';
  const doc=pack?.entries.find(e=>e.id===workspace.active);
  const category=pack?.groups?.find(g=>knowledgeTab==="Group:"+g.id);
- const knowledgeBreadcrumb=doc?knowledgeDisplayName(doc):category?.title||knowledgeTab;
+ const knowledgeBreadcrumb=knowledgeTab==="Documents"?"Project documents":doc?knowledgeDisplayName(doc):category?.title||knowledgeTab;
  const archivedOpen=Boolean(root.querySelector("details.chat-archived-section[open]"));
  const previousMembers=root.querySelector<HTMLElement>("[data-member-scope]");
  const previousScope=previousMembers?.dataset.memberScope;
@@ -189,6 +189,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const teamTab=nav.tab==="Roles"||nav.tab==="Harnesses"?nav.tab:"Agents";
  const knowledgeSidebar='<small style="display:block;opacity:.65;margin:14px 10px 6px">Library</small>'+
  knowledgeLink("Overview")+knowledgeLink("All documents","All documents",String(pack?.entries.length||""))+knowledgeLink("Global documents","Global documents",String(Object.keys(ctx.state.knowledge).length||""))+
+ '<small style="display:block;opacity:.65;margin:20px 10px 6px">Project</small>'+knowledgeLink("Project documents","Documents")+
  '<small style="display:block;opacity:.65;margin:20px 10px 6px">Groups</small>'+
  (pack?.groups||[]).map(g=>knowledgeLink(g.title,"Group:"+g.id,String(pack!.entries.filter(e=>e.group===g.id).length))).join("")+
  '<small style="display:block;opacity:.65;margin:20px 10px 6px">Management</small>'+

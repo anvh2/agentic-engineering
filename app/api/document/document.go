@@ -139,6 +139,6 @@ type IssueLink struct {
 // The card refers to the stored revision; the chat keeps no copy of it.
 type Shown struct {
 	Summary
-	Revision Revision  `json:"revision"`
-	At       time.Time `json:"at"`
+	Shown Revision  `json:"shown"`
+	At    time.Time `json:"at"`
 }

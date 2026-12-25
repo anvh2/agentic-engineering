@@ -243,7 +243,7 @@ func TestAConversationKeepsEveryRevisionItWasShown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(shown) != 2 || shown[0].Revision.Number != 1 || shown[0].Revision.Content != "first" || shown[1].Revision.Number != 2 || shown[1].Key != "AEP-PLAN-1" {
+	if len(shown) != 2 || shown[0].Shown.Number != 1 || shown[0].Shown.Content != "first" || shown[1].Shown.Number != 2 || shown[1].Revision != 2 || shown[1].Key != "AEP-PLAN-1" {
 		t.Fatalf("shown = %+v", shown)
 	}
 	document, err := db.Document(ctx, id, 0)

@@ -1348,6 +1348,347 @@ export namespace desktop {
 
 }
 
+export namespace document {
+	
+	export class Conversation {
+	    id: number;
+	    agent_id: number;
+	    project_id: number;
+	    revision: number;
+	    // Go type: time
+	    created_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Conversation(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.agent_id = source["agent_id"];
+	        this.project_id = source["project_id"];
+	        this.revision = source["revision"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Issue {
+	    id: number;
+	    key: string;
+	    title: string;
+	    status: string;
+	    revision: number;
+	    depends_on: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Issue(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.key = source["key"];
+	        this.title = source["title"];
+	        this.status = source["status"];
+	        this.revision = source["revision"];
+	        this.depends_on = source["depends_on"];
+	    }
+	}
+	export class Revision {
+	    uid: string;
+	    number: number;
+	    base: number;
+	    title: string;
+	    content?: string;
+	    content_sha256: string;
+	    author: string;
+	    actor: string;
+	    note: string;
+	    // Go type: time
+	    approved_at?: any;
+	    approved_by: string;
+	    // Go type: time
+	    created_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Revision(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.uid = source["uid"];
+	        this.number = source["number"];
+	        this.base = source["base"];
+	        this.title = source["title"];
+	        this.content = source["content"];
+	        this.content_sha256 = source["content_sha256"];
+	        this.author = source["author"];
+	        this.actor = source["actor"];
+	        this.note = source["note"];
+	        this.approved_at = this.convertValues(source["approved_at"], null);
+	        this.approved_by = source["approved_by"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Document {
+	    id: number;
+	    uid: string;
+	    key: string;
+	    project_id: number;
+	    type: string;
+	    title: string;
+	    revision: number;
+	    approved_revision: number;
+	    orchestration: string;
+	    conversation_id?: number;
+	    author: string;
+	    version: number;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	    project_key: string;
+	    snippet?: string;
+	    shown: Revision;
+	    revisions: Revision[];
+	    issues: Issue[];
+	    conversations: Conversation[];
+	    sync: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Document(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.uid = source["uid"];
+	        this.key = source["key"];
+	        this.project_id = source["project_id"];
+	        this.type = source["type"];
+	        this.title = source["title"];
+	        this.revision = source["revision"];
+	        this.approved_revision = source["approved_revision"];
+	        this.orchestration = source["orchestration"];
+	        this.conversation_id = source["conversation_id"];
+	        this.author = source["author"];
+	        this.version = source["version"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	        this.project_key = source["project_key"];
+	        this.snippet = source["snippet"];
+	        this.shown = this.convertValues(source["shown"], Revision);
+	        this.revisions = this.convertValues(source["revisions"], Revision);
+	        this.issues = this.convertValues(source["issues"], Issue);
+	        this.conversations = this.convertValues(source["conversations"], Conversation);
+	        this.sync = source["sync"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	export class Shown {
+	    id: number;
+	    uid: string;
+	    key: string;
+	    project_id: number;
+	    type: string;
+	    title: string;
+	    revision: number;
+	    approved_revision: number;
+	    orchestration: string;
+	    conversation_id?: number;
+	    author: string;
+	    version: number;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	    project_key: string;
+	    snippet?: string;
+	    shown: Revision;
+	    // Go type: time
+	    at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Shown(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.uid = source["uid"];
+	        this.key = source["key"];
+	        this.project_id = source["project_id"];
+	        this.type = source["type"];
+	        this.title = source["title"];
+	        this.revision = source["revision"];
+	        this.approved_revision = source["approved_revision"];
+	        this.orchestration = source["orchestration"];
+	        this.conversation_id = source["conversation_id"];
+	        this.author = source["author"];
+	        this.version = source["version"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	        this.project_key = source["project_key"];
+	        this.snippet = source["snippet"];
+	        this.shown = this.convertValues(source["shown"], Revision);
+	        this.at = this.convertValues(source["at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Summary {
+	    id: number;
+	    uid: string;
+	    key: string;
+	    project_id: number;
+	    type: string;
+	    title: string;
+	    revision: number;
+	    approved_revision: number;
+	    orchestration: string;
+	    conversation_id?: number;
+	    author: string;
+	    version: number;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	    project_key: string;
+	    snippet?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Summary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.uid = source["uid"];
+	        this.key = source["key"];
+	        this.project_id = source["project_id"];
+	        this.type = source["type"];
+	        this.title = source["title"];
+	        this.revision = source["revision"];
+	        this.approved_revision = source["approved_revision"];
+	        this.orchestration = source["orchestration"];
+	        this.conversation_id = source["conversation_id"];
+	        this.author = source["author"];
+	        this.version = source["version"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	        this.project_key = source["project_key"];
+	        this.snippet = source["snippet"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Template {
+	    type: string;
+	    name: string;
+	    content: string;
+	    custom: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Template(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.type = source["type"];
+	        this.name = source["name"];
+	        this.content = source["content"];
+	        this.custom = source["custom"];
+	    }
+	}
+
+}
+
 export namespace execution {
 	
 	export class AgentRef {
