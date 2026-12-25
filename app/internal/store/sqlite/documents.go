@@ -552,11 +552,13 @@ func (s *Store) RecordPlanEvent(ctx context.Context, conversationID int64, note 
 }
 
 // PlanMessages lists, oldest first, the latest messages of a conversation
-// that are plan-event notes or carried them, with the time of each.
+// that are plan-event notes, carried them, or are replies that ended in an
+// error (so a carrier whose turn failed can be told apart).
 func (s *Store) PlanMessages(ctx context.Context, conversationID int64, limit int) ([]models.Message, error) {
 	var messages []models.Message
 	err := s.orm.WithContext(ctx).Raw(`SELECT * FROM messages WHERE conversation_id = ? AND json_valid(metadata)
-		AND (json_extract(metadata, '$.plan_event.key') IS NOT NULL OR json_extract(metadata, '$.follow_up') IS NOT NULL)
+		AND (json_extract(metadata, '$.plan_event.key') IS NOT NULL OR json_extract(metadata, '$.follow_up') IS NOT NULL
+			OR (sender_type = 'AGENT' AND coalesce(json_extract(metadata, '$.error'), '') <> ''))
 		ORDER BY id DESC LIMIT ?`, conversationID, limit).Scan(&messages).Error
 	if err != nil {
 		return nil, err

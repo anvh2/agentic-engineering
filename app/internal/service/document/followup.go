@@ -170,14 +170,21 @@ func (s *service) FollowUp(ctx context.Context, id int64) (api.FollowUp, error) 
 	}
 	carried := map[string]bool{}
 	since := time.Now().Add(-followUpWindow)
-	for _, message := range messages {
-		if f := message.Metadata.FollowUp; f != nil && f.Plan == document.Key {
-			for _, key := range f.Carries {
-				carried[key] = true
-			}
-			if f.Automatic && message.CreatedAt.After(since) {
-				out.Today++
-			}
+	for i, message := range messages {
+		f := message.Metadata.FollowUp
+		if f == nil || f.Plan != document.Key {
+			continue
+		}
+		if f.Automatic && message.CreatedAt.After(since) {
+			out.Today++
+		}
+		// A turn that ended in an error (a provider limit, a stop) did not
+		// act on its notes: they are given again.
+		if i+1 < len(messages) && failedReply(messages[i+1]) {
+			continue
+		}
+		for _, key := range f.Carries {
+			carried[key] = true
 		}
 	}
 	for _, message := range messages {
@@ -188,6 +195,10 @@ func (s *service) FollowUp(ctx context.Context, id int64) (api.FollowUp, error) 
 	out.Due = out.State == models.FollowUpsOn && out.Orchestration == models.OrchestrationRunning && out.AgentID != 0 &&
 		len(out.Notes) > 0 && out.Today < out.Cap
 	return out, nil
+}
+
+func failedReply(message models.Message) bool {
+	return message.SenderType == models.SenderTypeAgent && message.Metadata.Error != ""
 }
 
 // DueFollowUps lists the running plans whose Lead has a follow-up due.

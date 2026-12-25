@@ -127,13 +127,24 @@ func TestCarriedNotesAreNotDueAgainAndTheDailyCapHoldsFollowUps(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A follow-up turn that ends on a provider limit did not act on its
+	// notes: they stay due (it still counts against the day's cap).
 	carry(true, got.Notes[0].Key)
-	if after := awaitNotes(t, f.service, plan.ID, 0); after.Due || after.Today != 1 {
+	limitReply := models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeAgent, Sender: "lead",
+		Metadata: models.MessageMetadata{Error: "You've hit your 5-hour limit · resets 4:50am"}}
+	if err := f.store.AppendChatMessages(ctx, conversation, []collaborationapi.ChatEntry{{Message: limitReply}}); err != nil {
+		t.Fatal(err)
+	}
+	if failed := awaitNotes(t, f.service, plan.ID, 1); !failed.Due || failed.Today != 1 {
+		t.Fatalf("after a failed follow-up: %+v", failed)
+	}
+	carry(true, got.Notes[0].Key)
+	if after := awaitNotes(t, f.service, plan.ID, 0); after.Due || after.Today != 2 {
 		t.Fatalf("after the follow-up: %+v", after)
 	}
 	// The cap counts automatic turns only; the Owner's own messages do not.
 	carry(false)
-	for range FollowUpCap - 1 {
+	for range FollowUpCap - 2 {
 		carry(true)
 	}
 	f.view(second, executionapi.Execution{Execution: models.Execution{Phase: models.ExecutionPhaseStopped, Metadata: models.ExecutionMetadata{Cause: models.ExecutionCauseShutdown}}, Attempt: 1})
