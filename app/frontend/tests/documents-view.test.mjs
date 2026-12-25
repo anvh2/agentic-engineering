@@ -14,7 +14,7 @@ let plan,exists=true;
 const reset=()=>{plan={id:9,uid:"u9",key:"AEP-PLAN-1",project_id:7,type:"PLAN",title:"Ship documents",revision:2,approved_revision:0,orchestration:"IDLE",conversation_id:41,author:"lead",version:2,created_at:"2026-12-25T10:01:00Z",updated_at:"2026-12-25T10:02:00Z",project_key:"AEP",
  revisions:[revision(1),revision(2)],
  issues:[{id:5,key:"AEP-5",title:"Store revisions",status:"DONE",revision:2,depends_on:[]},{id:6,key:"AEP-6",title:"Render cards",status:"IN_PROGRESS",revision:2,depends_on:["AEP-5"]},{id:7,key:"AEP-7",title:"Ship",status:"TODO",revision:2,depends_on:["AEP-6"]}],
- conversations:[{id:52,agent_id:4,project_id:7,title:"",agent_name:"Rin",agent_harness:"CODEX",revision:2,created_at:"2026-12-25T11:00:00Z"},{id:41,agent_id:3,project_id:7,title:"Plan the documents feature",agent_name:"Alex",agent_harness:"CLAUDE",revision:1,created_at:"2026-12-25T10:01:00Z"}],sync:"LOCAL"};};
+ conversations:[{id:52,agent_id:4,project_id:7,title:"",agent_name:"Rin",agent_harness:"CODEX",revision:2,created_at:"2026-12-25T11:00:00Z"},{id:41,agent_id:3,project_id:7,title:"# Plan the documents feature",agent_name:"Alex",agent_harness:"CLAUDE",revision:1,created_at:"2026-12-25T10:01:00Z"},{id:41,agent_id:3,project_id:7,title:"# Plan the documents feature",agent_name:"Alex",agent_harness:"CLAUDE",revision:2,created_at:"2026-12-25T10:02:00Z"}],sync:"LOCAL"};};
 reset();
 const view=n=>({...plan,shown:plan.revisions.find(r=>r.number===(n||plan.revision))});
 let conflict=false;
@@ -67,7 +67,10 @@ test("the reader shows the document under one title, with Document, Activity and
 test("Activity names conversations by title and agent, origin first, and derives progress from the issues",async()=>{
  await tab("activity");
  const conversations=[...root.querySelectorAll(".docs-conversation")];
- assert.match(conversations[0].textContent,/Plan the documents feature.*Alex.*Origin/s);
+ assert.equal(conversations.length,2,"a conversation that showed two revisions is listed once");
+ assert.equal(conversations[0].querySelector(".docs-conversation-text strong").textContent,"Plan the documents feature","the title drops its Markdown mark");
+ assert.match(conversations[0].textContent,/Alex.*revisions 1, 2.*Origin/s);
+ assert.equal($('[data-doc-tab="activity"] small').textContent,"5","three issues and two conversations");
  assert.match(conversations[1].textContent,/Conversation with Rin/,"an untitled conversation is named by its agent");
  assert.ok(conversations[0].querySelector(".chat-avatar"),"each conversation shows its agent's avatar");
  assert.doesNotMatch($(".docs-activity").textContent,/Conversation 41|#41/,"no raw conversation ids");

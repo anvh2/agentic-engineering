@@ -33,3 +33,15 @@ test("fenced code keeps its exact text under the colouring and a copy control",(
  const code=/<code[^>]*>([\s\S]*)<\/code>/.exec(html)[1].replace(/<[^>]+>/g,"").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,"&");
  assert.equal(code,source);
 });
+
+test("document mode keeps the heading hierarchy and rules; chat keeps headings as bold lines",()=>{
+ assert.equal(renderMarkdown("## Goal\n\n---\n\nText",{document:true}),'<h2 class="md-h2">Goal</h2><hr><p>Text</p>');
+ assert.equal(renderMarkdown("## Goal\n\n---"),'<p class="md-heading"><strong>Goal</strong></p><p>---</p>');
+});
+
+test("document mode nests indented list items and mixes bullets and numbers by level",()=>{
+ const html=renderMarkdown("- Waiting issues:\n  - AEP-38 QA\n  - AEP-39 **message**\n- Open items:\n  1. CI rerun\n  2. Stress\n    - not run\n- Done",{document:true});
+ assert.equal(html,"<ul><li>Waiting issues:<ul><li>AEP-38 QA</li><li>AEP-39 <strong>message</strong></li></ul></li><li>Open items:<ol><li>CI rerun</li><li>Stress<ul><li>not run</li></ul></li></ol></li><li>Done</li></ul>");
+ assert.equal(renderMarkdown("1. one\n- two",{document:true}),"<ol><li>one</li></ol><ul><li>two</li></ul>","a different list type at the same level starts a new list");
+ assert.equal(renderMarkdown("- a\n  - b"),"<ul><li>a</li><li>b</li></ul>","chat lists stay flat as before");
+});

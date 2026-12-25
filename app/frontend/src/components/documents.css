@@ -73,6 +73,8 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .docs-prose h4,.docs-prose h5,.docs-prose h6{font-size:13.5px;color:var(--subtle)}
 .docs-prose ul,.docs-prose ol{margin:0 0 12px;padding-left:22px}
 .docs-prose li{margin:3px 0}
+.docs-prose li>ul,.docs-prose li>ol{margin:3px 0 4px;padding-left:20px}
+.docs-prose ul ul{list-style-type:circle}
 .docs-prose li::marker{color:var(--subtle)}
 .docs-prose blockquote{margin:0 0 12px;padding:2px 12px;border-left:2px solid var(--edge);color:var(--subtle)}
 .docs-prose hr{border:0;border-top:1px solid var(--edge);margin:22px 0}
