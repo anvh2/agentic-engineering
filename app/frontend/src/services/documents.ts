@@ -99,7 +99,8 @@ export function watchDocuments(){
 export function refreshCards(conversationId:string){if(cards.has(conversationId))void loadCards(conversationId);}
 
 export function kickoffText(key:string,revision:number):string{
- return "I approved revision "+revision+" of "+key+". Break it down into issues on the Working Board with `antra issue create --plan "+key+"`, "+
-  "give each its dependencies with --depends-on, assign Developer, Reviewer and QA by role and capability, and coordinate the execution. "+
-  "Ask me when you need a decision; a change of scope needs a new revision first.";
+ return "I approved revision "+revision+" of "+key+". Break it into issues with `antra issue create --plan "+key+"` (dependencies with --depends-on) and "+
+  "assign each a developer and a different reviewer from the team (`antra agent list`). Antra starts each issue when its dependencies are done and tells you here "+
+  "when one is reviewed, accepted, fails or stops. Make routine, reversible decisions yourself and say what you chose; ask me only for what is mine to decide. "+
+  "A change of scope needs a new revision first.";
 }

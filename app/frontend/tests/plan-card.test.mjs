@@ -83,6 +83,11 @@ test("approving a plan from its card asks the Lead in that conversation to start
  assert.equal(sent[0].project,"7");
  assert.match(sent[0].text,/approved revision 2 of AEP-PLAN-1/);
  assert.match(sent[0].text,/antra issue create --plan AEP-PLAN-1/);
+ // The kickoff names only roles every team has and leaves routine choices to
+ // the Lead: a QA role the team may not have once forced a question.
+ assert.doesNotMatch(sent[0].text,/QA/);
+ assert.match(sent[0].text,/a different reviewer/);
+ assert.match(sent[0].text,/routine, reversible decisions yourself/);
 });
 
 test("Open goes to the Documents view with the card's revision",async()=>{
