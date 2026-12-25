@@ -150,7 +150,8 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 /* Orchestration of an approved plan, under its latest card in Chat and in
    Session Monitor. Neutral surfaces; status colours are the Working Board's. */
 .orchestration-card{margin:-6px 0 14px 40px;border:1px solid var(--edge);border-radius:var(--radius-panel);background:var(--surface);padding:10px 12px;display:grid;gap:8px;min-width:0}
-.orchestration-header{display:flex;gap:8px;align-items:center;min-width:0}
+.orchestration-header{display:flex;gap:6px 8px;align-items:center;min-width:0;flex-wrap:wrap}
+.orchestration-header small{white-space:nowrap}
 .orchestration-header small{color:var(--subtle)}
 .orchestration-state{flex:none;font-size:var(--type-xs);padding:1px 7px;border-radius:10px;border:1px solid var(--edge);color:var(--subtle)}
 .orchestration-state[data-plan-state="RUNNING"]{color:#8cb4df}
