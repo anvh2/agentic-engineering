@@ -39,6 +39,12 @@ type ACP interface {
 	Close() error
 }
 
+// Steerer is an ACP that takes a message into a running turn (see
+// acpclient.Pool.Steer). Without it every message waits for its own turn.
+type Steerer interface {
+	Steer(scope, text string, attachments []acpclient.Attachment) error
+}
+
 // AgentAccess issues the credentials a native session uses to reach the
 // Antra CLI for one agent and project. Ready reports whether credentials can
 // be issued now; Issue returns the environment added to the adapter process,
@@ -82,6 +88,12 @@ type Service interface {
 	UseLaunchSettings(read LaunchSettingsReader)
 	RunPrompt(ctx context.Context, req api.ChatPrompt, events api.ChatEvents) api.ChatResult
 	RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, events api.ChatEvents) api.ChatResult
+	// AskSide answers a side question (/btw) about a conversation in a
+	// one-shot session, without touching the conversation or its session.
+	AskSide(ctx context.Context, req api.ChatAgentPrompt, inProgress string) api.ChatResult
+	// SteerAgentPrompt sends a message into the turn running in the
+	// conversation key names, and records it.
+	SteerAgentPrompt(ctx context.Context, key api.ChatKey, text string, attachments []api.ChatAttachment) error
 	StopPrompt(harness models.Harness)
 	RespondPermission(ctx context.Context, key api.ChatKey, requestID, optionID string) error
 	RespondDecision(ctx context.Context, key api.ChatKey, requestID string, answer acpclient.DecisionAnswer) error
@@ -137,8 +149,10 @@ type service struct {
 	access      AgentAccess
 	active      map[models.Harness]context.CancelCauseFunc
 	busy        map[int64]bool
-	closed      bool
-	runs        sync.WaitGroup
+	// sides are the side questions running, each in a session of its own.
+	sides  map[*func(error)]struct{}
+	closed bool
+	runs   sync.WaitGroup
 }
 
 func New(cfg Config, logger logr.Logger, pool ACP, load knowledgeapi.Loader) Service {
@@ -205,22 +219,27 @@ func (h *service) RunPrompt(ctx context.Context, req api.ChatPrompt, events api.
 		return api.ChatResult{Error: err.Error()}
 	}
 	key := api.ChatKey{Harness: req.Harness}
-	return h.recorded(ctx, key, agent.Kind(req.Harness).Label(), req.Text, events, func(events api.ChatEvents, _ api.ChatConversation) runResult {
+	return h.recorded(ctx, key, agent.Kind(req.Harness).Label(), req.Text, nil, events, func(events api.ChatEvents, _ api.ChatConversation) runResult {
 		params := runParams{ChatPrompt: req, conversation: "console", approvalScope: approvalScope(key), launch: launch}
 		return h.runPrompt(ctx, params, events.Chat)
 	})
 }
 
-func (h *service) beginRun(ctx context.Context, name models.Harness) (context.Context, func(), error) {
+// turnContext bounds one turn by the time limit and the silence watchdog.
+func (h *service) turnContext(ctx context.Context) (context.Context, func(error)) {
 	ctx, cancelTimeout := context.WithTimeoutCause(ctx, h.cfg.Timeout, errTimeLimit)
 	ctx, cancelCause := context.WithCancelCause(ctx)
 	dog := startWatchdog(h.cfg.Silence, cancelCause)
 	ctx = context.WithValue(ctx, watchdogKey{}, dog)
-	cancel := func(cause error) {
+	return ctx, func(cause error) {
 		dog.stop()
 		cancelCause(cause)
 		cancelTimeout()
 	}
+}
+
+func (h *service) beginRun(ctx context.Context, name models.Harness) (context.Context, func(), error) {
+	ctx, cancel := h.turnContext(ctx)
 	h.mu.Lock()
 	if h.closed || h.active[name] != nil {
 		h.mu.Unlock()
@@ -251,6 +270,7 @@ type runParams struct {
 	onStart       func(acpclient.Start)
 	approvalScope string
 	environment   func() (map[string]string, func())
+	attachments   []acpclient.Attachment
 }
 
 // approvalScope names the conversation allowed to answer a turn's permission
@@ -334,6 +354,7 @@ func (h *service) runHarness(ctx context.Context, req runParams, emit func(strin
 		Launch:          req.launch,
 		ApprovalScope:   req.approvalScope,
 		Environment:     req.environment,
+		Attachments:     req.attachments,
 	}
 	return h.runACP(ctx, acpPrompt, stream, req.onStart)
 }
@@ -346,6 +367,9 @@ func (h *service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 		dog.observe(update)
 		if update.Usage != nil {
 			raise(&peak, int64(update.Usage.Used))
+		}
+		if update.Activity != "" {
+			stream.activity(update.Activity)
 		}
 		stream.text(update.Text)
 		stream.tool(update.ToolID, update.Label, update.Status, update.Output)
@@ -528,6 +552,9 @@ func (h *service) Close() error {
 	for _, cancel := range h.active {
 		cancel(errClosing)
 	}
+	for cancel := range h.sides {
+		(*cancel)(errClosing)
+	}
 	h.mu.Unlock()
 	err := h.acp.Close()
 	h.runs.Wait()
@@ -572,7 +599,11 @@ func (h *service) RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, e
 		scope = strconv.FormatInt(req.ProjectID, 10)
 	}
 	req.Knowledge.AgentID = strconv.FormatInt(req.AgentID, 10)
-	return h.recorded(ctx, key, req.Author, req.Text, events, func(events api.ChatEvents, earlier api.ChatConversation) runResult {
+	files, saved, err := h.saveAttachments(req.AgentID, req.Attachments)
+	if err != nil {
+		return h.failure(err, "attach the files")
+	}
+	return h.recorded(ctx, key, req.Author, req.Text, saved, events, func(events api.ChatEvents, earlier api.ChatConversation) runResult {
 		// The stored conversation is part of the identity: its own session,
 		// working directory and decisions, never another conversation's.
 		req.ConversationID = earlier.ConversationID
@@ -580,11 +611,64 @@ func (h *service) RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, e
 		if err != nil {
 			return runResult{ChatResult: h.failure(err, "identify the conversation")}
 		}
-		return h.runAgentPrompt(ctx, req, string(identity), earlier, events)
+		return h.runAgentPrompt(ctx, req, string(identity), earlier, files, events)
 	})
 }
 
-func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, conversationKey string, earlier api.ChatConversation, events api.ChatEvents) runResult {
+// Words the composer reads to hold a message until the running turn ends.
+var (
+	errNoLiveTurn          = errors.New("no turn is running in this conversation")
+	errSteeringUnsupported = errors.New("this agent does not take messages while it works")
+)
+
+func (h *service) SteerAgentPrompt(ctx context.Context, key api.ChatKey, text string, attachments []api.ChatAttachment) error {
+	logger := h.log.WithName("Chat.SteerAgentPrompt")
+	if key.AgentID == 0 || key.ConversationID == 0 {
+		return erp.Invalidf("unknown conversation")
+	}
+	if strings.TrimSpace(text) == "" || len(text) > nativePromptLimit {
+		return erp.Invalidf("prompt is empty or too long")
+	}
+	history, err := h.store(key)
+	if err != nil {
+		return err
+	}
+	if !h.isBusy(key.ConversationID) {
+		return errNoLiveTurn
+	}
+	steerer, ok := h.acp.(Steerer)
+	if !ok {
+		return errSteeringUnsupported
+	}
+	files, saved, err := h.saveAttachments(key.AgentID, attachments)
+	if err != nil {
+		if reason := erp.Public(err); reason != erp.Internal {
+			return reason
+		}
+		logger.Error(err, "save attachments")
+		return erp.Internal
+	}
+	switch err := steerer.Steer(approvalScope(key), text, files); {
+	case errors.Is(err, acpclient.ErrNoLiveTurn):
+		return errNoLiveTurn
+	case errors.Is(err, acpclient.ErrSteeringUnsupported):
+		return errSteeringUnsupported
+	case err != nil:
+		logger.Error(err, "send the message into the running turn")
+		return erp.Internal
+	}
+	entry := question(text, saved...)
+	entry.Message.Metadata.Steered = true
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), historyTimeout)
+	defer cancel()
+	if err := history.AppendChatMessages(saveCtx, key.ConversationID, []api.ChatEntry{entry}); err != nil {
+		logger.Error(err, "Store.AppendChatMessages", "conversation_id", key.ConversationID)
+		return errors.New("the message reached the agent but could not be saved")
+	}
+	return nil
+}
+
+func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, conversationKey string, earlier api.ChatConversation, files []acpclient.Attachment, events api.ChatEvents) runResult {
 	name, path, modelName, request, prompt := string(req.Harness), req.BinaryPath, req.Model, req.Knowledge, req.Text
 	// One read of the Owner's settings decides this turn's launch and its
 	// knowledge, so a change made meanwhile cannot mix two configurations.
@@ -735,6 +819,7 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 		resume:        resume,
 		approvalScope: approvalScope(api.ChatKey{AgentID: req.AgentID, ProjectID: req.ProjectID, ConversationID: req.ConversationID}),
 		environment:   environment,
+		attachments:   files,
 	}
 	result := h.runPrompt(ctx, params, events.Chat)
 	result.scope = scope

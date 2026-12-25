@@ -14,6 +14,18 @@ const (
 )
 
 func recap(messages []models.Message, agentName string) (string, int) {
+	body, count := recapBody(messages, agentName)
+	if body == "" {
+		return "", 0
+	}
+	return "--- Earlier conversation ---\n" +
+		"The previous native session has ended. This recap of the stored history is background, not a new request.\n" + body, count
+}
+
+// recapBody is the stored history as speaker lines within the recap budget:
+// the opening message, a count of what was left out, then the latest ones.
+// It also returns how many messages it carries.
+func recapBody(messages []models.Message, agentName string) (string, int) {
 	var lines []string
 	for _, message := range messages {
 		body := strings.TrimSpace(message.Content)
@@ -41,8 +53,6 @@ func recap(messages []models.Message, agentName string) (string, int) {
 	kept := lines[first:]
 	omitted := first
 	var text strings.Builder
-	text.WriteString("--- Earlier conversation ---\n")
-	text.WriteString("The previous native session has ended. This recap of the stored history is background, not a new request.\n")
 	if omitted > 0 {
 		text.WriteString(truncated(lines[0], maxRecapOpeningBytes) + "\n")
 		omitted--

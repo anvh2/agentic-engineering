@@ -10,12 +10,12 @@ import { scopeIds } from "./services/issue-scope";
 import { setMachineTools, setProjectSaveError } from "./pages/projects";
 import { loadChatUsage } from "./services/chat-usage";
 import { toggleKnowledgeGroup, invalidateExecutionContextPreview, refreshExecutionContextPreview, syncModelFields, missingModelHarnesses } from "./pages/team";
-import {profiles,conversation,thread,loadThreadList,agentChatDrafts,agentDraftKey,loadThreads,selectConversation,newConversation,renameThread,archiveThread,restoreThread,deleteThread,ensureConversation,sendAgentChat,stopAgentChat} from "./services/agent-chat";
+import {profiles,conversation,thread,loadThreadList,agentChatDrafts,agentDraftKey,loadThreads,selectConversation,newConversation,renameThread,archiveThread,restoreThread,deleteThread,ensureConversation,sendAgentChat,stopAgentChat,dismissSide} from "./services/agent-chat";
 import {BrowserOpenURL} from "./wailsjs/runtime/runtime";
 import {inspectIssueCommand} from "./services/issue-commands";
 import {ensureIssueConversation,retryIssueConversation,loadEarlierMessages} from "./services/issue-conversation";
 import {execution,initIssueRuntime,moveIssue,reopenIssue,commentIssue,startIssue} from "./services/issue-runtime";
-import {updateChatStream} from "./components/chat-view";
+import {updateChatStream,expandedCommandOutputs} from "./components/chat-view";
 import {resizeChatPrompt} from "./components/chat-composer";
 import { saveIssue,statuses,priorities,issues,projectPrefix,setProjectPrefix } from "./services/work-board";
 import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole, respondPermission, respondDecision, editDecisionField } from "./services/harness-console";
@@ -37,6 +37,7 @@ import { agentKey, consoleKey, saveRepository, saveSelectedProject } from "./ser
 import { decisionAnswerable } from "./services/chat-decision";
 import { workspace, resetWorkspace, openDocument, closeDocument, markdown, filterRows, draftKey } from "./pages/knowledge-workspace";
 import { confirmAction, notify } from "./services/dialogs";
+import { addAttachments, removeAttachment } from "./services/chat-attachments";
 import { askFields } from "./services/ask-fields";
 import {installQuickActions,openQuickActions} from "./daily/quick-actions";
 import {productivityPages,type ProductivityTarget} from "./daily/navigation";
@@ -479,6 +480,9 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       }
       return;
     }
+    if(data.sideDismiss&&page==="Chat"&&detail.startsWith("agent:")){dismissSide(detail.slice(6),projectFilter,data.sideDismiss);render();return;}
+    if("chatAttach" in data&&page==="Chat"&&detail.startsWith("agent:")){root.querySelector<HTMLInputElement>("input[data-chat-file]")?.click();return;}
+    if(data.attachmentRemove&&page==="Chat"&&detail.startsWith("agent:")){removeAttachment(agentDraftKey(detail.slice(6),projectFilter),data.attachmentRemove);render();root.querySelector<HTMLTextAreaElement>("#agent-chat-prompt")?.focus();return;}
     if(data.directCommand&&page==="Chat"&&detail.startsWith("agent:")){
       const field=root.querySelector<HTMLTextAreaElement>("#agent-chat-prompt");
       if(field){field.value="/"+data.directCommand+" ";field.focus();field.dispatchEvent(new Event("input",{bubbles:true}));}return;
@@ -568,6 +572,35 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(block&&submit)submit.disabled=!decisionAnswerable(block);
   });
   root.addEventListener("input",event=>{if(event.target instanceof HTMLTextAreaElement&&event.target.closest(".chat-input-row"))resizeChatPrompt(event.target);});
+  // Files reach a direct conversation's composer by the attach button, a
+  // paste or a drop; they wait there until the message is sent.
+  const attachToChat=(files:File[])=>{
+    if(page!=="Chat"||!detail.startsWith("agent:")||!files.length)return;
+    const id=detail.slice(6),project=projectFilter;
+    void addAttachments(agentDraftKey(id,project),files).then(problem=>{
+      if(problem)notify(problem);
+      if(page==="Chat"&&detail==="agent:"+id){render();root.querySelector<HTMLTextAreaElement>("#agent-chat-prompt")?.focus();}
+    });
+  };
+  // toggle does not bubble: listen in the capture phase.
+  root.addEventListener("toggle",event=>{const d=event.target;if(d instanceof HTMLDetailsElement&&d.dataset.commandKey){if(d.open)expandedCommandOutputs.add(d.dataset.commandKey);else expandedCommandOutputs.delete(d.dataset.commandKey);}},true);
+  root.addEventListener("change",event=>{const field=event.target;if(field instanceof HTMLInputElement&&field.hasAttribute("data-chat-file")){attachToChat(Array.from(field.files??[]));field.value="";}});
+  root.addEventListener("paste",event=>{
+    if(!(event.target instanceof HTMLTextAreaElement)||event.target.id!=="agent-chat-prompt")return;
+    const files=Array.from(event.clipboardData?.files??[]);
+    if(!files.length)return;
+    if(!event.clipboardData?.getData("text/plain"))event.preventDefault();
+    attachToChat(files);
+  });
+  root.addEventListener("dragover",event=>{if(page==="Chat"&&detail.startsWith("agent:")&&event.dataTransfer?.types.includes("Files")&&event.target instanceof Element&&event.target.closest(".direct-chat")){event.preventDefault();event.target.closest(".direct-chat")?.classList.add("chat-dropping");}});
+  root.addEventListener("dragleave",event=>{if(event.target instanceof Element&&event.target.classList.contains("direct-chat"))event.target.classList.remove("chat-dropping");});
+  root.addEventListener("drop",event=>{
+    if(!(event.target instanceof Element))return;
+    const chat=event.target.closest(".direct-chat");
+    if(!chat||page!=="Chat"||!detail.startsWith("agent:")||!event.dataTransfer?.files.length)return;
+    event.preventDefault();chat.classList.remove("chat-dropping");
+    attachToChat(Array.from(event.dataTransfer.files));
+  });
   root.addEventListener("input",event=>{if(page==="Chat"&&detail.startsWith("agent:")&&event.target instanceof HTMLTextAreaElement&&event.target.id==="agent-chat-prompt"){agentChatDrafts.set(agentDraftKey(detail.slice(6),projectFilter),event.target.value);const options=root.querySelector("#direct-command-options");if(options)options.innerHTML=renderDirectCommands(detail.slice(6),projectFilter,event.target.value);}});
   root.addEventListener("input",event=>{if(page==="Chat"&&detail.startsWith("issue:")&&event.target instanceof HTMLTextAreaElement&&event.target.id==="issue-chat-prompt"){const field=event.target;issueChatDrafts.set(detail.slice(6),field.value);const options=root.querySelector("#issue-mention-options");if(options)options.innerHTML=renderIssueMentions(detail.slice(6),field.value,field.selectionStart);}});
   root.addEventListener("keydown",event=>{
@@ -580,14 +613,16 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   root.addEventListener("keydown",event=>{
     if(event.isComposing||event.shiftKey||!(event.target instanceof HTMLTextAreaElement))return;
     const field=event.target;
-    if(field.id==="issue-chat-prompt"){
-      const options=root.querySelector<HTMLElement>("#issue-mention-options");
+    if(field.id==="issue-chat-prompt"||field.id==="agent-chat-prompt"){
+      const options=root.querySelector<HTMLElement>(field.id==="issue-chat-prompt"?"#issue-mention-options":"#direct-command-options");
       const buttons=Array.from(options?.querySelectorAll<HTMLButtonElement>("button")??[]);
       if(buttons.length){
         const selected=Math.max(0,buttons.findIndex(b=>b.getAttribute("aria-selected")==="true"));
         if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();const next=(selected+(event.key==="ArrowDown"?1:-1)+buttons.length)%buttons.length;buttons.forEach((b,i)=>b.setAttribute("aria-selected",String(i===next)));buttons[next].scrollIntoView({block:"nearest"});return;}
         if(event.key==="Escape"){event.preventDefault();if(options)options.innerHTML="";return;}
-        if(event.key==="Enter"){event.preventDefault();buttons[selected].click();return;}
+        // A command typed in full is sent by Enter; otherwise Enter or Tab completes it.
+        const exact=field.id==="agent-chat-prompt"&&field.value.trim()==="/"+(buttons[selected].dataset.directCommand??"");
+        if((event.key==="Enter"&&!exact)||(event.key==="Tab"&&field.id==="agent-chat-prompt")){event.preventDefault();buttons[selected].click();return;}
       }
     }
     if(event.key==="Enter"&&["console-prompt","agent-chat-prompt","issue-chat-prompt"].includes(field.id)){event.preventDefault();root.querySelector<HTMLButtonElement>(field.id==="issue-chat-prompt"?"[data-issue-send]":field.id==="agent-chat-prompt"?"[data-agent-send]":"[data-run-prompt]")?.click();}

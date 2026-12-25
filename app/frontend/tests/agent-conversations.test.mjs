@@ -51,10 +51,11 @@ try{
  const agent="7",project="all";
 
  // Nothing exists yet: the first message starts the conversation, and the
- // runtime is told which one, as the ninth argument the binding expects.
+ // runtime is told which one, and the message's files as the tenth argument.
  await chat.sendAgentChat(state,agent,"Why does the import fail?",render,project);
  assert.equal(calls.run.length,1);
- assert.equal(calls.run[0].length,9,"RunAgentContextChat takes nine arguments");
+ assert.equal(calls.run[0].length,10,"RunAgentContextChat takes ten arguments");
+ assert.deepEqual(calls.run[0][9],[],"a message without files sends none");
  assert.equal(calls.run[0][5],1,"the conversation ID is passed");
  assert.equal(calls.run[0][3],7);
  assert.equal(chat.thread(agent,project).selected,"1");

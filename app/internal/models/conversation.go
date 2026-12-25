@@ -81,6 +81,17 @@ type LatestSession struct {
 	Scope       string `json:"scope,omitempty"`
 	ContextSize int64  `json:"context_size,omitempty"`
 	ContextUsed int64  `json:"context_used,omitempty"`
+	// Commands are the slash commands the native session listed, kept so
+	// the composer can offer them before the session is live again.
+	Commands []SessionCommand `json:"commands,omitempty"`
+}
+
+// SessionCommand is one slash command a native session offers. Hint
+// describes the input it takes, if any.
+type SessionCommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Hint        string `json:"hint,omitempty"`
 }
 
 // gen:qs
@@ -112,6 +123,19 @@ type MessageMetadata struct {
 	Error      string            `json:"error,omitempty"`
 	// Run records how a direct-chat reply was produced, for its trace.
 	Run *MessageRun `json:"run,omitempty"`
+	// Attachments are the files the Owner sent with a direct-chat message.
+	Attachments []MessageAttachment `json:"attachments,omitempty"`
+	// Steered marks a message the Owner sent while the agent's turn ran.
+	Steered bool `json:"steered,omitempty"`
+}
+
+// MessageAttachment is a file sent with a message. Path is where Antra saved
+// it for the agent to open.
+type MessageAttachment struct {
+	Name     string `json:"name"`
+	MimeType string `json:"mime_type,omitempty"`
+	Size     int64  `json:"size"`
+	Path     string `json:"path,omitempty"`
 }
 
 // MessageRun is what Antra observed while one direct-chat turn ran. Figures

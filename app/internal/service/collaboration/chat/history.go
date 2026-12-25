@@ -134,10 +134,6 @@ func (h *service) Note(ctx context.Context, key api.ChatKey, prompt, reply strin
 	return nil
 }
 
-func question(prompt string) api.ChatEntry {
-	return api.ChatEntry{Message: models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeHuman, Sender: models.UsernameHuman, Content: prompt}}
-}
-
 func (h *service) updateMetadata(ctx context.Context, history Store, key api.ChatKey, change func(*models.ConversationMetadata)) error {
 	h.metadataMu.Lock()
 	defer h.metadataMu.Unlock()
@@ -172,7 +168,7 @@ func (h *service) ChooseRepository(ctx context.Context, key api.ChatKey, directo
 	return nil
 }
 
-func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt string, events api.ChatEvents,
+func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt string, attachments []models.MessageAttachment, events api.ChatEvents,
 	run func(api.ChatEvents, api.ChatConversation) runResult) api.ChatResult {
 	logger := h.log.WithName("Chat.recorded")
 	history, err := h.store(key)
@@ -214,7 +210,7 @@ func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt 
 			logger.Info("the earlier conversation is not recapped", "error", err.Error())
 		}
 	}
-	err = history.AppendChatMessages(saveCtx, conversation.ID, []api.ChatEntry{question(prompt)})
+	err = history.AppendChatMessages(saveCtx, conversation.ID, []api.ChatEntry{question(prompt, attachments...)})
 	if err != nil {
 		logger.Error(err, "Store.AppendChatMessages")
 		return api.ChatResult{Error: "The message could not be saved, so it was not sent"}
@@ -289,7 +285,7 @@ func messageRun(result runResult, stopped bool) *models.MessageRun {
 }
 
 func latestSession(result runResult) *models.LatestSession {
-	latest := &models.LatestSession{SessionID: result.SessionID, Scope: result.scope}
+	latest := &models.LatestSession{SessionID: result.SessionID, Scope: result.scope, Commands: sessionCommands(result.Commands)}
 	if result.ACPContext != nil {
 		latest.ContextSize, latest.ContextUsed = int64(result.ACPContext.Size), int64(result.ACPContext.Used)
 	}

@@ -115,7 +115,7 @@ func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
 	return erp.TerminalFailed
 }
 
-func (h *HarnessConsole) RunAgentContextChat(name, path, model string, agentID, projectID, conversationID int64, author string, request knowledgeapi.KnowledgeContextRequest, prompt string) collaborationapi.ChatResult {
+func (h *HarnessConsole) RunAgentContextChat(name, path, model string, agentID, projectID, conversationID int64, author string, request knowledgeapi.KnowledgeContextRequest, prompt string, attachments []collaborationapi.ChatAttachment) collaborationapi.ChatResult {
 	ctx, err := h.session.get()
 	if err != nil {
 		return collaborationapi.ChatResult{Error: err.Error()}
@@ -131,8 +131,42 @@ func (h *HarnessConsole) RunAgentContextChat(name, path, model string, agentID, 
 		ConversationID: conversationID,
 		Knowledge:      request,
 		Text:           prompt,
+		Attachments:    attachments,
 	}
 	return h.service.RunAgentPrompt(ctx, input, chatEvents(ctx))
+}
+
+// AskAgentSide answers a side question (/btw) about a direct conversation
+// in a one-shot session; inProgress is the running turn's output so far.
+// Nothing is stored and the conversation's session is not touched.
+func (h *HarnessConsole) AskAgentSide(name, path, model string, agentID, projectID, conversationID int64, author string, request knowledgeapi.KnowledgeContextRequest, question, inProgress string) collaborationapi.ChatResult {
+	ctx, err := h.session.get()
+	if err != nil {
+		return collaborationapi.ChatResult{Error: err.Error()}
+	}
+	input := collaborationapi.ChatAgentPrompt{
+		Harness:        models.Harness(name),
+		BinaryPath:     path,
+		Model:          model,
+		AgentID:        agentID,
+		ProjectID:      projectID,
+		ConversationID: conversationID,
+		Author:         author,
+		Knowledge:      request,
+		Text:           question,
+	}
+	return h.service.AskSide(ctx, input, inProgress)
+}
+
+// SteerAgentChat sends a message into the turn running in a direct
+// conversation. It fails when no turn runs there or the agent cannot take
+// it, and the composer then sends the message when the turn ends.
+func (h *HarnessConsole) SteerAgentChat(key collaborationapi.ChatKey, prompt string, attachments []collaborationapi.ChatAttachment) error {
+	ctx, err := h.session.get()
+	if err != nil {
+		return err
+	}
+	return h.service.SteerAgentPrompt(ctx, key, prompt, attachments)
 }
 
 func (h *HarnessConsole) ChatHistory(key collaborationapi.ChatKey) (collaborationapi.ChatConversation, error) {

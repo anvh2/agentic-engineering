@@ -6,6 +6,10 @@ export function ArchiveChatConversation(arg1) {
   return window['go']['cmd']['HarnessConsole']['ArchiveChatConversation'](arg1);
 }
 
+export function AskAgentSide(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10) {
+  return window['go']['cmd']['HarnessConsole']['AskAgentSide'](arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10);
+}
+
 export function BrowseRepository() {
   return window['go']['cmd']['HarnessConsole']['BrowseRepository']();
 }
@@ -78,8 +82,8 @@ export function RestoreChatConversation(arg1) {
   return window['go']['cmd']['HarnessConsole']['RestoreChatConversation'](arg1);
 }
 
-export function RunAgentContextChat(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9) {
-  return window['go']['cmd']['HarnessConsole']['RunAgentContextChat'](arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9);
+export function RunAgentContextChat(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10) {
+  return window['go']['cmd']['HarnessConsole']['RunAgentContextChat'](arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10);
 }
 
 export function RunPrompt(arg1, arg2, arg3, arg4) {
@@ -92,6 +96,10 @@ export function SaveChatRepository(arg1, arg2) {
 
 export function ScanProjectFolder(arg1) {
   return window['go']['cmd']['HarnessConsole']['ScanProjectFolder'](arg1);
+}
+
+export function SteerAgentChat(arg1, arg2, arg3) {
+  return window['go']['cmd']['HarnessConsole']['SteerAgentChat'](arg1, arg2, arg3);
 }
 
 export function StopPrompt(arg1) {

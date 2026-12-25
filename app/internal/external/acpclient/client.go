@@ -250,7 +250,9 @@ func toolOutput(content []acp.ToolCallContent, raw any) string {
 }
 
 type Update struct {
-	Text               string
+	Text string
+	// Activity is a status line for the Owner, not agent output.
+	Activity           string
 	ToolID             string
 	Label              string
 	Status             string
@@ -334,15 +336,48 @@ func (c *desktopACPClient) endPrompt() ApprovalSummary {
 	return summary
 }
 
-func (c *desktopACPClient) supports(name string) bool {
+// notify streams a status line to the live turn, if there is one.
+func (c *desktopACPClient) notify(activity string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.updates != nil {
+		c.updates(Update{Activity: activity})
+	}
+}
+
+// awaitCommand reports whether the session offers the command. A session
+// lists its commands shortly after it starts or resumes, so one that has
+// listed none yet is given up to wait; if it still lists none, the command
+// is sent and the adapter decides.
+func (c *desktopACPClient) awaitCommand(ctx context.Context, name string, wait time.Duration) bool {
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if listed, offered := c.offers(name); listed {
+			return offered
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-deadline.C:
+			return true
+		case <-tick.C:
+		}
+	}
+}
+
+// offers reports whether any command is listed, and whether name is one.
+func (c *desktopACPClient) offers(name string) (listed, offered bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, command := range c.commands {
 		if command.Name == name {
-			return true
+			return true, true
 		}
 	}
-	return false
+	return len(c.commands) > 0, false
 }
 
 // metadata returns the session's commands, its latest context report and

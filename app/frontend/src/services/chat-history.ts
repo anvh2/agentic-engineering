@@ -4,6 +4,7 @@ import {SelectProject,Settings} from "../wailsjs/go/cmd/IssueRuntime";
 import {systemChatMessage,type ChatBlock,type ChatMessage} from "./chat-conversation";
 import type {NativeResult} from "./native-result";
 import {dbId,viewId} from "./views";
+import {storedView} from "./chat-attachments";
 
 export interface ChatKey {agentId:string;harness:string;projectId:string;conversationId?:string}
 export interface ConversationSummary {id:string;title:string;archived:boolean;messages:number;updatedAt:string}
@@ -24,6 +25,8 @@ export async function readConversation(key:ChatKey):Promise<StoredConversation>{
   messages:(stored.messages??[]).map(m=>({
    ...(m.sender_type==="SYSTEM"?{...systemChatMessage(m.content,m.created_at),markdown:false}:{author:m.sender_type==="HUMAN"?"You":m.sender,body:m.content,at:m.created_at}),
    error:m.metadata?.error,
+   attachments:(m.metadata?.attachments??[]).map(a=>storedView(a.name,a.mime_type??"",a.size)),
+   steered:Boolean(m.metadata?.steered),
    // A stored permission or Decision card (APPROVAL) shows like a tool call:
    // what was asked, and what the Owner chose as its output.
    blocks:(m.metadata?.blocks??[]).map(b=>b.kind==="TOOL"||b.kind==="APPROVAL"
@@ -31,6 +34,8 @@ export async function readConversation(key:ChatKey):Promise<StoredConversation>{
     :{kind:"text",text:b.text??""}) as ChatBlock[],
   })),
   lastResult:session?.session_id?{output:"",error:"",sessionId:session.session_id,
+   // Only a stored list replaces the commands the last run reported.
+   ...(session.commands?.length?{commands:session.commands.map(c=>({name:c.name,description:c.description??"",hint:c.hint||undefined}))}:{}),
    acpContext:session.context_size?{used:session.context_used??0,size:session.context_size}:undefined}:undefined,
  };
 }

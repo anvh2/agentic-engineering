@@ -93,6 +93,14 @@ type ChatPrompt struct {
 	Text       string
 }
 
+// ChatAttachment is a file the Owner adds to a message: its name, declared
+// type and base64 content.
+type ChatAttachment struct {
+	Name     string `json:"name"`
+	MimeType string `json:"mime_type"`
+	Data     string `json:"data"`
+}
+
 type ChatAgentPrompt struct {
 	Harness    models.Harness
 	BinaryPath string
@@ -105,4 +113,5 @@ type ChatAgentPrompt struct {
 	Author         string
 	Knowledge      knowledgeapi.KnowledgeContextRequest
 	Text           string
+	Attachments    []ChatAttachment
 }

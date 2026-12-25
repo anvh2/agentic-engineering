@@ -1,3 +1,4 @@
+import type {AttachmentView} from "./chat-attachments";
 export interface PermissionChoice {id:string;name:string;kind:string}
 /** A live permission request raised by the agent during this turn. status is
  * "pending" until the Owner answers, then the outcome reported by the runtime. */
@@ -13,6 +14,14 @@ export interface ChatAvatar {initial:string;tone:"human"|"claude"|"codex"|"agent
 export interface ChatMessage {
  author:string;
  body:string;
+ /** Files sent with the message. */
+ attachments?:AttachmentView[];
+ /** Sent while the agent's turn ran, into that turn. */
+ steered?:boolean;
+ /** Waiting to be sent when the running turn ends. */
+ queued?:boolean;
+ /** The slash command this message answers, shown in the command style. */
+ commandReply?:string;
  blocks?:ChatBlock[];
  error?:string;
  footer?:string;

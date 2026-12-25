@@ -168,3 +168,72 @@ div.md-code pre { margin: 0; padding: 10px 12px; overflow: auto; max-height: 480
   .antra-shell .chat-page .chat-header > .chat-header-title { flex: 1 1 140px; }
   .antra-shell .chat-page .chat-header > .chat-header-actions { flex: 0 1 auto; margin-left: auto; }
 }
+
+/* Attachments: waiting in the composer, or shown with a sent message. */
+.chat-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.chat-attachments.pending { margin: 0 0 6px; }
+.chat-attachment { display: inline-flex; align-items: center; gap: 6px; max-width: 240px; height: 30px; padding: 0 4px 0 6px; font-size: var(--type-control); color: #cfcfd6; background: #1f1f23; border: 1px solid #34343a; border-radius: var(--radius-control); }
+.chat-attachment.image { height: auto; padding: 4px; flex-direction: column; align-items: flex-start; max-width: 168px; }
+.chat-attachment img { display: block; max-width: 158px; max-height: 120px; border-radius: var(--radius-small); object-fit: cover; }
+.chat-attachment-icon { display: inline-flex; color: #8a8a94; }
+.chat-attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
+.chat-attachment small { color: #7c7c86; white-space: nowrap; }
+.chat-attachment.image small { display: none; }
+.chat-attachment > button { width: 20px; height: 20px; min-height: 20px; padding: 0; line-height: 1; color: #9a9aa4; background: transparent; border: 0; border-radius: 50%; }
+.chat-attachment.image > button { position: absolute; margin: 2px; background: #000a; }
+.chat-attachment.image { position: relative; }
+.chat-attachment > button:hover { color: var(--ink); background: #2c2c31; }
+.antra-shell .chat-page .chat-input-row > button.chat-attach { width: 28px; padding: 0; color: #9a9aa4; background: transparent; border-color: transparent; }
+.antra-shell .chat-page .chat-input-row > button.chat-attach:hover { color: var(--ink); background: #2c2c31; }
+.direct-chat.chat-dropping .chat-composer { border-color: #9aa6c0; box-shadow: 0 0 0 2px #9aa6c033; }
+
+/* Messages sent while the agent works. */
+.chat-message-state { margin-left: 8px; font-size: var(--type-xs); color: #7c7c86; }
+.chat-message-state.queued { color: #d9a441; }
+.group-message.queued .group-message-content { opacity: .75; }
+
+/* Native commands share one style: the command as a chip, its output in a
+ * plain card. No per-command layout. */
+.chat-command-prompt { display: inline-flex; align-items: baseline; gap: 8px; max-width: 100%; padding: 3px 8px; font-size: var(--type-control); background: #1f1f23; border: 1px solid #34343a; border-radius: var(--radius-control); }
+.chat-command-prompt code,
+.chat-command-output > summary code { font-family: ui-monospace, SFMono-Regular, monospace; color: #c6cfe0; }
+.chat-command-prompt span { color: #b4b4bc; overflow-wrap: anywhere; }
+.chat-command-output { margin: 2px 0; border: 1px solid #303035; border-radius: var(--radius-panel); background: #141416; overflow: hidden; }
+.chat-command-output > summary { display: flex; align-items: center; gap: 8px; height: 28px; margin: 0; padding: 0 10px; font-size: var(--type-control); background: #18181b; cursor: pointer; list-style: none; user-select: none; }
+.chat-command-output > summary::-webkit-details-marker { display: none; }
+.chat-command-output > summary::before { content: "▸"; color: #7c7c86; transition: transform .12s ease; }
+.chat-command-output[open] > summary::before { transform: rotate(90deg); }
+.chat-command-output[open] > summary { border-bottom: 1px solid #2a2a2f; }
+.chat-command-output > summary:hover { background: #1d1d21; }
+.chat-command-output > summary small { color: #7c7c86; }
+.chat-command-toggle { margin-left: auto; padding: 1px 8px; font-size: var(--type-xs); color: #b4b4bc; border: 1px solid #34343a; border-radius: var(--radius-small); }
+.chat-command-output > summary:hover .chat-command-toggle { color: var(--ink); border-color: #4a4a52; }
+.chat-command-output .when-open,
+.chat-command-output[open] .when-closed { display: none; }
+.chat-command-output[open] .when-open { display: inline; }
+.chat-command-output > div { padding: 8px 10px; }
+.chat-command-output .group-body { font-size: var(--type-body); }
+.chat-command-output .group-body:not(.markdown) { white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px; }
+
+/* A side question (/btw): visible to the Owner only, never stored. */
+.chat-side { margin: 6px 0; border: 1px dashed #3d3d45; border-radius: var(--radius-panel); background: #141418; }
+.chat-side > header { display: flex; align-items: baseline; gap: 8px; padding: 6px 6px 6px 10px; font-size: var(--type-control); border-bottom: 1px dashed #2f2f36; }
+.chat-side > header code { font-family: ui-monospace, SFMono-Regular, monospace; color: #c6cfe0; }
+.chat-side-question { flex: 1; min-width: 0; color: #dedee3; overflow-wrap: anywhere; }
+.chat-side > header small { color: #7c7c86; white-space: nowrap; }
+.chat-side > header button { width: 22px; height: 22px; min-height: 22px; padding: 0; color: #9a9aa4; background: transparent; border: 0; border-radius: 50%; }
+.chat-side > header button:hover { color: var(--ink); background: #2c2c31; }
+.chat-side-answer { padding: 8px 10px; }
+.chat-side-pending { color: #8a8a94; }
+
+/* The slash-command menu above the composer. */
+.chat-command-menu { display: grid; gap: 2px; width: 100%; max-height: 240px; overflow-y: auto; }
+.chat-command-menu:empty { display: none; }
+.chat-command-option { display: grid; grid-template-columns: auto auto 1fr auto; align-items: baseline; gap: 8px; width: 100%; padding: 5px 8px; text-align: left; font-size: var(--type-control); background: transparent; border: 0; border-radius: var(--radius-control); }
+.chat-command-option[aria-selected="true"],
+.chat-command-option:hover { background: #26262b; }
+.chat-command-option code { font-family: ui-monospace, SFMono-Regular, monospace; color: #c6cfe0; }
+.chat-command-hint { color: #8a8a94; font-style: italic; }
+.chat-command-option small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9a9aa4; }
+.chat-command-source { font-size: var(--type-xs); color: #6e6e78; }
+.chat-command-note { padding: 2px 8px; color: #7c7c86; font-size: var(--type-xs); }
