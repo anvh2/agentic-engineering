@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import {build} from "esbuild";
 
 const settle=async(n=20)=>{for(let i=0;i<n;i++)await new Promise(r=>setTimeout(r,0));};
-const stored=[{id:1,agent_id:1,project_id:1,title:"Plan",archived:false,messages:[]},{id:2,agent_id:1,project_id:1,title:"Other",archived:false,messages:[]}];
+const stored=[{id:1,agent_id:1,project_id:1,title:"Plan",archived:false,messages:[]},{id:2,agent_id:1,project_id:1,title:"Other",archived:false,messages:[]},{id:3,agent_id:2,project_id:1,title:"Andrew",archived:false,messages:[]}];
 const key=k=>JSON.stringify([k.agent_id,k.project_id]);
 const find=k=>stored.find(c=>c.id===k.conversation_id&&key(c)===key(k));
 const calls={run:[],steer:[],held:[]};
@@ -50,7 +50,7 @@ globalThis.window={go:{cmd:{HarnessConsole:harness,ProjectDocuments:documents,Is
 
 const {outputFiles:[out]}=await build({stdin:{contents:'export * from "./src/services/follow-ups.ts";export * from "./src/services/agent-chat.ts";export * from "./src/services/documents.ts";',resolveDir:new URL("..",import.meta.url).pathname,loader:"ts"},bundle:true,platform:"node",format:"esm",write:false,logLevel:"error",loader:{".css":"empty"}});
 const m=await import("data:text/javascript;base64,"+Buffer.from(out.text).toString("base64"));
-const state={projects:[],repos:[],knowledgePack:{root:"/pack"},agentProfiles:{"1":{name:"Alex",username:"alex",role:"Lead",harness:"CLAUDE",model:""}},agentLanguages:{},agentKnowledge:{}};
+const state={projects:[],repos:[],knowledgePack:{root:"/pack"},agentProfiles:{"1":{name:"Alex",username:"alex",role:"Lead",harness:"CLAUDE",model:""},"2":{name:"Andrew",username:"andrew",role:"Developer",harness:"CLAUDE",model:""}},agentLanguages:{},agentKnowledge:{}};
 let viewing=false;
 
 test("prompt and limit helpers",()=>{
@@ -113,4 +113,27 @@ test("notes the Lead was not given go with the Owner's own message",async()=>{
  assert.deepEqual(args[10],{plan:"AEP-PLAN-2",carries:["p:42:420:failed"]});
  turns.shift()();
  await sending;
+});
+
+test("a message to another agent of a busy harness waits and is sent when the harness is free",async()=>{
+ due=[];
+ m.thread("1","1").selected="1";
+ const alex=m.sendAgentChat(state,"1","Status?",()=>{},"1");
+ await settle(60);
+ const before=calls.run.length;
+ m.thread("2","1").selected="3";
+ await m.sendAgentChat(state,"2","Andrew, rebase on main.",()=>{},"1");
+ await settle(20);
+ assert.equal(calls.run.length,before,"nothing is sent while Claude runs Alex's turn");
+ const waiting=m.conversationOf("2","1","3").messages.find(x=>x.waiting);
+ assert.ok(waiting&&/busy in another conversation/.test(waiting.waiting),"the message shows it waits");
+ turns.shift()();
+ await alex;
+ await settle(80);
+ assert.equal(calls.run.length,before+1);
+ assert.equal(calls.run.at(-1)[5],3,"sent to Andrew's conversation");
+ assert.match(calls.run.at(-1)[8],/^Andrew, rebase on main\./);
+ assert.ok(!m.conversationOf("2","1","3").messages.some(x=>x.waiting),"the waiting mark is gone");
+ turns.shift()();
+ await settle(40);
 });

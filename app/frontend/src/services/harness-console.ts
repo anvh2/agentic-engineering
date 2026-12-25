@@ -30,6 +30,12 @@ export async function loadConsole(name:Agent,update:()=>void){
 const asResult=(r:collaboration.ChatResult):NativeResult=>({
  output:r.output,error:r.error,providerLimited:Boolean(r.provider_limited),sessionId:r.session_id,sessionReused:r.session_reused,commands:(r.commands??[]).map(c=>({name:c.name,description:c.description})),acpUsage:r.acp_usage,acpContext:r.acp_context,
 });
+// One chat turn runs per harness at a time (R-1, AEP-DESIGN-1). Whoever
+// waits for a harness registers here and is called once it is free again.
+const idleWaiters:Record<Agent,(()=>void)[]>={CLAUDE:[],CODEX:[]};
+/** whenIdle calls run once the harness has no running turn. */
+export function whenIdle(name:Agent,run:()=>void){if(!consoles[name].running){run();return}idleWaiters[name].push(run);}
+function released(name:Agent){const waiting=idleWaiters[name].splice(0);for(const run of waiting){if(consoles[name].running){idleWaiters[name].push(run);continue}run();}}
 export async function runPrompt(name:Agent,override?:string,context?:{request:ContextRequest;model:string;author:string;projectId:string;conversationId:string;attachments?:AttachmentPayload[];followUp?:FollowUpInput}){
  const c=consoles[name];if(c.running||!(override??c.prompt).trim())return;
  const prompt=override??c.prompt;if(override===undefined){c.prompt="";c.messages.push({author:"You",body:prompt});}c.running=true;c.error="";c.output="";c.blocks=[];c.activity="Connecting to agent…";c.acpContext=undefined;c.liveSessionId=undefined;c.chatKey=context?{agent_id:dbId(context.request.agentId),harness:"",project_id:dbId(context.projectId),conversation_id:dbId(context.conversationId)}:{agent_id:0,harness:name,project_id:0};
@@ -40,7 +46,7 @@ export async function runPrompt(name:Agent,override?:string,context?:{request:Co
   c.output="";c.error=r.error;
   if(!context){const stored=await readConversation(consoleKey(name));c.messages=stored.messages;if(stored.messages[stored.messages.length-1]?.error===r.error)c.error="";}
   return r;
- }catch(e){c.error=String(e);return {output:"",error:c.error}}finally{c.running=false;c.activity="";c.chatKey=undefined;for(const b of c.blocks)if((b.kind==="permission"||b.kind==="decision")&&(b.status==="pending"||b.status==="answering"))b.status="stopped"}
+ }catch(e){c.error=String(e);return {output:"",error:c.error}}finally{c.running=false;c.activity="";c.chatKey=undefined;queueMicrotask(()=>released(name));for(const b of c.blocks)if((b.kind==="permission"||b.kind==="decision")&&(b.status==="pending"||b.status==="answering"))b.status="stopped"}
 }
 export async function stopPrompt(name:Agent){await bridge()?.StopPrompt(name)}
 /** Answers a side question (/btw) in a one-shot session of its own. Nothing

@@ -9,7 +9,7 @@ import type {document} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 import type {AppState} from "../types";
 import {conversationOf,profiles,provideNotes,sendAgentChat,thread} from "./agent-chat";
-import {consoles,type FollowUpInput} from "./harness-console";
+import {consoles,whenIdle,type FollowUpInput} from "./harness-console";
 import {conversationCards} from "./documents";
 import {latestPlan} from "./orchestration";
 
@@ -81,19 +81,19 @@ export function installFollowUps(state:AppState,view:FollowUpView){
  const run=async()=>{
   if(running){again=true;return}
   running=true;
-  try{for(const f of await DueFollowUps()??[])await launch(state,view,f,schedule);}
+  try{for(const f of await DueFollowUps()??[])await launch(state,view,f,schedule,()=>void run());}
   catch(error){console.error("follow-ups",error)}
   finally{running=false;if(again){again=false;void run()}}
  };
- // A follow-up that waits for a busy harness or the Owner's screen is tried
- // again once a minute later, not in a loop.
+ // A follow-up waits for a busy harness to be free, and for the Owner's
+ // screen it is tried again once a minute later, not in a loop.
  const schedule=()=>{if(!retry)retry=setTimeout(()=>{retry=undefined;void run()},60_000)};
  EventsOn("project-documents",()=>{staleAll();void run()});
  EventsOn("issue-execution",()=>staleAll());
  void run();
 }
 
-async function launch(state:AppState,view:FollowUpView,f:FollowUp,later:()=>void){
+async function launch(state:AppState,view:FollowUpView,f:FollowUp,later:()=>void,soon:()=>void){
  if(inFlight.has(f.document_id)||!f.notes?.length)return;
  const agent=String(f.agent_id),project=String(f.project_id),conversationId=String(f.conversation_id);
  const lead=profiles(state).find(p=>p.id===agent);
@@ -101,7 +101,8 @@ async function launch(state:AppState,view:FollowUpView,f:FollowUp,later:()=>void
  const t=thread(agent,project),c=conversationOf(agent,project,conversationId);
  // Never pull the Owner's screen to another conversation of the same agent.
  if(t.selected&&t.selected!==conversationId&&view.viewing(agent)){later();return}
- if(!c.running&&consoles[lead.harness as "CLAUDE"|"CODEX"]?.running){later();return}
+ const harness=lead.harness as "CLAUDE"|"CODEX";
+ if(!c.running&&consoles[harness]?.running){whenIdle(harness,soon);return}
  const followUp:FollowUpInput={plan:f.plan,automatic:true,carries:f.notes.map(n=>n.key)};
  inFlight.add(f.document_id);
  try{

@@ -2,7 +2,8 @@ import {automaticFollowUp,type ChatMessage} from "./chat-conversation";
 import type {AppState,Agent} from "../types";
 import type {NativeResult} from "./native-result";
 import {contextLabel,costLabel,turnCacheLabel,turnInputOutputLabel} from "./acp-usage";
-import {runPrompt,consoles,stopPrompt,steerChat,askSide,type FollowUpInput} from "./harness-console";
+import {runPrompt,consoles,stopPrompt,steerChat,askSide,whenIdle,type FollowUpInput} from "./harness-console";
+import {agentProduct} from "./agent-connection";
 import {asPayload,asView,pendingAttachments,restoreAttachments,takeAttachments,type PendingAttachment} from "./chat-attachments";
 import {agentKey,archiveConversation,deleteConversation,listConversations,readConversation,recordNote,renameConversation,restoreConversation,startConversation,type ConversationSummary} from "./chat-history";
 export const profiles=(state:AppState)=>Object.entries(state.agentProfiles??{}).map(([id,profile])=>({...profile,id,name:profile.name||profile.username||id}));
@@ -173,8 +174,16 @@ export async function sendAgentChat(state:AppState,id:string,prompt:string,updat
  const pack=state.knowledgePack;if(!pack){c.error="Connect knowledge first.";update();return;}
  const a=profiles(state).find(a=>a.id===id);
  if(!a){c.error="No matching agent.";update();return;}
- if(consoles[a.harness].running){c.error=a.name+": harness busy";update();return;}
  const files=carried??takeAttachments(draft);
+ // The harness runs another conversation's turn: the message waits and is
+ // sent as soon as the harness is free, instead of failing.
+ if(consoles[a.harness].running){
+  agentChatDrafts.delete(draft);
+  const waiting:ChatMessage={author:followUp?.automatic?"Antra · follow-up":"You",body:prompt,attachments:files.map(asView),at:new Date().toISOString(),waiting:agentProduct(a.harness)+" is busy in another conversation; sent when it is free"};
+  c.messages.push(waiting);c.error="";update();
+  whenIdle(a.harness,()=>{c.messages=c.messages.filter(m=>m!==waiting);void sendAgentChat(state,id,prompt,update,projectId,files,followUp)});
+  return;
+ }
  // Plan events the Lead was not given yet go with the Owner's message.
  if(!followUp&&pendingNotes&&!command.startsWith("/")){
   const notes=await pendingNotes(id,key.projectId,conversationId).catch(()=>undefined);

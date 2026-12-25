@@ -20,6 +20,8 @@ export interface ChatMessage {
  steered?:boolean;
  /** Waiting to be sent when the running turn ends. */
  queued?:boolean;
+ /** waiting names what a message waits for before it is sent, such as a harness busy in another conversation. */
+ waiting?:string;
  /** The slash command this message answers, shown in the command style. */
  commandReply?:string;
  blocks?:ChatBlock[];
