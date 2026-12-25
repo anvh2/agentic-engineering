@@ -83,7 +83,7 @@ function renderList(project:string,ctx:ViewContext):string{
    (d.snippet?'<small class="docs-snippet">'+esc(d.snippet)+'</small>':"")+'</button>';
  }).join("");
  const empty=view.loading&&!view.list.length?'<small class="docs-empty">Loading documents…</small>':view.error?'<div class="docs-error" role="alert">'+esc(view.error)+'</div>':!view.list.length?'<small class="docs-empty">'+(view.query||view.type!=="ALL"?"No documents match.":"No documents yet. Ask the Lead for a plan in Chat, or create one from a template.")+'</small>':"";
- return '<aside class="docs-list" aria-label="Documents">'+filters+'<div class="docs-rows">'+rows+empty+'</div></aside>';
+ return '<section class="docs-list" aria-label="Documents">'+filters+'<div class="docs-rows">'+rows+empty+'</div></section>';
 }
 
 function renderCreate():string{
@@ -134,7 +134,7 @@ function renderDetail(doc:ProjectDocument):string{
  return '<section class="docs-detail" aria-label="'+esc(doc.key)+'"><header class="docs-detail-head"><div><small>'+esc(doc.key)+' · '+esc(typeLabel(doc.type))+'</small><h2>'+esc(shown.title||doc.title)+'</h2>'+status+'</div><div class="docs-actions">'+actions+
   (origin?'<button type="button" data-doc-chat="'+origin.id+'" data-doc-chat-agent="'+origin.agent_id+'" data-doc-chat-project="'+origin.project_id+'">Open chat</button>':"")+'</div></header>'+notice()+
   '<div class="docs-body"><article class="group-body markdown docs-rendered">'+renderMarkdown(shown.content||"*Empty document*")+'</article>'+
-  '<aside class="docs-side"><dl class="docs-facts">'+facts+'</dl><h3>Revisions</h3><ol class="docs-history">'+history+'</ol><h3>Issues</h3><ul class="docs-links">'+issues+'</ul><h3>Conversations</h3><ul class="docs-links">'+conversations+'</ul></aside></div></section>';
+  '<div class="docs-side"><dl class="docs-facts">'+facts+'</dl><h3>Revisions</h3><ol class="docs-history">'+history+'</ol><h3>Issues</h3><ul class="docs-links">'+issues+'</ul><h3>Conversations</h3><ul class="docs-links">'+conversations+'</ul></div></div></section>';
 }
 
 export function renderDocuments(ctx:ViewContext):string{
