@@ -269,6 +269,13 @@ func TestOnlyALeadCreatesIssuesFromAnApprovedPlan(t *testing.T) {
 	if code, _, _ := h.run(t, leadChat, "issue", "create", "--title", "x", "--depends-on", "AEP-1"); code != ExitUsage {
 		t.Fatalf("--depends-on without --plan = %d", code)
 	}
+	if code, _, stderr := h.run(t, leadChat, "documents", "update", "AEP-PLAN-1", "--file", writeFile(t, "# Retry\n\nNew scope")); code != 0 {
+		t.Fatalf("update = %d %q", code, stderr)
+	}
+	code, _, stderr = h.run(t, leadChat, "issue", "create", "--title", "New scope", "--plan", "AEP-PLAN-1")
+	if code != ExitConflict || !strings.Contains(stderr, "revision 2 of AEP-PLAN-1 awaits the Owner's approval") {
+		t.Fatalf("creating issues while a material change awaits approval = %d %q", code, stderr)
+	}
 }
 
 func TestALeadStartOfAPlanIssueWaitsForThePlan(t *testing.T) {

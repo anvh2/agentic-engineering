@@ -412,8 +412,14 @@ func (s *Store) ApproveDocumentRevision(ctx context.Context, id, number int64, b
 				return err
 			}
 		}
+		// Approval starts the plan or resumes one paused for the change; a
+		// plan the Owner stopped stays stopped until the Owner resumes it.
+		orchestration := models.OrchestrationRunning
+		if document.Orchestration == models.OrchestrationStopped {
+			orchestration = models.OrchestrationStopped
+		}
 		updated := models.NewDocumentQuerySet(ctx, db).IDEq(id).VersionEq(document.Version).GetUpdater().
-			SetApprovedRevision(number).SetOrchestration(models.OrchestrationRunning).SetVersion(document.Version + 1).SetUpdatedAt(now)
+			SetApprovedRevision(number).SetOrchestration(orchestration).SetVersion(document.Version + 1).SetUpdatedAt(now)
 		return singleUpdate(updated.UpdateNum())
 	})
 }
@@ -464,6 +470,11 @@ func (s *Store) LinkIssue(ctx context.Context, link api.IssueLink) error {
 		err = models.NewDocumentLinkQuerySet(ctx, db).KindEq(models.DocumentLinkIssue).TargetIDEq(link.IssueID).One(&existing)
 		dependsOn := unique(link.DependsOn)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// A newer revision is a change the Owner has not approved yet:
+			// issues already created go on, new ones wait for approval.
+			if document.Revision > document.ApprovedRevision {
+				return store.ErrRevisionPending
+			}
 			created := models.DocumentLink{DocumentID: document.ID, Revision: document.ApprovedRevision, Kind: models.DocumentLinkIssue,
 				TargetID: link.IssueID, DependsOn: dependsOn, CreatedAt: time.Now().UTC()}
 			return created.Create(db.WithContext(ctx))

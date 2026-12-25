@@ -227,6 +227,55 @@ func TestPlanIssueLinksNeedAnApprovedRevisionAndStayInTheProject(t *testing.T) {
 	}
 }
 
+func TestANewRevisionHoldsNewPlanIssuesUntilItIsApproved(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	aep := seedProject(t, db, "AEP")
+	plan := createDocument(t, db, aep, models.DocumentTypePlan, "Plan", "v1", 0)
+	if err := db.ApproveDocumentRevision(ctx, plan, 1, api.OwnerAuthor); err != nil {
+		t.Fatal(err)
+	}
+	done, err := db.CreateIssue(ctx, newIssue(aep, "done"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, err := db.CreateIssue(ctx, newIssue(aep, "added"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.LinkIssue(ctx, api.IssueLink{DocumentID: plan, IssueID: done}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ReviseDocument(ctx, api.Update{DocumentID: plan, Base: 1, Title: "Plan", Content: "v2 adds scope", Author: lead}, uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.LinkIssue(ctx, api.IssueLink{DocumentID: plan, IssueID: added}); !errors.Is(err, store.ErrRevisionPending) {
+		t.Fatalf("a new issue while revision 2 awaits approval err = %v, want ErrRevisionPending", err)
+	}
+	if err := db.LinkIssue(ctx, api.IssueLink{DocumentID: plan, IssueID: done}); err != nil {
+		t.Fatalf("an issue already in the plan keeps its link: %v", err)
+	}
+	if err := db.SetOrchestration(ctx, plan, models.OrchestrationStopped); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ApproveDocumentRevision(ctx, plan, 2, api.OwnerAuthor); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.LinkIssue(ctx, api.IssueLink{DocumentID: plan, IssueID: added}); err != nil {
+		t.Fatal(err)
+	}
+	if running, _ := db.RunningPlans(ctx); len(running) != 0 {
+		t.Fatalf("approving a revision resumed a plan the Owner stopped: %+v", running)
+	}
+	document, err := db.Document(ctx, plan, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(document.Issues) != 2 || document.Issues[0].Revision != 1 || document.Issues[1].Revision != 2 {
+		t.Fatalf("each issue keeps the revision it was created from: %+v", document.Issues)
+	}
+}
+
 func TestAConversationKeepsEveryRevisionItWasShown(t *testing.T) {
 	ctx := context.Background()
 	db := openProjectStore(t)

@@ -196,6 +196,9 @@ func (s *Server) planLink(ctx context.Context, c *call, records Records, project
 	if plan.ApprovedRevision == 0 {
 		return planLink{}, failure(CodeConflict, fmt.Sprintf("%s has no approved revision; the Owner approves the plan before its issues are created", plan.Key))
 	}
+	if plan.Revision > plan.ApprovedRevision {
+		return planLink{}, failure(CodeConflict, fmt.Sprintf("revision %d of %s awaits the Owner's approval; create its issues after it is approved, existing issues go on", plan.Revision, plan.Key))
+	}
 	link := planLink{IssueLink: documentapi.IssueLink{DocumentID: plan.ID}, documents: documents, key: plan.Key, revision: plan.ApprovedRevision}
 	if len(req.DependsOn) > 0 {
 		issues, err := records.Issues(ctx)

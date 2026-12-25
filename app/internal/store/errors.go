@@ -17,6 +17,9 @@ var (
 	// ErrScopeRepository reports an issue scope that names a repository the
 	// issue's project does not link.
 	ErrScopeRepository = errors.New("the issue scope names a repository the project does not link")
+	// ErrRevisionPending reports a plan whose latest revision awaits the
+	// Owner's approval, so no new issue may be created from it yet.
+	ErrRevisionPending = errors.New("the latest revision of the plan awaits approval")
 )
 
 // RepositoryInUseError reports that a project save would unlink a repository

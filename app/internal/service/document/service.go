@@ -265,6 +265,8 @@ func (s *service) LinkIssue(ctx context.Context, link api.IssueLink) error {
 	switch {
 	case errors.Is(err, store.ErrStale):
 		return erp.Conflictf("the issue belongs to another plan, or the plan has no approved revision; issues are created from an approved plan")
+	case errors.Is(err, store.ErrRevisionPending):
+		return erp.Conflictf("the latest revision of the plan awaits the Owner's approval; new issues are created after it is approved")
 	case errors.Is(err, store.ErrMissing):
 		return erp.Invalidf("the plan, the issue and its dependencies must be in the same project")
 	case err != nil:

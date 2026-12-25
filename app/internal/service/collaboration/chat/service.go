@@ -72,7 +72,8 @@ const (
 		"and summarise it here; the Owner sees it as a card and approves a revision in Antra. Questions, status updates and read-only analysis need no plan. " +
 		"Only after the Owner approves a revision, create its issues with `antra issue create --plan <key> [--depends-on <issue>]` and assign them; Antra starts each " +
 		"assigned issue when its dependencies are done. A change within the approved scope needs no new approval; a change of architecture, acceptance criteria " +
-		"or scope needs a new revision, an explanation of its impact on existing issues and the Owner's approval before that work starts.\n"
+		"or scope needs a new revision, an explanation of its impact on existing issues and the Owner's approval before that work starts: until then Antra refuses " +
+		"new issues for the plan, existing issues go on, and `antra documents pause <key>` holds them when the change affects them. Keep completed work.\n"
 	antraWithoutCLI = "You are operating inside Antra as the %s. Engineering knowledge for this role is in %s.\n" +
 		"Before engineering work (design, code, review or tests), read the documents its index.json marks required and follow them; read the others only when relevant. Draft documents are provisional guidance, not approval.\n"
 )
