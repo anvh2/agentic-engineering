@@ -202,6 +202,9 @@ func (s *Server) startIssue(ctx context.Context, c *call) (any, *Error) {
 	if failed := leadMayStart(ctx, executions, issue.ID, req); failed != nil {
 		return nil, failed
 	}
+	if failed := s.planAllowsStart(ctx, issue.ID); failed != nil {
+		return nil, failed
+	}
 	started, err := executions.Start(ctx, executionapi.StartRequest{IssueID: issue.ID, Key: req.Key, Fresh: req.Fresh, Continue: req.Continue})
 	if err != nil {
 		return nil, serviceError(err)
@@ -384,4 +387,21 @@ func dash(value string) string {
 		return "-"
 	}
 	return value
+}
+
+// planAllowsStart refuses a Lead start of a plan issue before the plan is
+// approved, while it is paused or stopped, or before its dependencies are
+// done. Without the documents service no issue belongs to a plan.
+func (s *Server) planAllowsStart(ctx context.Context, issueID int64) *Error {
+	if s.sources.Documents == nil {
+		return nil
+	}
+	documents, failed := s.documents()
+	if failed != nil {
+		return failed
+	}
+	if err := documents.MayStart(ctx, issueID); err != nil {
+		return documentError(err)
+	}
+	return nil
 }

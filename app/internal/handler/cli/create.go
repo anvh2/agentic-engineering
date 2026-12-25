@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	documentapi "github.com/anvh2/agentic-engineering/app/api/document"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
@@ -25,6 +26,10 @@ type CreateRequest struct {
 	// BaseBranch is the branch isolated worktrees start from; empty means
 	// each repository's current HEAD.
 	BaseBranch string `json:"base_branch,omitempty"`
+	// Plan ties the issue to a plan's approved revision (Lead only), and
+	// DependsOn names the plan's issues that must be done first.
+	Plan      string   `json:"plan,omitempty"`
+	DependsOn []string `json:"depends_on,omitempty"`
 }
 
 // names collects a flag that may be given more than once.
@@ -44,7 +49,7 @@ func (n *names) Set(value string) error {
 var createCommand = command{
 	name:    "create",
 	summary: "Create an issue in the To Do column",
-	usage:   "antra issue create --title <title> [--description <text>] [--project <id|key>] [--priority <priority>] [--repository <name|id>]... [--base-branch <branch>] [--json]",
+	usage:   "antra issue create --title <title> [--description <text>] [--project <id|key>] [--priority <priority>] [--repository <name|id>]... [--base-branch <branch>] [--plan <key> [--depends-on <issue>[,<issue>]]] [--json]",
 	setup: func(fs *flag.FlagSet) action {
 		title := fs.String("title", "", "issue title (required)")
 		description := fs.String("description", "", "issue description")
@@ -53,6 +58,9 @@ var createCommand = command{
 		var repositories names
 		fs.Var(&repositories, "repository", "a linked repository the issue works in, by name or id; repeat for more (default: every linked repository)")
 		baseBranch := fs.String("base-branch", "", "branch the isolated worktrees start from (default: each repository's current branch)")
+		plan := fs.String("plan", "", "approved plan the issue implements, such as AEP-PLAN-1 (Lead only); Antra starts it once assigned and its dependencies are done")
+		var dependsOn names
+		fs.Var(&dependsOn, "depends-on", "issues of the plan that must be done before this one starts; repeat or comma separate")
 		return func(ctx context.Context, client *Client, _ []string) (any, func(io.Writer), error) {
 			if strings.TrimSpace(*title) == "" {
 				return nil, nil, failure(CodeUsage, "--title is required")
@@ -62,8 +70,11 @@ var createCommand = command{
 					return nil, nil, failed
 				}
 			}
+			if len(dependsOn) > 0 && strings.TrimSpace(*plan) == "" {
+				return nil, nil, failure(CodeUsage, "--depends-on needs --plan")
+			}
 			result, err := client.CreateIssue(ctx, CreateRequest{Title: *title, Description: *description, Project: *project, Priority: *priority,
-				Repositories: repositories, BaseBranch: *baseBranch})
+				Repositories: repositories, BaseBranch: *baseBranch, Plan: *plan, DependsOn: dependsOn})
 			if err != nil {
 				return nil, nil, err
 			}
@@ -107,6 +118,10 @@ func (s *Server) createIssue(ctx context.Context, c *call) (any, *Error) {
 	if failed != nil {
 		return nil, failed
 	}
+	link, failed := s.planLink(ctx, c, records, project, req)
+	if failed != nil {
+		return nil, failed
+	}
 	work, failed := s.work()
 	if failed != nil {
 		return nil, failed
@@ -114,7 +129,7 @@ func (s *Server) createIssue(ctx context.Context, c *call) (any, *Error) {
 	saved, err := work.Save(ctx, models.Issue{
 		ProjectID:       project,
 		Title:           req.Title,
-		Description:     req.Description,
+		Description:     link.description(req.Description),
 		Priority:        priority,
 		Status:          models.IssueStatusTodo,
 		WorkspacePolicy: models.WorkspacePolicyIsolated,
@@ -124,8 +139,78 @@ func (s *Server) createIssue(ctx context.Context, c *call) (any, *Error) {
 	if err != nil {
 		return nil, serviceError(err)
 	}
+	if link.documents != nil {
+		link.IssueID = saved.ID
+		if err := link.documents.LinkIssue(ctx, link.IssueLink); err != nil {
+			failed := documentError(err)
+			failed.Message = fmt.Sprintf("created %s but could not tie it to %s: %s; run antra documents link", saved.Key, link.key, failed.Message)
+			return nil, failed
+		}
+	}
 	s.notify(saved.ID)
 	return issueResult(ctx, records, saved)
+}
+
+// planLink is the plan an issue is created from. The zero value ties the
+// issue to no plan.
+type planLink struct {
+	documentapi.IssueLink
+	documents Documents
+	key       string
+	revision  int64
+}
+
+// description adds the plan reference the issue's agents read, since an
+// execution reaches Antra through MCP and not the CLI.
+func (l planLink) description(text string) string {
+	if l.documents == nil {
+		return text
+	}
+	return strings.TrimRight(text, "\n") + fmt.Sprintf("\n\nPlan: %s, approved revision %d.", l.key, l.revision)
+}
+
+// planLink checks, before the issue exists, that a Lead names an approved
+// plan of the issue's project and dependencies of that project.
+func (s *Server) planLink(ctx context.Context, c *call, records Records, project int64, req CreateRequest) (planLink, *Error) {
+	if strings.TrimSpace(req.Plan) == "" {
+		return planLink{}, nil
+	}
+	if _, failed := requireLead(ctx, records, c.scope, "create issues from a plan"); failed != nil {
+		return planLink{}, failed
+	}
+	documents, failed := s.documents()
+	if failed != nil {
+		return planLink{}, failed
+	}
+	id, err := documents.Resolve(ctx, req.Plan)
+	if err != nil {
+		return planLink{}, failure(CodeNotFound, fmt.Sprintf("plan %s was not found", req.Plan))
+	}
+	plan, err := documents.Get(ctx, id, 0)
+	if err != nil {
+		return planLink{}, documentError(err)
+	}
+	if plan.ProjectID != project {
+		return planLink{}, failure(CodeNotFound, fmt.Sprintf("plan %s was not found in the issue's project", req.Plan))
+	}
+	if plan.ApprovedRevision == 0 {
+		return planLink{}, failure(CodeConflict, fmt.Sprintf("%s has no approved revision; the Owner approves the plan before its issues are created", plan.Key))
+	}
+	link := planLink{IssueLink: documentapi.IssueLink{DocumentID: plan.ID}, documents: documents, key: plan.Key, revision: plan.ApprovedRevision}
+	if len(req.DependsOn) > 0 {
+		issues, err := records.Issues(ctx)
+		if err != nil {
+			return planLink{}, serviceError(err)
+		}
+		for _, ref := range req.DependsOn {
+			dependency, failed := findIssue(issues, ref, c.scope)
+			if failed != nil {
+				return planLink{}, failed
+			}
+			link.DependsOn = append(link.DependsOn, dependency.ID)
+		}
+	}
+	return link, nil
 }
 
 // resolveProject turns a project id or key into an id the grant covers. An

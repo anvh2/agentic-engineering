@@ -19,7 +19,7 @@ const DefaultTimeout = 15 * time.Second
 
 // Commands are the top-level words that make the Antra binary act as the
 // CLI instead of starting the desktop application.
-var Commands = []string{"issue", "project", "agent", "role", "knowledge", "version"}
+var Commands = []string{"issue", "project", "agent", "role", "documents", "knowledge", "version"}
 
 // IO is the process environment of one CLI invocation.
 type IO struct {
@@ -54,6 +54,8 @@ var (
 			note: "Agents are named by their numeric id or their username."},
 		{name: "role", summary: "List and read team roles (read-only)", commands: roleCommands,
 			note: "Roles are named by their numeric id or their name."},
+		{name: "documents", summary: "Search, read and write the project's Markdown documents: plans, designs, decisions", commands: documentCommands,
+			note: "Documents are named by their numeric id or their key, such as AEP-PLAN-1. A revision, once stored, never changes;\nthe Owner approves plans in Antra, and a plan's issues start only after its approval."},
 	}
 )
 
@@ -67,10 +69,11 @@ Commands:
   project   List and read projects (read-only)
   agent     List and read team agents (read-only)
   role      List and read team roles (read-only)
+  documents Search, read and write the project's Markdown documents: plans, designs, decisions
   knowledge List and read the engineering knowledge for your role
   version   Print the Antra build
 
-Issue, project, agent and role commands talk to the running Antra desktop
+Issue, project, agent, role and documents commands talk to the running Antra desktop
 application through ANTRA_CLI_SOCKET with the token in ANTRA_CLI_TOKEN.
 Knowledge commands read ANTRA_KNOWLEDGE_DIR. Antra sets these for the agent
 sessions it starts.

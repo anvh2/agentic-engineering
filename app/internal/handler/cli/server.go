@@ -79,6 +79,8 @@ type Sources struct {
 	Executions func() (Executions, error)
 	// Conversations is optional like Executions.
 	Conversations func() (Conversations, error)
+	// Documents is optional like Executions.
+	Documents func() (Documents, error)
 	Notify        func(issueID int64)
 }
 
@@ -217,6 +219,13 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET /v1/agents/{ref}", s.handle("agent.get", s.getAgent))
 	mux.Handle("GET /v1/roles", s.handle("role.list", s.listRoles))
 	mux.Handle("GET /v1/roles/{ref}", s.handle("role.get", s.getRole))
+	mux.Handle("GET /v1/documents", s.handle("documents.list", s.listDocuments))
+	mux.Handle("POST /v1/documents", s.handle("documents.create", s.createDocument))
+	mux.Handle("GET /v1/documents/{ref}", s.handle("documents.get", s.getDocument))
+	mux.Handle("POST /v1/documents/{ref}/revisions", s.handle("documents.update", s.updateDocument))
+	mux.Handle("PUT /v1/documents/{ref}/issues/{issue}", s.handle("documents.link", s.linkDocumentIssue))
+	mux.Handle("POST /v1/documents/{ref}/pause", s.handle("documents.pause", s.pausePlan))
+	mux.Handle("GET /v1/document-templates", s.handle("documents.templates", s.documentTemplates))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, failure(CodeNotFound, "unknown CLI operation"))
 	})

@@ -111,7 +111,7 @@ func TestFlagsMayFollowPositionalArguments(t *testing.T) {
 }
 
 func TestCommandsAreTheCLIWordsOnly(t *testing.T) {
-	if !slices.Equal(Commands, []string{"issue", "project", "agent", "role", "knowledge", "version"}) {
+	if !slices.Equal(Commands, []string{"issue", "project", "agent", "role", "documents", "knowledge", "version"}) {
 		t.Fatalf("Commands = %v", Commands)
 	}
 }
