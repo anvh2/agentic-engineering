@@ -1,8 +1,9 @@
 /* Documents: a compact navigator, a document-first reader and editor, and
    the plan cards in Chat. Colours come from the shell's neutral tokens. */
-.desktop-shell>main.documents-page{display:flex;flex-direction:column;overflow:hidden;min-width:0}
-.documents-page>.page-content{flex:1;min-height:0;padding:0;display:flex;flex-direction:column;overflow:hidden}
-.documents-page>footer,.documents-page .preview-label{display:none}
+/* The page fills <main>; it is selected by its content, so the shell needs no page class. */
+.desktop-shell>main:has(>.page-content>.docs-workspace){display:flex;flex-direction:column;overflow:hidden;min-width:0}
+main>.page-content:has(>.docs-workspace){flex:1;min-height:0;padding:0;display:flex;flex-direction:column;overflow:hidden}
+main:has(>.page-content>.docs-workspace)>footer{display:none}
 .docs-workspace{flex:1;min-height:0;display:flex;min-width:0;position:relative}
 .docs-grow{flex:1}
 .docs-icon{display:inline-grid;place-items:center;width:28px;height:28px;padding:0;background:transparent;border-color:transparent;color:var(--subtle)}
