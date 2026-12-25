@@ -42,6 +42,7 @@ Every command accepts `--json` (structured result or error on stdout) and
 | `antra role list` | `--all` (include inactive) | `Records.Roles` (id, name, status) |
 | `antra role get <id\|name>` | | `Records.Roles` (adds the role instructions) |
 | `antra knowledge list` | | none (reads `$ANTRA_KNOWLEDGE_DIR/index.json`; works without the socket) |
+| `antra guide [topic]` | without a topic lists the guides; `lead-planning`, `lead-orchestration`, `lead-integration`: Antra's own playbooks, embedded in the binary, read on demand | none (works without the socket) |
 | `antra knowledge show <id>...` | `--required` (every document required before engineering work, in place of ids) | none (reads the documents the index lists) |
 
 Values match the domain model: statuses `BACKLOG, TODO, IN_PROGRESS, IN_REVIEW,

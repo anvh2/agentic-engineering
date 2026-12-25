@@ -19,7 +19,7 @@ const DefaultTimeout = 15 * time.Second
 
 // Commands are the top-level words that make the Antra binary act as the
 // CLI instead of starting the desktop application.
-var Commands = []string{"issue", "project", "agent", "role", "documents", "knowledge", "version"}
+var Commands = []string{"issue", "project", "agent", "role", "documents", "knowledge", "guide", "version"}
 
 // IO is the process environment of one CLI invocation.
 type IO struct {
@@ -71,6 +71,7 @@ Commands:
   role      List and read team roles (read-only)
   documents Search, read and write the project's Markdown documents: plans, designs, decisions
   knowledge List and read the engineering knowledge for your role
+  guide     Read Antra's playbooks: lead-planning, lead-orchestration, lead-integration
   version   Print the Antra build
 
 Issue, project, agent, role and documents commands talk to the running Antra desktop
@@ -95,6 +96,9 @@ func Main(ctx context.Context, args []string, env IO) int {
 	}
 	if args[0] == "version" {
 		return runVersion(args[1:], env)
+	}
+	if args[0] == "guide" {
+		return runGuide(args[1:], env)
 	}
 	if args[0] == "knowledge" {
 		return runKnowledge(args[1:], env)

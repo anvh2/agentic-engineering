@@ -67,13 +67,10 @@ const (
 		"Before engineering work (design, code, review or tests), run `antra knowledge show --required` and follow those documents; list the others with `antra knowledge list`. Draft documents are provisional guidance, not approval.\n"
 	// leadPlanning is added for a Lead: plans are project documents, and
 	// the Owner's approval of a revision opens the work.
-	leadPlanning = "As Lead, start an implementation request, feature or technical initiative with a plan, not with code: search the project documents first " +
-		"(`antra documents search`), analyse the current code, write the plan with `antra documents create --type plan` (revise it with `antra documents update --base <n>`) " +
-		"and summarise it here; the Owner sees it as a card and approves a revision in Antra. Questions, status updates and read-only analysis need no plan. " +
-		"Only after the Owner approves a revision, create its issues with `antra issue create --plan <key> [--depends-on <issue>]` and assign them; Antra starts each " +
-		"assigned issue when its dependencies are done. A change within the approved scope needs no new approval; a change of architecture, acceptance criteria " +
-		"or scope needs a new revision, an explanation of its impact on existing issues and the Owner's approval before that work starts: until then Antra refuses " +
-		"new issues for the plan, existing issues go on, and `antra documents pause <key>` holds them when the change affects them. Keep completed work.\n"
+	leadPlanning = "As Lead, plan a feature or initiative before any code: write it with `antra documents create --type plan` after searching the existing documents, and summarise it here; " +
+		"the Owner approves a revision in Antra, and only then create its issues with `antra issue create --plan <key>`. A change of scope, architecture or acceptance criteria " +
+		"needs a new revision and the Owner's approval. Questions and analysis need no plan. Read `antra guide lead-planning` before planning and " +
+		"`antra guide lead-orchestration` before creating issues.\n"
 	antraWithoutCLI = "You are operating inside Antra as the %s. Engineering knowledge for this role is in %s.\n" +
 		"Before engineering work (design, code, review or tests), read the documents its index.json marks required and follow them; read the others only when relevant. Draft documents are provisional guidance, not approval.\n"
 )
