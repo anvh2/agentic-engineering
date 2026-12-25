@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	documentapi "github.com/anvh2/agentic-engineering/app/api/document"
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
 	workapi "github.com/anvh2/agentic-engineering/app/api/work"
@@ -31,6 +32,10 @@ type StartRequest struct {
 	Key      string `json:"key,omitempty"`
 	Fresh    bool   `json:"fresh,omitempty"`
 	Continue bool   `json:"continue,omitempty"`
+	// AfterReview lets a plan issue start while dependencies that are not
+	// done have passed their independent review and wait only for the
+	// Director's acceptance (ADR-023).
+	AfterReview bool `json:"after_review,omitempty"`
 }
 
 // ExecutionView is the compact CLI representation of an issue execution. It
@@ -106,13 +111,14 @@ var (
 	startCommand = command{
 		name:    "start",
 		summary: "Start the issue's execution (Lead only); acceptance stays with the Director",
-		usage:   "antra issue start <id|key> [--fresh | --continue] [--key <uuid>] [--json]",
+		usage:   "antra issue start <id|key> [--fresh | --continue] [--after-review] [--key <uuid>] [--json]",
 		args:    1,
 		setup: func(fs *flag.FlagSet) action {
 			var req StartRequest
 			fs.BoolVar(&req.Fresh, "fresh", false, "replace the stopped execution with new worktrees (the server refuses it for a Lead: Director only)")
 			fs.BoolVar(&req.Continue, "continue", false, "continue in the worktrees of the stopped execution while it has attempts left")
 			fs.StringVar(&req.Key, "key", "", "idempotency key (UUID) to make a retry safe; generated when empty")
+			fs.BoolVar(&req.AfterReview, "after-review", false, "start a plan issue whose unfinished dependencies passed independent review and wait only for the Director's acceptance; integrate them first")
 			return func(ctx context.Context, client *Client, args []string) (any, func(io.Writer), error) {
 				if req.Fresh && req.Continue {
 					return nil, nil, failure(CodeUsage, "--fresh and --continue cannot be combined")
@@ -202,14 +208,19 @@ func (s *Server) startIssue(ctx context.Context, c *call) (any, *Error) {
 	if failed := leadMayStart(ctx, executions, issue.ID, req); failed != nil {
 		return nil, failed
 	}
-	if failed := s.planAllowsStart(ctx, issue.ID); failed != nil {
+	relied, failed := s.planAllowsStart(ctx, issue.ID, req.AfterReview, executions)
+	if failed != nil {
 		return nil, failed
 	}
 	started, err := executions.Start(ctx, executionapi.StartRequest{IssueID: issue.ID, Key: req.Key, Fresh: req.Fresh, Continue: req.Continue})
 	if err != nil {
 		return nil, serviceError(err)
 	}
-	s.attribute(ctx, c, issue, "start:"+req.Key, fmt.Sprintf("Started by lead %s through the antra CLI (execution %d).", lead.Username, started.ID))
+	note := fmt.Sprintf("Started by lead %s through the antra CLI (execution %d).", lead.Username, started.ID)
+	if len(relied) > 0 {
+		note += fmt.Sprintf(" Started after the independent review of %s, not yet accepted by the Director.", strings.Join(relied, ", "))
+	}
+	s.attribute(ctx, c, issue, "start:"+req.Key, note)
 	s.notify(issue.ID)
 	return ExecutionResult{Execution: executionView(started)}, nil
 }
@@ -391,17 +402,44 @@ func dash(value string) string {
 
 // planAllowsStart refuses a Lead start of a plan issue before the plan is
 // approved, while it is paused or stopped, or before its dependencies are
-// done. Without the documents service no issue belongs to a plan.
-func (s *Server) planAllowsStart(ctx context.Context, issueID int64) *Error {
+// done. afterReview also lets through a dependency whose execution passed
+// its independent review and waits only for the Director; the keys of those
+// dependencies are returned. Without the documents service no issue belongs
+// to a plan.
+func (s *Server) planAllowsStart(ctx context.Context, issueID int64, afterReview bool, executions Executions) ([]string, *Error) {
 	if s.sources.Documents == nil {
-		return nil
+		if afterReview {
+			return nil, failure(CodeConflict, "no plan is available; a start after review is for plan issues")
+		}
+		return nil, nil
 	}
 	documents, failed := s.documents()
 	if failed != nil {
-		return failed
+		return nil, failed
 	}
-	if err := documents.MayStart(ctx, issueID); err != nil {
-		return documentError(err)
+	if !afterReview {
+		if err := documents.MayStart(ctx, issueID); err != nil {
+			return nil, documentError(err)
+		}
+		return nil, nil
 	}
-	return nil
+	relied, err := documents.MayStartAfterReview(ctx, issueID, reviewedBy(executions))
+	if err != nil {
+		return nil, documentError(err)
+	}
+	return relied, nil
+}
+
+// reviewedBy reports whether an issue's current execution is waiting for the
+// Director with an approved independent review: the state in which the
+// Director can accept it.
+func reviewedBy(executions Executions) documentapi.Reviewed {
+	return func(ctx context.Context, issueID int64) (bool, error) {
+		current, err := executions.Get(ctx, issueID)
+		if err != nil {
+			return false, err
+		}
+		return current.ID != 0 && !current.Active && current.Phase == models.ExecutionPhaseInReview &&
+			current.Metadata.Verdict == models.ReviewVerdictApproved, nil
+	}
 }

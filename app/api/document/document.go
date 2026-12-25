@@ -4,6 +4,7 @@
 package document
 
 import (
+	"context"
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models"
@@ -21,6 +22,10 @@ const (
 	// OwnerAuthor is the author name of the Owner's revisions and approvals.
 	OwnerAuthor = "Owner"
 )
+
+// Reviewed reports whether an issue's current execution passed its
+// independent review and waits only for the Director's acceptance.
+type Reviewed func(ctx context.Context, issueID int64) (bool, error)
 
 // Revision is one stored revision. Content is empty in lists.
 type Revision struct {

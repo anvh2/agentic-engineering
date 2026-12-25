@@ -225,6 +225,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /v1/documents/{ref}/revisions", s.handle("documents.update", s.updateDocument))
 	mux.Handle("PUT /v1/documents/{ref}/issues/{issue}", s.handle("documents.link", s.linkDocumentIssue))
 	mux.Handle("POST /v1/documents/{ref}/pause", s.handle("documents.pause", s.pausePlan))
+	mux.Handle("GET /v1/documents/{ref}/status", s.handle("documents.status", s.planStatus))
 	mux.Handle("GET /v1/document-templates", s.handle("documents.templates", s.documentTemplates))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, failure(CodeNotFound, "unknown CLI operation"))

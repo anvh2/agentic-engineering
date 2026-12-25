@@ -291,3 +291,39 @@ func TestALeadCannotStartFreshOrContinueWorkWhoseAttemptsAreUsedUp(t *testing.T)
 		t.Fatalf("continue of stopped work with attempts left = %d, %q", code, stderr)
 	}
 }
+
+func TestALeadStartsAfterReviewOnlyWhenEveryUnfinishedDependencyPassedReview(t *testing.T) {
+	h := newHarness(t)
+	withLeads(h)
+	dependent := h.backend.seed(1, "Dependent", models.IssueStatusTodo)
+	h.docs.pending = map[int64]string{1: "AEP-1"}
+	if code, _, stderr := h.run(t, leadAgent, "issue", "start", "AEP-1"); code != 0 {
+		t.Fatalf("start the dependency = %d, %q", code, stderr)
+	}
+
+	if code, _, stderr := h.run(t, leadAgent, "issue", "start", dependent.Key, "--after-review"); code != ExitConflict || !strings.Contains(stderr, "AEP-1") {
+		t.Fatalf("dependency still running = %d, %q; want a conflict naming it", code, stderr)
+	}
+	if code, _, _ := h.run(t, projectAgent, "issue", "start", dependent.Key, "--after-review"); code != ExitUnauthorized {
+		t.Fatalf("a non-Lead start after review = %d", code)
+	}
+	h.runs.mu.Lock()
+	e := h.runs.byIssue[1]
+	e.Active, e.Phase, e.Metadata.Verdict = false, models.ExecutionPhaseInReview, models.ReviewVerdictApproved
+	h.runs.byIssue[1] = e
+	h.runs.mu.Unlock()
+
+	key := "5d0c8e6a-2f4b-4c1d-9e7a-3b2c1d0e9f8a"
+	for range 2 {
+		if code, _, stderr := h.run(t, leadAgent, "issue", "start", dependent.Key, "--after-review", "--key", key); code != 0 {
+			t.Fatalf("start after review = %d, %q", code, stderr)
+		}
+	}
+	if starts, _ := h.runs.counts(); starts != 2 {
+		t.Fatalf("starts = %d, want the dependency and the dependent once each", starts)
+	}
+	got := commentBodies(h, dependent.ID)
+	if len(got) != 1 || !strings.Contains(got[0], "after the independent review of AEP-1, not yet accepted by the Director") {
+		t.Fatalf("attributions = %q", got)
+	}
+}

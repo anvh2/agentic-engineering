@@ -411,3 +411,18 @@ Tests:
 - `frontend/tests/plan-card.test.mjs`
 - `frontend/tests/documents-view.test.mjs`
 - `frontend/tests/issue-plans.test.mjs`
+
+## ADR-023 — A Lead may start a plan issue after its dependencies pass review; one call reads a plan's state
+
+Date: 2026-12-26. Status: implemented on `proto/lead-orchestration` for plan AEP-PLAN-2 section A; **pending Owner approval of AEP-PLAN-2 and ratification**. It narrows ADR-022's "a dependency counts only when done" for explicit Lead starts.
+
+Without it a plan stalls after its first wave whenever the Owner is away: a dependency is satisfied only when DONE, and DONE needs the Director's acceptance. And a Lead picking a plan up after a turn boundary needed one read of the plan, one of the issue list and one per issue execution.
+
+- **`antra issue start <issue> --after-review`.** Active Lead only, through the same checks as `issue start` (ADR-021). The plan must be approved and not paused or stopped. Every dependency that is not DONE must have a current execution that is not running, in phase IN_REVIEW, with an APPROVED verdict: the state in which the Director can accept it. Anything else is a conflict naming the dependencies that block. The attribution comment says which dependencies the start relied on and that they are not yet accepted.
+- **What does not change.** The orchestration worker still starts only issues whose dependencies are DONE. DONE, acceptance and delivery stay the Director's. Budget, attempt and review caps apply unchanged.
+- **The Lead's duty.** Dependency order exists so later work builds on reviewed earlier work. Issue worktrees start from the base branch, so the Lead integrates the reviewed change into that branch before starting the dependent issue. If the Director later rejects the dependency, the dependent work may need rework; that is the trade-off of not waiting.
+- **`antra documents status <plan>`.** Read-only, every agent of the grant project. One response: approval and orchestration, then per issue its status, assignee and reviewer, unmet dependencies, current execution phase, attempt, review round and verdict, whether it is reviewed, and a derived next step naming whose action it is. Nothing new is stored; `--json` returns the structure.
+
+Alternatives rejected: counting an approved review as done for the worker (it would start dependents before anyone integrated the change, so they would build on a base without it); letting the Lead accept (acceptance is the Director's, ADR-002).
+
+Tests: `internal/service/document/service_test.go` (`TestAStartAfterReviewPassesOnlyDependenciesWhoseReviewApprovedThem`), `internal/handler/cli/execution_test.go` (`TestALeadStartsAfterReviewOnlyWhenEveryUnfinishedDependencyPassedReview`), `internal/handler/cli/plan_status_test.go`.

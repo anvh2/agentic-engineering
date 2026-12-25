@@ -25,6 +25,9 @@ type docs struct {
 	links     []documentapi.IssueLink
 	gate      error
 	states    []models.Orchestration
+	// pending are the unfinished dependencies, by issue id, a start after
+	// review checks.
+	pending map[int64]string
 }
 
 func newDocs() *docs { return &docs{contents: map[int64][]string{}} }
@@ -126,6 +129,24 @@ func (d *docs) LinkIssue(_ context.Context, link documentapi.IssueLink) error {
 }
 
 func (d *docs) MayStart(context.Context, int64) error { return d.gate }
+
+func (d *docs) MayStartAfterReview(ctx context.Context, _ int64, reviewed documentapi.Reviewed) ([]string, error) {
+	if d.gate != nil {
+		return nil, d.gate
+	}
+	var relied []string
+	for id, key := range d.pending {
+		ok, err := reviewed(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, erp.Conflictf("the issue waits for %s", key)
+		}
+		relied = append(relied, key)
+	}
+	return relied, nil
+}
 
 func (d *docs) Templates() []documentapi.Template {
 	return []documentapi.Template{{Type: models.DocumentTypePlan, Name: "Plan", Content: "# Title\n\n## Objective\n"}}

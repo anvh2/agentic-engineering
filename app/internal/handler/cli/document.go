@@ -33,6 +33,7 @@ type Documents interface {
 	Orchestrate(ctx context.Context, id int64, state models.Orchestration) (documentapi.Document, error)
 	LinkIssue(ctx context.Context, link documentapi.IssueLink) error
 	MayStart(ctx context.Context, issueID int64) error
+	MayStartAfterReview(ctx context.Context, issueID int64, reviewed documentapi.Reviewed) ([]string, error)
 	Templates() []documentapi.Template
 }
 
@@ -150,6 +151,7 @@ var documentCommands = []command{
 			}
 		},
 	},
+	planStatusCommand,
 	{
 		name:    "history",
 		summary: "List a document's revisions with their authors and approvals",
