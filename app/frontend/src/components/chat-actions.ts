@@ -12,7 +12,8 @@ const lineEnds="li,tr";
 // The readable text of a message: its text blocks with their line breaks,
 // without tool calls, permission or decision cards, or the code-block bar.
 export function messageText(article:Element):string{
- const body=article.querySelector(".group-message-content > header + div");
+ // A command's reply sits inside its collapsible output card.
+ const body=article.querySelector(".group-message-content > header + div, .group-message-content > header + details.chat-command-output > div");
  if(!body)return "";
  const copy=body.cloneNode(true) as Element;
  copy.querySelectorAll("details,section,button,.md-code-bar").forEach(e=>e.remove());
@@ -30,8 +31,12 @@ function confirmCopied(button:HTMLButtonElement,ok:boolean){
  button.setAttribute("aria-label",shown);
  button.title=shown;
  button.dataset.copied=ok?"true":"false";
- if(button.classList.contains("md-code-copy"))button.textContent=shown;
- setTimeout(()=>{button.setAttribute("aria-label",label);button.title=label;delete button.dataset.copied;if(button.classList.contains("md-code-copy"))button.textContent=text;},1500);
+ // A labelled button shows the outcome in its label; an icon-only one in
+ // its tooltip and colour.
+ const caption=button.classList.contains("md-code-copy")?button:button.querySelector("span");
+ const before=caption?.textContent??text;
+ if(caption)caption.textContent=shown;
+ setTimeout(()=>{button.setAttribute("aria-label",label);button.title=label;delete button.dataset.copied;if(caption)caption.textContent=before;},1500);
 }
 
 async function copy(button:HTMLButtonElement,text:string){

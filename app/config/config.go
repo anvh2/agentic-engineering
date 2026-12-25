@@ -39,10 +39,13 @@ type Config struct {
 }
 
 func Load() (Config, error) {
+	// A direct chat may run autonomously for a working day (ChatTimeout).
+	// Silence stays the guard against a hung turn; a long build or test run
+	// sends nothing while it runs, so it gets half an hour.
 	cfg := Config{
 		ACPIdle:                 DefaultACPIdle,
-		ChatTimeout:             60 * time.Minute,
-		ChatSilence:             10 * time.Minute,
+		ChatTimeout:             12 * time.Hour,
+		ChatSilence:             30 * time.Minute,
 		GitTimeout:              120 * time.Second,
 		GitRefsTimeout:          30 * time.Second,
 		ShutdownTimeout:         30 * time.Second,
@@ -115,7 +118,7 @@ func Load() (Config, error) {
 		{"AE_PROBE_TIMEOUT", &cfg.ProbeTimeout, time.Second, time.Minute},
 		{"AE_MODEL_CATALOG_TIMEOUT", &cfg.ModelCatalogTimeout, time.Second, 5 * time.Minute},
 		{"AE_WORKSPACE_COMMAND_TIMEOUT", &cfg.WorkspaceCommandTimeout, 5 * time.Second, time.Hour},
-		{"AE_CHAT_TIMEOUT", &cfg.ChatTimeout, time.Minute, 4 * time.Hour},
+		{"AE_CHAT_TIMEOUT", &cfg.ChatTimeout, time.Minute, 24 * time.Hour},
 		{"AE_CHAT_SILENCE", &cfg.ChatSilence, time.Minute, 4 * time.Hour},
 		{"AE_TURN_TIMEOUT", &cfg.TurnTimeout, time.Minute, 4 * time.Hour},
 		{"AE_TURN_SILENCE", &cfg.TurnSilence, time.Minute, 4 * time.Hour},

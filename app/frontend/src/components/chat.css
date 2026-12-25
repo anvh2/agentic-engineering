@@ -237,3 +237,10 @@ div.md-code pre { margin: 0; padding: 10px 12px; overflow: auto; max-height: 480
 .chat-command-option small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9a9aa4; }
 .chat-command-source { font-size: var(--type-xs); color: #6e6e78; }
 .chat-command-note { padding: 2px 8px; color: #7c7c86; font-size: var(--type-xs); }
+
+/* Copy under an agent's reply: always visible, quiet until hovered. */
+.group-message .message-actions { display: flex; gap: 4px; margin-top: 4px; }
+.group-message .message-copy-response { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; font-size: var(--type-xs); color: #7c7c86; background: transparent; border: 0; border-radius: var(--radius-small); }
+.group-message .message-copy-response:hover { color: var(--ink); background: #2c2c31; }
+.group-message .message-copy-response[data-copied="true"] { color: #8fbf9f; }
+.group-message .message-copy-response[data-copied="false"] { color: #d9a441; }

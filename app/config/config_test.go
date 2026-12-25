@@ -56,11 +56,11 @@ func TestTurnAndChatLimitsAreConfigurableWithinBounds(t *testing.T) {
 	t.Setenv("AE_DATA_DIR", t.TempDir())
 	cfg, err := Load()
 	if err != nil || cfg.TurnTimeout != time.Hour || cfg.TurnSilence != 10*time.Minute || cfg.TurnRepeatedFailures != 3 || cfg.TurnToolCalls != 200 ||
-		cfg.ChatTimeout != time.Hour || cfg.ChatSilence != 10*time.Minute {
+		cfg.ChatTimeout != 12*time.Hour || cfg.ChatSilence != 30*time.Minute {
 		t.Fatalf("defaults = %+v, %v", cfg, err)
 	}
 	for env, values := range map[string]struct{ good, low, high string }{
-		"AE_CHAT_TIMEOUT":           {"2h", "30s", "5h"},
+		"AE_CHAT_TIMEOUT":           {"2h", "30s", "25h"},
 		"AE_CHAT_SILENCE":           {"20m", "0", "5h"},
 		"AE_TURN_TIMEOUT":           {"90m", "59s", "5h"},
 		"AE_TURN_SILENCE":           {"30m", "0", "5h"},

@@ -34,6 +34,27 @@ test("a message copies its readable text without tools, cards or code bars",asyn
  assert.equal(article.querySelector("[data-copy-message]").getAttribute("aria-label"),"Copied");
 });
 
+test("an agent reply has a visible Copy action under it; the Owner's message keeps the header button",async()=>{
+ root.innerHTML=renderChatView({messages:[{author:"You",body:"Summarise the plan"},{author:"Emma",body:"The plan has **two** steps.",markdown:true}],composer:""});
+ const [mine,reply]=root.querySelectorAll(".group-message");
+ assert.ok(mine.querySelector("header [data-copy-message]"),"the Owner's message copies from its header");
+ assert.equal(mine.querySelector(".message-actions"),null);
+ assert.equal(reply.querySelector("header [data-copy-message]"),null,"no hidden hover button on a reply");
+ const button=reply.querySelector(".message-actions [data-copy-message]");
+ assert.equal(button.getAttribute("aria-label"),"Copy response");
+ await click(button);
+ assert.equal(copied.at(-1),"The plan has two steps.");
+ assert.equal(button.querySelector("span").textContent,"Copied");
+});
+
+test("a command's reply copies the output inside its collapsed card",async()=>{
+ root.innerHTML=renderChatView({messages:[{author:"Emma",body:"Context: 12k tokens",commandReply:"context",markdown:true}],composer:""});
+ const reply=root.querySelector(".group-message");
+ assert.ok(reply.querySelector("details.chat-command-output"));
+ await click(reply.querySelector(".message-actions [data-copy-message]"));
+ assert.equal(copied.at(-1),"Context: 12k tokens");
+});
+
 test("a code block copies exactly its source",async()=>{
  root.innerHTML=renderMessage({author:"Emma",body:"```ts\nconst a = \"<b>\"; // x\n```",markdown:true});
  const button=root.querySelector("[data-copy-code]");

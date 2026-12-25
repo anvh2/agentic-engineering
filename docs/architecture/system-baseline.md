@@ -114,7 +114,7 @@ Owner decision, 2026-12-13. They apply to every module and to agents that change
 - **MCP tools (4):** `send_message`, `read_messages`, `get_objective`, `submit_review`. Streamable HTTP on loopback, stateless JSON, per-turn bearer.
 - **Wails bindings:** `AgentConnection`, `DeliveryRuntime`, `ExecutionTracer`, `HarnessConsole`, `IssueRuntime`, `KnowledgeSource`. A binding test fixes the set.
 - **Environment options (18,** `app/config/config.go`**):**
-  - Paths and chat: `AE_DATA_DIR`, `AE_ACP_IDLE_TIMEOUT`, `AE_CHAT_TIMEOUT` (60 min), `AE_CHAT_SILENCE` (10 min).
+  - Paths and chat: `AE_DATA_DIR`, `AE_ACP_IDLE_TIMEOUT`, `AE_CHAT_TIMEOUT` (12 h, at most 24 h), `AE_CHAT_SILENCE` (30 min).
   - Turn limits: `AE_TURN_TIMEOUT`, `AE_TURN_SILENCE`, `AE_TURN_TOOL_CALLS`, `AE_TURN_REPEATED_FAILURES`.
   - Event writer: `AE_EVENT_CAPACITY`, `AE_EVENT_BATCH_SIZE`, `AE_EVENT_FLUSH_INTERVAL`.
   - Deadlines and quotas: `AE_PROBE_TIMEOUT`, `AE_MODEL_CATALOG_TIMEOUT`, `AE_WORKSPACE_COMMAND_TIMEOUT`, `AE_KNOWLEDGE_MAX_BYTES`.

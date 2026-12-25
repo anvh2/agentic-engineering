@@ -57,9 +57,9 @@ Chat now keeps the first cause instead of one generic message:
 | Cause | Message (start) |
 | --- | --- |
 | Owner pressed Stop | "Stopped. The turn was cancelled at your request." |
-| Chat time limit (`AE_CHAT_TIMEOUT`, 60 min) | "The turn reached the chat time limit (…) and was stopped." |
+| Chat time limit (`AE_CHAT_TIMEOUT`, 12 h) | "The turn reached the chat time limit (…) and was stopped." |
 | Chat time limit while a request waits for the Owner | "The turn reached the chat time limit (…) while waiting for your approval and was stopped. Nothing was approved." |
-| No update from the agent (`AE_CHAT_SILENCE`, 10 min; paused while a request waits for the Owner) | "<agent> sent nothing for … , so the turn was stopped." |
+| No update from the agent (`AE_CHAT_SILENCE`, 30 min; paused while a request waits for the Owner) | "<agent> sent nothing for … , so the turn was stopped." |
 | No answer to a request (approval timeout, 10 min) | "No decision was made on the request in time, so <agent> stopped this turn." |
 | Antra closed during the turn | "Antra closed while this turn was running." |
 | Owner declined | "You declined the request, so <agent> stopped this turn." |
