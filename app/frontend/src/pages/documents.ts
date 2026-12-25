@@ -435,6 +435,7 @@ export function installPlanCardActions(root:HTMLElement,refresh:()=>void,send:(a
  root.addEventListener("click",event=>{
   if(!(event.target instanceof Element))return;
   const el=event.target.closest<HTMLElement>("button");
+  if(el?.closest(".orchestration-card,.orchestration-monitor")){orchestrationAction(el,refresh);return;}
   const card=el?.closest<HTMLElement>(".plan-card");
   if(!el||!card)return;
   const data=el.dataset;
@@ -460,5 +461,36 @@ export function installPlanCardActions(root:HTMLElement,refresh:()=>void,send:(a
     refresh();
    }).catch(error=>{el.removeAttribute("disabled");el.textContent="Approve";card.querySelector(".plan-card-error")?.remove();card.insertAdjacentHTML("beforeend",'<div class="plan-card-error" role="alert">'+esc(documentError(error,"approve the revision"))+'</div>');});
   }
+ });
+}
+
+// A Stop asks once more on the same button before it stops running work.
+const stopArmed=new WeakSet<HTMLElement>();
+const orchestrationNotice=(state:string)=>state==="STOPPED"?"Stopped. Running executions of this plan were stopped; nothing restarts until you resume.":state==="PAUSED"?"Paused. Running executions finish; no new issue starts.":"Resumed. Ready issues start as their dependencies finish.";
+
+/** orchestrationAction handles the orchestration card and the plan section
+ * of Session Monitor: navigation and the Owner's Pause, Resume and Stop. */
+function orchestrationAction(el:HTMLElement,refresh:()=>void){
+ const data=el.dataset;
+ if(data.planIssue){window.dispatchEvent(new CustomEvent("ae:productivity-navigate",{detail:{kind:"issue",id:data.planIssue,project:data.planIssueProject}}));return;}
+ if(data.planWorking!==undefined){window.dispatchEvent(new CustomEvent("ae:productivity-navigate",{detail:{kind:"page",page:"Objectives"}}));return;}
+ if(data.openPlan){navigateDocuments({kind:"documents",project:data.planProject??"",id:Number(data.openPlan)});return;}
+ if(!data.planOrchestrate)return;
+ const state=data.planOrchestrate as "RUNNING"|"PAUSED"|"STOPPED";
+ if(state==="STOPPED"&&!stopArmed.has(el)){
+  stopArmed.add(el);el.textContent="Confirm stop";el.setAttribute("aria-label","Confirm: stop the plan and its running executions");
+  setTimeout(()=>{if(el.isConnected){stopArmed.delete(el);el.textContent="Stop";el.removeAttribute("aria-label");}},5000);
+  return;
+ }
+ const section=el.closest<HTMLElement>(".orchestration-card,.orchestration-monitor");
+ section?.querySelectorAll("button[data-plan-orchestrate]").forEach(b=>b.setAttribute("disabled",""));
+ orchestratePlan(Number(data.planId),state).then(()=>{
+  section?.querySelector(".orchestration-error")?.remove();
+  section?.insertAdjacentHTML("beforeend",'<small class="orchestration-notice" role="status">'+esc(orchestrationNotice(state))+'</small>');
+  reloadDocuments();refresh();
+ }).catch(error=>{
+  section?.querySelectorAll("button[data-plan-orchestrate]").forEach(b=>b.removeAttribute("disabled"));
+  section?.querySelector(".orchestration-error")?.remove();
+  section?.insertAdjacentHTML("beforeend",'<div class="orchestration-error plan-card-error" role="alert">'+esc(documentError(error,"change the orchestration"))+'</div>');
  });
 }

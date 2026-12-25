@@ -146,3 +146,39 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .plan-card-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .plan-card-grow{flex:1}
 .plan-card-error{color:var(--ink);border:1px solid var(--edge);border-radius:var(--radius-control);padding:6px 8px;background:var(--raised)}
+
+/* Orchestration of an approved plan, under its latest card in Chat and in
+   Session Monitor. Neutral surfaces; status colours are the Working Board's. */
+.orchestration-card{margin:-6px 0 14px 40px;border:1px solid var(--edge);border-radius:var(--radius-panel);background:var(--surface);padding:10px 12px;display:grid;gap:8px;min-width:0}
+.orchestration-header{display:flex;gap:8px;align-items:center;min-width:0}
+.orchestration-header small{color:var(--subtle)}
+.orchestration-state{flex:none;font-size:var(--type-xs);padding:1px 7px;border-radius:10px;border:1px solid var(--edge);color:var(--subtle)}
+.orchestration-state[data-plan-state="RUNNING"]{color:#8cb4df}
+.orchestration-state[data-plan-state="BLOCKED"],.orchestration-state[data-plan-state="REVISION"]{color:#d5b579}
+.orchestration-state[data-plan-state="COMPLETED"]{color:#8bc6a6}
+.orchestration-progress{height:3px;border-radius:2px;background:var(--raised);overflow:hidden}
+.orchestration-progress>span{display:block;height:100%;background:var(--subtle)}
+.orchestration-list,.orchestration-mini-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.orchestration-row{width:100%;display:flex;align-items:center;gap:10px;padding:6px;border:0;border-radius:var(--radius-control);background:transparent;color:inherit;text-align:left;min-width:0}
+.orchestration-row:hover,.orchestration-mini:hover{background:var(--raised)}
+.orchestration-row-text{flex:1;min-width:0;display:grid}
+.orchestration-row-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.orchestration-row-text small{color:var(--subtle);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.orchestration-chip{flex:none;font-size:var(--type-xs);color:var(--subtle)}
+.orchestration-chip[data-tone="active"]{color:#8cb4df}
+.orchestration-chip[data-tone="review"]{color:#d5b579}
+.orchestration-chip[data-tone="done"]{color:#8bc6a6}
+.orchestration-chip[data-tone="blocked"]{color:var(--ink);font-weight:var(--weight-strong)}
+.orchestration-empty{margin:0;color:var(--subtle)}
+.orchestration-footer{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.orchestration-footer small{color:var(--subtle)}
+.orchestration-control,.orchestration-link{background:var(--raised);border:1px solid var(--edge);color:var(--ink)}
+.orchestration-control:hover,.orchestration-link:hover{background:var(--selection)}
+.orchestration-link{padding:2px 8px;font-size:var(--type-xs)}
+.orchestration-notice{color:var(--subtle)}
+.orchestration-monitor{border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12px;display:grid;gap:6px}
+.orchestration-monitor-head{display:flex;justify-content:space-between;align-items:center}
+.orchestration-monitor small{color:var(--subtle)}
+.orchestration-mini{width:100%;display:flex;justify-content:space-between;gap:8px;padding:3px 4px;border:0;border-radius:var(--radius-control);background:transparent;color:inherit;font-size:12px}
+.orchestration-monitor-controls{display:flex;gap:6px}
+.orchestration-monitor-controls button{flex:1}

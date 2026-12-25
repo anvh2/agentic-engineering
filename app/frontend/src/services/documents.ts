@@ -65,13 +65,34 @@ export function loadCards(conversationId:string):Promise<void>{
  return entry.loading;
 }
 
+// Plans shown in Chat with their issues, cached by document id for the
+// orchestration cards; read again when a document or an issue changes.
+interface CachedPlan {doc?:ProjectDocument;loading?:Promise<void>;stale:boolean}
+const plans=new Map<number,CachedPlan>();
+/** planDocument returns the cached latest revision of a plan with its issues
+ * and starts a read when there is none or it is stale. */
+export function planDocument(id:number):ProjectDocument|undefined{
+ let entry=plans.get(id);
+ if(!entry){entry={stale:true};plans.set(id,entry);}
+ if(entry.stale&&!entry.loading&&hasBackend())void loadPlan(id);
+ return entry.doc;
+}
+function loadPlan(id:number):Promise<void>{
+ const entry=plans.get(id)??{stale:true};
+ plans.set(id,entry);entry.stale=false;
+ entry.loading=GetDocument(id,0).then(doc=>{entry.doc=doc;}).catch(()=>{}).finally(()=>{entry.loading=undefined;if(entry.stale)void loadPlan(id);else changed("cards");});
+ return entry.loading;
+}
+function stalePlans(){for(const [id,entry] of plans){entry.stale=true;if(!entry.loading)void loadPlan(id);}}
+
 let subscribed=false;
-/** watchDocuments refreshes the cached cards when a document changes. */
+/** watchDocuments refreshes the cached cards and plans when a document or
+ * an issue changes. */
 export function watchDocuments(){
  if(subscribed||!hasBackend())return;
  subscribed=true;
- EventsOn("project-documents",()=>{for(const id of cards.keys())void loadCards(id);changed("documents");});
- EventsOn("issue-execution",()=>changed("issues"));
+ EventsOn("project-documents",()=>{for(const id of cards.keys())void loadCards(id);stalePlans();changed("documents");});
+ EventsOn("issue-execution",()=>{stalePlans();changed("issues");});
 }
 
 // A turn may write a plan; its cards are read again when the turn ends.
