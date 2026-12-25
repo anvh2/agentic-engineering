@@ -22,6 +22,10 @@ export function GetDocument(arg1, arg2) {
   return window['go']['cmd']['ProjectDocuments']['GetDocument'](arg1, arg2);
 }
 
+export function IssuePlans(arg1) {
+  return window['go']['cmd']['ProjectDocuments']['IssuePlans'](arg1);
+}
+
 export function ListDocuments(arg1, arg2, arg3) {
   return window['go']['cmd']['ProjectDocuments']['ListDocuments'](arg1, arg2, arg3);
 }

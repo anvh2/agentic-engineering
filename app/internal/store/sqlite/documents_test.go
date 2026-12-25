@@ -29,7 +29,8 @@ func createDocument(t *testing.T, db *Store, project int64, kind models.Document
 func agentConversation(t *testing.T, db *Store, project int64) (int64, int64) {
 	t.Helper()
 	agent := seedAgent(t, db, "lead")
-	conversation, err := db.CreateConversation(context.Background(), models.Conversation{ProjectID: &project, RefID: strconv.FormatInt(agent.ID, 10), Type: models.ConversationTypeAgent})
+	conversation, err := db.CreateConversation(context.Background(), models.Conversation{ProjectID: &project, RefID: strconv.FormatInt(agent.ID, 10), Type: models.ConversationTypeAgent,
+		Metadata: models.ConversationMetadata{Title: "Session continuity"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,5 +302,61 @@ func TestAConversationKeepsEveryRevisionItWasShown(t *testing.T) {
 	}
 	if document.ConversationID == nil || *document.ConversationID != conversation || len(document.Conversations) != 2 || document.Conversations[0].AgentID != agent || document.Conversations[0].ProjectID != project {
 		t.Fatalf("document conversations = %+v origin %v", document.Conversations, document.ConversationID)
+	}
+	if c := document.Conversations[0]; c.Title != "Session continuity" || c.AgentName != "lead" || c.AgentHarness != string(models.HarnessCodex) {
+		t.Fatalf("a conversation is named by its title and agent, not its id: %+v", c)
+	}
+}
+
+func TestAnUntitledConversationIsNamedByItsFirstMessage(t *testing.T) {
+	for prompt, want := range map[string]string{
+		"":                          "",
+		"  Plan   the\nsync  ":      "Plan the sync",
+		strings.Repeat("word ", 20): "word word word word word word word word word word word word…",
+	} {
+		if got := conversationTitle(prompt); got != want {
+			t.Errorf("conversationTitle(%q) = %q, want %q", prompt, got, want)
+		}
+	}
+}
+
+func TestIssuePlansNameThePlanOfEachIssueInTheProject(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	aep, web := seedProject(t, db, "AEP"), seedProject(t, db, "WEB")
+	plan := createDocument(t, db, aep, models.DocumentTypePlan, "Retry plan", "v1", 0)
+	other := createDocument(t, db, web, models.DocumentTypePlan, "Web plan", "v1", 0)
+	for _, id := range []int64{plan, other} {
+		if err := db.ApproveDocumentRevision(ctx, id, 1, api.OwnerAuthor); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linked, err := db.CreateIssue(ctx, newIssue(aep, "linked"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateIssue(ctx, newIssue(aep, "loose")); err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := db.CreateIssue(ctx, newIssue(web, "foreign"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.LinkIssue(ctx, api.IssueLink{DocumentID: plan, IssueID: linked}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.LinkIssue(ctx, api.IssueLink{DocumentID: other, IssueID: foreign}); err != nil {
+		t.Fatal(err)
+	}
+	plans, err := db.IssuePlans(ctx, aep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []api.IssuePlan{{IssueID: linked, DocumentID: plan, ProjectID: aep, Key: "AEP-PLAN-1", Title: "Retry plan", Revision: 1, ApprovedRevision: 1}}
+	if !slices.Equal(plans, want) {
+		t.Fatalf("issue plans = %+v, want %+v", plans, want)
+	}
+	if none, err := db.IssuePlans(ctx, aep+web+1); err != nil || len(none) != 0 {
+		t.Fatalf("a project without plans = %+v, %v", none, err)
 	}
 }

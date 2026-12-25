@@ -1,28 +1,37 @@
-// The Documents view in Context: the project's plans, designs, decisions and
-// other Markdown documents, their revisions, approval and the issues and
-// conversations that refer to them. Documents are stored by Antra, never in
-// the repository.
+// Documents: the project's plans, designs, decisions and other Markdown
+// documents. A compact navigator on the left, the document on the right with
+// Document, Activity and History views, and properties on demand. Documents
+// are stored by Antra, never in the repository.
 import "../components/documents.css";
 import {escapeHTML as esc} from "../components/primitives";
 import {renderMarkdown} from "../services/markdown";
 import {dbId} from "../services/views";
-import {approval,approveDocument,refreshCards,createDocument,documentError,documentTemplates,documentTypes,getDocument,kickoffText,listDocuments,orchestratePlan,orchestrationLabel,typeLabel,updateDocument,type DocumentSummary,type DocumentTemplate,type ProjectDocument} from "../services/documents";
+import {agentChatAvatar} from "../services/chat-conversation";
+import {renderChatAvatar} from "../components/chat-view";
+import {approval,approveDocument,createDocument,documentError,documentTemplates,documentTypes,getDocument,kickoffText,listDocuments,orchestratePlan,orchestrationLabel,refreshCards,typeLabel,updateDocument,type DocumentSummary,type DocumentTemplate,type ProjectDocument} from "../services/documents";
 import {expandedPlanCards} from "../components/plan-card";
 import type {ViewContext} from "../view-context";
 
 type Mode="view"|"edit"|"create";
-interface Draft {title:string;content:string;note:string;base:number;type:string;template:string}
+type Tab="document"|"activity"|"history";
+interface Draft {title:string;content:string;note:string;base:number;type:string;template:string;preview:boolean}
 
-/** The view's state, kept across renders like the other Context pages. */
+/** The view's state, kept across renders like the other pages. */
 export const documentsView={
  type:"ALL",query:"",project:"",
- list:[] as DocumentSummary[],listKey:"",loading:false,error:"",
+ list:[] as DocumentSummary[],listKey:"",listProject:"",loading:false,loaded:false,error:"",
  selected:0,revision:0,doc:undefined as ProjectDocument|undefined,docKey:"",docError:"",
- mode:"view" as Mode,draft:{title:"",content:"",note:"",base:0,type:"PLAN",template:""} as Draft,
+ mode:"view" as Mode,tab:"document" as Tab,
+ draft:{title:"",content:"",note:"",base:0,type:"PLAN",template:"",preview:false} as Draft,
  templates:[] as DocumentTemplate[],templatesLoaded:false,
+ navCollapsed:false,navWidth:272,propertiesOpen:false,
  busy:false,notice:"",kickoff:undefined as {agent:string;project:string;conversation:string;key:string;revision:number}|undefined,
+ // The document a list reload was already asked for, so a document missing
+ // from the list is looked for once, not on every render.
+ recheck:"",
 };
 const view=documentsView;
+const navLimits={min:200,max:420};
 
 /** Where the Owner goes from a document: back to its chat, or into a plan. */
 export type DocumentsTarget=
@@ -44,10 +53,11 @@ const fail=(error:unknown,action:string)=>{view.busy=false;view.notice=documentE
 function loadList(project:string){
  const key=JSON.stringify([project,view.type,view.query]);
  if(view.listKey===key||!dbId(project))return;
- view.listKey=key;view.loading=true;
+ if(view.listProject!==project){view.list=[];view.loaded=false;view.selected=0;view.doc=undefined;view.docKey="";}
+ view.listKey=key;view.listProject=project;view.loading=true;
  listDocuments(dbId(project),view.type,view.query).then(rows=>{
   if(view.listKey!==key)return;
-  view.list=rows;view.error="";
+  view.list=rows;view.error="";view.loaded=true;
   if(!view.selected&&rows.length&&view.mode==="view")view.selected=rows[0].id;
  }).catch(error=>{if(view.listKey===key)view.error=documentError(error,"load the documents")}).finally(()=>{if(view.listKey===key){view.loading=false;rerender();}});
 }
@@ -65,88 +75,197 @@ function loadTemplates(){
  documentTemplates().then(rows=>{view.templates=rows;rerender();}).catch(()=>{view.templatesLoaded=false;});
 }
 
-/** reloadDocuments reads the list and the open document again. */
+/** reloadDocuments marks the list and the open document stale; the next
+ * render reads both again. It is called on every document change, also
+ * while another page is shown, so the list never trails the document. */
 export function reloadDocuments(){view.listKey="";view.docKey="";}
 
-const when=(value:unknown)=>{const at=Date.parse(String(value??""));return Number.isFinite(at)?new Date(at).toLocaleString():"";};
+const when=(value:unknown)=>{const at=Date.parse(String(value??""));return Number.isFinite(at)?new Date(at).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"}):"";};
+function ago(value:unknown):string{
+ const at=Date.parse(String(value??""));
+ if(!Number.isFinite(at))return "";
+ const minutes=Math.round((Date.now()-at)/60000);
+ if(minutes<1)return "just now";
+ if(minutes<60)return minutes+" min ago";
+ if(minutes<60*24)return Math.round(minutes/60)+" h ago";
+ if(minutes<60*24*7)return Math.round(minutes/(60*24))+" d ago";
+ return new Date(at).toLocaleDateString(undefined,{dateStyle:"medium"});
+}
 const chip=(label:string,state:string)=>'<span class="docs-chip" data-state="'+esc(state)+'">'+esc(label)+'</span>';
+const icon=(path:string)=>'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+path+'</svg>';
+const icons={
+ plus:icon('<path d="M12 5v14M5 12h14"/>'),
+ collapse:icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>'),
+ properties:icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>'),
+ search:icon('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>'),
+ doc:icon('<path d="M5 3h11l3 3v15H5zM15 3v4h4M8 11h8m-8 4h8"/>'),
+};
 
-function renderList(project:string,ctx:ViewContext):string{
- const projects=ctx.nav.projectFilter==="all"&&ctx.state.projects.length>1?'<label class="docs-field"><span>Project</span><select data-doc-project>'+ctx.state.projects.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===project?" selected":"")+'>'+esc(p.name)+'</option>').join("")+'</select></label>':"";
- const filters='<div class="docs-filters">'+projects+'<input type="search" placeholder="Search documents" aria-label="Search documents" data-doc-search value="'+esc(view.query)+'">'+
+// A document usually starts with "# <title>"; the header already shows the
+// title, so the reader leaves that first line out.
+export function withoutTitle(content:string,title:string):string{
+ const match=/^\s*#\s+(.+?)\s*#*\s*(?:\n|$)/.exec(content);
+ if(match&&match[1].trim().toLowerCase()===title.trim().toLowerCase())return content.slice(match[0].length);
+ return content;
+}
+
+/** progressOf counts a plan's issues by state; it is derived from the issues
+ * themselves, nothing else stores progress. */
+export function progressOf(issues:{status:string}[]){
+ const done=issues.filter(i=>i.status==="DONE").length;
+ const active=issues.filter(i=>i.status==="IN_PROGRESS"||i.status==="IN_REVIEW").length;
+ return {total:issues.length,done,active,waiting:issues.length-done-active,percent:issues.length?Math.round(done/issues.length*100):0};
+}
+
+const statusLabel=(status:string)=>({BACKLOG:"Backlog",TODO:"To do",IN_PROGRESS:"In progress",IN_REVIEW:"In review",DONE:"Done",CANCELLED:"Cancelled"} as Record<string,string>)[status]||status;
+
+function conversationAvatar(c:{agent_id:number;agent_name?:string;agent_harness?:string},ctx:ViewContext){
+ const profile=ctx.state.agentProfiles?.[String(c.agent_id)];
+ const name=c.agent_name||profile?.name||profile?.username||"Agent";
+ return {name,html:renderChatAvatar(agentChatAvatar(name,c.agent_harness||profile?.harness,undefined,String(c.agent_id)),"chat-avatar")};
+}
+
+function renderNavigator(project:string,ctx:ViewContext):string{
+ const projects=ctx.nav.projectFilter==="all"&&ctx.state.projects.length>1?'<select class="docs-nav-project" aria-label="Project" data-doc-project>'+ctx.state.projects.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===project?" selected":"")+'>'+esc(p.name)+'</option>').join("")+'</select>':"";
+ const head='<header class="docs-nav-head"><strong>Documents</strong>'+(view.loaded?'<small class="docs-nav-count">'+view.list.length+'</small>':"")+'<span class="docs-grow"></span>'+
+  '<button type="button" class="docs-icon" data-doc-new aria-label="New document" title="New document">'+icons.plus+'</button>'+
+  '<button type="button" class="docs-icon" data-doc-nav-toggle aria-label="Hide documents" title="Hide documents">'+icons.collapse+'</button></header>';
+ const tools='<div class="docs-nav-tools">'+projects+'<label class="docs-search">'+icons.search+'<input type="search" placeholder="Search" aria-label="Search documents" data-doc-search value="'+esc(view.query)+'"></label>'+
   '<select aria-label="Document type" data-doc-type>'+["ALL",...documentTypes].map(t=>'<option value="'+t+'"'+(t===view.type?" selected":"")+'>'+(t==="ALL"?"All types":typeLabel(t))+'</option>').join("")+'</select></div>';
  const rows=view.list.map(d=>{
-  const state=approval(d);
-  return '<button type="button" class="docs-row" data-doc-select="'+d.id+'" aria-current="'+(d.id===view.selected&&view.mode!=="create")+'">'+
-   '<span class="docs-row-head"><strong>'+esc(d.title)+'</strong>'+chip(state.status==="APPROVED"?"Approved":"Pending",state.status)+'</span>'+
-   '<small>'+esc(d.key)+' · '+esc(typeLabel(d.type))+' · Revision '+d.revision+(d.updated_at?' · '+esc(when(d.updated_at)):"")+'</small>'+
+  const state=approval(d),current=d.id===view.selected&&view.mode!=="create";
+  return '<button type="button" class="docs-row" data-doc-select="'+d.id+'" aria-current="'+current+'">'+
+   '<span class="docs-row-title"><span class="docs-dot" data-state="'+state.status+'" title="'+esc(state.label)+'"></span><span>'+esc(d.title)+'</span></span>'+
+   '<small>'+esc(d.key)+' · '+esc(typeLabel(d.type))+' · '+esc(ago(d.updated_at))+'</small>'+
    (d.snippet?'<small class="docs-snippet">'+esc(d.snippet)+'</small>':"")+'</button>';
  }).join("");
- const empty=view.loading&&!view.list.length?'<small class="docs-empty">Loading documents…</small>':view.error?'<div class="docs-error" role="alert">'+esc(view.error)+'</div>':!view.list.length?'<small class="docs-empty">'+(view.query||view.type!=="ALL"?"No documents match.":"No documents yet. Ask the Lead for a plan in Chat, or create one from a template.")+'</small>':"";
- return '<section class="docs-list" aria-label="Documents">'+filters+'<div class="docs-rows">'+rows+empty+'</div></section>';
+ const filtered=Boolean(view.query.trim()||view.type!=="ALL");
+ const empty=!view.loaded&&view.loading?'<p class="docs-nav-note">Loading…</p>':view.error?'<p class="docs-nav-note" role="alert">'+esc(view.error)+'</p>':
+  view.loaded&&!view.list.length?(filtered?'<p class="docs-nav-note">No documents match'+(view.query.trim()?' “'+esc(view.query.trim())+'”':"")+'. <button type="button" class="docs-link-button" data-doc-clear>Clear filters</button></p>':'<p class="docs-nav-note">No documents yet.</p>'):"";
+ return '<nav class="docs-nav" aria-label="Documents">'+head+tools+'<div class="docs-nav-list">'+rows+empty+'</div></nav>'+
+  '<div class="docs-resize" role="separator" aria-orientation="vertical" aria-label="Resize documents" tabindex="0" data-doc-resize></div>';
+}
+
+function emptyMain(project:string,ctx:ViewContext):string{
+ const name=ctx.state.projects.find(p=>p.id===project)?.name??"this project";
+ const filtered=Boolean(view.query.trim()||view.type!=="ALL");
+ if(view.loaded&&!view.list.length&&!filtered)return '<div class="docs-empty">'+icons.doc+'<strong>No documents in '+esc(name)+'</strong><p>Plans, designs and decisions live here, stored by Antra for the whole project. Ask the Lead in Chat for a plan, or write one yourself.</p><button type="button" data-doc-new>New document</button></div>';
+ if(view.loaded&&!view.list.length)return '<div class="docs-empty"><strong>No matching documents</strong><p>Change the search or the type filter.</p><button type="button" data-doc-clear>Clear filters</button></div>';
+ if(view.docError)return '<div class="docs-empty"><p role="alert">'+esc(view.docError)+'</p></div>';
+ return '<div class="docs-empty"><p>'+(view.selected||view.loading?"Loading…":"Select a document.")+'</p></div>';
+}
+
+function noticeBar():string{
+ if(!view.notice)return "";
+ const kickoff=view.kickoff?'<button type="button" data-doc-kickoff>Ask the Lead to start</button>':"";
+ return '<div class="docs-notice" role="status"><span>'+esc(view.notice)+'</span>'+kickoff+'<button type="button" class="docs-icon" data-doc-dismiss aria-label="Dismiss">×</button></div>';
 }
 
 function renderCreate():string{
  const d=view.draft;
  const templates=view.templates.filter(t=>t.type===d.type||t.custom&&t.type==="GENERAL");
- return '<section class="docs-detail docs-editor" aria-label="New document"><header class="docs-detail-head"><div><h2>New document</h2><small>Stored in Antra for this project, not in the repository</small></div></header>'+
-  '<div class="docs-form"><label class="docs-field"><span>Type</span><select data-doc-draft-type>'+documentTypes.map(t=>'<option value="'+t+'"'+(t===d.type?" selected":"")+'>'+typeLabel(t)+'</option>').join("")+'</select></label>'+
-  '<label class="docs-field"><span>Template</span><select data-doc-template>'+'<option value="">Blank</option>'+templates.map(t=>'<option value="'+esc(t.name)+'"'+(t.name===d.template?" selected":"")+'>'+esc(t.name)+(t.custom?" (custom)":"")+'</option>').join("")+'</select></label>'+
-  '<label class="docs-field docs-wide"><span>Title</span><input data-doc-draft="title" value="'+esc(d.title)+'" maxlength="200" placeholder="What this document is about"></label></div>'+
-  '<textarea class="docs-markdown" spellcheck="false" aria-label="Markdown" data-doc-draft="content">'+esc(d.content)+'</textarea>'+
-  notice()+'<footer class="docs-actions"><button type="button" data-doc-cancel>Cancel</button><button type="button" class="primary" data-doc-create'+(view.busy?" disabled":"")+'>Create document</button></footer></section>';
+ return '<div class="docs-main-scroll"><div class="docs-sheet docs-editor"><header class="docs-head"><div class="docs-meta">New document · stored by Antra for the project, not in the repository</div>'+
+  '<input class="docs-title-input" data-doc-draft="title" value="'+esc(d.title)+'" maxlength="200" placeholder="Untitled" aria-label="Title">'+
+  '<div class="docs-form-row"><label>Type <select data-doc-draft-type>'+documentTypes.map(t=>'<option value="'+t+'"'+(t===d.type?" selected":"")+'>'+typeLabel(t)+'</option>').join("")+'</select></label>'+
+  '<label>Template <select data-doc-template><option value="">Blank</option>'+templates.map(t=>'<option value="'+esc(t.name)+'"'+(t.name===d.template?" selected":"")+'>'+esc(t.name)+(t.custom?" (custom)":"")+'</option>').join("")+'</select></label></div></header>'+
+  editorBody()+noticeBar()+'<footer class="docs-editor-actions"><button type="button" data-doc-cancel>Cancel</button><button type="button" class="primary" data-doc-create'+(view.busy?" disabled":"")+'>Create document</button></footer></div></div>';
+}
+
+function editorBody():string{
+ const d=view.draft;
+ const toggle='<div class="docs-segment" role="tablist" aria-label="Editor"><button type="button" role="tab" aria-selected="'+!d.preview+'" data-doc-preview="0">Write</button><button type="button" role="tab" aria-selected="'+d.preview+'" data-doc-preview="1">Preview</button></div>';
+ return toggle+(d.preview?'<article class="docs-prose docs-preview">'+renderMarkdown(withoutTitle(d.content,d.title)||"*Nothing to preview*",{document:true})+'</article>':
+  '<textarea class="docs-markdown" spellcheck="false" aria-label="Markdown" data-doc-draft="content" placeholder="Write Markdown…">'+esc(d.content)+'</textarea>');
 }
 
 function renderEdit(doc:ProjectDocument):string{
  const d=view.draft;
- return '<section class="docs-detail docs-editor" aria-label="Edit '+esc(doc.key)+'"><header class="docs-detail-head"><div><h2>'+esc(doc.key)+' · New revision</h2><small>Based on revision '+d.base+'. Saving keeps every earlier revision'+(doc.approved_revision?"; the new revision needs your approval again.":".")+'</small></div></header>'+
-  '<label class="docs-field docs-wide"><span>Title</span><input data-doc-draft="title" value="'+esc(d.title)+'" maxlength="200"></label>'+
-  '<textarea class="docs-markdown" spellcheck="false" aria-label="Markdown" data-doc-draft="content">'+esc(d.content)+'</textarea>'+
-  '<label class="docs-field docs-wide"><span>What changed</span><input data-doc-draft="note" value="'+esc(d.note)+'" maxlength="2000" placeholder="Optional note for the revision history"></label>'+
-  notice()+'<footer class="docs-actions"><button type="button" data-doc-cancel>Cancel</button><button type="button" class="primary" data-doc-save'+(view.busy?" disabled":"")+'>Save revision</button></footer></section>';
+ return '<div class="docs-main-scroll"><div class="docs-sheet docs-editor"><header class="docs-head"><div class="docs-meta">'+esc(doc.key)+' · new revision based on revision '+d.base+(doc.approved_revision?" · needs your approval again":"")+'</div>'+
+  '<input class="docs-title-input" data-doc-draft="title" value="'+esc(d.title)+'" maxlength="200" aria-label="Title"></header>'+
+  editorBody()+'<input class="docs-note" data-doc-draft="note" value="'+esc(d.note)+'" maxlength="2000" placeholder="What changed? (optional, shown in History)" aria-label="What changed">'+
+  noticeBar()+'<footer class="docs-editor-actions"><button type="button" data-doc-cancel>Cancel</button><button type="button" class="primary" data-doc-save'+(view.busy?" disabled":"")+'>Save revision</button></footer></div></div>';
 }
 
-function notice():string{
- if(!view.notice)return "";
- const kickoff=view.kickoff?'<button type="button" data-doc-kickoff>Ask the Lead to start</button>':"";
- return '<div class="docs-notice" role="status">'+esc(view.notice)+kickoff+'</div>';
+function renderDocumentTab(doc:ProjectDocument):string{
+ const shown=doc.shown,latest=shown.number===doc.revision;
+ const banner=latest?"":'<div class="docs-banner">Revision '+shown.number+(shown.approved_at?", approved":"")+'. Revision '+doc.revision+' is the latest. <button type="button" class="docs-link-button" data-doc-revision="0">View latest</button></div>';
+ return banner+'<article class="docs-prose">'+renderMarkdown(withoutTitle(shown.content??"",shown.title||doc.title)||"*This document is empty.*",{document:true})+'</article>';
 }
 
-function renderDetail(doc:ProjectDocument):string{
- const shown=doc.shown,latest=shown.number===doc.revision,state=approval(doc);
- const plan=doc.type==="PLAN";
- const status=shown.approved_at?chip("Approved by "+(shown.approved_by||"Owner"),"APPROVED"):latest?chip("Awaiting your approval","PENDING"):chip("Superseded by revision "+doc.revision,"SUPERSEDED");
+function renderActivityTab(doc:ProjectDocument,ctx:ViewContext):string{
+ const plan=doc.type==="PLAN",progress=progressOf(doc.issues);
+ const byKey=new Map(doc.issues.map(i=>[i.key,i]));
+ const orchestration=plan?'<section class="docs-section"><h3>Orchestration</h3><p class="docs-quiet">'+esc(orchestrationLabel(doc.orchestration))+' · '+
+  (doc.approved_revision?"Antra starts each assigned issue of the approved revision when its dependencies are done.":"Nothing runs until you approve a revision.")+'</p></section>':"";
+ const issues=!plan&&!doc.issues.length?"":'<section class="docs-section"><h3>Issues'+(progress.total?'<small>'+progress.done+' of '+progress.total+' done</small>':"")+'</h3>'+
+  (progress.total?'<div class="docs-progress" role="progressbar" aria-valuemin="0" aria-valuemax="'+progress.total+'" aria-valuenow="'+progress.done+'" aria-label="Issues done"><span style="width:'+progress.percent+'%"></span></div>'+
+   '<p class="docs-quiet">'+[progress.done+" done",progress.active+" in progress or review",progress.waiting+" waiting"].join(" · ")+'</p>'+
+   '<ul class="docs-issues">'+doc.issues.map(i=>{
+    const blocked=(i.depends_on??[]).filter(k=>byKey.get(k)?.status!=="DONE");
+    return '<li><button type="button" class="docs-issue" data-doc-issue="'+i.id+'" data-doc-issue-project="'+doc.project_id+'"><span class="docs-issue-status" data-status="'+esc(i.status)+'">'+esc(statusLabel(i.status))+'</span><span class="docs-issue-title"><strong>'+esc(i.key)+'</strong> '+esc(i.title)+'</span>'+
+     '<small>'+(i.depends_on?.length?(blocked.length&&i.status!=="DONE"?"waits for "+esc(blocked.join(", ")):"after "+esc(i.depends_on.join(", "))):"no dependencies")+' · revision '+i.revision+'</small></button></li>';
+   }).join("")+'</ul>':'<p class="docs-quiet">'+(doc.approved_revision?"No issues yet. The Lead creates them from the approved revision.":"No issues yet. After you approve a revision, the Lead breaks the plan into issues.")+'</p>')+'</section>';
+ const conversations='<section class="docs-section"><h3>Conversations</h3>'+(doc.conversations.length?'<ul class="docs-conversations">'+doc.conversations.slice().sort((a,b)=>Number(b.id===doc.conversation_id)-Number(a.id===doc.conversation_id)).map(c=>{
+  const who=conversationAvatar(c,ctx);
+  return '<li><button type="button" class="docs-conversation" data-doc-chat="'+c.id+'" data-doc-chat-agent="'+c.agent_id+'" data-doc-chat-project="'+c.project_id+'">'+who.html+
+   '<span class="docs-conversation-text"><strong>'+esc(c.title||"Conversation with "+who.name)+'</strong><small>'+esc(who.name)+' · '+esc(ago(c.created_at))+' · revision '+c.revision+'</small></span>'+(c.id===doc.conversation_id?chip("Origin","ORIGIN"):"")+'</button></li>';
+ }).join("")+'</ul>':'<p class="docs-quiet">Not discussed in a conversation.</p>')+'</section>';
+ return '<div class="docs-activity">'+orchestration+issues+conversations+'</div>';
+}
+
+function renderHistoryTab(doc:ProjectDocument):string{
+ return '<ol class="docs-history">'+doc.revisions.slice().reverse().map(r=>'<li><button type="button" class="docs-revision" data-doc-revision="'+r.number+'" aria-current="'+(r.number===doc.shown.number)+'">'+
+  '<span class="docs-revision-head"><strong>Revision '+r.number+'</strong>'+(r.approved_at?chip("Approved","APPROVED"):r.number===doc.revision?chip("Latest","PENDING"):"")+'<span class="docs-grow"></span><small>'+esc(when(r.created_at))+'</small></span>'+
+  '<small>'+esc(r.author)+(r.actor==="RUNTIME"?" (agent)":"")+(r.base&&r.base!==r.number-1?" · edited from revision "+r.base:"")+(r.approved_at?" · approved by "+esc(r.approved_by||"Owner")+" "+esc(ago(r.approved_at)):"")+'</small>'+
+  (r.note?'<span class="docs-revision-note">'+esc(r.note)+'</span>':"")+'</button></li>').join("")+'</ol>';
+}
+
+function renderProperties(doc:ProjectDocument,ctx:ViewContext):string{
+ const shown=doc.shown,project=ctx.state.projects.find(p=>p.id===String(doc.project_id))?.name;
+ const facts:[string,string][]=[
+  ["Type",typeLabel(doc.type)],["Key",doc.key],["Project",project||doc.project_key],["Revision",shown.number+" of "+doc.revision],["Approval",approval(doc).label],
+  ...(doc.type==="PLAN"?[["Orchestration",orchestrationLabel(doc.orchestration)] as [string,string]]:[]),
+  ["Author",doc.author],["Created",when(doc.created_at)],["Updated",when(doc.updated_at)],["Sync",doc.sync==="LOCAL"?"Local · not synced":doc.sync],["ID",doc.uid],
+ ];
+ return '<aside class="docs-properties" aria-label="Properties"><header><strong>Properties</strong><button type="button" class="docs-icon" data-doc-properties aria-label="Close properties">×</button></header><dl>'+facts.map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd title="'+esc(v)+'">'+esc(v)+'</dd></div>').join("")+'</dl></aside>';
+}
+
+function renderDocument(doc:ProjectDocument,ctx:ViewContext):string{
+ const shown=doc.shown,latest=shown.number===doc.revision,plan=doc.type==="PLAN";
+ const status=shown.approved_at?chip("Approved","APPROVED"):latest?chip("Awaiting approval","PENDING"):chip("Superseded","SUPERSEDED");
+ const origin=doc.conversations.find(c=>c.id===doc.conversation_id);
+ const originText=origin?' · from <button type="button" class="docs-link-button" data-doc-chat="'+origin.id+'" data-doc-chat-agent="'+origin.agent_id+'" data-doc-chat-project="'+origin.project_id+'">'+esc(origin.title||"a conversation")+'</button>':"";
  const actions=[
-  latest?'<button type="button" data-doc-edit>Edit Markdown</button>':'<button type="button" data-doc-revision="0">View latest</button>',
-  latest&&!shown.approved_at?'<button type="button" class="primary" data-doc-approve="'+shown.number+'"'+(view.busy?" disabled":"")+'>Approve revision '+shown.number+'</button>':"",
   plan&&doc.approved_revision&&doc.orchestration==="RUNNING"?'<button type="button" data-doc-orchestrate="PAUSED">Pause</button><button type="button" data-doc-orchestrate="STOPPED">Stop</button>':"",
   plan&&doc.approved_revision&&(doc.orchestration==="PAUSED"||doc.orchestration==="STOPPED")?'<button type="button" data-doc-orchestrate="RUNNING">Resume</button>':"",
+  latest?'<button type="button" data-doc-edit>Edit</button>':"",
+  latest&&!shown.approved_at?'<button type="button" class="primary" data-doc-approve="'+shown.number+'"'+(view.busy?" disabled":"")+'>Approve revision '+shown.number+'</button>':"",
+  '<button type="button" class="docs-icon" data-doc-properties aria-pressed="'+view.propertiesOpen+'" aria-label="Properties" title="Properties">'+icons.properties+'</button>',
  ].join("");
- const origin=doc.conversations.find(c=>c.id===doc.conversation_id)??doc.conversations[0];
- const facts=[
-  ["Type",typeLabel(doc.type)],["Revision",shown.number+" of "+doc.revision],["Approval",state.label],
-  ...(plan?[["Orchestration",orchestrationLabel(doc.orchestration)]]:[]),
-  ["Author",doc.author],["Updated",when(doc.updated_at)],["Sync",doc.sync==="LOCAL"?"Local · not synced":doc.sync],
- ].map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd></div>').join("");
- const history=doc.revisions.slice().reverse().map(r=>'<li><button type="button" class="docs-revision" data-doc-revision="'+r.number+'" aria-current="'+(r.number===shown.number)+'"><span><strong>Revision '+r.number+'</strong>'+(r.approved_at?chip("Approved","APPROVED"):"")+'</span><small>'+esc(r.author)+(r.actor==="RUNTIME"?" · agent":"")+' · '+esc(when(r.created_at))+'</small>'+(r.note?'<small>'+esc(r.note)+'</small>':"")+'</button></li>').join("");
- const issues=doc.issues.length?doc.issues.map(i=>'<li><button type="button" class="docs-link" data-doc-issue="'+i.id+'" data-doc-issue-project="'+doc.project_id+'"><span><strong>'+esc(i.key)+'</strong> '+esc(i.title)+'</span><small>'+esc(i.status)+' · revision '+i.revision+(i.depends_on?.length?' · after '+esc(i.depends_on.join(", ")):"")+'</small></button></li>').join(""):'<li><small>No issues yet. After approval the Lead breaks the plan into issues.</small></li>';
- const conversations=doc.conversations.length?doc.conversations.map(c=>'<li><button type="button" class="docs-link" data-doc-chat="'+c.id+'" data-doc-chat-agent="'+c.agent_id+'" data-doc-chat-project="'+c.project_id+'"><span>Conversation '+c.id+(c.id===doc.conversation_id?" · origin":"")+'</span><small>Revision '+c.revision+' · '+esc(when(c.created_at))+'</small></button></li>').join(""):'<li><small>Not discussed in a conversation.</small></li>';
- return '<section class="docs-detail" aria-label="'+esc(doc.key)+'"><header class="docs-detail-head"><div><small>'+esc(doc.key)+' · '+esc(typeLabel(doc.type))+'</small><h2>'+esc(shown.title||doc.title)+'</h2>'+status+'</div><div class="docs-actions">'+actions+
-  (origin?'<button type="button" data-doc-chat="'+origin.id+'" data-doc-chat-agent="'+origin.agent_id+'" data-doc-chat-project="'+origin.project_id+'">Open chat</button>':"")+'</div></header>'+notice()+
-  '<div class="docs-body"><article class="group-body markdown docs-rendered">'+renderMarkdown(shown.content||"*Empty document*")+'</article>'+
-  '<div class="docs-side"><dl class="docs-facts">'+facts+'</dl><h3>Revisions</h3><ol class="docs-history">'+history+'</ol><h3>Issues</h3><ul class="docs-links">'+issues+'</ul><h3>Conversations</h3><ul class="docs-links">'+conversations+'</ul></div></div></section>';
+ const counts={activity:doc.issues.length+doc.conversations.length,history:doc.revisions.length};
+ const tab=(key:Tab,label:string,count?:number)=>'<button type="button" role="tab" aria-selected="'+(view.tab===key)+'" data-doc-tab="'+key+'">'+label+(count?'<small>'+count+'</small>':"")+'</button>';
+ const body=view.tab==="activity"?renderActivityTab(doc,ctx):view.tab==="history"?renderHistoryTab(doc):renderDocumentTab(doc);
+ return '<div class="docs-main-scroll"><div class="docs-sheet"><header class="docs-head">'+
+  '<div class="docs-meta"><span>'+esc(doc.key)+'</span><span>'+esc(typeLabel(doc.type))+'</span>'+status+'<span class="docs-grow"></span><span class="docs-actions">'+actions+'</span></div>'+
+  '<h1 class="docs-title">'+esc(shown.title||doc.title)+'</h1>'+
+  '<p class="docs-byline">Revision '+shown.number+(doc.revision>1?" of "+doc.revision:"")+' · '+esc(shown.author)+(shown.actor==="RUNTIME"?" (agent)":"")+' · '+esc(ago(shown.created_at))+originText+'</p>'+
+  '<div class="docs-tabs" role="tablist" aria-label="Document views">'+tab("document","Document")+tab("activity","Activity",counts.activity)+tab("history","History",counts.history)+'</div></header>'+
+  noticeBar()+body+'</div></div>'+(view.propertiesOpen?renderProperties(doc,ctx):"");
 }
 
 export function renderDocuments(ctx:ViewContext):string{
  const project=documentsProject(ctx);
- if(!project)return '<div class="docs-page"><div class="docs-empty-page"><strong>No project yet</strong><small>Create a project to keep its plans and decisions here.</small></div></div>';
+ if(!project)return '<div class="docs-workspace"><div class="docs-main"><div class="docs-empty">'+icons.doc+'<strong>No project yet</strong><p>Create a project to keep its plans and decisions here.</p></div></div></div>';
  loadList(project);
  if(view.mode==="view")loadDocument();
  if(view.mode==="create")loadTemplates();
- const name=ctx.state.projects.find(p=>p.id===project)?.name??"";
- const head='<header class="desk-page-head"><div><h1>Documents</h1><small>Plans, designs and decisions of '+esc(name)+' · stored in Antra, not in the repository</small></div><button type="button" data-doc-new>New document</button></header>';
- const detail=view.mode==="create"?renderCreate():view.mode==="edit"&&view.doc?renderEdit(view.doc):view.doc&&view.doc.id===view.selected?renderDetail(view.doc):view.docError?'<section class="docs-detail"><div class="docs-error" role="alert">'+esc(view.docError)+'</div></section>':view.selected?'<section class="docs-detail"><small class="docs-empty">Loading…</small></section>':'<section class="docs-detail"><small class="docs-empty">Select a document.</small></section>';
- return '<div class="docs-page" data-documents>'+head+'<div class="docs-split">'+renderList(project,ctx)+detail+'</div></div>';
+ // A document open from elsewhere that the list does not show yet means the
+ // list is behind: read it again, once.
+ const doc=view.doc&&view.doc.id===view.selected?view.doc:undefined;
+ if(doc&&view.loaded&&!view.loading&&!view.list.some(d=>d.id===doc.id)&&String(doc.project_id)===project&&!view.query.trim()&&(view.type==="ALL"||view.type===doc.type)&&view.recheck!==String(doc.id)){view.recheck=String(doc.id);view.listKey="";loadList(project);}
+ const main=view.mode==="create"?renderCreate():view.mode==="edit"&&view.doc?renderEdit(view.doc):doc?renderDocument(doc,ctx):emptyMain(project,ctx);
+ const reopen=view.navCollapsed?'<button type="button" class="docs-icon docs-nav-reopen" data-doc-nav-toggle aria-label="Show documents" title="Show documents">'+icons.collapse+'</button>':"";
+ return '<div class="docs-workspace'+(view.navCollapsed?" nav-collapsed":"")+'" data-documents style="--docs-nav-width:'+view.navWidth+'px">'+(view.navCollapsed?"":renderNavigator(project,ctx))+'<div class="docs-main">'+reopen+main+'</div></div>';
 }
 
 /** applyTemplate puts the chosen template, titled, into the draft. */
@@ -160,13 +279,14 @@ function openDocument(id:number,revision=0){view.selected=id;view.revision=revis
 /** showDocument opens a document from elsewhere, such as a plan card. */
 export function showDocument(target:{id:number;revision?:number;edit?:boolean}){
  openDocument(target.id,target.edit?0:target.revision??0);
- view.docKey="";
+ view.tab="document";
+ reloadDocuments();
  if(target.edit)void getDocument(target.id,0).then(doc=>{view.doc=doc;view.docKey=doc.id+":0";startEdit(doc);rerender();}).catch(error=>fail(error,"open the document"));
 }
 
 function startEdit(doc:ProjectDocument){
  view.mode="edit";view.notice="";
- view.draft={...view.draft,title:doc.shown.title||doc.title,content:doc.shown.content??"",note:"",base:doc.shown.number};
+ view.draft={...view.draft,title:doc.shown.title||doc.title,content:doc.shown.content??"",note:"",base:doc.shown.number,preview:false};
 }
 
 /** approveRevision approves a revision and marks the view stale. */
@@ -176,18 +296,46 @@ export async function approveRevision(id:number,revision:number):Promise<Project
  return doc;
 }
 
+// The navigator is resized by dragging its edge or with the arrow keys; the
+// width holds across documents for the session.
+function installResize(root:HTMLElement){
+ const apply=(handle:Element,width:number)=>{view.navWidth=Math.max(navLimits.min,Math.min(navLimits.max,width));handle.closest<HTMLElement>(".docs-workspace")?.style.setProperty("--docs-nav-width",view.navWidth+"px");};
+ root.addEventListener("pointerdown",event=>{
+  const handle=event.target instanceof Element?event.target.closest<HTMLElement>("[data-doc-resize]"):null;
+  if(!handle)return;
+  event.preventDefault();
+  const start=event.clientX,width=view.navWidth;
+  const move=(e:PointerEvent)=>apply(handle,width+e.clientX-start);
+  const up=()=>{window.removeEventListener("pointermove",move);window.removeEventListener("pointerup",up);};
+  window.addEventListener("pointermove",move);window.addEventListener("pointerup",up);
+ });
+ root.addEventListener("keydown",event=>{
+  const handle=event.target instanceof Element?event.target.closest<HTMLElement>("[data-doc-resize]"):null;
+  if(!handle||(event.key!=="ArrowLeft"&&event.key!=="ArrowRight"))return;
+  event.preventDefault();
+  apply(handle,view.navWidth+(event.key==="ArrowLeft"?-16:16));
+ });
+}
+
 /** installDocumentActions wires the view's controls. refresh renders the
- * page again; chat sends the kickoff message to the Lead. */
+ * page again. */
 export function installDocumentActions(root:HTMLElement,ctx:ViewContext,refresh:()=>void){
  rerender=refresh;
+ installResize(root);
  root.addEventListener("click",event=>{
   if(!(event.target instanceof Element))return;
   const el=event.target.closest<HTMLElement>("button");
   if(!el||!el.closest("[data-documents]"))return;
   const data=el.dataset;
   if(data.docSelect){openDocument(Number(data.docSelect));refresh();return;}
-  if(data.docRevision!==undefined){view.revision=Number(data.docRevision);view.notice="";refresh();return;}
-  if("docNew" in data){view.mode="create";view.notice="";view.draft={title:"",content:"",note:"",base:0,type:view.type==="ALL"?"PLAN":view.type,template:""};loadTemplates();refresh();return;}
+  if(data.docRevision!==undefined){view.revision=Number(data.docRevision);view.tab="document";view.notice="";refresh();return;}
+  if(data.docTab){view.tab=data.docTab as Tab;refresh();return;}
+  if("docNavToggle" in data){view.navCollapsed=!view.navCollapsed;refresh();return;}
+  if("docProperties" in data){view.propertiesOpen=!view.propertiesOpen;refresh();return;}
+  if("docDismiss" in data){view.notice="";view.kickoff=undefined;refresh();return;}
+  if("docClear" in data){view.query="";view.type="ALL";refresh();return;}
+  if(data.docPreview!==undefined){view.draft.preview=data.docPreview==="1";refresh();return;}
+  if("docNew" in data){view.mode="create";view.notice="";view.draft={title:"",content:"",note:"",base:0,type:view.type==="ALL"?"PLAN":view.type,template:"",preview:false};loadTemplates();refresh();return;}
   if("docCancel" in data){view.mode="view";view.notice="";refresh();return;}
   if("docEdit" in data&&view.doc){startEdit(view.doc);refresh();return;}
   if("docCreate" in data){
@@ -211,6 +359,7 @@ export function installDocumentActions(root:HTMLElement,ctx:ViewContext,refresh:
    view.busy=true;refresh();
    approveRevision(doc.id,revision).then(approved=>{
     view.busy=false;openDocument(approved.id);
+    if(approved.conversation_id)refreshCards(String(approved.conversation_id));
     const origin=approved.conversations.find(c=>c.id===approved.conversation_id);
     view.notice="Approved revision "+revision+" of "+approved.key+"."+(approved.type==="PLAN"?origin?" The Lead starts when you ask it to.":" Ask the Lead in Chat to break it into issues.":"");
     view.kickoff=approved.type==="PLAN"&&origin?{agent:String(origin.agent_id),project:String(origin.project_id),conversation:String(origin.id),key:approved.key,revision}:undefined;

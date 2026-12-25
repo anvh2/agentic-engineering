@@ -12,6 +12,8 @@ export function DocumentTemplates():Promise<Array<document.Template>>;
 
 export function GetDocument(arg1:number,arg2:number):Promise<document.Document>;
 
+export function IssuePlans(arg1:number):Promise<Array<document.IssuePlan>>;
+
 export function ListDocuments(arg1:number,arg2:string,arg3:string):Promise<Array<document.Summary>>;
 
 export function OrchestratePlan(arg1:number,arg2:string):Promise<document.Document>;

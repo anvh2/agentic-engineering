@@ -45,6 +45,7 @@ type Service interface {
 	MayStart(ctx context.Context, issueID int64) error
 	Templates() []api.Template
 	ConversationDocuments(ctx context.Context, conversationID int64) ([]api.Shown, error)
+	IssuePlans(ctx context.Context, projectID int64) ([]api.IssuePlan, error)
 	// IssueChanged is the issue change notification. It never blocks; the
 	// plan of the issue is looked at by the orchestration worker.
 	IssueChanged(issueID int64)
@@ -64,6 +65,7 @@ type Store interface {
 	PlanIssueLinks(ctx context.Context, id int64) ([]models.DocumentLink, error)
 	RunningPlans(ctx context.Context) ([]models.Document, error)
 	ConversationDocuments(ctx context.Context, conversationID int64) ([]api.Shown, error)
+	IssuePlans(ctx context.Context, projectID int64) ([]api.IssuePlan, error)
 	Issue(ctx context.Context, id int64) (workapi.Issue, error)
 }
 
@@ -346,6 +348,12 @@ func (s *service) waitingFor(ctx context.Context, link models.DocumentLink) ([]s
 		}
 	}
 	return waiting, nil
+}
+
+// IssuePlans lists the plan of every issue of a project that has one.
+func (s *service) IssuePlans(ctx context.Context, projectID int64) ([]api.IssuePlan, error) {
+	plans, err := s.cfg.Store.IssuePlans(ctx, projectID)
+	return plans, s.storeError(err, "Store.IssuePlans")
 }
 
 func (s *service) ConversationDocuments(ctx context.Context, conversationID int64) ([]api.Shown, error) {

@@ -60,7 +60,11 @@ export function codeBlock(code:string,lang:string):string{
  return '<div class="md-code"><div class="md-code-bar"><span>'+label+'</span><button type="button" class="md-code-copy" data-copy-code aria-label="Copy code" title="Copy code">Copy</button></div><pre><code'+(knownLanguage(lang)?' data-lang="'+escape(lang.toLowerCase())+'"':"")+'>'+highlightCode(code,lang)+"</code></pre></div>";
 }
 
-export function renderMarkdown(body:string):string{
+/** Document mode renders headings as a heading hierarchy and --- as a rule;
+ * chat keeps headings as bold lines so replies stay compact. */
+export interface MarkdownOptions {document?:boolean}
+
+export function renderMarkdown(body:string,options:MarkdownOptions={}):string{
  const lines=body.replace(/\r\n?/g,"\n").split("\n");
  const out:string[]=[];
  let i=0;
@@ -87,7 +91,12 @@ export function renderMarkdown(body:string):string{
    continue;
   }
   const head=heading.exec(line);
-  if(head){out.push('<p class="md-heading"><strong>'+inline(head[2])+"</strong></p>");i++;continue;}
+  if(head){
+   const level=head[1].length;
+   out.push(options.document?"<h"+level+' class="md-h'+level+'">'+inline(head[2])+"</h"+level+">":'<p class="md-heading"><strong>'+inline(head[2])+"</strong></p>");
+   i++;continue;
+  }
+  if(options.document&&/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)){out.push("<hr>");i++;continue;}
   const list=bullet.test(line)?bullet:numbered.test(line)?numbered:undefined;
   if(list){
    const items:string[]=[];

@@ -204,7 +204,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const contextContent=selectedProject?projectSidebar:group.name==="Chat"?renderConversationSidebar(ctx,archivedOpen):group.name==="Knowledge"?knowledgeSidebar:"";
  const hasContext=Boolean(selectedProject)||["Chat","Knowledge"].includes(group.name);
  const primaryScroll=root.querySelector<HTMLElement>(".primary-nav-scroll")?.scrollTop??0;
- const shellClass=nav.page==="Chat"?"chat-page":nav.page==="Objectives"?"issues-page":nav.page==="Execution Tracer"||nav.page==="Sessions"?"tracer-page":"";
+ const shellClass=nav.page==="Chat"?"chat-page":nav.page==="Objectives"?"issues-page":nav.page==="Documents"?"documents-page":nav.page==="Execution Tracer"||nav.page==="Sessions"?"tracer-page":"";
  const breadcrumb=nav.page==="Chat"?(nav.detail==="agent:group"?"Group":profiles(state).find(a=>"agent:"+a.id===nav.detail)?.name||"Chat"):group.name==="Team"?teamTab:group.name==="Knowledge"?knowledgeBreadcrumb:pageLabel(nav.page);
  const pageContent=nav.page==="Objectives"?'<div id="work-root"></div>':nav.page==="Execution Tracer"||nav.page==="Sessions"?'<div id="trace-root"></div>':isDailyPage(nav.page)?'<div id="daily-root"></div>':renderPage(ctx);
  const platformShortcut=/Mac|iPhone|iPad/i.test(navigator.platform)?"⌘ K":"Ctrl K";

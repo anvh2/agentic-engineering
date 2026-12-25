@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 
@@ -230,17 +232,76 @@ func (s *Store) linkedConversations(ctx context.Context, links []models.Document
 	if err := models.NewConversationQuerySet(ctx, s.orm).IDIn(ids...).All(&conversations); err != nil {
 		return nil, err
 	}
+	var agentIDs []int64
 	for _, conversation := range conversations {
-		view := api.Conversation{ID: conversation.ID}
+		view := api.Conversation{ID: conversation.ID, Title: conversation.Metadata.Title}
 		if conversation.ProjectID != nil {
 			view.ProjectID = *conversation.ProjectID
 		}
 		if conversation.Type == models.ConversationTypeAgent {
 			view.AgentID, _ = strconv.ParseInt(conversation.RefID, 10, 64)
+			agentIDs = append(agentIDs, view.AgentID)
 		}
 		result[conversation.ID] = view
 	}
+	if err := s.nameConversations(ctx, result, agentIDs); err != nil {
+		return nil, err
+	}
 	return result, nil
+}
+
+// nameConversations adds the agent and, for an untitled conversation, its
+// first message as the title, the way the chat list names it.
+func (s *Store) nameConversations(ctx context.Context, conversations map[int64]api.Conversation, agentIDs []int64) error {
+	if len(agentIDs) > 0 {
+		var agents []models.Agent
+		if err := models.NewAgentQuerySet(ctx, s.orm).IDIn(agentIDs...).All(&agents); err != nil {
+			return err
+		}
+		for id, view := range conversations {
+			for _, agent := range agents {
+				if agent.ID == view.AgentID {
+					view.AgentName, view.AgentHarness = cmp.Or(agent.Name, agent.Username), string(agent.Harness)
+				}
+			}
+			conversations[id] = view
+		}
+	}
+	for id, view := range conversations {
+		if view.Title != "" {
+			continue
+		}
+		var first string
+		err := s.orm.WithContext(ctx).Raw(`SELECT coalesce((SELECT content FROM messages WHERE conversation_id = ? AND sender_type = 'HUMAN' ORDER BY id LIMIT 1), '')`, id).Scan(&first).Error
+		if err != nil {
+			return err
+		}
+		view.Title = conversationTitle(first)
+		conversations[id] = view
+	}
+	return nil
+}
+
+// conversationTitle shortens a first message to a title.
+func conversationTitle(prompt string) string {
+	title := strings.Join(strings.Fields(prompt), " ")
+	if utf8.RuneCountInString(title) <= 60 {
+		return title
+	}
+	cut := string([]rune(title)[:60])
+	if space := strings.LastIndex(cut, " "); space > 30 {
+		cut = cut[:space]
+	}
+	return strings.TrimSpace(cut) + "…"
+}
+
+// IssuePlans lists the plan of every issue of a project that has one.
+func (s *Store) IssuePlans(ctx context.Context, projectID int64) ([]api.IssuePlan, error) {
+	result := []api.IssuePlan{}
+	err := s.orm.WithContext(ctx).Raw(`SELECT l.target_id AS issue_id, d.id AS document_id, d.project_id, d.key, d.title, l.revision, d.approved_revision
+		FROM document_links l JOIN documents d ON d.id = l.document_id
+		WHERE l.kind = 'ISSUE' AND d.project_id = ? ORDER BY l.target_id`, projectID).Scan(&result).Error
+	return result, err
 }
 
 // documentIssues reads a plan's issues with their status and dependency keys.

@@ -51,11 +51,16 @@ type Issue struct {
 
 // Conversation is a direct conversation in which a revision was shown.
 type Conversation struct {
-	ID        int64     `json:"id"`
-	AgentID   int64     `json:"agent_id"`
-	ProjectID int64     `json:"project_id"`
-	Revision  int64     `json:"revision"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        int64 `json:"id"`
+	AgentID   int64 `json:"agent_id"`
+	ProjectID int64 `json:"project_id"`
+	// Title is the conversation's title, or its first message when it has
+	// none; AgentName and AgentHarness name the agent it is with.
+	Title        string    `json:"title"`
+	AgentName    string    `json:"agent_name"`
+	AgentHarness string    `json:"agent_harness"`
+	Revision     int64     `json:"revision"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 // Summary is a document in a list or search result.
@@ -126,6 +131,17 @@ type Query struct {
 	ProjectID int64
 	Type      models.DocumentType
 	Text      string
+}
+
+// IssuePlan is the plan an issue was created from, for the issue's views.
+type IssuePlan struct {
+	IssueID          int64  `json:"issue_id"`
+	DocumentID       int64  `json:"document_id"`
+	ProjectID        int64  `json:"project_id"`
+	Key              string `json:"key"`
+	Title            string `json:"title"`
+	Revision         int64  `json:"revision"`
+	ApprovedRevision int64  `json:"approved_revision"`
 }
 
 // IssueLink ties an issue to a plan's approved revision.

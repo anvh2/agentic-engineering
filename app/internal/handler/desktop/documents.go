@@ -19,6 +19,7 @@ type DocumentService interface {
 	Orchestrate(ctx context.Context, id int64, state models.Orchestration) (documentapi.Document, error)
 	Templates() []documentapi.Template
 	ConversationDocuments(ctx context.Context, conversationID int64) ([]documentapi.Shown, error)
+	IssuePlans(ctx context.Context, projectID int64) ([]documentapi.IssuePlan, error)
 }
 
 // ProjectDocuments serves the Owner's document operations. Every write is
@@ -103,6 +104,16 @@ func (d *ProjectDocuments) DocumentTemplates() ([]documentapi.Template, error) {
 		return nil, err
 	}
 	return service.Templates(), nil
+}
+
+// IssuePlans lists the plan each issue of a project was created from, for
+// the plan reference on the Working Board and in Issue Details.
+func (d *ProjectDocuments) IssuePlans(projectID int64) ([]documentapi.IssuePlan, error) {
+	service, ctx, err := d.current()
+	if err != nil {
+		return nil, err
+	}
+	return service.IssuePlans(ctx, projectID)
 }
 
 // ConversationDocuments lists the revisions shown in a direct conversation,

@@ -1354,6 +1354,9 @@ export namespace document {
 	    id: number;
 	    agent_id: number;
 	    project_id: number;
+	    title: string;
+	    agent_name: string;
+	    agent_harness: string;
 	    revision: number;
 	    // Go type: time
 	    created_at: any;
@@ -1367,6 +1370,9 @@ export namespace document {
 	        this.id = source["id"];
 	        this.agent_id = source["agent_id"];
 	        this.project_id = source["project_id"];
+	        this.title = source["title"];
+	        this.agent_name = source["agent_name"];
+	        this.agent_harness = source["agent_harness"];
 	        this.revision = source["revision"];
 	        this.created_at = this.convertValues(source["created_at"], null);
 	    }
@@ -1538,6 +1544,30 @@ export namespace document {
 		}
 	}
 	
+	export class IssuePlan {
+	    issue_id: number;
+	    document_id: number;
+	    project_id: number;
+	    key: string;
+	    title: string;
+	    revision: number;
+	    approved_revision: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new IssuePlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.issue_id = source["issue_id"];
+	        this.document_id = source["document_id"];
+	        this.project_id = source["project_id"];
+	        this.key = source["key"];
+	        this.title = source["title"];
+	        this.revision = source["revision"];
+	        this.approved_revision = source["approved_revision"];
+	    }
+	}
 	
 	export class Shown {
 	    id: number;

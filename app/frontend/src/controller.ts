@@ -44,6 +44,7 @@ import {productivityPages,type ProductivityTarget} from "./daily/navigation";
 import {followDistance,installChatActions,syncJumpToLatest} from "./components/chat-actions";
 import {documentsView,installDocumentActions,installPlanCardActions,reloadDocuments,showDocument,type DocumentsTarget} from "./pages/documents";
 import {subscribeDocuments,watchDocuments} from "./services/documents";
+import {watchIssuePlans} from "./services/issue-plans";
 export function mountController(root: HTMLElement, ctx: ViewContext) {
   const {state,nav,getProject}=ctx;
   let {page,projectFilter,detail,tab,modal,roleSelected}=nav;
@@ -188,11 +189,14 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   const chatUpdate=(agent:string)=>()=>{if(page==="Chat"&&detail==="agent:"+agent&&!modal)render()};
   installDocumentActions(root,ctx,()=>{if(page==="Documents"&&!modal)render()});
   installPlanCardActions(root,()=>{if(page==="Chat"&&!modal)render()},(agent,project,text)=>void sendAgentChat(state,agent,text,chatUpdate(agent),project));
-  watchDocuments();
+  watchDocuments();watchIssuePlans();
   subscribeDocuments(change=>{
+    // The list and the open document are marked stale on every change, also
+    // while another page is shown, so the next visit never shows an old list.
+    if(change!=="cards")reloadDocuments();
     if(modal)return;
     if(page==="Chat"&&detail.startsWith("agent:")&&change==="cards")render();
-    else if(page==="Documents"&&change!=="cards"&&documentsView.mode==="view"){reloadDocuments();render();}
+    else if(page==="Documents"&&change!=="cards"&&documentsView.mode==="view")render();
   });
   window.addEventListener("ae:documents-navigate",event=>{
     const target=(event as CustomEvent<DocumentsTarget>).detail;
