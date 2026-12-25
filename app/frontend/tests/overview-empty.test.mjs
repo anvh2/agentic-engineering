@@ -24,6 +24,10 @@ try{
  await select(3);
  assert.equal(doc.querySelector(".ov-empty-state"),null,"real work must retain the regular Overview");
  assert.match(doc.querySelector(".ov-main").textContent,/Queued work/);
+ assert.match(doc.querySelector('[data-overview-empty-section="attention"]').textContent,/All clear/);
+ assert.match(doc.querySelector('[data-overview-empty-section="executions"]').textContent,/No active executions/);
+ assert.equal(doc.querySelector('[data-overview-empty-section="queue"]'),null,"queued work remains visible");
+ assert.match(doc.querySelector('[data-overview-empty-section="agents"]').textContent,/No active agents/);
  assert.equal(backend.calls["IssueRuntime.StartIssue"]??0,0);
  assert.equal(backend.calls["HarnessConsole.NewChatConversation"]??0,0);
  console.log("Overview: new project and quiet queue empty states, project scoping, and original issue composer passed");

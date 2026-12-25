@@ -71,3 +71,12 @@
 .ov-empty-state p{color:var(--subtle);font-size:12px;max-width:340px;margin:8px 0 16px}
 .ov-empty-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
 .overview-command .ov-resume-empty .ov-row-text small{white-space:normal}
+
+/* Partial empty states keep the neighboring populated sections intact. */
+.ov-section-empty{display:flex;align-items:center;gap:12px;min-height:76px;padding:14px 12px;min-width:0;text-align:left}
+.ov-section-empty-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:9px;border:1px solid var(--edge);background:var(--surface);color:var(--subtle)}
+.ov-section-empty>div{min-width:0}
+.ov-section-empty strong{display:block;font-size:13px;font-weight:550;line-height:1.4;color:var(--ink)}
+.ov-section-empty small{margin-top:3px;color:var(--subtle);font-size:12px;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+.ov-aside .ov-section-empty{min-height:60px;padding:8px 6px;gap:10px}
+.ov-aside .ov-section-empty-icon{width:31px;height:31px;border-radius:7px}

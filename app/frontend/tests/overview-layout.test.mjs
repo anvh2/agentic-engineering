@@ -28,8 +28,8 @@ const issue={...base,id:41,key:"ANT-41",title:"Validate the desktop workflow",st
 const repo={id:5,name:"agentic-engineering-with-a-long-repository-name",local_path:"/synthetic/repository"};
 const execution={issue_id:41,issue_key:issue.key,project_id:1,title:issue.title,phase:"IMPLEMENTING",active:true,attempt:1,metadata:{},metrics:{current:{},historical:{}},assignee:{id:7,name:"Emma"},reviewer:{id:8,name:"Rex"},repositories:[],runs:[],commands:[],updated_at:"2026-12-24T10:00:00Z"};
 const backend=defaultBackend({IssueRuntime:{
- ListProjects:async()=>[{id:1,name:"Antra",key:"ANT",metadata:{},repositories:[repo]},{id:2,name:"Empty workspace",key:"NEW",metadata:{},repositories:[]}],
- ListWorkingIssues:async()=>[issue,{...base,id:42,key:"ANT-42",title:"Review terminal lifecycle",status:"IN_REVIEW"},{...base,id:43,key:"ANT-43",title:"Plan repository index",status:"TODO"}],
+ ListProjects:async()=>[{id:1,name:"Antra",key:"ANT",metadata:{},repositories:[repo]},{id:2,name:"Empty workspace",key:"NEW",metadata:{},repositories:[]},{id:3,name:"Queued workspace",key:"QUE",metadata:{},repositories:[]}],
+ ListWorkingIssues:async()=>[issue,{...base,id:42,key:"ANT-42",title:"Review terminal lifecycle",status:"IN_REVIEW"},{...base,id:43,key:"ANT-43",title:"Plan repository index",status:"TODO"},{...base,id:44,project_id:3,key:"QUE-44",title:"Queued workspace task",status:"TODO"}],
  ListIssueExecutions:async()=>[execution],GetIssueExecution:async()=>execution,IssueConversation:async()=>({messages:[],attempts:[],has_more:false}),
 },HarnessConsole:{ChatConversations:async k=>k.agent_id===7?[{id:19,title:"Review the workspace repository index and plan the next engineering milestone",archived:false,messages:2,updated_at:"2026-12-24T10:00:00Z"}]:[]}});
 window.go=backend.go;
@@ -97,6 +97,13 @@ test("Overview browser layout at desktop widths",{timeout:90000,skip:!chrome&&pr
    assert.ok(m.label.height>=m.label.lineHeight-1&&m.label.height<=m.label.lineHeight*2+1,"conversation label is limited to two readable lines");
    console.log("Overview",width+"px",JSON.stringify({grid:Math.round(m.grid.w),left:Math.round(m.left.w),right:Math.round(m.right.w),columns:m.columns,label:Math.round(m.label.width)}));
   }
+  await send("Emulation.setDeviceMetricsOverride",{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+  await evaluate(`document.querySelector('[data-switch-project="3"]').click()`);
+  await eventually(()=>evaluate(`!!document.querySelector('[data-overview-empty-section="attention"]') && !!document.querySelector('[data-overview-empty-section="executions"]') && document.querySelector(".ov-main").textContent.includes("Queued workspace task")`),"partial empty Overview");
+  const partial=await evaluate(`[...document.querySelectorAll(".ov-main .ov-section-empty")].map(e=>({kind:e.dataset.overviewEmptySection,height:e.getBoundingClientRect().height,overflow:e.scrollWidth>e.clientWidth+2}))`);
+  assert.deepEqual(partial.map(x=>x.kind),["attention","executions"]);
+  assert.ok(partial.every(x=>x.height>=70&&!x.overflow),"empty sections stay readable next to real queued work");
+  console.log("Overview partial empty",JSON.stringify(partial));
   await evaluate(`document.querySelector('[data-switch-project="2"]').click()`);
   await eventually(()=>evaluate('!!document.querySelector(".ov-empty-state") && !!document.querySelector(".ov-resume-empty")'),"empty project Overview");
   for(const width of [1280,960]){
