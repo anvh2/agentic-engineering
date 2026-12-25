@@ -430,6 +430,7 @@ export namespace collaboration {
 	    acp_usage?: acp.Usage;
 	    acp_context?: acp.SessionUsageUpdate;
 	    peak_context_tokens?: number;
+	    provider_limited?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ChatResult(source);
@@ -449,6 +450,7 @@ export namespace collaboration {
 	        this.acp_usage = this.convertValues(source["acp_usage"], acp.Usage);
 	        this.acp_context = this.convertValues(source["acp_context"], acp.SessionUsageUpdate);
 	        this.peak_context_tokens = source["peak_context_tokens"];
+	        this.provider_limited = source["provider_limited"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

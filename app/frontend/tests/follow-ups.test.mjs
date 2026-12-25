@@ -59,6 +59,8 @@ test("prompt and limit helpers",()=>{
  assert.match(prompt,/- AEP-PLAN-2: AEP-41 passed independent review/);
  assert.match(prompt,/antra documents status AEP-PLAN-2/);
  assert.ok(m.limited("You've hit your usage limit · resets 3am"));
+ // Claude's wording on 2026-12-26, which the first version missed.
+ assert.ok(m.limited("Claude reported an error (code -32603): Internal error: You've hit your 5-hour limit · resets 4:50am (Asia/Saigon)"));
  assert.ok(!m.limited("go test failed"));
 });
 
@@ -80,7 +82,7 @@ test("a due follow-up is one Lead turn in the plan's conversation; a second even
 });
 
 test("a follow-up that ends on a provider limit holds follow-ups",async()=>{
- turnError="You've hit your usage limit";
+ turnError="Claude reported an error (code -32603): Internal error: You've hit your 5-hour limit · resets 4:50am";
  due=[{...base,notes:[{...note,key:"p:43:430:reviewed"}]}];
  for(const cb of handlers["project-documents"]??[])cb();
  await settle(60);

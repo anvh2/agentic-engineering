@@ -55,7 +55,9 @@ export function notesForOwnerMessage(plan:string,notes:Note[]):string{
  return "(From Antra: "+plan+" events since your last turn)\n"+bullets(notes);
 }
 /** limited says a turn ended on a provider usage or rate limit. */
-export const limited=(error:string)=>/usage limit|rate limit|rate_limit|quota|limit reached/i.test(error);
+// The runtime classifies limits (result.providerLimited); the text check
+// covers a result that did not come back, such as a reload mid-turn.
+export const limited=(error:string)=>/usage limit|rate limit|rate_limit|quota|limit reached|hit your [^.]*limit/i.test(error);
 
 export interface FollowUpView {
  /** viewing says the Owner is looking at this agent's chat right now. */
@@ -106,6 +108,6 @@ async function launch(state:AppState,view:FollowUpView,f:FollowUp,later:()=>void
   t.selected=conversationId;
   await sendAgentChat(state,agent,followUpPrompt(f),view.update(agent),project,[],followUp);
   const last=c.messages[c.messages.length-1];
-  if(limited(c.error||last?.error||""))await SetPlanFollowUps(f.document_id,"HELD");
+  if(c.lastResult?.providerLimited||limited(c.error||last?.error||""))await SetPlanFollowUps(f.document_id,"HELD");
  }finally{inFlight.delete(f.document_id);staleAll();}
 }

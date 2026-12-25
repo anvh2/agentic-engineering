@@ -37,6 +37,8 @@ func TestProviderLimited(t *testing.T) {
 	}{
 		{text: "Codex turn failed: You’ve hit your usage limit. Upgrade to Pro or try again at 1:08 AM.", want: true},
 		{text: "Claude turn failed: 5-hour limit reached ∙ resets 3am", want: true},
+		{text: "Claude reported an error (code -32603): Internal error: You've hit your 5-hour limit · resets 4:50am (Asia/Saigon)", want: true},
+		{text: "Claude turn failed: You've hit your weekly limit · resets Mon 9am", want: true},
 		{text: `Claude turn failed: {"type":"rate_limit_error"}`, want: true},
 		{text: "Codex turn failed: 429 Too Many Requests", want: true},
 		{text: "Codex turn failed: insufficient_quota", want: true},

@@ -79,6 +79,9 @@ type ChatResult struct {
 	// ACPCostCurrent tells whether ACPContext's cumulative cost was reported
 	// during this turn (see acpclient.Result.CostCurrent).
 	ACPCostCurrent bool `json:"-"`
+	// ProviderLimited says the turn ended on the provider's usage or rate
+	// limit, as the runtime classifies native errors (agent.ProviderLimited).
+	ProviderLimited bool `json:"provider_limited,omitempty"`
 }
 
 type ChatEvents struct {

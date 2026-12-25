@@ -28,7 +28,7 @@ export async function loadConsole(name:Agent,update:()=>void){
  finally{c.loaded=true;c.loading=false;update()}
 }
 const asResult=(r:collaboration.ChatResult):NativeResult=>({
- output:r.output,error:r.error,sessionId:r.session_id,sessionReused:r.session_reused,commands:(r.commands??[]).map(c=>({name:c.name,description:c.description})),acpUsage:r.acp_usage,acpContext:r.acp_context,
+ output:r.output,error:r.error,providerLimited:Boolean(r.provider_limited),sessionId:r.session_id,sessionReused:r.session_reused,commands:(r.commands??[]).map(c=>({name:c.name,description:c.description})),acpUsage:r.acp_usage,acpContext:r.acp_context,
 });
 export async function runPrompt(name:Agent,override?:string,context?:{request:ContextRequest;model:string;author:string;projectId:string;conversationId:string;attachments?:AttachmentPayload[];followUp?:FollowUpInput}){
  const c=consoles[name];if(c.running||!(override??c.prompt).trim())return;

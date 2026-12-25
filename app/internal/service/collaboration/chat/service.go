@@ -622,7 +622,7 @@ func (h *service) RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, e
 	if err != nil {
 		return h.failure(err, "attach the files")
 	}
-	return h.recorded(ctx, key, req.Author, req.Text, models.MessageMetadata{Attachments: saved, FollowUp: req.FollowUp}, events, func(events api.ChatEvents, earlier api.ChatConversation) runResult {
+	result := h.recorded(ctx, key, req.Author, req.Text, models.MessageMetadata{Attachments: saved, FollowUp: req.FollowUp}, events, func(events api.ChatEvents, earlier api.ChatConversation) runResult {
 		// The stored conversation is part of the identity: its own session,
 		// working directory and decisions, never another conversation's.
 		req.ConversationID = earlier.ConversationID
@@ -632,6 +632,8 @@ func (h *service) RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, e
 		}
 		return h.runAgentPrompt(ctx, req, string(identity), earlier, files, events)
 	})
+	result.ProviderLimited = result.Error != "" && agent.ProviderLimited(result.Error)
+	return result
 }
 
 // Words the composer reads to hold a message until the running turn ends.
