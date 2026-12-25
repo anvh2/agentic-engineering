@@ -87,8 +87,9 @@ func (r *runs) counts() (starts, stops int) {
 
 var (
 	// Runtime grants carry the agent id only, like cmd/cli.go agentAccess.
-	leadAgent   = Scope{AgentID: 11, ProjectID: 1, Label: "chat"}
-	retiredLead = Scope{AgentID: 12, ProjectID: 1, Label: "chat"}
+	leadAgent       = Scope{AgentID: 11, ProjectID: 1, Label: "chat"}
+	allProjectsLead = Scope{AgentID: 11, ProjectID: 0, Label: "chat"}
+	retiredLead     = Scope{AgentID: 12, ProjectID: 1, Label: "chat"}
 )
 
 // withLeads adds an active Lead (11) and an inactive Lead (12) to the team.
@@ -166,6 +167,38 @@ func TestRepeatedStartKeyLaunchesOnceAndRecordsOneAttribution(t *testing.T) {
 	}
 }
 
+func TestConcurrentStartsWithDifferentKeysLaunchOnlyOneExecution(t *testing.T) {
+	h := newHarness(t)
+	withLeads(h)
+	client := h.client(t, leadAgent)
+	results := make(chan error, 2)
+	for _, key := range []string{uuid.NewString(), uuid.NewString()} {
+		go func(key string) {
+			_, err := client.StartIssue(context.Background(), "AEP-1", StartRequest{Key: key})
+			results <- err
+		}(key)
+	}
+	var succeeded, conflicted int
+	for range 2 {
+		err := <-results
+		if err == nil {
+			succeeded++
+			continue
+		}
+		if code(err) == CodeConflict {
+			conflicted++
+			continue
+		}
+		t.Fatalf("concurrent start = %v, want one success and one conflict", err)
+	}
+	if succeeded != 1 || conflicted != 1 {
+		t.Fatalf("concurrent starts = %d successes, %d conflicts", succeeded, conflicted)
+	}
+	if starts, _ := h.runs.counts(); starts != 1 {
+		t.Fatalf("workflow starts = %d, want one", starts)
+	}
+}
+
 func TestOnlyAnActiveLeadMayStartOrStop(t *testing.T) {
 	h := newHarness(t)
 	withLeads(h)
@@ -200,6 +233,46 @@ func TestLeadCannotControlAnotherProjectsIssue(t *testing.T) {
 	}
 	if starts, _ := h.runs.counts(); starts != 0 {
 		t.Fatalf("starts = %d", starts)
+	}
+}
+
+func TestAnAllProjectsLeadGrantCannotControlAnotherProjectsIssue(t *testing.T) {
+	h := newHarness(t)
+	withLeads(h)
+	for _, op := range []string{"start", "stop"} {
+		if code, _, _ := h.run(t, allProjectsLead, "issue", op, "OTH-2"); code != ExitUnauthorized {
+			t.Fatalf("%s with an all-projects grant = %d, want forbidden", op, code)
+		}
+	}
+	if starts, stops := h.runs.counts(); starts != 0 || stops != 0 {
+		t.Fatalf("refused controls reached the workflow: starts %d, stops %d", starts, stops)
+	}
+	if got := commentBodies(h, 2); len(got) != 0 {
+		t.Fatalf("refused controls recorded comments: %q", got)
+	}
+}
+
+func TestLeadCannotStopAnIdleExecution(t *testing.T) {
+	h := newHarness(t)
+	withLeads(h)
+	if code, _, stderr := h.run(t, leadAgent, "issue", "stop", "AEP-1"); code != ExitNotFound || !strings.Contains(stderr, "has no execution") {
+		t.Fatalf("stop without execution = %d, %q", code, stderr)
+	}
+	h.runs.mu.Lock()
+	h.runs.byIssue[1] = executionapi.Execution{
+		Execution: models.Execution{ID: 101, IssueID: 1, Phase: models.ExecutionPhaseInReview, Version: 1},
+		IssueKey:  "AEP-1",
+		Active:    false,
+	}
+	h.runs.mu.Unlock()
+	if code, _, stderr := h.run(t, leadAgent, "issue", "stop", "AEP-1"); code != ExitConflict || !strings.Contains(stderr, "no running execution") {
+		t.Fatalf("stop idle execution = %d, %q", code, stderr)
+	}
+	if _, stops := h.runs.counts(); stops != 0 {
+		t.Fatalf("idle stop reached the workflow: %d calls", stops)
+	}
+	if got := commentBodies(h, 1); len(got) != 0 {
+		t.Fatalf("idle stop recorded comments: %q", got)
 	}
 }
 
