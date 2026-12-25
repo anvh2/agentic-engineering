@@ -36,6 +36,9 @@ Mission: "Implement Project-level Planning, Documents & Lead Orchestration". Dec
 | 20 | No regression in Chat, Workspace, Working Board, Session Monitor or delivery | See the full-suite results in the final report. | AUTOMATED (see report); visual check NOT VERIFIED |
 | 21 | An idle Lead consumes no inference | The orchestration worker only calls `workflow.Service.Start` for ready issues and never calls a model. The kickoff message is sent only on the Owner's click. | DESIGN |
 | 22 | Owner Stop stops orchestration and its executions | `plan_cli_test.go`: Stop moves the running execution to STOPPED, and nothing restarts, even after the orchestration restarts. Approving a later revision does not resume a stopped plan (store test). | AUTOMATED |
+| 23 | The list and the open document stay in step | `documents-view.test.mjs` covers three cases. A document opened while the list predates it makes the list read again, once. Any document change marks the list stale. Switching project shows only that project's documents. | AUTOMATED |
+| 24 | Conversations, issues and progress are named, not shown as IDs | `TestAnUntitledConversationIsNamedByItsFirstMessage` and the conversation assertions in `documents_test.go` check titles, agent names and harness. `documents-view.test.mjs` checks the Activity tab: titles, avatars, origin first, progress derived from issue states, dependencies, and navigation to chat and issue. | AUTOMATED |
+| 25 | Issues link to the plan and the revision they came from | `TestIssuePlansNameThePlanOfEachIssueInTheProject` (store). `issue-plans.test.mjs` checks the board card key, Issue Details `KEY · rN`, that opening the plan does not also open the card, and a reload after a document change. | AUTOMATED |
 
 ## Checklist for the Owner in the app
 
@@ -51,4 +54,8 @@ These need the running desktop app, and a Lead on a real harness for items 1, 8 
 - [ ] While issues run, the chat composer accepts messages.
 - [ ] Ask for a scope change: the Lead writes revision N+1, new issues are refused until you approve, and running issues continue.
 - [ ] Pause on the plan holds new starts. Stop stops running executions, and nothing restarts after quitting and reopening Antra. Resume continues.
+- [ ] Documents: the navigator resizes by dragging its edge and collapses. Properties open from the header button. Document, Activity and History are tabs, and the title is shown once.
+- [ ] A plan the Lead just created appears in the navigator when opened from its chat card, without a reload.
+- [ ] Activity shows conversation titles with agent avatars, the issues with a progress bar, and opens the chat or the issue.
+- [ ] Working Board cards of plan issues show the plan key; Issue Details shows "Plan KEY · rN". Both open the plan.
 - [ ] Neutral gray, using the existing design tokens (the app defines only the dark theme today): no red buttons or hovers. The view matches the existing Knowledge pages.

@@ -25,7 +25,7 @@ service/collaboration/chat ──▶ external/acpclient (pooled ACP adapters) �
 
 | Layer | Packages under `app/internal` | Owns |
 |---|---|---|
-| Entry | `app/main.go`, `cmd` | Composition, startup and shutdown, Wails bindings (7 objects, 107 methods), the process watcher mode |
+| Entry | `app/main.go`, `cmd` | Composition, startup and shutdown, Wails bindings (7 objects, 108 methods), the process watcher mode |
 | Handlers | `handler/desktop`, `handler/mcp`, `handler/otlp` | Adapting Wails, MCP and OTLP to services; coalesced issue notifications |
 | Project | `service/project` | Projects, repositories and their configuration |
 | Team | `service/team`, `team/doctor` | The agent registry, roles, native capability diagnostics |
