@@ -51,7 +51,7 @@ type Steerer interface {
 // and release runs when that process ends.
 type AgentAccess struct {
 	Ready func() bool
-	Issue func(agentID, projectID int64, label string) (env map[string]string, release func())
+	Issue func(agentID, projectID, conversationID int64, label string) (env map[string]string, release func())
 }
 
 var (
@@ -63,11 +63,32 @@ var (
 // Nothing else is injected: the Antra CLI documents itself, and engineering
 // knowledge is read on demand through it.
 const (
-	antraWithCLI = "You are operating inside Antra as the %s. Use the antra CLI to discover authorized projects, team, issues and engineering knowledge; run antra --help.\n" +
+	antraWithCLI = "You are operating inside Antra as the %s. Use the antra CLI to discover authorized projects, team, issues, project documents and engineering knowledge; run antra --help.\n" +
 		"Before engineering work (design, code, review or tests), run `antra knowledge show --required` and follow those documents; list the others with `antra knowledge list`. Draft documents are provisional guidance, not approval.\n"
+	// leadPlanning is added for a Lead: plans are project documents, and
+	// the Owner's approval of a revision opens the work.
+	leadPlanning = "As Lead, start an implementation request, feature or technical initiative with a plan, not with code: search the project documents first " +
+		"(`antra documents search`), analyse the current code, write the plan with `antra documents create --type plan` (revise it with `antra documents update --base <n>`) " +
+		"and summarise it here; the Owner sees it as a card and approves a revision in Antra. Questions, status updates and read-only analysis need no plan. " +
+		"Only after the Owner approves a revision, create its issues with `antra issue create --plan <key> [--depends-on <issue>]` and assign them; Antra starts each " +
+		"assigned issue when its dependencies are done. A change within the approved scope needs no new approval; a change of architecture, acceptance criteria " +
+		"or scope needs a new revision, an explanation of its impact on existing issues and the Owner's approval before that work starts.\n"
 	antraWithoutCLI = "You are operating inside Antra as the %s. Engineering knowledge for this role is in %s.\n" +
 		"Before engineering work (design, code, review or tests), read the documents its index.json marks required and follow them; read the others only when relevant. Draft documents are provisional guidance, not approval.\n"
 )
+
+// opening is the start of a new native session's first prompt: the role,
+// where knowledge is and, for a Lead, how planning works.
+func opening(role string, cli bool, knowledgeDir string) string {
+	if !cli {
+		return fmt.Sprintf(antraWithoutCLI, role, knowledgeDir)
+	}
+	text := fmt.Sprintf(antraWithCLI, role)
+	if strings.EqualFold(role, "lead") {
+		text += leadPlanning
+	}
+	return text
+}
 
 type Config struct {
 	// Timeout bounds one chat turn from start to end.
@@ -728,7 +749,7 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 	environment := func() (map[string]string, func()) {
 		env, release := map[string]string{}, func() {}
 		if cli {
-			issued, done := access.Issue(req.AgentID, req.ProjectID, "chat")
+			issued, done := access.Issue(req.AgentID, req.ProjectID, req.ConversationID, "chat")
 			for key, value := range issued {
 				env[key] = value
 			}
@@ -744,11 +765,7 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 		role = "agent"
 	}
 	var contextText strings.Builder
-	if cli {
-		fmt.Fprintf(&contextText, antraWithCLI, role)
-	} else {
-		fmt.Fprintf(&contextText, antraWithoutCLI, role, selected.Directory)
-	}
+	contextText.WriteString(opening(role, cli, selected.Directory))
 	if selected.Bootstrap != "" {
 		// The Owner chose to inline the mandatory tier, as Working does.
 		contextText.WriteString("\nMandatory engineering knowledge, already loaded; follow it:\n" + selected.Bootstrap)

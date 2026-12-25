@@ -137,6 +137,21 @@ func (s *scriptedACP) Run(_ context.Context, req acpclient.Prompt, _ func(acpcli
 
 func (s *scriptedACP) Close() error { return nil }
 
+func TestOnlyALeadIsToldToPlanBeforeItCodes(t *testing.T) {
+	lead := opening("Lead", true, "/knowledge")
+	for _, want := range []string{"antra --help", "project documents", "antra documents create --type plan", "Only after the Owner approves a revision", "--plan <key>"} {
+		if !strings.Contains(lead, want) {
+			t.Errorf("the Lead opening has no %q:\n%s", want, lead)
+		}
+	}
+	if developer := opening("Developer", true, "/knowledge"); strings.Contains(developer, "plan") {
+		t.Fatalf("a Developer was told to plan: %s", developer)
+	}
+	if offline := opening("Lead", false, "/knowledge"); strings.Contains(offline, "antra documents") || !strings.Contains(offline, "/knowledge") {
+		t.Fatalf("without the CLI the opening names CLI commands: %s", offline)
+	}
+}
+
 func TestRunACPPassesTheConfiguredModel(t *testing.T) {
 	pool := &scriptedACP{}
 	service := New(Config{}, logr.Discard(), pool, knowledge.BuildKnowledgeContext).(*service)

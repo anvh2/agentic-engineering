@@ -17,7 +17,8 @@ func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 		"*cmd.DeliveryRuntime": {
 			"IssueDelivery", "IssueDeliveryHistory", "ProjectDeliveries", "PullRequestStatus", "RetryDelivery",
 		},
-		"*cmd.ExecutionTracer": {"GetChatTrace", "GetExecutionTrace", "ListAttemptSummaries", "ListChatTraces"},
+		"*cmd.ExecutionTracer":  {"GetChatTrace", "GetExecutionTrace", "ListAttemptSummaries", "ListChatTraces"},
+		"*cmd.ProjectDocuments": {"ApproveDocument", "ConversationDocuments", "CreateDocument", "DocumentTemplates", "GetDocument", "ListDocuments", "OrchestratePlan", "UpdateDocument"},
 		"*cmd.IssueRuntime": {
 			"AcceptIssue", "AcceptIssueWithDelivery", "CheckoutGitStatus", "CommentOnIssue", "CompleteIssueManually", "DeleteKnowledge", "DeleteTeamAgent", "DiscoverSelectedWorkspaceMCP", "DiscoverSelectedWorkspaceSkills", "GetIssueExecution", "IndexCheckoutFiles", "IndexWorkspaceFiles", "IssueConversation", "ListCheckoutFiles", "ListInactiveTeamAgents", "ListIssueExecutions", "ListKnowledge", "ListProjects", "ListRoles", "ListTeamAgents", "ListWorkingIssues", "ListWorkspaceFiles", "NativeHarnessSettings", "PreviewDelivery", "PreviewExecutionContext", "PreviewRoleLaunch", "ReadCheckoutFile", "ReadCheckoutFileAtHead", "ReadWorkspaceFile", "ReadWorkspaceTerminal", "ResizeWorkspaceTerminal", "SaveClaudeIsolation", "SaveDesktopSettings", "SaveHarnessPaths", "SaveKnowledge", "SaveLaunchPolicy", "SaveProject", "SaveRole", "SaveRoleSkillExclusions", "SaveTeamAgent", "SaveWorkingIssue", "SelectProject", "SendConversationMessage", "SetTeamAgentActive", "Settings", "StartIssue", "StartWorkspaceTerminal", "StopIssue", "StopWorkspaceTerminal", "SyncKnowledgeSource", "TeamAgentActivity", "WriteWorkspaceTerminal",
 		},

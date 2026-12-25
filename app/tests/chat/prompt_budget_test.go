@@ -183,7 +183,7 @@ func capturePrompts(t *testing.T, pack, repo string) []sentPrompt {
 		service.UseHistory(db)
 		service.UseAgentAccess(chat.AgentAccess{
 			Ready: func() bool { return true },
-			Issue: func(int64, int64, string) (map[string]string, func()) {
+			Issue: func(int64, int64, int64, string) (map[string]string, func()) {
 				return map[string]string{"ANTRA_CLI_TOKEN": "t", "ANTRA_CLI_SOCKET": "/tmp/s"}, func() {}
 			},
 		})

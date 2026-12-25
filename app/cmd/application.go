@@ -48,6 +48,7 @@ type desktopHandlers struct {
 	Issues     *desktop.IssueRuntime
 	Deliveries *desktop.DeliveryRuntime
 	Tracer     *desktop.ExecutionTracer
+	Documents  *desktop.ProjectDocuments
 }
 
 type application struct {
@@ -163,6 +164,7 @@ func Run() error {
 		Issues:     desktop.NewIssueRuntime(app.session, issueSources, log),
 		Deliveries: desktop.NewDeliveryRuntime(app.session, app.readyDeliveries),
 		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer, app.chat),
+		Documents:  desktop.NewProjectDocuments(app.session, app.readyDocuments),
 	}
 	settings := &options.App{
 		Title:          "Antra",
@@ -248,6 +250,14 @@ func (a *application) readyIssues() (desktop.IssueService, error) {
 		return nil, err
 	}
 	return started.service, nil
+}
+
+func (a *application) readyDocuments() (desktop.DocumentService, error) {
+	started, err := a.current()
+	if err != nil {
+		return nil, err
+	}
+	return started.documents, nil
 }
 
 func (a *application) readyRecords() (desktop.Records, error) {

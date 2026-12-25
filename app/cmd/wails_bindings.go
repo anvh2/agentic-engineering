@@ -10,6 +10,7 @@ type HarnessConsole struct{ *desktop.HarnessConsole }
 type IssueRuntime struct{ *desktop.IssueRuntime }
 type DeliveryRuntime struct{ *desktop.DeliveryRuntime }
 type ExecutionTracer struct{ *desktop.ExecutionTracer }
+type ProjectDocuments struct{ *desktop.ProjectDocuments }
 
 func wailsBindings(handlers desktopHandlers) []any {
 	return []any{
@@ -19,5 +20,6 @@ func wailsBindings(handlers desktopHandlers) []any {
 		&IssueRuntime{handlers.Issues},
 		&DeliveryRuntime{handlers.Deliveries},
 		&ExecutionTracer{handlers.Tracer},
+		&ProjectDocuments{handlers.Documents},
 	}
 }

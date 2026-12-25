@@ -81,7 +81,7 @@ type Sources struct {
 	Conversations func() (Conversations, error)
 	// Documents is optional like Executions.
 	Documents func() (Documents, error)
-	Notify        func(issueID int64)
+	Notify    func(issueID int64)
 }
 
 // SocketPath returns the CLI socket path inside the data directory.

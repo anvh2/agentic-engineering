@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -15,6 +16,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	"github.com/anvh2/agentic-engineering/app/internal/service/document"
 	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
@@ -36,6 +38,7 @@ type issueRuntime struct {
 	previews      *runtime.Previews
 	launcher      *runtime.Launcher
 	collaboration *collaborationRuntime
+	documents     document.Service
 	notify        func(int64)
 	stopEvents    func()
 }
@@ -52,6 +55,16 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		notify, stopEvents = events.Notify, stop
 	} else {
 		notify = notification[0]
+	}
+	// A second consumer of issue changes: the plan orchestration, created
+	// once the workflow it starts executions with exists.
+	var planConsumer atomic.Pointer[func(int64)]
+	notifyDesktop := notify
+	notify = func(issueID int64) {
+		notifyDesktop(issueID)
+		if consume := planConsumer.Load(); consume != nil {
+			(*consume)(issueID)
+		}
 	}
 	abort := func(cause error) (*issueRuntime, error) {
 		stopEvents()
@@ -108,6 +121,25 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		return abort(fmt.Errorf("create issue service: %w", err))
 	}
 	engine.runner.OnMessage(service.ExecutionChanged)
+	documentChanged, stopDocumentEvents := func(int64) {}, func() {}
+	if len(notification) == 0 {
+		events, stop := desktop.StartDocumentEvents(ctx)
+		documentChanged, stopDocumentEvents = events.Notify, stop
+	}
+	documents := document.New(document.Config{
+		Store:       engine.store,
+		Executions:  func() document.Executions { return service },
+		TemplateDir: filepath.Join(cfg.DataDir, "document-templates"),
+		Changed:     documentChanged,
+		Log:         log,
+	})
+	consume := documents.IssueChanged
+	planConsumer.Store(&consume)
+	stopAll := stopEvents
+	stopEvents = func() {
+		stopDocumentEvents()
+		stopAll()
+	}
 	if err := delivering.Start(); err != nil {
 		log.Error(err, "start delivery service")
 	}
@@ -128,6 +160,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		agents:        team.New(engine.store, log),
 		settings:      configuration.New(engine.store, log),
 		library:       knowledge.NewLibrary(engine.store, log),
+		documents:     documents,
 		preferences:   preferences,
 		collaboration: engine,
 		previews:      runtime.NewPreviews(engine.store, builder, log),
@@ -155,6 +188,9 @@ func rolePreferences(roles func(context.Context) ([]models.Role, error)) exemode
 func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log logr.Logger) {
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
+	if r.documents != nil {
+		r.documents.Close()
+	}
 	if r.collaboration != nil {
 		r.collaboration.runner.Drain()
 	}

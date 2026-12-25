@@ -242,7 +242,7 @@ func TestChatRecordsWhichKnowledgeTheAgentActuallyRead(t *testing.T) {
 	service.UseHistory(db)
 	service.UseAgentAccess(chat.AgentAccess{
 		Ready: func() bool { return true },
-		Issue: func(int64, int64, string) (map[string]string, func()) { return map[string]string{}, func() {} },
+		Issue: func(int64, int64, int64, string) (map[string]string, func()) { return map[string]string{}, func() {} },
 	})
 	defer func() {
 		if err := errors.Join(service.Close(), db.Close()); err != nil {
