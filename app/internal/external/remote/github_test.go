@@ -4,8 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 )
 
 type call struct {
@@ -160,5 +165,35 @@ func TestStatusNeedsAPullRequestNumber(t *testing.T) {
 	s := &script{t: t}
 	if _, err := NewGitHubWithRunner(s.run).Status(context.Background(), repository, 0); err == nil || len(s.calls) != 0 {
 		t.Fatalf("Status(0) = %v after %d gh calls", err, len(s.calls))
+	}
+}
+
+func TestGHIsFoundWhenTheAppStartsWithTheLaunchdPATH(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+	dir := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\necho gh-ran \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A gh in /usr/local/bin or /opt/homebrew/bin is found first; neither is on
+	// the launchd PATH either, so the run must succeed whichever one it finds.
+	out, err := ghRunner(time.Minute)(context.Background(), "--version")
+	if err != nil || len(strings.TrimSpace(string(out))) == 0 {
+		t.Fatalf("gh run = %q, %v", out, err)
+	}
+}
+
+func TestMissingGHIsNamed(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	if path, err := agent.LookPath("gh"); err == nil {
+		t.Skipf("gh is installed system-wide at %s", path)
+	}
+	if _, err := ghRunner(time.Minute)(context.Background(), "--version"); err == nil || !strings.Contains(err.Error(), "GitHub CLI is not installed") {
+		t.Fatalf("error = %v", err)
 	}
 }

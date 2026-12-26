@@ -14,10 +14,12 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
-// AssignRequest names the new assignee by agent id, username or name;
-// "none" removes the assignee.
+// AssignRequest names the new assignee and reviewer by agent id, username or
+// name; "none" removes one, and an empty value leaves it unchanged. An issue
+// starts only with an assignee and a different reviewer.
 type AssignRequest struct {
 	Assignee string `json:"assignee"`
+	Reviewer string `json:"reviewer,omitempty"`
 	Version  int64  `json:"version,omitempty"`
 }
 
@@ -25,29 +27,31 @@ const unassigned = "none"
 
 var assignCommand = command{
 	name:    "assign",
-	summary: "Assign an issue to an active agent; starting work stays a separate step",
-	usage:   "antra issue assign <id|key> --assignee <agent id|username|name|none> [--version <n>] [--json]",
+	summary: "Assign an issue's assignee and reviewer; starting work stays a separate step",
+	usage:   "antra issue assign <id|key> [--assignee <agent id|username|name|none>] [--reviewer <agent id|username|name|none>] [--version <n>] [--json]",
 	args:    1,
 	setup: func(fs *flag.FlagSet) action {
 		var req AssignRequest
-		fs.StringVar(&req.Assignee, "assignee", "", "agent id, username or name; \"none\" removes the assignee (required)")
+		fs.StringVar(&req.Assignee, "assignee", "", "agent id, username or name; \"none\" removes the assignee")
+		fs.StringVar(&req.Reviewer, "reviewer", "", "agent id, username or name of a different agent; \"none\" removes the reviewer")
 		fs.Int64Var(&req.Version, "version", 0, "fail with a conflict unless the issue is at this version")
 		return func(ctx context.Context, client *Client, args []string) (any, func(io.Writer), error) {
-			if strings.TrimSpace(req.Assignee) == "" {
-				return nil, nil, failure(CodeUsage, "--assignee is required")
+			if strings.TrimSpace(req.Assignee) == "" && strings.TrimSpace(req.Reviewer) == "" {
+				return nil, nil, failure(CodeUsage, "--assignee or --reviewer is required")
 			}
 			result, err := client.AssignIssue(ctx, args[0], req)
 			if err != nil {
 				return nil, nil, err
 			}
 			return result, func(w io.Writer) {
-				fmt.Fprintf(w, "Assigned %s to %s\n", result.Issue.Key, agentLabel(result.Issue.Assignee))
+				fmt.Fprintf(w, "Assigned %s to %s, reviewer %s\n", result.Issue.Key, agentLabel(result.Issue.Assignee), agentLabel(result.Issue.Reviewer))
 			}, nil
 		}
 	},
 }
 
-// AssignIssue changes an issue's assignee through the desktop's work service.
+// AssignIssue changes an issue's assignee or reviewer through the desktop's
+// work service.
 func (c *Client) AssignIssue(ctx context.Context, ref string, req AssignRequest) (IssueResult, error) {
 	var result IssueResult
 	err := c.do(ctx, http.MethodPut, issuePath(ref)+"/assignee", nil, req, &result)
@@ -59,8 +63,8 @@ func (s *Server) assignIssue(ctx context.Context, c *call) (any, *Error) {
 	if failed := decode(c.request, &req); failed != nil {
 		return nil, failed
 	}
-	if strings.TrimSpace(req.Assignee) == "" {
-		return nil, failure(CodeInvalid, "assignee is required")
+	if strings.TrimSpace(req.Assignee) == "" && strings.TrimSpace(req.Reviewer) == "" {
+		return nil, failure(CodeInvalid, "assignee or reviewer is required")
 	}
 	records, current, failed := s.loadIssue(ctx, c)
 	if failed != nil {
@@ -70,17 +74,26 @@ func (s *Server) assignIssue(ctx context.Context, c *call) (any, *Error) {
 	if req.Version != 0 {
 		edit.Version = req.Version
 	}
-	edit.AssigneeID = nil
-	if !strings.EqualFold(strings.TrimSpace(req.Assignee), unassigned) {
-		agents, err := records.Agents(ctx, models.AgentStatusActive)
-		if err != nil {
-			return nil, serviceError(err)
+	agents, err := records.Agents(ctx, models.AgentStatusActive)
+	if err != nil {
+		return nil, serviceError(err)
+	}
+	for _, change := range []struct {
+		ref    string
+		target **int64
+	}{{req.Assignee, &edit.AssigneeID}, {req.Reviewer, &edit.ReviewerID}} {
+		ref := strings.TrimSpace(change.ref)
+		switch {
+		case ref == "":
+		case strings.EqualFold(ref, unassigned):
+			*change.target = nil
+		default:
+			id, failed := matchAgent(agents, ref)
+			if failed != nil {
+				return nil, failed
+			}
+			*change.target = &id
 		}
-		id, failed := matchAgent(agents, req.Assignee)
-		if failed != nil {
-			return nil, failed
-		}
-		edit.AssigneeID = &id
 	}
 	return s.save(ctx, records, edit)
 }

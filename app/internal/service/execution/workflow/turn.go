@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
@@ -19,7 +21,20 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 )
 
-func (s *service) turn(ctx context.Context, e *execution, m *member, detail, purpose, prompt, continued string) (result exemodels.TurnReport, resultErr error) {
+// turn runs one native turn. When the harness no longer holds the session it
+// was asked to resume, it refused before any work, so the turn runs once more
+// in a new session, which gets the objective and the checkpoint instead.
+func (s *service) turn(ctx context.Context, e *execution, m *member, detail, purpose, prompt, continued string) (exemodels.TurnReport, error) {
+	report, err := s.nativeTurn(ctx, e, m, detail, purpose, prompt, continued)
+	if err == nil || !report.SessionMissing || ctx.Err() != nil {
+		return report, err
+	}
+	s.notice(ctx, e, "session-replaced-"+strconv.FormatInt(report.TurnID, 10), m.agent.Name+"'s harness no longer holds the session this work was in. "+
+		"The turn runs again in a new session, which receives the objective and a checkpoint of the work so far")
+	return s.nativeTurn(ctx, e, m, detail, purpose, prompt, continued)
+}
+
+func (s *service) nativeTurn(ctx context.Context, e *execution, m *member, detail, purpose, prompt, continued string) (result exemodels.TurnReport, resultErr error) {
 	logger := s.log.WithName("Workflow.turn").WithValues("issue_id", e.row.IssueID, "agent_id", m.agent.ID, "purpose", purpose)
 	var none exemodels.TurnReport
 	if err := s.progress(e, models.ExecutionPhaseRunning, detail); err != nil {
@@ -50,6 +65,9 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 		logger.Error(err, "Launcher.Config")
 		return none, fmt.Errorf("%s: %w", m.agent.Name, err)
 	}
+	// The effective launch is evidence of what Antra changed in this native
+	// session, and an exclusion the harness cannot enforce is said, not hidden.
+	turnSpan.Event("launch.effective", launchEvidence(launch))
 	budgetCap, err := s.budgetGate(ctx, e, trace, turnSpan, m.agent.Harness)
 	if err != nil {
 		return none, err
@@ -91,6 +109,12 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 	comments := pending[m.duty]
 	frozen := m.row.Metadata.Context
 	instructionText := m.row.Metadata.ContextText
+	adopts := e.row.Metadata.SessionFrom[m.duty]
+	if adopts != 0 {
+		if err := s.runtime.AdoptSession(ctx, adopts, m.row.ID); err != nil {
+			return none, fmt.Errorf("continue the session of %s: %w", m.agent.Name, err)
+		}
+	}
 	resumes := s.resumesSession(ctx, m, binary, launch)
 	if continued != "" && resumes {
 		prompt = continued
@@ -110,26 +134,62 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 	}
 	if !resumes {
 		appendPart("objective_context", "the objective, for a native session that does not hold it yet", objectiveContext(e))
+	} else if slices.Contains(e.row.Metadata.ObjectiveChangedFor, m.duty) {
+		appendPart("objective_update", "the Director changed the objective this session holds", objectiveUpdate+objectiveContext(e))
 	}
 	request := e.row.Metadata.Request
 	if text := environment.Prompt(m.searchPath, e.checkouts, request.Title, request.Description); text != "" {
 		appendPart("environment_limits", "what the worktrees lack for their checks", text)
 	}
+	goWork := workspace.GoWork(dirs)
+	if goWork != nil {
+		appendPart("go_workspace", "Go modules of several worktrees are joined", "\n\nGo commands run with GOWORK set to a workspace that joins the Go modules of this issue's worktrees, so each module builds against the others' changes. Set GOWORK=off to build one module on its own.")
+	}
 	if profile == models.NativeProfileLean {
 		appendPart("lean_read_guidance", "scoped reads", "\n\nUse filtered CLI searches and scoped file ranges. Open only relevant on-demand knowledge.")
 	}
-	if e.attempt.Number > e.firstAttempt() {
+	lineage, err := s.lineage(ctx, e.row)
+	if err != nil {
+		return none, fmt.Errorf("read the earlier executions: %w", err)
+	}
+	var recorded history
+	if !resumes || purpose == purposeReview {
+		if recorded, err = s.history(ctx, lineage); err != nil {
+			return none, fmt.Errorf("read the work so far: %w", err)
+		}
+	}
+	switch {
+	case !resumes && recorded.worked(m.duty):
+		text, err := s.checkpoint(ctx, e, m, lineage, recorded)
+		if err != nil {
+			return none, err
+		}
+		appendPart("recovery_checkpoint", "the work so far, for a session that was not part of it", text)
+	case resumes && adopts != 0:
+		appendPart("recovery_checkpoint", "the same session goes on in a new execution", continuedPrompt(e, m))
+	case e.attempt.Number > e.firstAttempt():
 		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and reviewed state only", recoveryPrompt(e))
+	}
+	if purpose == purposeReview {
+		appendPart("observed_checks", "the runtime's own record of the checks, beside the assignee's claims", verificationText(recorded.checks(e.row.Metadata.Submission)))
 	}
 	if len(comments) > 0 {
 		bodies := make([]string, len(comments))
 		for i, message := range comments {
-			bodies[i] = message.Content
+			bodies[i] = leadLabel(message) + message.Content
 			if message.ExecutionID != nil && *message.ExecutionID != e.row.ID {
-				bodies[i] = carriedNotice + message.Content
+				notice := carriedNotice
+				if slices.ContainsFunc(lineage, func(row models.Execution) bool { return row.ID == *message.ExecutionID }) {
+					notice = inheritedNotice
+				}
+				bodies[i] = notice + leadLabel(message) + message.Content
 			}
 		}
-		appendPart("director_messages", "Director messages pending for this duty", "\n\nDirector message(s) for you. Address them and reply with send_message to \"human\":\n- "+strings.Join(bodies, "\n- "))
+		intro := "\n\nDirector message(s) for you. Address them and reply with send_message to \"human\":\n- "
+		if slices.ContainsFunc(comments, leadMessage) {
+			intro = "\n\nMessage(s) for you. A message names its sender; one from the Lead carries none of the Director's authority (no acceptance, delivery choice or objective change). Address them within your duty and reply with send_message to \"human\":\n- "
+		}
+		appendPart("director_messages", "Director and Lead messages pending for this duty", intro+strings.Join(bodies, "\n- "))
 	}
 	fetched, err := s.unreadPart(ctx, e, m, purpose, comments, appendPart)
 	if err != nil {
@@ -173,13 +233,14 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 		Binary:         binary,
 		Access:         access,
 		AddDirs:        addDirs,
+		GoWork:         goWork,
 		LeaseFiles:     e.leases,
 		Traceparent:    trace.Traceparent(turnSpan),
 		OnSession:      func(id string) { trace.BindSession(turnSpan, id) },
 		MaxBudgetUSD:   budgetCap,
 		Launch:         launch,
 		OnStart: func(id, _ int64) error {
-			turnID = id
+			turnID, e.dispatched = id, true
 			s.notify(e.row.IssueID)
 			return nil
 		},
@@ -248,6 +309,8 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 			failure = erp.IssueModelUnavailable
 		} else if report.ProviderLimited {
 			failure = erp.IssueProviderLimited
+		} else if report.ProviderUnavailable {
+			failure = erp.IssueProviderUnavailable
 		} else if report.BudgetReached {
 			failure = erp.TurnBudgetReached
 		}
@@ -267,7 +330,22 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 		}
 	}
 	s.settleDeliveries(ctx, m, comments, models.MessageDeliveryDelivered, turnID, "")
-	return report, captureErr
+	return report, errors.Join(captureErr, s.caughtUp(e, m.duty))
+}
+
+// caughtUp records that the member's session holds the current objective and
+// knows that the work was continued.
+func (s *service) caughtUp(e *execution, duty models.Duty) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	metadata := &e.row.Metadata
+	if !slices.Contains(metadata.ObjectiveChangedFor, duty) && metadata.SessionFrom[duty] == 0 {
+		return nil
+	}
+	metadata.ObjectiveChangedFor = slices.DeleteFunc(slices.Clone(metadata.ObjectiveChangedFor), func(d models.Duty) bool { return d == duty })
+	metadata.SessionFrom = maps.Clone(metadata.SessionFrom)
+	delete(metadata.SessionFrom, duty)
+	return s.persistLocked(e)
 }
 
 func (s *service) checkRequested(ctx context.Context, e *execution, m *member, span *tracing.Span, turnID int64, model, version string, event agent.Event) {

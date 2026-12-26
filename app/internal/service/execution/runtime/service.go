@@ -18,6 +18,8 @@ type Service interface {
 	FinishTurn(ctx context.Context, turnID int64, outcome exemodels.TurnOutcome) error
 	RecordNativeSession(ctx context.Context, turnID int64, nativeID string) error
 	ResumesSession(ctx context.Context, participantID int64, launch exemodels.SessionLaunch) (bool, error)
+	SessionContinues(ctx context.Context, participantID int64, launch exemodels.SessionLaunch) (bool, error)
+	AdoptSession(ctx context.Context, from, to int64) error
 	RecordLostTurnUsage(ctx context.Context, turnID int64, report []agent.Usage) error
 	RecoverInterrupted(ctx context.Context) (int, error)
 	Authenticate(ctx context.Context, token string) (executionapi.Principal, error)
@@ -27,6 +29,7 @@ type Service interface {
 type Store interface {
 	Participant(ctx context.Context, id int64) (models.ExecutionParticipant, error)
 	ActiveSession(ctx context.Context, participantID int64) (models.ExecutionSession, error)
+	LatestSession(ctx context.Context, participantID int64) (models.ExecutionSession, error)
 	LatestTurn(ctx context.Context, sessionID int64) (models.ExecutionTurn, error)
 	CreateSession(ctx context.Context, session models.ExecutionSession) (int64, error)
 	RetireIdleSession(ctx context.Context, id int64) error

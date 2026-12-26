@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -78,9 +79,44 @@ func ProviderLimited(nativeError string) bool {
 			return true
 		}
 	}
+	// Claude says "You've hit your 5-hour limit · resets 4:50am" (seen
+	// 2026-12-26): the account's limit, whatever its period.
+	if strings.Contains(text, "hit your") && strings.Contains(text, "limit") {
+		return true
+	}
 	// A bare "limit reached" also names unrelated failures such as a full
 	// context window, so it only counts when the message promises a reset.
 	return strings.Contains(text, "limit reached") && strings.Contains(text, "reset")
+}
+
+// ProviderUnavailable reports whether a native error is an outage on the
+// provider's side or on the way to it, which another run can get past. A limit
+// is not an outage: ProviderLimited names those.
+func ProviderUnavailable(nativeError string) bool {
+	if ProviderLimited(nativeError) {
+		return false
+	}
+	text := strings.ToLower(nativeError)
+	for _, marker := range []string{
+		"overloaded",
+		"api error: 5",
+		"api error: connection error",
+		"api error: request timed out",
+		"internal server error",
+		"bad gateway",
+		"service unavailable",
+		"gateway timeout",
+		"stream disconnected before completion",
+		"error sending request",
+		"econnreset",
+		"etimedout",
+		"enotfound",
+	} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 const MaxNativeErrorBytes = 600
@@ -111,11 +147,16 @@ type TurnSpec struct {
 	Access              Access
 	LeaseFiles          []*os.File
 	Telemetry           *ClaudeTelemetry `json:"-"`
-	CacheDirectory      string
-	Traceparent         string
-	MaxBudgetUSD        float64
-	Launch              LaunchConfig
-	SessionID           string
+	// CacheDirectory is the one directory outside the worktrees the sandbox
+	// lets the turn write; its go-build holds the shared Go build cache.
+	CacheDirectory string
+	// GoWork is a go.work joining the Go modules of the issue's worktrees;
+	// the turn's Go commands use it through GOWORK.
+	GoWork       string
+	Traceparent  string
+	MaxBudgetUSD float64
+	Launch       LaunchConfig
+	SessionID    string
 }
 
 type Access string
@@ -155,7 +196,11 @@ type Usage struct {
 	SessionStart         bool            `json:"session_start,omitempty"`
 	Turn                 *TurnTokens     `json:"turn,omitempty"`
 	PeakContext          *int64          `json:"peak_context,omitempty"`
-	Partial              bool            `json:"partial,omitempty"`
+	// ContextWindow is the model's context window as the harness reported
+	// it (Claude result modelUsage contextWindow, Codex token_count
+	// model_context_window); nil when not reported.
+	ContextWindow *int64 `json:"context_window,omitempty"`
+	Partial       bool   `json:"partial,omitempty"`
 }
 
 type TurnTokens struct {
@@ -180,6 +225,13 @@ type TurnResult struct {
 	CommandTelemetry       string  `json:"command_telemetry,omitempty"`
 	CommandTelemetryReason string  `json:"command_telemetry_reason,omitempty"`
 	CommandsReconciled     int     `json:"commands_reconciled,omitempty"`
+	// SessionMissing is set when the harness no longer holds the session the
+	// turn should have resumed, so nothing ran.
+	SessionMissing bool `json:"session_missing,omitempty"`
+	// Stderr is the end of the native process's error output when the turn
+	// did not finish cleanly. It is unredacted and may hold anything the
+	// harness printed, so it goes only to the turn's local evidence file.
+	Stderr string `json:"-"`
 }
 
 const TransportProcess = "PROCESS"
@@ -204,8 +256,21 @@ func TurnEnv(spec TurnSpec, extra map[string]string) []string {
 	for key, value := range extra {
 		values[key] = value
 	}
+	// A harness installed by a Node version manager starts with
+	// "#!/usr/bin/env node", and node sits only beside it. Discovery already
+	// probes with this directory first, so the turn must find node there too.
+	if filepath.IsAbs(spec.Binary.Path) && !spec.Binary.Simulated() {
+		base := values["PATH"]
+		if base == "" {
+			base = ResolvedPATH()
+		}
+		values["PATH"] = filepath.Dir(spec.Binary.Path) + string(os.PathListSeparator) + base
+	}
 	if spec.CacheDirectory != "" {
-		values["GOCACHE"] = spec.CacheDirectory
+		values["GOCACHE"] = filepath.Join(spec.CacheDirectory, "go-build")
+	}
+	if spec.GoWork != "" {
+		values["GOWORK"] = spec.GoWork
 	}
 	if parts := strings.Split(spec.Traceparent, "-"); len(parts) == 4 && len(parts[1]) == 32 && len(parts[2]) == 16 {
 		values["TRACEPARENT"] = spec.Traceparent

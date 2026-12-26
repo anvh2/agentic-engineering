@@ -44,7 +44,7 @@ jobs:
             sign=true
           fi
           echo "sign=$sign" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go-app
@@ -60,14 +60,19 @@ jobs:
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then export ANTRA_VERSION="$GITHUB_REF_NAME"; else export ANTRA_VERSION="dev-${GITHUB_SHA:0:12}"; fi
           go vet ./...
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
           "$(go env GOPATH)/bin/wails" build -clean -skipbindings -platform darwin/arm64 -ldflags "$(tools/ldflags.sh)"
+      # A tag also gets the ad-hoc sealed internal disk image, so testers have
+      # an installable build even when the signing environment is not set up.
       - name: Package internal test disk image
-        if: steps.mode.outputs.sign == 'false'
-        run: bash app/tools/package-macos.sh internal app/build/bin/Antra.app "dev-${GITHUB_SHA:0:12}"
-      - uses: actions/upload-artifact@v4
-        if: steps.mode.outputs.sign == 'false'
+        run: |
+          set -euo pipefail
+          version="dev-${GITHUB_SHA:0:12}"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="${GITHUB_REF_NAME}-internal"; fi
+          bash app/tools/package-macos.sh internal app/build/bin/Antra.app "$version"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: antra-macos-arm64
           path: dist/
@@ -77,7 +82,7 @@ jobs:
         run: |
           mkdir -p unsigned
           ditto -c -k --sequesterRsrc --keepParent app/build/bin/Antra.app unsigned/Antra.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.mode.outputs.sign == 'true'
         with:
           name: antra-unsigned-bundle
@@ -91,7 +96,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -101,7 +106,7 @@ jobs:
             echo "::error::Signing requires a commit already on master."
             exit 1
           }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: antra-unsigned-bundle
           path: unsigned
@@ -119,7 +124,7 @@ jobs:
           version="$GITHUB_REF_NAME"
           if [[ "$GITHUB_REF_TYPE" != tag ]]; then version="dev-${GITHUB_SHA:0:12}"; fi
           bash app/tools/package-macos.sh signed unsigned/bundle/Antra.app "$version"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: antra-macos-arm64-notarized
           path: dist/
@@ -131,7 +136,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: antra-macos-arm64-notarized
           path: dist

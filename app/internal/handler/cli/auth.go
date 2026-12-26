@@ -26,6 +26,9 @@ type Scope struct {
 	AgentName string
 	ProjectID int64
 	Label     string
+	// ConversationID is the direct conversation of a chat session; the
+	// documents it writes are shown in that conversation. Zero otherwise.
+	ConversationID int64
 }
 
 // Credentials let one native agent session reach the CLI server.

@@ -376,6 +376,10 @@ var businessTables = []string{
 	"settings",
 }
 
+// laterTables were added after the last legacy version, so an upgrade that
+// stops there does not have them.
+var laterTables = []string{"documents", "document_revisions", "document_links"}
+
 func tablesIn(t *testing.T, db *sql.DB) []string {
 	t.Helper()
 	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' ORDER BY name`)
@@ -408,7 +412,7 @@ func TestCleanInstallHasExactlyTheBusinessTables(t *testing.T) {
 	}
 	defer db.Close()
 	got := tablesIn(t, db)
-	want := slices.Sorted(slices.Values(businessTables))
+	want := slices.Sorted(slices.Values(slices.Concat(businessTables, laterTables)))
 	if !slices.Equal(got, want) {
 		t.Fatalf("tables = %v\nwant     %v", got, want)
 	}

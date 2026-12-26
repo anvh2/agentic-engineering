@@ -59,7 +59,7 @@ Headless native editing permissions, compaction survival and live cancellation r
 
 ## ADR-008 — Runtime-provided turn context and the effective launch configuration (M1)
 
-Amended 2026-12-12 by ADR-013: `claim_task` is removed and the runtime also submits and hands off.
+Amended 2026-12-12 by ADR-013: `claim_task` is removed and the runtime also submits and hands off. Amended 2026-12-23 by ADR-019: an updated or moved harness binary no longer ends a session by itself.
 
 Status: implemented on `fix/m0.2-native-telemetry` (PR #153, revised 2026-12-09 after review). Integrated with the Environment Doctor on `fix/m0.1-usage-reliability` (PR #147, 2026-12-09), where Working, preview and direct Chat share the resolver. Native benchmark pending. Evidence: [m1-runtime-efficiency.md](evidence/m1-runtime-efficiency.md).
 
@@ -88,6 +88,24 @@ Alternatives considered and rejected:
 - **A second discovery or preference store in the runtime:** these are #152's.
 - **A separate preview resolver:** #152's `PreviewClaudeRoleSettings` could drift from execution, and it is removed on #147.
 - **Leaving direct Chat on native defaults:** that would let a role's exclusion apply in Working but silently not in Chat. Chat resolves the same `LaunchConfig` (NATIVE profile, because Chat has no collaboration tools) and passes the overrides to `claude-agent-acp` as `_meta.claudeCode.options.settings`, or refuses them on Codex.
+
+**Amendment 2026-12-18 (owner decision, PR #220): strict isolation for Claude.** This supersedes "Native first" for Claude sessions. A Claude Opus Direct Chat that only said "Hi" used 24,981 tokens; measured from the recorded native requests, the harness defaults, not Antra, made up nearly all of it (the plain `claude -p "Hi"` in the same repository is 24,195). The Owner chose the strict set over two milder ones that kept subagents or auto-memory. `agent.ResolveLaunch` gives every Claude launch `Isolation: STRICT/1`, applied to Working turns (`--settings`, `--disallowedTools`), agent chat and the console (`_meta.claudeCode.options.settings` and `.disallowedTools` to `claude-agent-acp`):
+
+- **Settings (flag settings, one session):** `autoMemoryEnabled: false` (Antra's approved knowledge replaces an unapproved memory channel), `disableClaudeAiConnectors: true` (the account's mail, calendar and documents), `skillListingMaxDescChars: 120` and `skillListingBudgetFraction: 0.0001` (every skill stays listed and invocable; only descriptions are cut).
+- **Denied tools:** `Agent` (Antra owns orchestration), `ScheduleWakeup`, `ListAgents`, `ReportFindings` (host features Antra does not provide). With `Agent` denied the harness exposes `WebFetch` directly, so fetching a page still works.
+- **Kept:** setting sources, permissions and permission mode, the sandbox, `CLAUDE.md`/`AGENTS.md`, project MCP servers, hooks, `AskUserQuestion` (Decision cards), the Owner's files. No `--setting-sources`, `--strict-mcp-config`, `--bare`, `--tools` or `--disable-slash-commands`.
+- **Not silent:** the set is versioned and part of the fingerprint (`NATIVE+isolation:STRICT/1`), so a session started under another set is not resumed, and the role launch preview and each run's recorded profile show it. Codex is unchanged.
+
+Rejected: removing `AskUserQuestion` (about 1,300 tokens; it backs Decision cards), dropping user setting sources (loses the Owner's permission rules), `--bare` (no OAuth). Measurements: [native context isolation](evidence/native-context-isolation-2026-12-18.md).
+
+**Amendment 2026-12-19 (PR #220, pending Owner acceptance): the isolation and two launch policies are the Owner's choices.** Three parts of the amendment above were not Owner-visible, or decided for the Owner:
+
+- **Owner-selectable isolation.** `STRICT/1` is now the *Optimized* mode of three: *Native defaults* (no lever), *Optimized* (all five levers, byte-identical to `STRICT/1` and still its fingerprint, so live sessions and stored records keep their meaning) and *Custom* (a chosen subset, fingerprint `CUSTOM/1:<levers>`). The five levers are auto-memory, account connectors, short skill listing, native subagents and the three host-only tools. The choice lives in the existing settings JSON (`claude_isolation`, `claude_isolation_levers`; unset means Optimized), so there is no migration and an upgrade changes nothing. It is written only through `SaveClaudeIsolation`; saving the budget keeps it. Permissions, sandbox, sign-in and approvals are not levers. Codex has no levers: Antra adds only the fixed changes the Settings page lists. A change applies to sessions started afterwards; the pool key and the chat scope already contain the fingerprint, so a live session keeps its set and a conversation continues in a new native session with the existing recap.
+- **Saved skill exclusions: preference by default, requirement by Owner choice.** A saved exclusion is the Owner's explicit choice, so running without it must never be silent, and M1 had no way to say "this one is required". `RequireSkillExclusions` (`require_skill_exclusions`, written through `SaveLaunchPolicy`) selects. *Off (default):* Claude enforces the exclusion; a harness that cannot (Codex) records the names in `LaunchConfig.UnenforcedSkills`, runs the turn, and says so in the issue's preflight notice before any turn, the chat, the role launch preview and the turn span (`launch.effective`). *On:* the previous ADR-008 behavior returns: the launch is refused with `PREFLIGHT_SKILL_EXCLUSION_UNSUPPORTED`, the preview and the chat refuse. New Codex saves were already rejected by the team service, so only legacy rows reach this path. `CodexArgs` and the ACP pool still refuse an `ExcludedSkills` that reaches them. Mandatory controls (permissions, sandbox, the mandatory knowledge) are not exclusions and are not affected.
+- **Direct Chat's mandatory knowledge.** Working injects Engineering DNA, the role and the approved bootstrap standards; Direct Chat injected nothing and relied on the agent running `antra knowledge show --required`. `InlineChatKnowledge` (`inline_chat_knowledge`, via `SaveLaunchPolicy`; default off, the on-demand design of 2026-12-18) lets the Owner put that same tier in a chat session's first message, at a measured cost in input tokens. Either way, `antra knowledge show` now appends the document id to `reads.log` in the conversation's knowledge directory and the chat records `knowledge.read.observed` events, so a read is evidence and an available or listed document is not.
+- **Launch settings are read once per turn and survive a failed read.** The launcher remembers the choices it last read and reuses them when the store cannot be read, so a run in progress keeps the Owner's choice instead of failing or reverting; with nothing ever read, the budget gate (which reads the same store) refuses to start the turn.
+
+Alternatives rejected: a per-lever Codex equivalent (no verified native setting for skills; per-role MCP exclusion on Codex has a verified mechanism, `-c mcp_servers.<name>.enabled=false`, and is deferred, see the 2026-12-19 evidence), storing the choice per project (the harness defaults are a machine-level decision), and a new table (JSON metadata is enough).
 
 ## ADR-009 — Native command telemetry is reconciled against Codex's own session record
 
@@ -210,7 +228,7 @@ Before this change, an agent's request for a decision ended the attempt as a fai
   - runtime and native errors;
   - limits, budgets and checkpoint failures.
 - **Persisted model unchanged.** The phase stays `FAILED` and the attempt row stays `FAILED`; no migration. The cause is part of the checkpoint view, and the escalated attempts are listed in `escalatedAttempts`. A `WAITING` phase is deferred to M2 #196.
-- **Retry limit.** The retry limit counts the attempts of the current worktrees minus the escalated ones.
+- **Retry limit.** The retry limit counts the attempts of the current worktrees minus the escalated ones and, since [ADR-019](#adr-019--interrupted-work-continues-only-the-agents-own-failures-use-up-attempts), minus the interrupted ones.
 - **Resuming.**
   - **Authorization.** Resuming an escalation needs the Director's decision: a comment addressed to an agent, waiting for delivery. Without one, `Start` returns `IssueEscalationNeedsDecision` and nothing runs. Nothing resumes an escalation automatically. A fresh start is the Director's other choice and needs no comment.
   - **What a resume keeps.** It continues the same worktree and native sessions. It keeps the review rounds already used, so it gets no new round budget, and it keeps the cumulative spend and the history. It drops the stale rejection, as every retry does, because the Director's decision is new input.
@@ -301,3 +319,161 @@ The execution checkpoint document stays private to `workflow`, although it is pe
 **History from before executions** (Owner decision, 2026-12-13). Turns, messages, reviews and usage recorded before the database had executions have no owner in the schema. They are removed by migration 047 and kept in the pre-upgrade backup, and an upgrade report counts them with their token and cost totals. Only what can be identified exactly is removed: no execution names the generation, it predates migration 008, and no message of it belongs to an issue or an attempt. No legacy table and no optional execution link was added. Every other orphan stops the upgrade. See [sqlite-architecture](sqlite-architecture.md).
 
 **Rollback.** A build from `master` refuses the upgraded database as newer than itself. Going back means restoring the backup taken before the upgrade, and losing what was recorded after it.
+
+## ADR-019 — Interrupted work continues; only the agents' own failures use up attempts
+
+Date: 2026-12-23. Status: implemented on the core stabilization branch, by Owner direction of 2026-12-23 (Execution Continuity). It amends ADR-008, ADR-012 and ADR-016.
+
+Issue executions ended for reasons that had nothing to do with the work: the Owner pressed Stop, the application closed, a provider ran out of quota or was overloaded. Each of them was recorded as one of the three attempts of a worktree, so the third one refused a retry and offered a fresh start, which leaves the partial work and the native sessions behind.
+
+- **Causes.** An attempt records why it ended. `PROVIDER_LIMIT` is a usage or rate limit of the provider and `PROVIDER_ERROR` an outage on its side (HTTP 5xx, overloaded, connection lost), next to the existing `OWNER_STOP`, `APPLICATION_SHUTDOWN`, `TURN_LIMIT`, `BUDGET`, `CHECKPOINT_FAILURE` and `ESCALATION`. The provider's text decides, through a short list of markers; a text that matches none is an ordinary failure, because a wrong "transient" would let a broken run retry forever.
+- **Retry limit.** Three attempts of the current worktrees that the agents failed themselves. An attempt is not counted when the Owner stopped it, the application ended, the provider refused or was unavailable, or no agent turn ever started (a failed preflight). Those attempts are listed in `uncounted_attempt_numbers` of the execution metadata; escalations stay in `escalated_attempt_numbers` with the rules of ADR-016. Turn limits, budgets, exhausted review rounds, unchanged results and native errors still count.
+- **An edited objective continues the work.** A retry used to refuse an issue whose title or description had changed since the execution began. It now takes the edited text as the objective of the same worktrees and sessions. Each agent whose session holds the earlier text is given the new one once, marked as a replacement; it is repeated until a turn of that agent succeeds. A submission made against the earlier text returns to the assignee before a review; an open request for changes stays open. The repositories, the workspace and commit policy and the base branch are still fixed by the worktrees and refuse a retry.
+- **An open request for changes survives an interruption.** A restart or a Stop used to clear the review verdict, so the next turn was told to implement the issue and not to answer the findings, and the snapshot of the last review was only held in memory, so the next review could not say what had changed since. Only an approval is dropped now: it covers the content and the moment it was given for. The last reviewed commits are part of the execution metadata (`last_reviewed`).
+- **A session is given up only for a reason.** Any difference in the harness's path or version string used to replace the native session, so every update of Claude Code or Codex, which they install by themselves, started the work again from an empty context. A session now goes on when the release is the same or a later one of the same major version. The worktree and the launch fingerprint (isolation, exclusions, profile) must still match exactly. Each turn records the release that ran it (`binary_version` in the turn's launch).
+- **A lost session does not end the work.** When the harness says that it no longer holds the session, it refused before any model request. The runtime closes that session, says so in the Execution Log and runs the turn once more in a new session, which gets the objective and the checkpoint. A second refusal is an ordinary failure.
+- **Continue gives the work to the agents the issue has now.** A retry keeps its agents and refuses three failed attempts, and the only other choice was a fresh start in new worktrees, which left the change behind. `Continue` (`StartRequest.continue`) starts a new execution in the worktrees of the stopped one, with a new count of attempts and review rounds. The old execution is cancelled and keeps its turns, evidence and spend; `continued_from` links the two. A participant belongs to one execution, which is why this is a new execution and not another attempt.
+  - **What moves over:** the worktrees with everything in them, the snapshots, the last reviewed commits, an open request for changes, and a change that was handed over and not reviewed, which goes straight to the review. An edited title or description applies as it does on a retry. Repositories can be added to the scope and get a worktree.
+  - **What is refused:** other policies or another base branch, a bound repository that left the scope, a worktree whose Git binding changed or that a process still holds, a reviewer who implemented part of the work, and an escalation that neither a decision nor another agent answers.
+  - **Sessions.** An agent that stays goes on in its native session under the rules above, with the bootstrap that session holds; it is told once who its teammate is now. Its usage is counted against the totals of the same native session, in whichever execution they were recorded. An agent on another harness, or a new agent, gets a new session.
+- **A checkpoint instead of a transcript.** A new session on a duty that another session already worked on gets a bounded checkpoint made from the runtime's records: why the session changed, the state of the work, the changed files against the base (at most 40), the last report of the earlier session (2 KiB, marked as unverified), the observed checks of ADR-020, the open findings, and the last five messages the Director sent to the earlier session. It never contains the earlier conversation. Unread Director messages follow the work to the agent who holds the duty.
+- **Nothing resumes on its own.** A provider limit ends the run and waits. The Owner starts every continuation; the runtime neither retries after a reset nor switches the provider.
+
+Limits: a session that Claude Code or Codex replaces with a summary of its own (compaction) is outside this decision. The checkpoint names what the runtime recorded; reasoning that only the earlier session held is lost with it.
+
+Alternatives rejected: replacing the participants of a running execution (their turns, credentials, sessions and usage are keyed by participant and must stay readable), copying the change into a new worktree (it loses ignored files, installed dependencies and the Git binding), and passing the earlier transcript on (unbounded, provider-specific, and unverified).
+
+Tests: `tests/execution/interruption_test.go`, `tests/execution/objective_change_test.go`, `tests/execution/review_findings_test.go`, `tests/execution/session_continuity_test.go`, `tests/execution/start_continue_test.go`, `internal/external/agent/agent_test.go`, `internal/external/agent/session_test.go`.
+
+## ADR-020 — The runtime's evidence of a check stands beside every claim about it
+
+Date: 2026-12-23. Status: implemented on the core stabilization branch, by Owner direction of 2026-12-23 (Review Integrity).
+
+The runtime recorded every command and its result, and used it for the Evidence tab only. The reviewer's prompt carried the assignee's handoff, so a report of "tests pass" reached the reviewer without the failed run that the runtime had seen.
+
+- **What is evidence.** The last run of every test, build, vet, lint and type-check command in the execution, read from the stored observations of both agents: command, result, exit code, who ran it, and whether files changed afterwards. A text an agent wrote is never a source.
+- **States.** `PASSED`, `FAILED`, `STALE` (files changed after the last run), `MISSING` (no test run was observed) and `UNKNOWN` (a run whose own exit code was not observed: behind a pipe, before `;` or `||`, or in the background, unless its output shows a failure). A failed run decides until the same command, or a later broad run of the same runner in the same folder, passes. A command recovered from the Codex session record has no place among the turn's edits, so it counts as stale when that turn edited files.
+- **Who gets it.** Every review turn, new session or not, receives the record with the state in words, the checks the handoff names in code spans that the runtime did not observe, and a note when the harness's record is incomplete. The Owner sees the same state before accepting, and the execution summary states it.
+- **What it does not do.** It does not reject a change or skip a review. The reviewer still runs what it needs and the Owner still decides.
+- **Findings are complete.** A revision quotes the whole findings and verification of the review; it used to cut both at 1200 bytes.
+
+Limits: files changed by a script the runtime cannot recognise are not seen as a change after a test, and a claim outside a code span is not compared. Both are cases where the evidence says less, never that something passed.
+
+Alternatives rejected: parsing the handoff for pass or fail statements (text is not evidence), and rejecting a handoff whose last test failed (a failure may predate the work or be the subject of the issue).
+
+Tests: `workflow/verification_test.go`, `tests/execution/review_evidence_test.go`, `tests/execution/review_findings_test.go`.
+
+## ADR-021 — A Lead agent may start, stop and read executions from the CLI
+
+Date: 2026-12-25. Status: implemented on `mission/m1-alpha4-overnight`; Lead decision under the Owner's overnight mission authorization of 2026-12-25 ("start executions through Antra"), **pending Owner ratification**. It narrows ADR-019's "the Owner starts every continuation" to "the Owner or an active Lead agent".
+
+Without it a Lead agent could create and assign issues but every Start and Stop waited for the Owner's click, so delegation stopped whenever the Owner was away and the Lead could not halt a run it saw misbehave (dogfooding DG-01, DG-12).
+
+- **Who.** `antra issue start` and `antra issue stop` serve only an agent whose role is Lead and whose status is active, for an issue of its grant project. The check runs at the CLI server before the workflow is called; everyone else gets `forbidden` and nothing happens. `antra issue execution` is read-only and open to every agent of the grant project. `antra issue conversation` (handoffs, reviews with findings, the runtime's attempt summaries) is read-only and Lead-only: agents inside an execution already read their own messages through MCP.
+- **What it is not.** Acceptance, delivery, manual completion and Director messages stay desktop-only. The budget, attempt and review caps of the workflow apply unchanged, because the CLI calls the same `workflow.Service.Start` and `Stop` as the desktop.
+- **Attempts stay bounded for a Lead.** Every new execution, fresh or continued, opens a new attempt window. A Lead may not start fresh (it discards the change) and may continue only work that still has attempts left; stops and interruptions do not use attempts (ADR-019), so a Lead can continue those. Work that used its attempts goes back to the Director. With a WARN budget this is what keeps a misbehaving Lead from retrying without bound.
+- **Attribution.** The request runs as the runtime actor and the server records an agent comment, "Started by lead <name> through the antra CLI (execution N)", keyed by the request key so a replay records it once.
+- **Idempotency.** A start carries a lower-case UUID key; the workflow replays a repeated key without a second launch.
+
+Limits: a Lead's own chat runs as a child of the application, so a Lead cannot restart Antra and continue; restart and upgrade stay Owner or external-supervisor actions.
+
+Tests: `internal/handler/cli/execution_test.go`, `internal/handler/cli/conversation_test.go`, `tests/cli/execution_cli_test.go` (real store, workflow and AgentMock: Developer refused, replayed key launches once, Stop reaches the running turn, Continue reuses the worktree, the Lead reads both attempts' runtime summaries and a Developer may not).
+
+## ADR-022 — Project documents hold plans; an approved revision lets Antra run its issues
+
+Date: 2026-12-25. Status: implemented on `feat/project-documents`, for PR #220 (`hardening/m1-alpha3`); Owner mission "Project-level Planning, Documents & Lead Orchestration", **pending Owner acceptance**.
+
+A Lead used to plan in chat text that nobody could approve, find again or tie to issues. The Owner had to start every issue of a multi-issue change by hand.
+
+- **Storage.** Migration 060 adds `documents`, `document_revisions` and `document_links`. A document belongs to one project and has a type (Plan, Design, Decision, Specification, Guideline, Retrospective or General) and a project-scoped key such as `AEP-PLAN-1`. It also has a UUID. Each revision has a UUID, a number and the base it was edited from. It stores the Markdown with its SHA-256, the author and whether the author was an agent or the Owner. Triggers keep revision content immutable, make an approval permanent once given, and refuse deletes. Documents are not stored in the repository or in `.antra/`, so every repository of a project sees the same documents. `knowledge` is not reused because it is global engineering DNA, with no project and no revisions.
+- **Revisions, not overwrites.** An edit names its base. A base that is no longer the latest is a conflict, so nothing is silently overwritten. Saving content identical to the latest revision stores nothing. Only the latest revision can be approved, and only by the Owner, through the desktop binding. Agents cannot approve.
+- **Sync readiness.** There is no remote project sync to integrate with, so none is built. Stable UUIDs, base revisions, content hashes and author attribution are what a later sync needs. The sync status is `LOCAL`. Paths, sessions and credentials are not part of a document.
+- **Templates.** There are built-in templates per type; the Plan template is the one the mission gave. A file `<data dir>/document-templates/<type>.md` replaces a built-in template, and any other `*.md` file there is an extra General template. Adding templates needs no migration. Templates are only a starting point: no section is required and the Markdown is never parsed.
+- **Agents.** `antra documents list|search|get|history|create|update|templates` work for every agent of the grant project. Search scans titles and content in SQLite: there is no vector database and no MCP. `link` and `pause` are for the Lead, and so are `antra issue create --plan <key> --depends-on <issue>`. Documents are not injected into prompts. A Lead's first prompt says to search them, plan before coding and wait for approval.
+- **Orchestration.** Approving a revision sets the plan to RUNNING, unless the Owner stopped it. One worker per process starts each TODO issue of a RUNNING plan when four conditions hold: the issue has an assignee and a different reviewer, it has no execution yet, every dependency is DONE, and the start goes through `workflow.Service.Start`. The start uses a UUID v5 idempotency key derived from the plan and the issue, so recovery never launches twice. A dependency counts as satisfied only when DONE, which requires the Owner's acceptance. Issue changes reach the worker through the workflow's notification. A reconcile pass on launch picks up anything missed. The worker never calls a model itself: nothing runs for an idle Lead.
+- **Owner control.** Pause stops new starts, and running work finishes. Stop also stops the plan's running executions with the workflow's own Stop: worktrees and sessions are kept, and nothing resumes until the Owner resumes the plan. A Lead may pause; only the Owner resumes or stops. Chat with the Lead is not tied to orchestration, so the composer stays available.
+- **Material changes.** A change within the approved scope needs no new revision. A change of scope, architecture or acceptance criteria is a new revision. While it awaits approval, Antra refuses new issues for the plan; existing issues go on, and the Lead can pause them. Each issue keeps the revision it was created from.
+- **UI.** Documents is a page of its own under Context, next to Knowledge (the Owner moved it out of Knowledge on 2026-12-25). A direct conversation shows a card for every revision written or shown in it. A card reads the stored revision and keeps no copy. Approving a plan from its card sends the Lead a kickoff message in that conversation, an Owner-triggered turn. The Documents view asks first ("Ask the Lead to start").
+- **Document workspace.** The page puts the document first. On the left is a compact navigator, which can be searched, resized and collapsed. The reader shows Document, Activity and History tabs. Properties stay closed until asked for. The header shows the title once: the reader drops a leading `# <title>` that repeats it. Markdown keeps its heading levels. Activity shows the plan's issues with their status and dependencies. It also shows a progress bar that `progressOf` derives from those statuses; nothing stores progress. Conversations show their title, agent name and avatar, with the originating one marked. A title comes from the conversation metadata, or else from its first Owner message. A document change marks the list stale even while another page is open. A document opened while it is missing from an unfiltered list makes the list read again, once.
+- **Issue references.** The `IssuePlans` binding returns, for each project issue, the plan it came from and the revision it was created on. It reads the existing `document_links`. A Working Board card shows the plan's key. Issue Details shows `KEY · rN`. Both open the plan in Documents.
+
+Limits:
+- Executions read the plan reference in the issue description, because they reach Antra through MCP and not the CLI.
+- An issue's dependencies are kept only for plan issues.
+- The worker starts issues only in their plan's project.
+
+Tests:
+- `internal/store/sqlite/documents_test.go`
+- `internal/service/document/*_test.go`
+- `internal/handler/cli/document_test.go`
+- `internal/handler/desktop/documents_test.go`
+- `tests/cli/plan_cli_test.go`: real store, workflow, AgentMock and CLI. Covers approval gating, parallel starts, dependency order, restart without a second launch, and Stop.
+- `frontend/tests/plan-card.test.mjs`
+- `frontend/tests/documents-view.test.mjs`
+- `frontend/tests/issue-plans.test.mjs`
+
+## ADR-023 — A Lead may start a plan issue after its dependencies pass review; one call reads a plan's state
+
+Date: 2026-12-26. Status: implemented on `proto/lead-orchestration` for plan AEP-PLAN-2 section A; **pending Owner approval of AEP-PLAN-2 and ratification**. It narrows ADR-022's "a dependency counts only when done" for explicit Lead starts.
+
+Without it a plan stalls after its first wave whenever the Owner is away: a dependency is satisfied only when DONE, and DONE needs the Director's acceptance. And a Lead picking a plan up after a turn boundary needed one read of the plan, one of the issue list and one per issue execution.
+
+- **`antra issue start <issue> --after-review`.** Active Lead only, through the same checks as `issue start` (ADR-021). The plan must be approved and not paused or stopped. Every dependency that is not DONE must have a current execution that is not running, in phase IN_REVIEW, with an APPROVED verdict: the state in which the Director can accept it. Anything else is a conflict naming the dependencies that block. The attribution comment says which dependencies the start relied on and that they are not yet accepted.
+- **What does not change.** The orchestration worker still starts only issues whose dependencies are DONE. DONE, acceptance and delivery stay the Director's. Budget, attempt and review caps apply unchanged.
+- **The Lead's duty.** Dependency order exists so later work builds on reviewed earlier work. Issue worktrees start from the base branch, so the Lead integrates the reviewed change into that branch before starting the dependent issue. If the Director later rejects the dependency, the dependent work may need rework; that is the trade-off of not waiting.
+- **`antra documents status <plan>`.** Read-only, every agent of the grant project. One response: approval and orchestration, then per issue its status, assignee and reviewer, unmet dependencies, current execution phase, attempt, review round and verdict, whether it is reviewed, and a derived next step naming whose action it is. Nothing new is stored; `--json` returns the structure.
+
+Alternatives rejected: counting an approved review as done for the worker (it would start dependents before anyone integrated the change, so they would build on a base without it); letting the Lead accept (acceptance is the Director's, ADR-002).
+
+Tests: `internal/service/document/service_test.go` (`TestAStartAfterReviewPassesOnlyDependenciesWhoseReviewApprovedThem`), `internal/handler/cli/execution_test.go` (`TestALeadStartsAfterReviewOnlyWhenEveryUnfinishedDependencyPassedReview`), `internal/handler/cli/plan_status_test.go`.
+
+## ADR-024 — Plan events reach the Lead; the Owner may let Antra give the Lead bounded follow-up turns
+
+Date: 2026-12-26. Status: implemented on `proto/lead-orchestration` for plan AEP-PLAN-2 section C; **pending Owner approval of AEP-PLAN-2 and ratification**. It adds a Lead-only, plan-scoped, Owner-enabled exception to ADR-015's "no automatic wakes".
+
+A Lead coordinated a plan only while one chat turn lasted. When an issue was reviewed, accepted, failed or was stopped by an application restart, nothing told the Lead; the Owner had to notice and prompt it. Dogfooding showed it: AEP-39 was started by the worker, stopped by a restart, and sat unnoticed with its plan still "running" (AEP-DESIGN-1, R-4).
+
+- **Notes.** When a plan issue reaches a state its Lead must act on, Antra writes one system note in the conversation the plan came from: reviewed and waiting for the Director, accepted, failed, stopped or interrupted for a reason other than a person's Stop (shutdown, turn limit, budget, provider limit or error, escalation), and once when every issue is done. Each note says the one next step and names `antra documents status`. A note has a key (plan, issue, execution, event); the check and the write are one transaction, so duplicated notifications and restarts write it once. Notes are written for running and paused plans, with follow-ups on or off.
+- **Follow-up turns.** Off by default per plan; the Owner turns them on from the orchestration card (migration 061, `documents.follow_ups`). When on, the plan runs and notes wait that the Lead was not given, the desktop gives the Lead one turn with those notes through the same path as an Owner message (same knowledge, model and launch settings). A turn already running in that conversation receives them as a mid-turn message. The prompt is stored as Antra's automatic follow-up, never as the Owner's, and records the notes it carried.
+- **Bounds.** At most 12 automatic turns per plan in a rolling day, counted from the stored prompts and shown on the card. None while the plan is paused or stopped. One in flight per plan; events that arrive meanwhile are carried by the next one. A follow-up that ends on a provider usage or rate limit sets the plan's follow-ups to HELD until the Owner turns them on again; a follow-up whose turn ended in an error (a limit, a stop) does not consume its notes, so they are given again with the next turn. A follow-up waiting for a busy harness, or while the Owner reads another conversation of the same Lead, is tried again a minute later; the Owner's screen is never moved. Chat Stop stops a follow-up turn like any other.
+- **Follow-ups off.** Notes the Lead was not given go with the Owner's next message in that conversation, so the Lead still learns them on the next turn without a turn of its own.
+- **Turn limit and mission are separate.** A mission is carried by the plan document, `antra documents status` and these notes, not by one long chat turn. `AE_CHAT_TIMEOUT` keeps the value the Owner chose; it bounds one inference turn only.
+
+Why this is not ADR-015's removed wake: it is for the Lead of an approved plan only, the Owner turns it on per plan, it is capped and visible, every turn is an ordinary chat turn the Owner can read and stop, and the issue workflow's own caps (attempts, review rounds, budget) are unchanged.
+
+Limits: the turn is launched by the desktop, so no follow-up runs while Antra is closed; notes written meanwhile are given on the next launch. The provider-limit detection reads the error text.
+
+Tests: `internal/service/document/followup_test.go`, `internal/store/sqlite/documents_test.go` (`TestAPlanEventNoteIsWrittenOnceAndFollowUpsAreThePlansOwn`), `frontend/tests/follow-ups.test.mjs`, `frontend/tests/orchestration-card.test.mjs`.
+
+## ADR-025 — A Lead agent may send labelled messages into a running or reviewed execution
+
+Date: 2026-12-26. Status: implemented on `hardening/m1-alpha3`; Lead decision, **pending Owner ratification** like ADR-021 (dogfooding DG-10).
+
+Only the Director's comments reached an execution's agents; a Lead's comment was recorded and never delivered, so a Lead could not unblock an agent or ask for a change without the Owner.
+
+- **Command.** `antra issue message <id|key> --body <text> [--to <username>] [--key <uuid>]`, active Lead agents only (the `leadControl` check of ADR-021, before the workflow is called). `--to` names the execution's assignee or reviewer; the assignee when empty. `antra issue comment` is unchanged and stays record-only for every agent.
+- **Storage.** The message is stored with SenderType AGENT, Sender = the Lead's username and metadata `lead: true`, never as "human". `collaboration.Service.PostLeadMessage` and `PostHumanMessage` share one store path.
+- **Delivery.** One predicate, `deliverable`, replaces the places that accepted only SenderTypeHuman (undelivered messages, unread notes, the checkpoint's delivered messages). Delivery is the Director comment's: queued while a turn runs and given at the next turn; on IN_REVIEW exactly one revision turn starts. A repeated key replays the stored receipt; the same key with another body is a conflict.
+- **Label.** The prompt shows "Message from the Lead (<username>), not the Director:" before the body and says a Lead message carries no acceptance, delivery choice or objective change. Agents reply with `send_message` as today.
+- **Caps.** Only a Director comment sets `restartRounds`. A Lead message never resets the review-round or attempt counts, so a Lead and an agent cannot loop past them. Budget enforcement and the HARD turn-boundary check apply unchanged.
+- **Refused with nothing stored.** A non-Lead caller, an execution that is not prepared, accepting, accepted or cancelled, an unknown recipient and a malformed key.
+
+Limits: a Lead message does not reach an execution that has no worktrees yet (it is refused, not queued as a Director comment is).
+
+Tests: `internal/handler/cli/message_test.go`, `internal/service/execution/workflow/messages_test.go`, `tests/execution/lead_message_test.go`.
+
+## ADR-026 — One chat turn per conversation, with a global cap
+
+Date: 2026-12-26. Status: implemented on `hardening/m1-alpha3`; plan AEP-PLAN-2 revision 2 (approved by the Owner 2026-12-26), finding R-1 of AEP-DESIGN-1 and E-9 of the overnight evidence.
+
+One running turn per harness meant the Owner could not talk to another agent, or stop one conversation, while a Lead turn or a Lead follow-up ran on the same harness.
+
+- **Registry.** The chat service keys running turns by the conversation's approval scope (`approvalScope(key)`), registered once the conversation is resolved and before the message is stored. A conversation runs one turn; the Harness console keeps its harness key.
+- **Cap.** `AE_CHAT_CONCURRENCY` (default 3, bounded 1 to 8) caps the turns running at once. A turn over the cap is refused with "N chats are running; send this when one ends" and stores nothing.
+- **Stop.** `StopChat(key)` stops only that conversation; `StopPrompt(harness)` stays for the console; `Close` still cancels every turn.
+- **Events.** `native-chat` carries `key` (agent, project, conversation) besides `name`. Permission and decision scopes already named the conversation.
+- **Desktop.** Live output is kept per conversation key (`chats`); `consoles[harness]` stays for the Harness console page. The busy-harness wait of the interim becomes a wait for the cap (`whenCapacity`, read from `ChatCapacity`), with the same `waiting` mark: "N chats are running; sent when one ends". The status bar, Daily and the sidebar count across conversations. Follow-ups use the same wait.
+
+Limits: the cap is global, not per harness or per agent; two turns of one harness share the provider's own rate limits.
+
+Tests: `internal/service/collaboration/chat/service_test.go`, `config/config_test.go`, `frontend/tests/chat-live-conversations.test.mjs`, `chat-steering`, `follow-ups`.

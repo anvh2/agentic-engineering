@@ -111,6 +111,22 @@ func TestMetadataAllowlist(t *testing.T) {
 	}
 }
 
+func TestLaunchEffectiveAttributesAreAdmitted(t *testing.T) {
+	admitted := map[string]string{
+		"launch_fingerprint":          "NATIVE,skills:0123456789abcdef,isolation:STRICT/1",
+		"isolation":                   "NATIVE_DEFAULTS",
+		"unenforced_skill_exclusions": "2",
+	}
+	if _, err := safeAttributes(admitted); err != nil {
+		t.Fatalf("launch.effective evidence rejected: %v", err)
+	}
+	// The raw launch fingerprint joins its parts with "+", which is not an
+	// identifier character; the producer must map it before it is recorded.
+	if _, err := safeAttributes(map[string]string{"launch_fingerprint": "NATIVE+isolation:STRICT/1"}); err == nil {
+		t.Fatal("a value outside the identifier alphabet was admitted")
+	}
+}
+
 func TestSensitiveTextRejected(t *testing.T) {
 	for _, value := range []string{"Bearer synthetic", "password=synthetic", "line\nbreak", strings.Repeat("a", 513)} {
 		batch := fixtures.Batch()

@@ -126,7 +126,10 @@ func (s *service) prepare(ctx context.Context, e *execution) error {
 		s.discardUnusedWorktrees(ctx, e, bound)
 		return err
 	}
-	return s.saveParticipants(ctx, e, previews)
+	if err := s.saveParticipants(ctx, e, previews); err != nil {
+		return err
+	}
+	return s.takeOver(ctx, e)
 }
 
 func (s *service) saveParticipants(ctx context.Context, e *execution, previews map[models.Duty]exemodels.ContextPreview) error {
@@ -134,7 +137,7 @@ func (s *service) saveParticipants(ctx context.Context, e *execution, previews m
 	rows := make([]models.ExecutionParticipant, 0, 2)
 	for _, m := range e.members() {
 		preview := previews[m.duty]
-		rows = append(rows, models.ExecutionParticipant{
+		row := models.ExecutionParticipant{
 			ExecutionID: e.row.ID,
 			AgentID:     m.agent.ID,
 			Username:    m.agent.Username,
@@ -156,7 +159,15 @@ func (s *service) saveParticipants(ctx context.Context, e *execution, previews m
 					BuiltAt:            time.Now().UTC(),
 				},
 			},
-		})
+		}
+		held, err := s.heldBootstrap(ctx, e, m)
+		if err != nil {
+			return err
+		}
+		if held != nil {
+			row.Metadata.ContextText, row.Metadata.Context = held.ContextText, held.Context
+		}
+		rows = append(rows, row)
 	}
 	if err := s.store.SaveParticipants(ctx, rows); err != nil {
 		logger.Error(err, "Store.SaveParticipants", "execution_id", e.row.ID)
@@ -213,7 +224,22 @@ func (s *service) createWorktrees(ctx context.Context, e *execution) error {
 				err = fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
 			}
 		} else {
+			repository.BaseBranch = e.row.Metadata.Request.BaseBranch
 			checkout, err = workspace.Create(ctx, repository, "ae-"+label)
+			if errors.Is(err, workspace.ErrBaseMissing) {
+				err = fmt.Errorf("%w: %w", erp.IssueBaseBranchMissing, err)
+			}
+			if err == nil {
+				// A fresh worktree has no node_modules; reuse the checkout's
+				// installed tree where the npm lockfile is the same.
+				if seeded := workspace.SeedDependencies(ctx, repository.Path, checkout.Dir); len(seeded) > 0 {
+					logger.Info("seeded node_modules from the checkout", "repository", repository.Name, "folders", seeded)
+				}
+				if repository.BaseBranch == "" {
+					s.noteUncommitted(ctx, e, repository, checkout.Base)
+				}
+				s.noteTestRunners(ctx, e, repository)
+			}
 		}
 		if err != nil {
 			logger.Error(err, "workspace.Create", "repository", repository.Name)
@@ -223,11 +249,15 @@ func (s *service) createWorktrees(ctx context.Context, e *execution) error {
 		e.checkouts = append(e.checkouts, checkout)
 		e.row.Metadata.Repositories[i].Base, e.row.Metadata.Repositories[i].Dir = checkout.Base, checkout.Dir
 		e.row.Metadata.Repositories[i].GitDir, e.row.Metadata.Repositories[i].Branch = checkout.GitDir, checkout.Branch
+		e.row.Metadata.Repositories[i].StartBranch = checkout.StartBranch
 		err = s.persistLocked(e)
 		s.mu.Unlock()
 		if err != nil {
 			return err
 		}
+	}
+	if err := workspace.LinkSiblings(e.checkouts); err != nil {
+		logger.Error(err, "workspace.LinkSiblings")
 	}
 	return nil
 }
@@ -302,8 +332,14 @@ func (s *service) preflightMember(ctx context.Context, e *execution, m *member) 
 		return failure
 	}
 	kind := harnessKind(m.agent.Harness)
-	if _, err := s.launcher.Config(ctx, m.agent, kind, models.NativeProfileNative); err != nil {
+	launch, err := s.launcher.Config(ctx, m.agent, kind, models.NativeProfileNative)
+	if err != nil {
 		return err
+	}
+	if len(launch.UnenforcedSkills) > 0 {
+		// A saved exclusion is the Owner's choice, so a harness that cannot
+		// enforce it says so on the issue before any turn runs.
+		s.notice(ctx, e, "preflight", fmt.Sprintf("%s: %d saved skill exclusion(s) are not applied because %s cannot enforce them: %s. Settings can make saved exclusions required.", label, len(launch.UnenforcedSkills), product, strings.Join(launch.UnenforcedSkills, ", ")))
 	}
 	searchPath, probeErr := agent.HarnessSearchPath(ctx, kind, s.probe)
 	if ctx.Err() != nil {
@@ -352,6 +388,8 @@ func modelRejection(err error) string {
 	return ""
 }
 
+const inheritedNotice = "[The Director wrote this during an earlier attempt of this same work, whose changes are in your worktrees.]\n"
+
 const carriedNotice = "[Carried over: the Director wrote this before a fresh start, about earlier work that is not in this workspace. " +
 	"Apply it only where it still fits the task; it does not replace the task.]\n"
 
@@ -398,4 +436,37 @@ func commentKey(comment models.IssueComment) string {
 		return *comment.Key
 	}
 	return "comment-" + strconv.FormatInt(comment.ID, 10)
+}
+
+// noteUncommitted tells the Director when the canonical checkout has changes
+// that were never committed: the isolated worktree starts from the last
+// commit, so the agent does not see them.
+func (s *service) noteUncommitted(ctx context.Context, e *execution, repository workspace.Repository, base string) {
+	files, err := workspace.Uncommitted(ctx, repository.Path)
+	if err != nil {
+		s.log.WithName("Workflow.noteUncommitted").Error(err, "workspace.Uncommitted", "repository", repository.Name)
+		return
+	}
+	if len(files) == 0 {
+		return
+	}
+	shown := files[:min(3, len(files))]
+	more := ""
+	if len(files) > len(shown) {
+		more = fmt.Sprintf(" and %d more", len(files)-len(shown))
+	}
+	s.notice(ctx, e, "uncommitted-canonical", fmt.Sprintf(
+		"%s has uncommitted changes in its own checkout (%s%s). The issue worktree starts from commit %s and does not include them; commit them first if the agent needs them.",
+		repository.Name, strings.Join(shown, ", "), more, base[:min(12, len(base))]))
+}
+
+// noteTestRunners tells the Director when a test runner in the canonical
+// checkout would also collect the issue worktree's tests (QA-018): Jest and
+// Vitest do not skip .worktrees/ by default.
+func (s *service) noteTestRunners(ctx context.Context, e *execution, repository workspace.Repository) {
+	for _, runner := range workspace.WorktreeCollectors(repository.Path) {
+		s.notice(ctx, e, "worktree-tests-"+strings.ToLower(runner.Name), fmt.Sprintf(
+			"%s runs %s. Run in its own checkout while this issue's worktree exists, %s also collects the tests under .worktrees/. To keep them out, %s.",
+			repository.Name, runner.Name, runner.Name, runner.Ignore))
+	}
 }

@@ -1,3 +1,4 @@
+import {highlightCode,knownLanguage} from "./code-highlight";
 
 const escapes:Record<string,string>={"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"};
 const escape=(text:string)=>text.replace(/[&<>"']/g,c=>escapes[c]);
@@ -52,7 +53,40 @@ function tableStart(lines:string[],i:number):boolean{
  return headers.length>0&&headers.length===separators.length&&separators.every(cell=>/^:?-{3,}:?$/.test(cell));
 }
 
-export function renderMarkdown(body:string):string{
+// A fenced block keeps its source as text: the Copy button copies the code
+// element's text, which the highlighter never changes.
+export function codeBlock(code:string,lang:string):string{
+ const label=lang?escape(lang):"Code";
+ return '<div class="md-code"><div class="md-code-bar"><span>'+label+'</span><button type="button" class="md-code-copy" data-copy-code aria-label="Copy code" title="Copy code">Copy</button></div><pre><code'+(knownLanguage(lang)?' data-lang="'+escape(lang.toLowerCase())+'"':"")+'>'+highlightCode(code,lang)+"</code></pre></div>";
+}
+
+interface ListItem {indent:number;ordered:boolean;text:string}
+
+// nestedList nests list items by their indentation: a deeper item opens a
+// list inside the item before it. Bullets and numbers can mix by level.
+function nestedList(items:ListItem[]):string{
+ const open:{indent:number;tag:string}[]=[];
+ let html="";
+ for(const item of items){
+  const tag=item.ordered?"ol":"ul";
+  while(open.length&&item.indent<open[open.length-1].indent)html+="</li></"+open.pop()!.tag+">";
+  const top=open[open.length-1];
+  if(top&&item.indent===top.indent&&top.tag===tag)html+="</li>";
+  else{
+   if(top&&item.indent===top.indent)html+="</li></"+open.pop()!.tag+">";
+   html+="<"+tag+">";open.push({indent:item.indent,tag});
+  }
+  html+="<li>"+inline(item.text);
+ }
+ while(open.length)html+="</li></"+open.pop()!.tag+">";
+ return html;
+}
+
+/** Document mode renders headings as a heading hierarchy and --- as a rule;
+ * chat keeps headings as bold lines so replies stay compact. */
+export interface MarkdownOptions {document?:boolean}
+
+export function renderMarkdown(body:string,options:MarkdownOptions={}):string{
  const lines=body.replace(/\r\n?/g,"\n").split("\n");
  const out:string[]=[];
  let i=0;
@@ -60,10 +94,11 @@ export function renderMarkdown(body:string):string{
   const line=lines[i];
   if(!line.trim()){i++;continue;}
   if(/^```/.test(line.trim())){
+   const lang=/^```\s*([\w+#.-]{1,24})/.exec(line.trim())?.[1]??"";
    const code:string[]=[];
    for(i++;i<lines.length&&!/^```\s*$/.test(lines[i].trim());i++)code.push(lines[i]);
    i++;
-   out.push("<pre><code>"+escape(code.join("\n"))+"</code></pre>");
+   out.push(codeBlock(code.join("\n"),lang));
    continue;
   }
   if(tableStart(lines,i)){
@@ -78,7 +113,21 @@ export function renderMarkdown(body:string):string{
    continue;
   }
   const head=heading.exec(line);
-  if(head){out.push('<p class="md-heading"><strong>'+inline(head[2])+"</strong></p>");i++;continue;}
+  if(head){
+   const level=head[1].length;
+   out.push(options.document?"<h"+level+' class="md-h'+level+'">'+inline(head[2])+"</h"+level+">":'<p class="md-heading"><strong>'+inline(head[2])+"</strong></p>");
+   i++;continue;
+  }
+  if(options.document&&/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)){out.push("<hr>");i++;continue;}
+  if(options.document&&(bullet.test(line)||numbered.test(line))){
+   const items:ListItem[]=[];
+   for(;i<lines.length&&(bullet.test(lines[i])||numbered.test(lines[i]));i++){
+    const ordered=!bullet.test(lines[i]);
+    items.push({indent:/^\s*/.exec(lines[i])![0].replace(/\t/g,"    ").length,ordered,text:(ordered?numbered:bullet).exec(lines[i])![1]});
+   }
+   out.push(nestedList(items));
+   continue;
+  }
   const list=bullet.test(line)?bullet:numbered.test(line)?numbered:undefined;
   if(list){
    const items:string[]=[];

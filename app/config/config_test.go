@@ -52,13 +52,17 @@ func TestDeadlinesAndQuotaAreConfigurable(t *testing.T) {
 	}
 }
 
-func TestTurnLimitsAreConfigurableWithinBounds(t *testing.T) {
+func TestTurnAndChatLimitsAreConfigurableWithinBounds(t *testing.T) {
 	t.Setenv("AE_DATA_DIR", t.TempDir())
 	cfg, err := Load()
-	if err != nil || cfg.TurnTimeout != time.Hour || cfg.TurnSilence != 10*time.Minute || cfg.TurnRepeatedFailures != 3 || cfg.TurnToolCalls != 200 {
+	if err != nil || cfg.TurnTimeout != time.Hour || cfg.TurnSilence != 10*time.Minute || cfg.TurnRepeatedFailures != 3 || cfg.TurnToolCalls != 200 ||
+		cfg.ChatTimeout != 12*time.Hour || cfg.ChatSilence != 30*time.Minute || cfg.ChatConcurrency != 3 {
 		t.Fatalf("defaults = %+v, %v", cfg, err)
 	}
 	for env, values := range map[string]struct{ good, low, high string }{
+		"AE_CHAT_TIMEOUT":           {"2h", "30s", "25h"},
+		"AE_CHAT_SILENCE":           {"20m", "0", "5h"},
+		"AE_CHAT_CONCURRENCY":       {"5", "0", "9"},
 		"AE_TURN_TIMEOUT":           {"90m", "59s", "5h"},
 		"AE_TURN_SILENCE":           {"30m", "0", "5h"},
 		"AE_TURN_REPEATED_FAILURES": {"5", "1", "101"},
@@ -73,7 +77,8 @@ func TestTurnLimitsAreConfigurableWithinBounds(t *testing.T) {
 		t.Setenv(env, values.good)
 	}
 	cfg, err = Load()
-	if err != nil || cfg.TurnTimeout != 90*time.Minute || cfg.TurnSilence != 30*time.Minute || cfg.TurnRepeatedFailures != 5 || cfg.TurnToolCalls != 500 {
+	if err != nil || cfg.TurnTimeout != 90*time.Minute || cfg.TurnSilence != 30*time.Minute || cfg.TurnRepeatedFailures != 5 || cfg.TurnToolCalls != 500 ||
+		cfg.ChatTimeout != 2*time.Hour || cfg.ChatSilence != 20*time.Minute || cfg.ChatConcurrency != 5 {
 		t.Fatalf("configured = %+v, %v", cfg, err)
 	}
 }

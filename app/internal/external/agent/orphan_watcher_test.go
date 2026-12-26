@@ -64,6 +64,7 @@ func watchReports(t *testing.T, dir string) []watchReport {
 }
 
 func TestWatcherEndsTheTreesOfAKilledApplication(t *testing.T) {
+	needsProcessTable(t)
 	needPython(t)
 	bystander := shellCommand("sleep 60 & wait")
 	if err := bystander.Start(); err != nil {
@@ -96,6 +97,7 @@ func TestWatcherEndsTheTreesOfAKilledApplication(t *testing.T) {
 }
 
 func TestWatcherLeavesARunningApplicationAlone(t *testing.T) {
+	needsProcessTable(t)
 	child := shellCommand("exec sleep 60")
 	if err := child.Start(); err != nil {
 		t.Fatal(err)

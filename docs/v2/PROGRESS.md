@@ -2,6 +2,28 @@
 
 Current architecture: [system baseline](../architecture/system-baseline.md). Decisions: [decisions.md](decisions.md). Dated entries follow, newest first; each describes the state at its date. The 2026-11-26 consolidation checkpoint is in [evidence](evidence/progress-checkpoint-2026-11-26.md).
 
+> **Lead orchestration — 2026-12-26 (AEP-PLAN-2, ADR-023 to ADR-025, pending Owner approval).** Evidence: [lead-orchestration-2026-12-26](evidence/lead-orchestration-2026-12-26.md). A real Lead (Claude) took a three-issue feature from the Owner's request to integrated, reviewed code in an isolated instance with real Claude and Codex members; after approval the only Owner input was one Decision card (caused by Antra's kickoff text, now fixed). Built: orchestration card and Session Monitor plan section, `antra documents status`, `issue start --after-review`, plan-event notes and Owner-enabled follow-up turns, `antra issue message` (AEP-39), `antra guide`. Fixed from overnight evidence: Claude's "hit your 5-hour limit" was not a provider limit (attempts were used), a failed follow-up swallowed its notes, a Stop could race a dispatch, reviewed issues read as running. Not done: per-conversation chat concurrency, Owner acceptance of the lab issues, a light theme.
+>
+---
+
+> **Overnight native validation — 2026-12-24 (after PRs #240 and #241, target `hardening/m1-alpha3`).** Evidence: [m1-overnight-validation](evidence/m1-overnight-validation.md). Real Claude Code and Codex agents in an isolated Antra instance and lab repository: Direct Chat, an issue with three independent review rounds, Stop then Continue (ADR-019), an application restart mid-work and acceptance all passed; hidden tests passed and the lab's canonical checkout stayed clean. Verdict CONDITIONAL GO: the macOS Wails app was not driven with real agents and no real-provider fault was injected. `TestStopContinue` is new; its corrected assertion was checked against the recorded run, not re-run live.
+>
+> **CI fix: DuckDB telemetry — 2026-12-22 (PR #220).** Evidence: [m1-duckdb-telemetry-ci-2026-12-22](evidence/m1-duckdb-telemetry-ci-2026-12-22.md). The `launch.effective` span event added by #236 used attribute keys the DuckDB store does not allow and a `+` fingerprint outside its identifier alphabet, so eight DuckDB-backed execution tests reported `telemetry persistence incomplete`. The event now carries allowlisted keys and a comma-joined `launch_fingerprint`; the store's validation and `LaunchConfig.Fingerprint()` are unchanged. No native inference was run.
+>
+---
+
+> **Native harness settings and acceptance — 2026-12-19 (PR #220 staging, ADR-008 amendment, pending Owner acceptance).** Evidence: [m1-final-hardening-2026-12-19](evidence/m1-final-hardening-2026-12-19.md). Built in an isolated worktree; nothing is committed or applied to the Owner's checkout.
+>
+> - **Owner control:** Claude's `STRICT/1` is now the *Optimized* mode of three (*Native defaults*, *Optimized*, *Custom* with five levers). Default and fingerprint are unchanged, so an upgrade changes nothing and live sessions keep their set. The Settings page lists every lever's reason, impact, limit and "new session" timing, the fixed changes Antra makes, and the effective launch. Permissions, sandbox, sign-in and approvals are not options.
+> - **Policy change:** an optional skill exclusion Codex cannot enforce is reported as not applied; it no longer refuses the role's Codex turns.
+> - **Fixes:** a shared native MCP listing is no longer cancelled for everyone when one caller leaves (and a data race behind it); `go.work` names resolved paths (closes the macOS `TestGoWorkBuildsOneWorktreeAgainstAnother` failure).
+> - **Verified, not re-implemented:** repository unlink guard (P-05), folder discovery, worktree retire/preserve, usage nullability. Jira/GitHub issue sync is not in M1 and stays backlog.
+> - **Not done:** no native inference or authenticated E2E; per-role MCP/plugin exclusion is deferred (Codex mechanism verified by probe); Optimized quality is still unverified by an independent graded run.
+>
+---
+
+> **Native context isolation — 2026-12-18 (PR #220, ADR-008 amendment).** Real API usage on the Owner's Mac, Claude Opus, this repository. Every Claude session Antra starts gets the strict isolation set `STRICT/1`: auto-memory off, claude.ai connectors off, short skill listing, `Agent`/`ScheduleWakeup`/`ListAgents`/`ReportFindings` denied. Permissions, sandbox, setting sources, project instructions and project MCP servers are unchanged. Direct Chat "Hi" went from 26,000 to 11,458 input tokens, the follow-up turn from about 61k to 11.7k, and execution's `claude -p` from 24,195 to 9,653. Direct Chat misses the 10,000-token target because `AskUserQuestion` (Decision cards) is kept. See [the evidence](evidence/native-context-isolation-2026-12-18.md).
+
 > **Target persisted models — 2026-12-13 (PR #207 checkpoint).** The Owner approved and froze the SQLite models, recorded in the [Owner Decision Baseline](owner-baseline-pr207.md). They exist as Go code with generated query sets in `app/internal/models/`; migrations, services, frontend and the DuckDB simplification are not implemented, and nothing uses the package yet. Executed checks: `gofmt`, `go vet` and the layering test in `app/tools`, and a clean-state regeneration of the query sets that gave identical files. No full regression, CI run or native run was done for this checkpoint.
 
 > **Architecture consolidation — 2026-12-13 (PR #207, ADR-018).** Hermetic tests only; no native inference was run. No feature was added.

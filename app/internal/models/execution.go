@@ -101,29 +101,51 @@ const (
 	ExecutionCauseBudget     ExecutionCause = "BUDGET"
 	ExecutionCauseCheckpoint ExecutionCause = "CHECKPOINT_FAILURE"
 	ExecutionCauseEscalation ExecutionCause = "ESCALATION"
+	// ExecutionCauseProviderLimit is a usage or rate limit of the model
+	// provider; ExecutionCauseProviderError is an outage on its side.
+	ExecutionCauseProviderLimit ExecutionCause = "PROVIDER_LIMIT"
+	ExecutionCauseProviderError ExecutionCause = "PROVIDER_ERROR"
 )
 
 type ExecutionMetadata struct {
-	Request                 ExecutionRequest          `json:"request"`
-	Project                 *ProjectMetadata          `json:"project,omitempty"`
-	Repositories            []ExecutionRepository     `json:"repositories,omitempty"`
-	Detail                  string                    `json:"detail,omitempty"`
-	Error                   string                    `json:"error,omitempty"`
-	Cause                   ExecutionCause            `json:"cause,omitempty"`
-	SettlementPending       bool                      `json:"settlement_pending,omitempty"`
-	FirstAttemptNumber      int                       `json:"first_attempt_number,omitempty"`
-	EscalatedAttemptNumbers []int                     `json:"escalated_attempt_numbers,omitempty"`
-	ReviewRounds            int                       `json:"review_rounds,omitempty"`
-	Submitted               bool                      `json:"submitted,omitempty"`
-	Verdict                 ReviewVerdict             `json:"verdict,omitempty"`
-	ApprovedReview          string                    `json:"approved_review,omitempty"`
-	Submission              string                    `json:"submission,omitempty"`
-	AcceptNote              string                    `json:"accept_note,omitempty"`
-	Trees                   []string                  `json:"trees,omitempty"`
-	Rejection               *ExecutionRejection       `json:"rejection,omitempty"`
-	QueuedComments          []ExecutionQueuedComment  `json:"queued_comments,omitempty"`
-	CommentReceipts         map[string]CommentReceipt `json:"comment_receipts,omitempty"`
-	SummaryKey              string                    `json:"summary_key,omitempty"`
+	Request                 ExecutionRequest      `json:"request"`
+	Project                 *ProjectMetadata      `json:"project,omitempty"`
+	Repositories            []ExecutionRepository `json:"repositories,omitempty"`
+	Detail                  string                `json:"detail,omitempty"`
+	Error                   string                `json:"error,omitempty"`
+	Cause                   ExecutionCause        `json:"cause,omitempty"`
+	SettlementPending       bool                  `json:"settlement_pending,omitempty"`
+	FirstAttemptNumber      int                   `json:"first_attempt_number,omitempty"`
+	EscalatedAttemptNumbers []int                 `json:"escalated_attempt_numbers,omitempty"`
+	// UncountedAttemptNumbers are the attempts that ended for a reason
+	// outside the work: the Owner stopped them, the application ended, the
+	// provider refused, or no agent turn ever started. They never use up the
+	// retry limit.
+	UncountedAttemptNumbers []int               `json:"uncounted_attempt_numbers,omitempty"`
+	ReviewRounds            int                 `json:"review_rounds,omitempty"`
+	Submitted               bool                `json:"submitted,omitempty"`
+	Verdict                 ReviewVerdict       `json:"verdict,omitempty"`
+	ApprovedReview          string              `json:"approved_review,omitempty"`
+	Submission              string              `json:"submission,omitempty"`
+	AcceptNote              string              `json:"accept_note,omitempty"`
+	Trees                   []string            `json:"trees,omitempty"`
+	Rejection               *ExecutionRejection `json:"rejection,omitempty"`
+	// LastReviewed holds the snapshot commit of every repository at the last
+	// recorded review, so the next review sees what changed since.
+	LastReviewed []string `json:"last_reviewed,omitempty"`
+	// ContinuedFrom is the execution whose worktrees and change this one took
+	// over.
+	ContinuedFrom int64 `json:"continued_from,omitempty"`
+	// SessionFrom maps a duty to the participant of that execution whose
+	// native session its agent goes on with. An entry is dropped once the
+	// agent has read that the work was continued.
+	SessionFrom map[Duty]int64 `json:"session_from,omitempty"`
+	// ObjectiveChangedFor names the duties whose session still holds an
+	// earlier title or description, because the Director edited the issue.
+	ObjectiveChangedFor []Duty                    `json:"objective_changed_for,omitempty"`
+	QueuedComments      []ExecutionQueuedComment  `json:"queued_comments,omitempty"`
+	CommentReceipts     map[string]CommentReceipt `json:"comment_receipts,omitempty"`
+	SummaryKey          string                    `json:"summary_key,omitempty"`
 }
 
 type ExecutionRequest struct {
@@ -133,6 +155,7 @@ type ExecutionRequest struct {
 	ReviewerID      int64           `json:"reviewer_id"`
 	WorkspacePolicy WorkspacePolicy `json:"workspace_policy"`
 	CommitPolicy    CommitPolicy    `json:"commit_policy"`
+	BaseBranch      string          `json:"base_branch,omitempty"`
 	Comments        []string        `json:"comments,omitempty"`
 }
 
@@ -152,6 +175,7 @@ type ExecutionRepository struct {
 	Dir            string          `json:"dir"`
 	GitDir         string          `json:"git_dir"`
 	Branch         string          `json:"branch"`
+	StartBranch    string          `json:"start_branch,omitempty"`
 	SnapshotCommit string          `json:"snapshot_commit,omitempty"`
 	PatchPath      string          `json:"patch_path,omitempty"`
 	PatchChecksum  string          `json:"patch_checksum,omitempty"`
@@ -245,6 +269,10 @@ func (ExecutionSession) TableName() string { return "execution_sessions" }
 type SessionMetadata struct {
 	BinaryPath    string `json:"binary_path,omitempty"`
 	BinaryVersion string `json:"binary_version,omitempty"`
+	// AdoptedFrom is the session of an earlier execution whose native session
+	// this one goes on with, and LaunchProfile the launch it last ran under.
+	AdoptedFrom   int64  `json:"adopted_from,omitempty"`
+	LaunchProfile string `json:"launch_profile,omitempty"`
 }
 
 // gen:qs
@@ -271,6 +299,9 @@ type TurnMetadata struct {
 	LogPath      string     `json:"log_path,omitempty"`
 	LogChecksum  string     `json:"log_checksum,omitempty"`
 	NativeError  string     `json:"native_error,omitempty"`
+	// CommandTelemetry says whether every command of the turn was accounted
+	// for; empty for a turn recorded before it was kept.
+	CommandTelemetry string `json:"command_telemetry,omitempty"`
 }
 
 type TurnLaunch struct {
@@ -278,6 +309,9 @@ type TurnLaunch struct {
 	Effort         string   `json:"effort,omitempty"`
 	AssignedGroups []string `json:"assigned_groups,omitempty"`
 	LaunchProfile  string   `json:"launch_profile,omitempty"`
+	// BinaryVersion is the harness release that ran the turn, and so the last
+	// one that wrote its session.
+	BinaryVersion string `json:"binary_version,omitempty"`
 }
 
 // gen:qs

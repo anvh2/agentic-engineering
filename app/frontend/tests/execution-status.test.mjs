@@ -10,7 +10,7 @@ try{
  const entry=join(dir,"entry.tsx"),outfile=join(dir,"out.cjs");
  await writeFile(entry,`import React from "react";import {renderToStaticMarkup} from "react-dom/server";
 import {ExecutionStatus,AgentLog} from "../../src/work/execution";
-export const status=(run,budgetCents)=>renderToStaticMarkup(<ExecutionStatus issue={{id:"i1",status:"IN_PROGRESS",project:"p"}} run={run} state={{settings:{budgetCents},projects:[]}} notice=""/>);
+export const status=(run,budgetCents,issue={},agentProfiles={})=>renderToStaticMarkup(<ExecutionStatus issue={{id:"i1",status:"IN_PROGRESS",project:"p",...issue}} run={run} state={{settings:{budgetCents},projects:[],agentProfiles}} notice=""/>);
 export const log=run=>renderToStaticMarkup(<AgentLog run={run} duty="assignee">Dev</AgentLog>);`);
  await build({entryPoints:[entry],bundle:true,platform:"node",format:"cjs",outfile,logLevel:"error",jsx:"automatic",loader:{".css":"empty"}});
  const {status,log}=(await import(pathToFileURL(outfile).href)).default;
@@ -39,5 +39,35 @@ export const log=run=>renderToStaticMarkup(<AgentLog run={run} duty="assignee">D
  assert.doesNotMatch(text(status(undefined,1000)),/This attempt|Budget:|Execution summary/);
 
  assert.match(text(log(run)),/attempt 1[\s\S]*earlier failure/);
+
+ for(const [cause,title] of [["PROVIDER_LIMIT","Provider limit reached"],["PROVIDER_ERROR","Provider unavailable"]]){
+  const interrupted=text(status({...run,cause},1000));
+  assert.match(interrupted,new RegExp(`<strong>${title}</strong>`));
+  assert.match(interrupted,/data-interrupted/);
+ }
+ assert.match(text(status({...run,phase:"STOPPED",cause:"OWNER_STOP"},1000)),/data-interrupted/);
+
+ const bound={...run,assignee:{id:"1",name:"Dev",username:"dev",harness:"CLAUDE"},reviewer:{id:"2",name:"Rev",username:"rev",harness:"CODEX"},attemptsLeft:2,repositories:[{id:"r1",name:"api",path:"/api",assigneeDir:"/work/api",files:[]}]};
+ const team={1:{username:"dev",harness:"CLAUDE"},2:{username:"rev",harness:"CODEX"},3:{name:"Dev Two",username:"dev2",harness:"CODEX"}};
+ const start=(run,assignee="1",profiles=team)=>text(status(run,1000,{assignee,reviewer:"2"},profiles));
+ assert.match(start(bound),/Retry execution/);
+ assert.doesNotMatch(start(bound),/data-continues|Continue execution/);
+ assert.match(start(bound,"3"),/data-continues[^>]*>Dev Two takes over from Dev\. Continue keeps the worktrees[\s\S]*Continue execution/);
+ assert.match(start(bound,"1",{...team,1:{username:"dev",harness:"CODEX"}}),/dev continues on another harness\.[\s\S]*Continue execution/);
+ assert.match(start({...bound,attemptsLeft:0}),/used up its attempts\.[\s\S]*Continue execution/);
+ assert.match(start({...bound,repositories:[]},"3"),/Retry execution/);
+ assert.match(start({...bound,phase:"ACCEPTED"},"3"),/^(?![\s\S]*data-continues)/);
+
+ const review=(tests,checks=[],unobserved=[])=>text(status({...run,phase:"IN_REVIEW",verification:{tests,checks,unobserved,incomplete:false}},1000));
+ const failed=review("FAILED",[{command:"go test ./...",result:"FAILED",stale:false,test:true,duty:"ASSIGNEE"},{command:"go vet ./...",result:"PASSED",stale:false,test:false,duty:"ASSIGNEE"}],["npm test"]);
+ assert.match(failed,/data-observed-tests="FAILED"[\s\S]*The last test run the runtime observed failed\./);
+ assert.match(failed,/1 test command observed[\s\S]*go test \.\/\.\.\.<\/code> · failed · assignee/);
+ assert.match(failed,/Named in the handoff but not observed: npm test/);
+ assert.match(review("PASSED"),/The last test runs the runtime observed passed\./);
+ assert.match(review("STALE",[{command:"go test ./...",result:"PASSED",stale:true,test:true,duty:"ASSIGNEE"}]),/passed, stale/);
+ assert.match(review("MISSING"),/observed no test run/);
+ assert.doesNotMatch(text(status({...run,phase:"IN_REVIEW"},1000)),/data-observed-tests/);
+ assert.match(shown,/<strong>Execution failed<\/strong>/);
+ assert.doesNotMatch(shown,/data-interrupted/);
 }finally{await rm(dir,{recursive:true,force:true})}
 console.log("execution status: ok");

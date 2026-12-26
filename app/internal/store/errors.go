@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 var (
@@ -13,4 +14,21 @@ var (
 	ErrAgentBusy       = errors.New("the agent is part of a running execution")
 	ErrAgentReferenced = errors.New("the agent has work on record")
 	ErrRoleNameTaken   = errors.New("another role already has this name in a different letter case")
+	// ErrScopeRepository reports an issue scope that names a repository the
+	// issue's project does not link.
+	ErrScopeRepository = errors.New("the issue scope names a repository the project does not link")
+	// ErrRevisionPending reports a plan whose latest revision awaits the
+	// Owner's approval, so no new issue may be created from it yet.
+	ErrRevisionPending = errors.New("the latest revision of the plan awaits approval")
 )
+
+// RepositoryInUseError reports that a project save would unlink a repository
+// that an unfinished execution still works in. Issues names those issues by
+// key, so the caller can say which work to finish or cancel first.
+type RepositoryInUseError struct {
+	Issues []string
+}
+
+func (e RepositoryInUseError) Error() string {
+	return fmt.Sprintf("a repository being unlinked is used by the unfinished execution of %s", strings.Join(e.Issues, ", "))
+}

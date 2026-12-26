@@ -39,6 +39,7 @@ type Service interface {
 	AcceptWithDelivery(ctx context.Context, issueID int64, note string, choice executionapi.DeliveryChoice) (executionapi.Execution, error)
 	Comment(ctx context.Context, issueID int64, key, body string) (executionapi.CommentResult, error)
 	SendConversationMessage(ctx context.Context, issueID int64, key, body string, attempt int, agentIDs []int64) (executionapi.CommentResult, error)
+	LeadMessage(ctx context.Context, issueID int64, lead, to, key, body string) (executionapi.CommentResult, error)
 	Get(ctx context.Context, issueID int64) (executionapi.Execution, error)
 	List(ctx context.Context) ([]executionapi.Execution, error)
 	IssueState(ctx context.Context, issueID int64) observabilityapi.IssueState
@@ -62,6 +63,7 @@ type Store interface {
 	NextAttemptNumber(ctx context.Context, issueID int64) (int, error)
 	StartExecution(ctx context.Context, execution models.Execution, attempt models.ExecutionAttempt, cancelActive bool) (models.Execution, models.ExecutionAttempt, error)
 	SaveExecution(ctx context.Context, execution models.Execution, attempt models.ExecutionAttempt) (models.Execution, models.ExecutionAttempt, error)
+	Participant(ctx context.Context, id int64) (models.ExecutionParticipant, error)
 	Participants(ctx context.Context, executionID int64) ([]models.ExecutionParticipant, error)
 	SaveParticipants(ctx context.Context, participants []models.ExecutionParticipant) error
 	CloseSessions(ctx context.Context, executionID int64) error
@@ -84,11 +86,14 @@ type Mailbox interface {
 	UnreadMessages(ctx context.Context, participantID int64, maxBytes int) (collaborationapi.MessagePage, error)
 	MarkFetched(ctx context.Context, participantID, messageID int64) error
 	HandOff(ctx context.Context, input collaborationapi.HandoffInput) error
+	PostLeadMessage(ctx context.Context, issueID int64, lead, to, body, key string) (models.Message, error)
 	PostNotice(ctx context.Context, executionID, attemptID int64, key, body string) error
 }
 
 type Runtime interface {
 	ResumesSession(ctx context.Context, participantID int64, launch exemodels.SessionLaunch) (bool, error)
+	SessionContinues(ctx context.Context, participantID int64, launch exemodels.SessionLaunch) (bool, error)
+	AdoptSession(ctx context.Context, from, to int64) error
 	RecordLostTurnUsage(ctx context.Context, turnID int64, report []agent.Usage) error
 }
 
@@ -96,6 +101,7 @@ type Deliveries interface {
 	Preview(ctx context.Context, handoff exemodels.DeliveryHandoff) (deliveryapi.PlanView, error)
 	Prepare(ctx context.Context, handoff exemodels.DeliveryHandoff) error
 	Resume(ctx context.Context, attemptID int64) error
+	OnCompleted(fn func(issueID, attemptID int64, policy models.DeliveryPolicy))
 }
 
 type HarnessResolver func(ctx context.Context, harness models.Harness, model string) (agent.Binary, string, error)
@@ -194,6 +200,9 @@ func New(ctx context.Context, cfg Config) (Service, error) {
 		done:        make(chan struct{}),
 	}
 	s.ctx, s.cancel = context.WithCancel(ctx)
+	if s.deliveries != nil {
+		s.deliveries.OnCompleted(s.retireDelivered)
+	}
 	if err := s.interruptStale(ctx); err != nil {
 		s.cancel()
 		return nil, err

@@ -28,6 +28,9 @@ const (
 	IssueKnowledgeRequired
 	IssueRepositoryRequired
 	IssueRetryChanged
+	IssueNothingToContinue
+	IssueContinueChanged
+	IssueReviewerWroteWork
 	IssueAttemptsExhausted
 	IssueModelUnavailable
 	IssueHarnessUnavailable
@@ -91,7 +94,17 @@ const (
 	TurnBudgetReached
 	IssueEscalationNeedsDecision
 	IssueProviderLimited
+	IssueProviderUnavailable
 	DeliveryStatusUnavailable
+	AppNewerDatabase
+	AppAlreadyRunning
+	RepositoryInUse
+	IssueScopeInvalid
+	IssueBaseBranchMissing
+	WorkspaceTerminalFailed
+	WorkspacePathUnavailable
+	WorkspaceFileUnpreviewable
+	WorkspaceGitUnavailable
 	end
 )
 
@@ -109,16 +122,20 @@ var messages = [end]string{
 	IssueAwaitingDirector:        "issue is in review and waits for the Director",
 	IssueNotInReview:             "only an independently reviewed issue can be accepted",
 	IssueStale:                   "the worktree changed during or after its review, so that review no longer applies; the execution log names the files: retry to continue from the changed worktree",
-	IssueExecutionFailed:         "issue execution failed; see application diagnostics",
+	IssueExecutionFailed:         "issue execution failed; the cause is in the Antra log (Application Support/agentic-engineering/v2/antra.log)",
 	KnowledgeFailed:              "unable to complete the requested knowledge operation",
 	TerminalFailed:               "unable to open the native harness in Terminal",
 	IssueAssignmentRequired:      "select a configured assignee and a different configured reviewer",
 	IssueKnowledgeRequired:       "connect engineering knowledge before running the issue",
 	IssueRepositoryRequired:      "link the project to an existing Git repository root",
-	IssueRetryChanged:            "retry needs the original agents, repositories, workspace policy and issue scope; choose Start fresh (next to Retry) to apply changes",
-	IssueAttemptsExhausted:       "this issue reached its retry limit; choose Start fresh (next to Retry) to continue",
+	IssueRetryChanged:            "retry needs the original agents, repositories, workspace policy and base branch; choose Continue to keep the work with other agents, or Start fresh to apply the other changes",
+	IssueNothingToContinue:       "there is no earlier work to continue; start the execution instead",
+	IssueContinueChanged:         "the work can only continue with the repositories, workspace policy, commit policy and base branch it began with; restore them on the issue, or choose Start fresh",
+	IssueReviewerWroteWork:       "the chosen reviewer implemented part of this work, so its review would not be independent; choose another reviewer, or start fresh",
+	IssueAttemptsExhausted:       "this issue reached its retry limit; choose Continue to keep the work in a new execution, or Start fresh",
 	IssueModelUnavailable:        "the configured model is not available to this account; choose a listed model or Default and retry",
 	IssueProviderLimited:         "the model provider's usage or rate limit was reached; wait for it to reset (the run evidence shows when) and retry",
+	IssueProviderUnavailable:     "the model provider was temporarily unavailable; the partial work is kept, retry when it answers again",
 	IssueHarnessUnavailable:      "the native harness login could not be verified",
 	IssueWorkspaceDirty:          "the current checkout has uncommitted changes; commit or move them before running",
 	IssueWorkspaceChanged:        "an execution worktree is missing or was changed; resolve it before retrying",
@@ -180,6 +197,15 @@ var messages = [end]string{
 	IssueEscalationNeedsDecision: "the agents escalated a decision to you; write your decision as a comment to the assignee or the reviewer, then retry, or choose Start fresh",
 	TurnBudgetReached:            "the turn used what was left of the Director's budget and its harness stopped it; the partial work and the reported usage are kept: raise the budget or switch it to warn only, then retry",
 	DeliveryStatusUnavailable:    "GitHub could not be read for this pull request; check that the gh CLI is signed in and online, then check again",
+	AppNewerDatabase:             "this Antra data was written by a newer version of Antra; install that version or a newer one to open it (the data is unchanged)",
+	AppAlreadyRunning:            "Antra is already running, or an agent turn from an earlier run still holds its data; quit the other Antra and open it again",
+	RepositoryInUse:              "the repository is still used by an unfinished execution, so it stays linked; accept or cancel that issue's execution, or finish its delivery, then unlink the repository",
+	IssueScopeInvalid:            "choose repositories linked to the issue's project and a base branch name Git accepts; a base branch needs an isolated workspace",
+	IssueBaseBranchMissing:       "a repository has no branch with the issue's base branch name; fetch it or choose another base branch",
+	WorkspaceTerminalFailed:      "integrated terminal operation failed; close the terminal and try again (see the Antra log)",
+	WorkspacePathUnavailable:     "this path is excluded from Workspace browsing, or it no longer exists in the checkout",
+	WorkspaceFileUnpreviewable:   "the file type is unsupported or exceeds the preview limit (256 KiB text; 8 MiB supported images)",
+	WorkspaceGitUnavailable:      "Git status could not be read for this checkout; check that the folder is still a Git repository",
 }
 
 func (code Code) Error() string {

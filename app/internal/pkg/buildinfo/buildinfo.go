@@ -6,6 +6,9 @@ import (
 )
 
 type Identity struct {
+	// Version is the release label stamped at packaging, such as
+	// v0.1.0-alpha.3 or dev-<revision>. It is empty for local builds.
+	Version   string `json:"version,omitempty"`
 	Revision  string `json:"revision"`
 	Dirty     bool   `json:"dirty"`
 	Known     bool   `json:"known"`
@@ -17,10 +20,14 @@ var (
 	current       Identity
 	stampRevision string
 	stampModified string
+	stampVersion  string
 )
 
 func Current() Identity {
-	once.Do(func() { current = stamped(fromBuildInfo(debug.ReadBuildInfo()), stampRevision, stampModified) })
+	once.Do(func() {
+		current = stamped(fromBuildInfo(debug.ReadBuildInfo()), stampRevision, stampModified)
+		current.Version = stampVersion
+	})
 	return current
 }
 

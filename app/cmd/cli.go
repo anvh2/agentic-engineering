@@ -19,7 +19,8 @@ func isCLI(args []string) bool {
 		return false
 	}
 	name := strings.TrimSuffix(filepath.Base(args[0]), ".exe")
-	return name == cli.BinaryName || len(args) > 1 && slices.Contains(cli.Commands, args[1])
+	// --help prints the CLI usage instead of opening the desktop app.
+	return name == cli.BinaryName || len(args) > 1 && (slices.Contains(cli.Commands, args[1]) || slices.Contains([]string{"help", "--help", "-h"}, args[1]))
 }
 
 // runCLI runs one CLI command without opening the store or starting Wails.
@@ -109,11 +110,11 @@ func (a *application) cliReady() bool {
 // agentAccess issues CLI credentials for one native agent session. The agent
 // identity comes from the runtime, never from command arguments; the grant is
 // revoked when the adapter process that received it shuts down.
-func (a *application) agentAccess(agentID, projectID int64, label string) (map[string]string, func()) {
+func (a *application) agentAccess(agentID, projectID, conversationID int64, label string) (map[string]string, func()) {
 	if !a.cliReady() || agentID <= 0 {
 		return nil, func() {}
 	}
-	credentials, revoke := a.grants.Issue(cli.Scope{AgentID: agentID, ProjectID: projectID, Label: label}, 0)
+	credentials, revoke := a.grants.Issue(cli.Scope{AgentID: agentID, ProjectID: projectID, ConversationID: conversationID, Label: label}, 0)
 	env := credentials.Env()
 	env["PATH"] = a.CLIBinDir()
 	return env, revoke
@@ -141,6 +142,27 @@ func (a *application) cliSources() cli.Sources {
 				return nil, err
 			}
 			return issues, nil
+		},
+		Executions: func() (cli.Executions, error) {
+			issues, err := a.readyIssues()
+			if err != nil {
+				return nil, err
+			}
+			return issues, nil
+		},
+		Conversations: func() (cli.Conversations, error) {
+			conversations, err := a.readyConversations()
+			if err != nil {
+				return nil, err
+			}
+			return conversations, nil
+		},
+		Documents: func() (cli.Documents, error) {
+			started, err := a.current()
+			if err != nil {
+				return nil, err
+			}
+			return started.documents, nil
 		},
 		Notify: a.notifyIssue,
 	}

@@ -31,6 +31,9 @@ type MessageBlockKind string
 const (
 	MessageBlockKindText MessageBlockKind = "TEXT"
 	MessageBlockKindTool MessageBlockKind = "TOOL"
+	// MessageBlockKindApproval records a permission or Decision card and what
+	// the Owner chose. Field values of a Decision are never stored.
+	MessageBlockKindApproval MessageBlockKind = "APPROVAL"
 )
 
 type MessageBlockStatus string
@@ -78,6 +81,17 @@ type LatestSession struct {
 	Scope       string `json:"scope,omitempty"`
 	ContextSize int64  `json:"context_size,omitempty"`
 	ContextUsed int64  `json:"context_used,omitempty"`
+	// Commands are the slash commands the native session listed, kept so
+	// the composer can offer them before the session is live again.
+	Commands []SessionCommand `json:"commands,omitempty"`
+}
+
+// SessionCommand is one slash command a native session offers. Hint
+// describes the input it takes, if any.
+type SessionCommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Hint        string `json:"hint,omitempty"`
 }
 
 // gen:qs
@@ -107,6 +121,64 @@ type MessageMetadata struct {
 	Deliveries []MessageDelivery `json:"deliveries,omitempty"`
 	Blocks     []MessageBlock    `json:"blocks,omitempty"`
 	Error      string            `json:"error,omitempty"`
+	// Run records how a direct-chat reply was produced, for its trace.
+	Run *MessageRun `json:"run,omitempty"`
+	// Attachments are the files the Owner sent with a direct-chat message.
+	Attachments []MessageAttachment `json:"attachments,omitempty"`
+	// Steered marks a message the Owner sent while the agent's turn ran.
+	Steered bool `json:"steered,omitempty"`
+	// Lead marks an agent message sent by the issue's Lead into the
+	// execution. It is delivered like a Director comment and never carries
+	// the Director's authority.
+	Lead bool `json:"lead,omitempty"`
+	// PlanEvent marks a note Antra wrote in a plan's conversation about one
+	// of the plan's issues (ADR-024).
+	PlanEvent *MessagePlanEvent `json:"plan_event,omitempty"`
+	// FollowUp marks a prompt that carried plan-event notes to the agent:
+	// an automatic follow-up turn, or the Owner's message they were added to.
+	FollowUp *MessageFollowUp `json:"follow_up,omitempty"`
+}
+
+// MessagePlanEvent identifies a plan-event note. Key is unique per
+// conversation, so a repeated notification never writes the note twice.
+type MessagePlanEvent struct {
+	Key        string `json:"key"`
+	DocumentID int64  `json:"document_id"`
+	Plan       string `json:"plan"`
+	Issue      string `json:"issue,omitempty"`
+	Kind       string `json:"kind"`
+}
+
+// MessageFollowUp names the plan-event notes a prompt carried. Automatic is
+// set when Antra sent the prompt, not the Owner.
+type MessageFollowUp struct {
+	Plan      string   `json:"plan,omitempty"`
+	Automatic bool     `json:"automatic,omitempty"`
+	Carries   []string `json:"carries,omitempty"`
+}
+
+// MessageAttachment is a file sent with a message. Path is where Antra saved
+// it for the agent to open.
+type MessageAttachment struct {
+	Name     string `json:"name"`
+	MimeType string `json:"mime_type,omitempty"`
+	Size     int64  `json:"size"`
+	Path     string `json:"path,omitempty"`
+}
+
+// MessageRun is what Antra observed while one direct-chat turn ran. Figures
+// the agent did not report stay zero and are read as unknown.
+type MessageRun struct {
+	Harness        Harness `json:"harness"`
+	SessionID      string  `json:"session_id,omitempty"`
+	SessionReused  bool    `json:"session_reused,omitempty"`
+	SessionResumed bool    `json:"session_resumed,omitempty"`
+	Stopped        bool    `json:"stopped,omitempty"`
+	// ContextUsed and ContextSize are the agent's last context report;
+	// PeakContext is the largest context it reported during the turn.
+	ContextUsed int64 `json:"context_used,omitempty"`
+	ContextSize int64 `json:"context_size,omitempty"`
+	PeakContext int64 `json:"peak_context,omitempty"`
 }
 
 type MessageReview struct {
@@ -119,6 +191,9 @@ type MessageDelivery struct {
 	Status    MessageDeliveryStatus `json:"status"`
 	TurnID    *int64                `json:"turn_id,omitempty"`
 	Error     string                `json:"error,omitempty"`
+	// ForwardedTo is the agent who took the recipient's work over before it
+	// received the message, and who has a delivery of its own.
+	ForwardedTo string `json:"forwarded_to,omitempty"`
 }
 
 type MessageBlock struct {

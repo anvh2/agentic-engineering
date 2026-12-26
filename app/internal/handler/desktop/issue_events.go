@@ -12,12 +12,14 @@ import (
 
 const (
 	issueEvent         = "issue-execution"
+	documentEvent      = "project-documents"
 	issueEventInterval = 200 * time.Millisecond
 )
 
 type Emitter func(context.Context, string, ...any)
 
 type IssueEvents struct {
+	name    string
 	emit    Emitter
 	mu      sync.Mutex
 	changed map[int64]bool
@@ -25,11 +27,21 @@ type IssueEvents struct {
 }
 
 func StartIssueEvents(ctx context.Context, observers ...Emitter) (*IssueEvents, func()) {
+	return startEvents(ctx, issueEvent, observers...)
+}
+
+// StartDocumentEvents coalesces document changes like issue changes; the
+// event carries the document id.
+func StartDocumentEvents(ctx context.Context, observers ...Emitter) (*IssueEvents, func()) {
+	return startEvents(ctx, documentEvent, observers...)
+}
+
+func startEvents(ctx context.Context, name string, observers ...Emitter) (*IssueEvents, func()) {
 	var emit Emitter = runtime.EventsEmit
 	if len(observers) > 0 && observers[0] != nil {
 		emit = observers[0]
 	}
-	events := &IssueEvents{emit: emit, changed: make(map[int64]bool), signal: make(chan struct{}, 1)}
+	events := &IssueEvents{name: name, emit: emit, changed: make(map[int64]bool), signal: make(chan struct{}, 1)}
 	eventCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go events.emitChanges(eventCtx, done)
@@ -62,7 +74,7 @@ func (e *IssueEvents) emitChanges(ctx context.Context, done chan<- struct{}) {
 		clear(e.changed)
 		e.mu.Unlock()
 		for _, id := range ids {
-			e.emit(ctx, issueEvent, id)
+			e.emit(ctx, e.name, id)
 		}
 		select {
 		case <-ctx.Done():

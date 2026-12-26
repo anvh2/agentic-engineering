@@ -1,15 +1,24 @@
 import { emptyState, action as emptyAction } from "../components/primitives";
 import {issues,enumLabel} from "../services/work-board";
-import {execution,totals,tokens,money,notice} from "../services/issue-runtime";
-import {profiles,conversation,agentChatDrafts,agentDraftKey,selectedSummary} from "../services/agent-chat";
+import {execution,totals,tokens,money,notice,reportedContextWindow} from "../services/issue-runtime";
+import {profiles,conversation,liveOf,liveIdOf,agentChatDrafts,agentDraftKey,selectedSummary,thread,antraCommands,type SideQuestion} from "../services/agent-chat";
+import {renderMarkdown} from "../services/markdown";
+import {chatTraceTarget} from "../observability/chat-ref";
 import {conversationState} from "../services/issue-conversation";
 import {monitoringCommands,type CommandResult} from "../services/issue-commands";
 import {renderChatView,renderMessage} from "../components/chat-view";
+import {interleave,planCardKey,renderPlanCard} from "../components/plan-card";
+import {renderOrchestrationCard,renderPlanMonitor} from "../components/orchestration-card";
+import {latestPlan,orchestrationOf} from "../services/orchestration";
+import {conversationCards} from "../services/documents";
 import {agentChatAvatar,systemChatMessage,type ChatAvatar} from "../services/chat-conversation";
 import {renderChatComposer} from "../components/chat-composer";
 import {escapeHTML} from "../components/primitives";
-import {consoles} from "../services/harness-console";
+import {agentProduct} from "../services/agent-connection";
+import {contextLabel,costLabel,reportedModel,turnCacheLabel,turnInputOutputLabel} from "../services/acp-usage";
 import type { ConversationMessage, Execution, Run } from "../services/views";
+import type { ChatMessage } from "../services/chat-conversation";
+import {renderPendingAttachments} from "../components/chat-attachments";
 import type { ViewContext } from "../view-context";
 import { renderConsole } from "../components/harness-console";
 function sessionIDLine(label:string,value:string|undefined):string {
@@ -20,24 +29,31 @@ export function renderSessionMonitor(ctx:ViewContext):string {
  const id=ctx.nav.detail.slice(6),c=conversation(id,ctx.nav.projectFilter);
  const a=profiles(ctx.state).find(a=>a.id===id);
  if(!a)return "";
- const live=c.active?consoles[c.active.harness]:undefined;
+ const live=c.active?liveOf(id,ctx.nav.projectFilter,thread(id,ctx.nav.projectFilter).selected):undefined;
  const w=live?live.acpContext:c.lastResult?.acpContext;
  const u=live?undefined:c.lastResult?.acpUsage;
  const pct=w&&w.size>0?Math.max(0,Math.min(100,Math.round(w.used/w.size*100))):undefined;
  const status=c.running?"Running":c.lastResult?.sessionId?"Last session":"Ready";
+ const trace=chatTraceTarget(ctx.nav.projectFilter,id,thread(id,ctx.nav.projectFilter).selected,Boolean(c.lastResult)||c.messages.some(m=>m.author!=="You"));
+ const traceButton=trace?'<button type="button" data-view-trace="'+escapeHTML(trace)+'" title="Open this conversation in the Execution Tracer">View trace</button>':"";
  const line=(label:string,value:string)=>'<div style="display:flex;justify-content:space-between;gap:12px"><span>'+escapeHTML(label)+'</span><span>'+escapeHTML(value)+'</span></div>';
- return '<details open id="agent-session-monitor" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12px"><summary style="cursor:pointer">Session monitor · '+status+(pct===undefined?"":" · "+pct+"% context used")+'</summary><div style="display:grid;gap:6px;padding-top:8px">'+(pct===undefined?"":'<progress style="width:100%" max="100" value="'+pct+'"></progress>')+line("Provider",a.harness)+line("Model preference",a.model)+(!c.running&&!c.lastResult?'<small class="chat-session-hint">Session metrics will appear after the first message.</small>':line("Context",w?w.used.toLocaleString()+" / "+w.size.toLocaleString():"Unavailable")+line("Input / output",u?u.inputTokens.toLocaleString()+" / "+u.outputTokens.toLocaleString():"Unavailable")+line("Reported cost",w?.cost?String(w.cost.amount)+" "+w.cost.currency:"Unavailable")+sessionIDLine("Last session ID",c.lastResult?.sessionId))+'</div></details>';
+ const conversationId=thread(id,ctx.nav.projectFilter).selected;
+ const plan=conversationId?latestPlan(conversationCards(conversationId).shown):undefined;
+ const o=plan?orchestrationOf(ctx.state,plan.id):undefined;
+ const planSection=o&&o.plan.approvedRevision?renderPlanMonitor(o.plan,o.issues):"";
+ return '<details open id="agent-session-monitor" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12px"><summary style="cursor:pointer">Session monitor · '+status+(pct===undefined?"":" · "+pct+"% context used")+'</summary><div style="display:grid;gap:6px;padding-top:8px">'+(pct===undefined?"":'<progress style="width:100%" max="100" value="'+pct+'"></progress>')+line("Provider",agentProduct(a.harness))+line("Model preference",a.model)+(!c.running&&!c.lastResult?'<small class="chat-session-hint">Session metrics will appear after the first message.</small>':line("Reported model",reportedModel(w))+line("Context",contextLabel(w))+line("Last turn input / output",turnInputOutputLabel(u))+line("Last turn cache read / write",turnCacheLabel(u))+line("Session cost (API estimate)",costLabel(w?.cost))+sessionIDLine("Last session ID",c.lastResult?.sessionId))+traceButton+'</div></details>'+planSection;
 }
 export function renderDeliveries(run:Execution,m:ConversationMessage,archived:boolean):string {
  const name=(username:string)=>escapeHTML([run.assignee,run.reviewer].find(p=>p?.username===username)?.name||username);
- const deliveries=m.deliveries??[];
+ const deliveries=m.deliveries??[],waiting=deliveries.filter(d=>!d.forwarded_to);
  const chips=deliveries.map(d=>{
+  if(d.forwarded_to)return '<span class="delivery queued">→ Forwarded from '+name(d.recipient)+' to '+name(d.forwarded_to)+'</span>';
   if(d.status==="DELIVERED")return '<span class="delivery delivered">✓ Delivered to '+name(d.recipient)+'</span>';
   if(d.status==="FAILED")return '<span class="delivery failed" role="alert">× Not delivered to '+name(d.recipient)+(d.error?' — '+escapeHTML(d.error):"")+(run.active?" · retrying":"")+'</span>';
   return '<span class="delivery queued">◌ Queued for '+name(d.recipient)+' · delivered on its next turn</span>';
  });
  const retryable=!archived&&!run.active&&["FAILED","STOPPED","INTERRUPTED"].includes(run.phase);
- const retry=retryable&&deliveries.some(d=>d.status==="FAILED"||d.status==="QUEUED")?'<button type="button" data-issue-delivery-retry>'+(deliveries.some(d=>d.status==="FAILED")?"Retry delivery":"Resume to deliver")+'</button>':"";
+ const retry=retryable&&waiting.some(d=>d.status==="FAILED"||d.status==="QUEUED")?'<button type="button" data-issue-delivery-retry>'+(waiting.some(d=>d.status==="FAILED")?"Retry delivery":"Resume to deliver")+'</button>':"";
  return chips.join("")+retry;
 }
 export function conversationNotice(kind:"loading"|"empty"|"error",text:string,action=""):string {
@@ -70,12 +86,31 @@ export function renderIssueMentions(id:string,body:string,cursor:number){
  const needle=query[1].toLowerCase();
  return participants.filter(p=>p.username.toLowerCase().startsWith(needle)||p.name.toLowerCase().includes(needle)).map((p,i)=>option('data-issue-mention="'+escapeHTML(p.username)+'"',p.name,'@'+p.username,i)).join("");
 }
+/** The slash commands the composer offers: its own, then every command the
+ * agent's native session listed, filtered by what the Owner typed. */
 export function renderDirectCommands(id:string,project:string,body:string):string {
- const query=body.trim();
+ const query=body.trimStart();
  if(!/^\/[^\s]*$/.test(query))return "";
- const result=conversation(id,project).lastResult;
- const commands=[{name:"help",description:"Available commands"},{name:"status",description:"Last recorded session"},{name:"usage",description:"Last reported usage"},...(result?.commands??[]).filter(x=>x.name==="context"||x.name==="cost")];
- return commands.filter(x=>("/"+x.name).startsWith(query)).map(x=>'<button type="button" data-direct-command="'+escapeHTML(x.name)+'" title="'+escapeHTML(x.description)+'">/'+escapeHTML(x.name)+' · '+escapeHTML(x.description)+'</button>').join("");
+ const native=conversation(id,project).lastResult?.commands??[];
+ const own=antraCommands.map(x=>({...x,source:"Antra"}));
+ const commands=[...own,...native.filter(x=>!own.some(o=>o.name===x.name)).map(x=>({name:x.name,description:x.description,hint:x.hint??"",source:"Native"}))];
+ const shown=commands.filter(x=>("/"+x.name).toLowerCase().startsWith(query.toLowerCase()));
+ const note=native.length?"":'<small class="chat-command-note">The agent lists its native commands once its session starts.</small>';
+ return shown.map((x,i)=>'<button type="button" role="option" aria-selected="'+(i===0)+'" class="chat-command-option" data-direct-command="'+escapeHTML(x.name)+'" title="'+escapeHTML(x.description)+'"><code>/'+escapeHTML(x.name)+'</code>'+(x.hint?'<span class="chat-command-hint">'+escapeHTML(x.hint)+'</span>':"")+'<small>'+escapeHTML(x.description)+'</small><span class="chat-command-source">'+x.source+'</span></button>').join("")+(shown.length?note:"");
+}
+/** A side question (/btw) and its answer, shown only to the Owner. */
+export function renderSideQuestions(list:SideQuestion[]=[]):string {
+ return list.map(s=>'<section class="chat-side" role="status" aria-label="Side question"><header><code>/btw</code><span class="chat-side-question">'+escapeHTML(s.question)+'</span><small>Only visible to you · not added to the conversation</small><button type="button" data-side-dismiss="'+escapeHTML(s.id)+'" aria-label="Dismiss side question" title="Dismiss">×</button></header><div class="chat-side-answer">'+(s.pending?'<small class="chat-side-pending">Answering in a separate session…</small>':s.error?'<div class="chat-error" role="alert">'+escapeHTML(s.error)+'</div>':'<div class="group-body markdown">'+renderMarkdown(s.answer??"")+'</div>')+'</div></section>').join("");
+}
+/** Marks each reply to a slash command, so commands share one style. */
+export function markCommandReplies(messages:ChatMessage[]):ChatMessage[]{
+ let command="";
+ return messages.map(m=>{
+  if(m.author==="You"){command=/^\/\S+/.exec(m.body.trim())?.[0]??"";return m}
+  const marked=command?{...m,commandReply:command}:m;
+  command="";
+  return marked;
+ });
 }
 const membersToggle='<button type="button" data-toggle-chat-members aria-controls="chat-members-panel" aria-expanded="false" aria-label="Toggle members" title="Toggle members"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>';
 function withMembers(chat:string,scope:string,content:string):string {
@@ -120,7 +155,17 @@ export function renderChat(ctx:ViewContext):string {
  if(ctx.nav.detail.startsWith("agent:")){
  const id=ctx.nav.detail.slice(6),c=conversation(id,ctx.nav.projectFilter),a=profiles(ctx.state).find(a=>a.id===id);
  const title=id==="group"?"Group":a?.name||"Agent",summary=selectedSummary(id,ctx.nav.projectFilter),archived=Boolean(summary?.archived);
- return withMembers(renderChatView({title,headerAvatar:a?agentChatAvatar(a.name,a.harness,undefined,a.id):undefined,headerActions:'<button type="button" data-new-conversation aria-label="New conversation" title="New conversation" style="display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;background:transparent;border-color:transparent"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="m16 3 5 5M10 14l1-5 8-8 4 4-8 8-5 1Z"/></svg></button>'+membersToggle,subtitle:id==="group"?profiles(ctx.state).map(a=>a.name).join(" · "):a?.role+" · "+a?.harness+(summary?" · "+summary.title:""),messages:c.messages.map(m=>m.author==="You"||m.avatar?m:{...m,avatar:agentChatAvatar(m.author,a?.harness,undefined,a?.id)}),live:c.active?[{agent:c.active.harness,author:c.active.name,avatar:agentChatAvatar(c.active.name,c.active.harness,undefined,a?.id),body:consoles[c.active.harness].output,blocks:consoles[c.active.harness].blocks,activity:consoles[c.active.harness].activity||"Waiting for native CLI…"}]:[],error:c.error,welcome:c.loaded&&!c.running&&!c.error?'<div class="conversation-state chat-welcome" data-state="empty" role="status"><svg width="48" height="48" viewBox="0 0 24 24" aria-hidden="true"><path fill="#d34c4e" d="M12 10.8Q5 6 12 1Q19 6 12 10.8Z"/><path fill="#b34144" transform="rotate(90 12 12)" d="M12 10.8Q5 6 12 1Q19 6 12 10.8Z"/><path fill="#742d30" transform="rotate(180 12 12)" d="M12 10.8Q5 6 12 1Q19 6 12 10.8Z"/><path fill="#a83b3e" transform="rotate(270 12 12)" d="M12 10.8Q5 6 12 1Q19 6 12 10.8Z"/></svg><strong>What are we working on today?</strong><p>Explore ideas, investigate problems, or plan your next task.</p></div>':undefined,composer:archived&&summary?'<div class="chat-bottom"><button type="button" data-conversation-action="restore" data-conversation-id="'+escapeHTML(summary.id)+'">Restore conversation</button><small>Archived · Read-only</small></div>':renderChatComposer({id:"agent-chat-prompt",placeholder:"Message "+title+"…",draft:agentChatDrafts.get(agentDraftKey(id,ctx.nav.projectFilter)),running:c.running,disabled:c.running,send:"data-agent-send",stop:"data-agent-stop",toolbar:'<div id="direct-command-options" aria-label="Available commands" style="display:flex;gap:6px;flex-wrap:wrap"></div>',hint:"Enter to send · Shift+Enter for a new line"})}),"agent:"+id, '<h3>Members</h3>'+ (a?'<strong>'+escapeHTML(a.name)+'</strong>'+renderSessionMonitor(ctx):profiles(ctx.state).map(p=>'<p>'+escapeHTML(p.name)+'</p>').join("")));
+ const messages=markCommandReplies(c.messages).map(m=>m.author==="You"||m.avatar?m:{...m,avatar:agentChatAvatar(m.author,a?.harness,undefined,a?.id)});
+ // Documents written or shown in this conversation appear as cards that read
+ // the stored revision, placed after the reply of the turn that wrote them.
+ const conversationId=thread(id,ctx.nav.projectFilter).selected;
+ const shown=conversationId?conversationCards(conversationId).shown:[];
+ // The latest card of a plan carries its orchestration: issues, progress
+ // and the Owner's controls, from the plan's real issues and executions.
+ const lastCard=new Map(shown.filter(s=>s.type==="PLAN").map(s=>[s.id,planCardKey(s)]));
+ const orchestration=(planId:number)=>{const o=orchestrationOf(ctx.state,planId);return o?renderOrchestrationCard(o.plan,o.issues):"";};
+ const transcript=shown.length?interleave(messages,messages.map(m=>renderMessage(m)),shown,s=>renderPlanCard(s,{agent:id,project:ctx.nav.projectFilter,conversation:conversationId})+(lastCard.get(s.id)===planCardKey(s)?orchestration(s.id):"")):undefined;
+ return withMembers(renderChatView({title,headerAvatar:a?agentChatAvatar(a.name,a.harness,undefined,a.id):undefined,headerActions:'<button type="button" data-new-conversation aria-label="New conversation" title="New conversation" style="display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;background:transparent;border-color:transparent"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="m16 3 5 5M10 14l1-5 8-8 4 4-8 8-5 1Z"/></svg></button>'+membersToggle,subtitle:id==="group"?profiles(ctx.state).map(a=>a.name).join(" · "):a?.role+" · "+agentProduct(a?.harness??"")+(summary?" · "+summary.title:""),messages,transcript,live:c.active?[{agent:c.active.harness,id:liveIdOf(id,ctx.nav.projectFilter,conversationId),author:c.active.name,command:c.active.command,avatar:agentChatAvatar(c.active.name,c.active.harness,undefined,a?.id),body:liveOf(id,ctx.nav.projectFilter,conversationId).output,blocks:liveOf(id,ctx.nav.projectFilter,conversationId).blocks,activity:liveOf(id,ctx.nav.projectFilter,conversationId).activity||"Waiting for native CLI…"}]:[],aside:renderSideQuestions(c.side),error:c.error,welcome:c.loaded&&!c.running&&!c.error&&!c.side?.length?'<div class="conversation-state chat-welcome" data-state="empty" role="status"><svg class="chat-welcome-mark" width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><path fill="#d34c4e" d="M12 10.8Q5 6 12 1Q19 6 12 10.8Z"/><path fill="#b34144" transform="rotate(90 12 12)" d="M12 10.8Q5 6 12 1Q19 6 12 10.8Z"/><path fill="#742d30" transform="rotate(180 12 12)" d="M12 10.8Q5 6 12 1Q19 6 12 10.8Z"/><path fill="#a83b3e" transform="rotate(270 12 12)" d="M12 10.8Q5 6 12 1Q19 6 12 10.8Z"/></svg><strong>What are we working on today?</strong><p>Explore ideas, investigate problems, or plan your next task.</p></div>':undefined,composer:archived&&summary?'<div class="chat-bottom"><button type="button" data-conversation-action="restore" data-conversation-id="'+escapeHTML(summary.id)+'">Restore conversation</button><small>Archived · Read-only</small></div>':renderChatComposer({id:"agent-chat-prompt",placeholder:c.running?"Message "+title+" while it works…":"Message "+title+"…",draft:agentChatDrafts.get(agentDraftKey(id,ctx.nav.projectFilter)),running:c.running,steer:true,send:"data-agent-send",stop:"data-agent-stop",attachments:renderPendingAttachments(agentDraftKey(id,ctx.nav.projectFilter)),toolbar:'<div id="direct-command-options" class="chat-command-menu" role="listbox" aria-label="Available commands"></div>',hint:c.running?"Enter sends now · the agent takes it while it works · Stop ends the turn":"Enter to send · Shift+Enter for a new line · / for commands · paste or drop files to attach"})}),"agent:"+id, '<h3>Members</h3>'+ (a?'<strong>'+escapeHTML(a.name)+'</strong>'+renderSessionMonitor(ctx):profiles(ctx.state).map(p=>'<p>'+escapeHTML(p.name)+'</p>').join("")));
  }
  if(!profiles(ctx.state).length&&ctx.nav.detail!=="CLAUDE"&&ctx.nav.detail!=="CODEX")return emptyState("No agents to chat with", "Create an agent in Team to start a conversation.", emptyAction("Go to Team", 'data-page="Team"', true), "chat");
  return renderConsole(ctx.nav.detail==="CLAUDE"?"CLAUDE":"CODEX");
@@ -148,7 +193,7 @@ export function renderIssueSessionMonitor(run:Execution,selected:string):string 
   const coverage=(n:number)=>n+" / "+sum.runs+" turns";
   const context=last?.context;
   const details=line("Duty",last?.duty||group.duty||"Unavailable")+
-   line("Provider",last?.harness||group.harness||"Unavailable")+
+   line("Provider",agentProduct(last?.harness||group.harness||"")||"Unavailable")+
    line("Latest recorded turn",last?.state||"Not initialized")+
    line("Requested model",last?.requestedModel||"Harness default / unavailable")+
    line("Requested effort",last?.requestedEffort||"Harness default / unavailable")+
@@ -156,11 +201,11 @@ export function renderIssueSessionMonitor(run:Execution,selected:string):string 
    line("Recorded session IDs",sessions.join(", ")||"Unavailable")+
    line("Input tokens",tokens(sum.input)+" ("+coverage(sum.inputRuns)+")")+
    line("Output tokens",tokens(sum.output)+" ("+coverage(sum.outputRuns)+")")+
-   line("Reported cost",money(sum.cost)+" ("+coverage(sum.costRuns)+")")+
-   line("Context window","Unavailable")+
+   line("Estimated cost",money(sum.cost)+" ("+coverage(sum.costRuns)+")")+
+   line("Context window",tokens(reportedContextWindow(rs)))+
    line("Latest knowledge bytes",context?.knowledgeBytes==null?"Unavailable":context.knowledgeBytes.toLocaleString());
   const history=rs.map(r=>'<details data-member-turn="'+escapeHTML(r.turnId)+'"><summary>'+escapeHTML(r.purpose||"Turn")+' · '+escapeHTML(r.state)+' · Attempt '+(r.attempt||0)+'</summary>'+line("Started",r.startedAt||"Unavailable")+line("Ended",r.endedAt||"Unavailable")+line("Documents injected",String(r.context?.injectedDocuments??"Unavailable"))+line("Documents available",String(r.context?.availableDocuments??"Unavailable"))+line("Knowledge version",r.knowledgeVersion||"Unavailable")+line("Turn ID",r.turnId)+sessionIDLine("Native session",r.nativeSessionId)+line("Evidence",r.evidencePath||"Unavailable")+line("Evidence SHA-256",r.evidenceSha256||"Unavailable")+(r.usage??[]).map(u=>line(u.model||"Model unavailable",tokens(u.uncachedInput)+" uncached · "+tokens(u.cacheRead)+" cache read · "+tokens(u.cacheWrite)+" cache creation · "+tokens(u.outputTokens)+" out · "+tokens(u.reasoning)+" reasoning · "+money(u.costUsd)+" API estimate")).join("")+(r.error?'<p>'+escapeHTML(r.error)+'</p>':"")+(r.finalText?'<pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHTML(r.finalText)+'</pre>':"")+'</details>').join("");
-  return '<details open data-member-key="'+escapeHTML(key)+'" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin:6px 0;font-size:12px"><summary style="cursor:pointer">'+escapeHTML(group.name||"Unknown participant")+' · '+escapeHTML(last?.harness||group.harness)+' · '+rs.length+' turns</summary><div style="display:grid;gap:6px;padding-top:8px">'+details+history+'</div></details>';
+  return '<details open data-member-key="'+escapeHTML(key)+'" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin:6px 0;font-size:12px"><summary style="cursor:pointer">'+escapeHTML(group.name||"Unknown participant")+' · '+escapeHTML(agentProduct(last?.harness||group.harness||""))+' · '+rs.length+' turns</summary><div style="display:grid;gap:6px;padding-top:8px">'+details+history+'</div></details>';
  }).join("");
  return '<section class="issue-session-monitor"><h3>Members · '+groups.size+'</h3><div style="min-width:0;overflow-wrap:anywhere">'+(cards||'<small>No recorded participants for this attempt.</small>')+'</div></section>';
 }

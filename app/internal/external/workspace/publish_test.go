@@ -297,3 +297,23 @@ func TestCaptureRecordsFullBlobIDs(t *testing.T) {
 		t.Fatalf("the captured patch abbreviates its blob IDs:\n%s", patch)
 	}
 }
+
+func TestContainsTellsWhetherABranchHoldsTheIssueBase(t *testing.T) {
+	ctx := context.Background()
+	repo, git := fixtureRepository(t, map[string]string{"README.md": "v1\n"})
+	git("branch", "-M", "main")
+	git("checkout", "-q", "-b", "feature")
+	writeFile(t, repo.Path, "feature.txt", "wip\n")
+	git("add", ".")
+	git("-c", "user.name=Fixture", "-c", "user.email=test@localhost", "commit", "-q", "-m", "wip")
+	base := strings.TrimSpace(git("rev-parse", "HEAD"))
+	for branch, want := range map[string]bool{"feature": true, "main": false, "missing": true} {
+		got, err := Contains(ctx, repo.Path, base, branch)
+		if err != nil || got != want {
+			t.Fatalf("Contains(%s) = %v, %v; want %v", branch, got, err, want)
+		}
+	}
+	if _, err := Contains(ctx, repo.Path, base, "--upload-pack=x"); err == nil {
+		t.Fatal("an unsafe branch name must be refused")
+	}
+}

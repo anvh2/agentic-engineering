@@ -7,6 +7,7 @@ import {issues,loadBoard,saveIssue,type Issue} from "./work-board";
 import {initDelivery,loadDelivery} from "./delivery";
 import {refreshIssueConversation} from "./issue-conversation";
 import {totals} from "./usage-totals";
+import {confirmAction} from "./dialogs";
 
 export type {Execution,Run} from "./views";
 export const nativeRuntime=()=>Boolean((window as unknown as {go?:{cmd?:{IssueRuntime?:unknown}}}).go?.cmd?.IssueRuntime);
@@ -67,7 +68,9 @@ export function initIssueRuntime(changed:()=>void){
  }).catch(e=>console.error("ListIssueExecutions",e));
 }
 
-export async function startIssue(issueId:string,state:AppState,fresh=false){
+/** "continue" keeps the worktrees and the change with the agents the issue has now; "fresh" replaces both. */
+export type StartMode="retry"|"continue"|"fresh";
+export async function startIssue(issueId:string,state:AppState,mode:StartMode="retry"){
  const issue=issues().find(x=>x.id===issueId);
  if(!issue)return;
  notices.delete(issueId);
@@ -75,7 +78,7 @@ export async function startIssue(issueId:string,state:AppState,fresh=false){
   if(!nativeRuntime())throw new Error(needsDesktop);
   const project=state.projects.find(p=>p.id===issue.project);
   if(!project)throw new Error("The issue's project no longer exists.");
-  await keep(await StartIssue(model.StartRequest.createFrom({issue_id:dbId(issue.id),key:crypto.randomUUID(),fresh})));
+  await keep(await StartIssue(model.StartRequest.createFrom({issue_id:dbId(issue.id),key:crypto.randomUUID(),fresh:mode==="fresh",continue:mode==="continue"})));
   await loadBoard();
   publish();
  }catch(e){tell(issueId,String(e));}
@@ -92,7 +95,12 @@ export async function moveIssue(issueId:string,next:Issue["status"],state:AppSta
  if(next==="IN_REVIEW")return tell(issueId,"In Review is set by the runtime after implementation and independent review.");
  if(current?.phase==="IN_REVIEW")return tell(issueId,"This result waits for you: Accept it, @mention an agent to request changes, or Stop it.");
  notices.delete(issueId);
- if(next==="IN_PROGRESS"&&agentWork){void startIssue(issueId,state);return;}
+ if(next==="IN_PROGRESS"&&agentWork){
+  // A drag or a status pick is easy to make by accident, and this starts the
+  // assigned agents on the repository, which uses Claude or Codex budget.
+  if(!await confirmAction("Start execution of "+issue.issueKey+"? The assigned agents will work on its repository and use Claude or Codex usage.","Start"))return publish();
+  void startIssue(issueId,state);return;
+ }
  try{await saveIssue({...issue,status:next});publish();}catch(error){console.error("Send issue message",error);
   tell(issueId,error instanceof TypeError?"Unable to send message. Restart the app and retry.":String(error));}
 }
@@ -195,7 +203,7 @@ export async function commentIssue(issueId:string,body:string,requestId:string=c
  }
 }
 
-export {cacheShare,cumulativeNote,money,nonCacheReadTokens,tokens,totals,type Totals} from "./usage-totals";
+export {cacheShare,cumulativeNote,money,nonCacheReadTokens,reportedContextWindow,tokens,totals,type Totals} from "./usage-totals";
 
 export interface Budget {limit:number;spent:number;costRuns:number;runs:number;exceeded:boolean}
 export function budgetStatus(runs:Run[],budgetCents:number):Budget|undefined{

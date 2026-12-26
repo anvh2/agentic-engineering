@@ -57,7 +57,8 @@ func ClaudeArgs(spec TurnSpec, mcpConfigPath string) ([]string, error) {
 	for _, tool := range CollaborationTools {
 		args = append(args, "mcp__"+MCPServerName+"__"+tool)
 	}
-	var settings claudeSettings
+	native := spec.Launch.Native()
+	settings := claudeSettings{ClaudeSettings: native.ClaudeSettings()}
 	if spec.Access == AccessImplement || spec.Access == AccessReview {
 		sandbox, err := claudeSandboxSettings(spec.CacheDirectory)
 		if err != nil {
@@ -65,13 +66,15 @@ func ClaudeArgs(spec TurnSpec, mcpConfigPath string) ([]string, error) {
 		}
 		settings.Sandbox = sandbox
 	}
-	settings.SkillOverrides = spec.Launch.Native().SkillOverrides
 	if !settings.empty() {
 		encoded, err := settings.encode()
 		if err != nil {
 			return nil, err
 		}
 		args = append(args, "--settings", encoded)
+	}
+	if len(native.DisallowedTools) > 0 {
+		args = append(args, "--disallowedTools", strings.Join(native.DisallowedTools, ","))
 	}
 	if spec.Access == AccessImplement {
 		args = append(args, "--permission-mode", "acceptEdits")
@@ -209,6 +212,9 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 	stream.result.Interrupted = result.Interrupted
 	if result.Interrupted || result.ExitCode != 0 || !stream.completed {
 		stream.keepObservedRequests()
+	}
+	if result.ExitCode != 0 || !stream.completed || stream.result.NativeError != "" {
+		stream.result.Stderr = result.StderrTail
 	}
 	stream.checkCollaboration()
 	if result.Interrupted || result.ExitCode != 0 || stream.result.NativeError != "" {
@@ -408,6 +414,7 @@ type claudeEvent struct {
 	Version    string                     `json:"claude_code_version"`
 	IsError    bool                       `json:"is_error"`
 	Result     string                     `json:"result"`
+	Errors     []string                   `json:"errors"`
 	Usage      json.RawMessage            `json:"usage"`
 	ModelUsage map[string]json.RawMessage `json:"modelUsage"`
 	TotalCost  *float64                   `json:"total_cost_usd"`
@@ -482,7 +489,9 @@ func (s *claudeStream) finishResult(line []byte, event claudeEvent) {
 	case event.Subtype == "error_max_budget_usd":
 		s.result.NativeError = ErrBudgetReached
 	case event.IsError || event.Subtype != "success":
-		s.result.NativeError = nativeError("Claude turn failed", event.Result)
+		// A run that ends before the model answers has no result text; the
+		// reason is then in its errors.
+		s.result.NativeError = nativeError("Claude turn failed", cmp.Or(event.Result, strings.Join(event.Errors, "; ")))
 	}
 
 	whole := s.mergedReport()
@@ -729,11 +738,17 @@ type claudeCounters struct {
 	Output     *int64   `json:"outputTokens"`
 	Reasoning  *int64   `json:"thinkingTokens"`
 	Cost       *float64 `json:"costUSD"`
+	// Window is the model's context window; it is a size, not a count, so
+	// adding results keeps the latest reported one.
+	Window *int64 `json:"contextWindow,omitempty"`
 }
 
 func (c claudeCounters) plus(o claudeCounters) claudeCounters {
 	c.Input, c.CacheRead, c.CacheWrite = addCounts(c.Input, o.Input), addCounts(c.CacheRead, o.CacheRead), addCounts(c.CacheWrite, o.CacheWrite)
 	c.Output, c.Reasoning, c.Cost = addCounts(c.Output, o.Output), addCounts(c.Reasoning, o.Reasoning), addCounts(c.Cost, o.Cost)
+	if o.Window != nil {
+		c.Window = o.Window
+	}
 	return c
 }
 
@@ -774,6 +789,7 @@ func claudeUsage(event claudeEvent, resumed bool) ([]Usage, error) {
 				Output:               c.Output,
 				Reasoning:            c.Reasoning,
 				CostUSDEstimate:      c.Cost,
+				ContextWindow:        positive(c.Window),
 				SessionCumulative:    false,
 				Raw:                  append(json.RawMessage(nil), event.ModelUsage[model]...),
 			}
@@ -808,6 +824,14 @@ func claudeUsage(event claudeEvent, resumed bool) ([]Usage, error) {
 		CostUSDEstimate:      cost,
 		Raw:                  append(json.RawMessage(nil), event.Usage...),
 	}}, nil
+}
+
+// positive keeps a reported size only when it is above zero.
+func positive(size *int64) *int64 {
+	if size == nil || *size <= 0 {
+		return nil
+	}
+	return size
 }
 
 func negative(counters ...*int64) bool {

@@ -21,8 +21,11 @@ import (
 )
 
 type Pool struct {
-	mu          sync.Mutex
-	sessions    map[string]*acpChatSession
+	mu       sync.Mutex
+	sessions map[string]*acpChatSession
+	// live holds the turn running in each approval scope, so the Owner can
+	// send another message into it (see Steer).
+	live        map[string]*liveTurn
 	owned       map[*acpChatSession]struct{}
 	idleTimeout time.Duration
 	starting    map[string]bool
@@ -104,6 +107,13 @@ type acpChatSession struct {
 	shutdown  func() error
 	once      sync.Once
 	closeErr  error
+	// support is what a prompt may carry besides text; steering tells
+	// whether the adapter takes a prompt while another one runs.
+	support  promptSupport
+	steering bool
+	// bootstrapped tells whether the session has had its opening context:
+	// a resumed session has, a new one gets it with its first message.
+	bootstrapped bool
 }
 
 func (s *acpChatSession) close() error {
@@ -225,6 +235,8 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 	if init.ProtocolVersion != acp.ProtocolVersionNumber {
 		return nil, acpadapter.NewError(name, acpadapter.KindProtocol, errors.New("unsupported ACP protocol"))
 	}
+	session.support = promptSupport{image: init.AgentCapabilities.PromptCapabilities.Image, embedded: init.AgentCapabilities.PromptCapabilities.EmbeddedContext}
+	session.steering = steeringSupported(init)
 	if resumeID != "" && init.AgentCapabilities.SessionCapabilities.Resume != nil {
 		request := acp.ResumeSessionRequest{
 			SessionId:  acp.SessionId(resumeID),
@@ -235,7 +247,7 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 		if resumed, err := session.conn.ResumeSession(ctx, request); err == nil {
 			selectErr := selectSessionModel(ctx, session.conn, name, request.SessionId, model, resumed.ConfigOptions)
 			if selectErr == nil {
-				session.id, session.resumed = request.SessionId, true
+				session.id, session.resumed, session.bootstrapped = request.SessionId, true, true
 				return session, nil
 			}
 			if !errors.Is(selectErr, ErrModelSelectionUnavailable) {
@@ -439,6 +451,8 @@ type Prompt struct {
 	Model           string
 	Launch          agent.LaunchConfig
 	Telemetry       *agent.ClaudeTelemetry `json:"-"`
+	// Attachments follow the text in the prompt (see promptBlocks).
+	Attachments []Attachment `json:"-"`
 	// ApprovalScope names the conversation allowed to answer this turn's
 	// permission requests. Empty disables interactive approval.
 	ApprovalScope string `json:"-"`
@@ -466,21 +480,36 @@ func mergeEnv(base, extra map[string]string) map[string]string {
 	return merged
 }
 
+// sessionMeta carries a Claude launch's flag settings and denied tools to
+// claude-agent-acp, which passes them to the Claude Agent SDK for the
+// session. Its own defaults (setting sources, permission handling) stay.
 func sessionMeta(harness string, launch agent.LaunchConfig) (map[string]any, error) {
-	overrides := launch.Native().SkillOverrides
-	if len(launch.ExcludedSkills) == 0 {
-		return nil, nil
-	}
-	if harness != "CLAUDE" || len(overrides) == 0 {
+	native := launch.Native()
+	if len(launch.ExcludedSkills) > 0 && (harness != "CLAUDE" || len(native.SkillOverrides) == 0) {
 		return nil, fmt.Errorf("%w: %s skill exclusions over ACP", agent.ErrLaunchOverrideUnsupported, agent.Kind(harness).Label())
 	}
-	settings := map[string]any{"skillOverrides": overrides}
-	return map[string]any{"claudeCode": map[string]any{"options": map[string]any{"settings": settings}}}, nil
+	if harness != "CLAUDE" {
+		return nil, nil
+	}
+	options := map[string]any{}
+	if settings := native.ClaudeSettings(); !settings.Empty() {
+		options["settings"] = settings
+	}
+	if len(native.DisallowedTools) > 0 {
+		options["disallowedTools"] = native.DisallowedTools
+	}
+	if len(options) == 0 {
+		return nil, nil
+	}
+	return map[string]any{"claudeCode": map[string]any{"options": options}}, nil
 }
 
 type Start struct {
 	Reused  bool
 	Resumed bool
+	// SessionID is the native session the turn runs in, known before the
+	// prompt is sent.
+	SessionID string
 }
 
 type Result struct {
@@ -488,45 +517,134 @@ type Result struct {
 	SessionReused  bool
 	SessionResumed bool
 	Commands       []acp.AvailableCommand
-	Usage          *acp.Usage
-	Context        *acp.SessionUsageUpdate
-	StopReason     string
-	Approval       ApprovalSummary
+	// Usage is the prompt response's token count for this turn.
+	Usage *acp.Usage
+	// Context is the session's latest context report; CostCurrent tells
+	// whether its cumulative cost was reported during this turn, so a cost
+	// left from an earlier turn is not taken as this turn's.
+	Context     *acp.SessionUsageUpdate
+	CostCurrent bool
+	StopReason  string
+	Approval    ApprovalSummary
 }
 
-var ErrCommandUnavailable = errors.New("command unavailable in current ACP session")
+var (
+	ErrCommandUnavailable = errors.New("command unavailable in current ACP session")
+	// ErrNoLiveTurn means no turn is running in the conversation, so a
+	// message is sent as a turn of its own.
+	ErrNoLiveTurn = errors.New("no turn is running in this conversation")
+	// ErrSteeringUnsupported means the adapter does not take a message while
+	// a turn runs.
+	ErrSteeringUnsupported = errors.New("the agent does not take messages while it works")
+)
 
-func (p *Pool) acquireCommandSession(key, command string) (*acpChatSession, error) {
+// commandWait bounds how long a new or resumed session is given to list its
+// commands before a slash command is sent.
+const commandWait = 2 * time.Second
+
+// slashCommand returns the command name a follow-up starts with, or "".
+func slashCommand(text string) string {
+	fields := strings.Fields(text)
+	if len(fields) == 0 || !strings.HasPrefix(fields[0], "/") {
+		return ""
+	}
+	return strings.TrimPrefix(fields[0], "/")
+}
+
+// steeringSupported reads whether the adapter takes a prompt while another
+// one runs: claude-agent-acp says so with promptQueueing, codex-acp with its
+// steering extension.
+func steeringSupported(init acp.InitializeResponse) bool {
+	flag := func(meta map[string]any, group, key string) bool {
+		values, ok := meta[group].(map[string]any)
+		if !ok {
+			return false
+		}
+		enabled, ok := values[key].(bool)
+		return ok && enabled
+	}
+	return flag(init.AgentCapabilities.Meta, "claudeCode", "promptQueueing") || flag(init.Meta, "steering", "supported")
+}
+
+// liveTurn is a running turn that takes more messages from the Owner. Each
+// one is another prompt in the same native session; the adapter queues it or
+// steers the running turn with it. The turn ends after all of them.
+type liveTurn struct {
+	ctx     context.Context
+	session *acpChatSession
+	steers  sync.WaitGroup
+	closed  bool // guarded by Pool.mu
+}
+
+func (p *Pool) openTurn(ctx context.Context, scope string, session *acpChatSession) *liveTurn {
+	if scope == "" {
+		return nil
+	}
+	turn := &liveTurn{ctx: ctx, session: session}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.closed || key == "" || p.starting[key] {
-		return nil, ErrCommandUnavailable
+	if p.live == nil {
+		p.live = make(map[string]*liveTurn)
 	}
-	session := p.sessions[key]
-	if session == nil || session.busy {
-		return nil, ErrCommandUnavailable
+	p.live[scope] = turn
+	return turn
+}
+
+// closeTurn refuses further messages and waits for those already sent.
+func (p *Pool) closeTurn(scope string, turn *liveTurn) {
+	if turn == nil {
+		return
 	}
-	select {
-	case <-session.conn.Done():
-		return nil, ErrCommandUnavailable
-	default:
+	p.mu.Lock()
+	turn.closed = true
+	if p.live[scope] == turn {
+		delete(p.live, scope)
 	}
-	if !session.client.supports(command) {
-		return nil, ErrCommandUnavailable
+	p.mu.Unlock()
+	turn.steers.Wait()
+}
+
+// Steer sends a message into the turn running in scope. It returns once the
+// adapter was handed the message; what the agent does with it streams into
+// the running turn, which ends only after it.
+func (p *Pool) Steer(scope, text string, attachments []Attachment) error {
+	if scope == "" || (strings.TrimSpace(text) == "" && len(attachments) == 0) {
+		return ErrNoLiveTurn
 	}
-	p.stopIdleTimerLocked(session)
-	session.busy = true
-	p.runs.Add(1)
-	return session, nil
+	p.mu.Lock()
+	turn := p.live[scope]
+	if turn == nil || turn.closed {
+		p.mu.Unlock()
+		return ErrNoLiveTurn
+	}
+	if !turn.session.steering {
+		p.mu.Unlock()
+		return ErrSteeringUnsupported
+	}
+	turn.steers.Add(1)
+	p.mu.Unlock()
+	session := turn.session
+	go func() {
+		defer turn.steers.Done()
+		_, err := session.conn.Prompt(turn.ctx, acp.PromptRequest{SessionId: session.id, Prompt: promptBlocks(text, attachments, session.support)})
+		if err != nil && turn.ctx.Err() == nil {
+			p.log.Error(err, "send a message into the running ACP turn")
+			session.client.notify("A message sent during this turn was not delivered to the agent.")
+		}
+	}()
+	return nil
 }
 
 const cancelGrace = 2 * time.Second
 
-func (s *acpChatSession) prompt(ctx context.Context, text string) (acp.PromptResponse, error) {
+func (s *acpChatSession) prompt(ctx context.Context, blocks []acp.ContentBlock) (acp.PromptResponse, error) {
+	promptCtx, cancelPrompt := context.WithCancelCause(context.WithoutCancel(ctx))
+	defer cancelPrompt(nil)
 	returned := make(chan struct{})
 	defer close(returned)
 	stop := context.AfterFunc(ctx, func() {
 		s.client.stopTurn()
+		cancelPrompt(context.Cause(ctx))
 		select {
 		case <-returned:
 		case <-time.After(cancelGrace):
@@ -534,10 +652,16 @@ func (s *acpChatSession) prompt(ctx context.Context, text string) (acp.PromptRes
 		}
 	})
 	defer stop()
-	return s.conn.Prompt(ctx, acp.PromptRequest{
+	response, err := s.conn.Prompt(promptCtx, acp.PromptRequest{
 		SessionId: s.id,
-		Prompt:    []acp.ContentBlock{acp.TextBlock(text)},
+		Prompt:    blocks,
 	})
+	// The adapter may answer a cancelled prompt with stopReason "cancelled"
+	// instead of an error. A stopped turn still ends with the stop's cause.
+	if err == nil && ctx.Err() != nil {
+		err = context.Cause(ctx)
+	}
+	return response, err
 }
 
 func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart func(Start)) (Result, error) {
@@ -558,14 +682,9 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 			key = fmt.Sprintf("%s\x00otel:%x", key, digest)
 		}
 	}
-	var session *acpChatSession
-	var reused bool
-	if strings.HasPrefix(req.FollowUp, "/") {
-		session, err = p.acquireCommandSession(key, strings.TrimPrefix(strings.Fields(req.FollowUp)[0], "/"))
-		reused = err == nil
-	} else {
-		session, reused, err = p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.Model, meta, req.Environment, req.Telemetry)
-	}
+	// A slash command runs in the conversation's session: the live one, or
+	// the one resumed or started for it.
+	session, reused, err := p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.Model, meta, req.Environment, req.Telemetry)
 	if err != nil {
 		return Result{}, err
 	}
@@ -576,38 +695,45 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 		p.log.Error(session.resumeErr, "resume ACP session", "harness", req.Harness)
 	}
 	prompt := req.Text
-	if (reused || resumed) && req.FollowUp != "" {
-		prompt = req.FollowUp
-	}
-	if strings.HasPrefix(req.FollowUp, "/") {
-		command := strings.TrimPrefix(strings.Fields(req.FollowUp)[0], "/")
-		if !reused || !session.client.supports(command) {
-			healthy = reused
-			return Result{}, ErrCommandUnavailable
+	command := slashCommand(req.FollowUp)
+	switch {
+	case command != "":
+		if !session.client.awaitCommand(ctx, command, commandWait) {
+			healthy = ctx.Err() == nil
+			return Result{SessionID: string(session.id), SessionReused: reused, SessionResumed: resumed}, ErrCommandUnavailable
 		}
 		prompt = req.FollowUp
+	case session.bootstrapped && req.FollowUp != "":
+		prompt = req.FollowUp
+	default:
+		// The opening context goes with this message.
+		session.bootstrapped = true
 	}
 	if onStart != nil {
-		onStart(Start{Reused: reused, Resumed: resumed})
+		onStart(Start{Reused: reused, Resumed: resumed, SessionID: string(session.id)})
 	}
 	session.client.attachApprovals(&p.approvals, p.approvalTimeout)
 	session.client.beginPrompt(session.id, emit, req.ApprovalScope)
-	response, err := session.prompt(ctx, prompt)
+	turn := p.openTurn(ctx, req.ApprovalScope, session)
+	response, err := session.prompt(ctx, promptBlocks(prompt, req.Attachments, session.support))
+	p.closeTurn(req.ApprovalScope, turn)
 	approval := session.client.endPrompt()
-	commands, usage := session.client.metadata()
+	commands, usage, costCurrent := session.client.metadata()
 	result := Result{
 		SessionID:      string(session.id),
 		SessionReused:  reused,
 		SessionResumed: resumed,
 		Commands:       commands,
 		Context:        usage,
+		CostCurrent:    costCurrent,
 		Approval:       approval,
+		// A stopped turn can still answer with what it spent.
+		Usage:      response.Usage,
+		StopReason: string(response.StopReason),
 	}
 	if err != nil {
 		return result, fmt.Errorf("ACP prompt: %w", err)
 	}
 	healthy = ctx.Err() == nil
-	result.Usage = response.Usage
-	result.StopReason = string(response.StopReason)
 	return result, nil
 }

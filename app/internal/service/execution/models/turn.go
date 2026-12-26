@@ -19,14 +19,16 @@ type TurnRequest struct {
 	Binary         agent.Binary
 	Access         agent.Access
 	AddDirs        []string
-	OnStart        func(turnID, sessionID int64) error
-	OnEvent        func(agent.Event) error
-	BeforeFinish   func(context.Context) error
-	LeaseFiles     []*os.File
-	Traceparent    string
-	OnSession      func(nativeSessionID string)
-	MaxBudgetUSD   float64
-	Launch         agent.LaunchConfig
+	// GoWork is the content of a go.work for the turn, or nil.
+	GoWork       []byte
+	OnStart      func(turnID, sessionID int64) error
+	OnEvent      func(agent.Event) error
+	BeforeFinish func(context.Context) error
+	LeaseFiles   []*os.File
+	Traceparent  string
+	OnSession    func(nativeSessionID string)
+	MaxBudgetUSD float64
+	Launch       agent.LaunchConfig
 }
 
 type BeginTurnInput struct {
@@ -52,6 +54,8 @@ type TurnReport struct {
 	ToolFailures           int               `json:"tool_failures"`
 	ModelRejected          bool              `json:"model_rejected"`
 	ProviderLimited        bool              `json:"provider_limited"`
+	ProviderUnavailable    bool              `json:"provider_unavailable"`
+	SessionMissing         bool              `json:"session_missing"`
 	BudgetReached          bool              `json:"budget_reached"`
 	Transport              string            `json:"transport,omitempty"`
 	CommandTelemetry       string            `json:"command_telemetry,omitempty"`
@@ -92,9 +96,18 @@ type TurnOutcome struct {
 
 type RolePreferences func(ctx context.Context, role string, harness models.Harness) ([]string, error)
 
+// HarnessSettings is what the Settings page shows about one harness: the
+// Owner's choice, each lever, the fixed changes and the effective launch.
+type HarnessSettings = agent.HarnessSettingsView
+
 type LaunchPreview struct {
 	Profile     string             `json:"profile"`
 	Fingerprint string             `json:"fingerprint,omitempty"`
 	Native      agent.NativeLaunch `json:"native"`
-	Refusal     string             `json:"refusal,omitempty"`
+	// Unenforced are saved skill exclusions the harness cannot enforce. The
+	// turn runs without them and says so.
+	Unenforced []string `json:"unenforced,omitempty"`
+	// Refusal is set when the Owner requires saved exclusions and the harness
+	// cannot enforce them, so the role's turns are refused.
+	Refusal string `json:"refusal,omitempty"`
 }

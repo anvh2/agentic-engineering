@@ -6,7 +6,9 @@ import (
 	"slices"
 	"strings"
 
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
 	api "github.com/anvh2/agentic-engineering/app/api/work"
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -20,6 +22,7 @@ var (
 func (s *service) Save(ctx context.Context, issue models.Issue) (api.Issue, error) {
 	logger := s.log.WithName("Work.Save")
 	issue.Title = strings.TrimSpace(issue.Title)
+	issue.Scope = normalScope(issue.Scope)
 	if err := validate(issue); err != nil {
 		return api.Issue{}, err
 	}
@@ -39,6 +42,9 @@ func (s *service) Save(ctx context.Context, issue models.Issue) (api.Issue, erro
 	}
 	if errors.Is(err, store.ErrStale) {
 		return api.Issue{}, erp.Conflict
+	}
+	if errors.Is(err, store.ErrScopeRepository) {
+		return api.Issue{}, erp.Invalid(erp.IssueScopeInvalid)
 	}
 	if err != nil {
 		logger.Error(err, "Store.SaveIssue")
@@ -96,6 +102,30 @@ func validate(issue models.Issue) error {
 	}
 	if issue.AssigneeID != nil && issue.ReviewerID != nil && *issue.AssigneeID == *issue.ReviewerID {
 		return erp.IssueAssignmentRequired
+	}
+	return validScope(issue)
+}
+
+// normalScope sorts and de-duplicates an issue's repository scope and trims
+// its base branch, so equal scopes compare equal on retry.
+func normalScope(scope models.IssueScope) models.IssueScope {
+	ids := slices.Compact(slices.Sorted(slices.Values(scope.RepositoryIDs)))
+	if len(ids) == 0 {
+		ids = nil
+	}
+	return models.IssueScope{RepositoryIDs: ids, BaseBranch: strings.TrimSpace(scope.BaseBranch)}
+}
+
+func validScope(issue models.Issue) error {
+	scope := issue.Scope
+	if len(scope.RepositoryIDs) > projectapi.MaxRepositories || slices.ContainsFunc(scope.RepositoryIDs, func(id int64) bool { return id <= 0 }) {
+		return erp.Invalid(erp.IssueScopeInvalid)
+	}
+	if scope.BaseBranch == "" {
+		return nil
+	}
+	if issue.WorkspacePolicy != models.WorkspacePolicyIsolated || !workspace.ValidBranch(scope.BaseBranch) {
+		return erp.Invalid(erp.IssueScopeInvalid)
 	}
 	return nil
 }

@@ -1,4 +1,4 @@
-import {GetExecutionTrace,ListAttemptSummaries} from "../wailsjs/go/cmd/ExecutionTracer";
+import {GetChatTrace,GetExecutionTrace,ListAttemptSummaries,ListChatTraces} from "../wailsjs/go/cmd/ExecutionTracer";
 import {ListIssueExecutions} from "../wailsjs/go/cmd/IssueRuntime";
 
 export type Count=number|null;
@@ -19,7 +19,12 @@ export interface Attempt extends AttemptSummary{tokenCoverage?:TokenCoverage;
  budget:Budget|null;truncated:string[];completeness?:Completeness;
 }
 export interface IssueInfo{id:number;key:string;title:string;phase:string;active:boolean;currentAttempt:number;assignee:string;reviewer:string;repositoryCount:number}
-export interface TraceView{schemaVersion:number;available:boolean;reason:string;issue:IssueInfo;attempts:AttemptSummary[];attempt:Attempt|null;pipeline?:Pipeline|null}
+export interface ChatInfo{projectId:number;agentId:number;conversationId:number;agent:string;harness:string;title:string}
+export type Origin="ISSUE"|"CHAT";
+export interface TraceView{schemaVersion:number;origin?:Origin;chat?:ChatInfo|null;available:boolean;reason:string;issue:IssueInfo;attempts:AttemptSummary[];attempt:Attempt|null;pipeline?:Pipeline|null}
+
+export {chatTraceRef,parseChatTraceRef,isChatTraceRef} from "./chat-ref";
+import {chatTraceRef,parseChatTraceRef,isChatTraceRef} from "./chat-ref";
 
 export interface TraceSource{load(issueId:string,attempt:number):Promise<TraceView>}
 export function withTurns(view:TraceView):TraceView{
@@ -30,7 +35,14 @@ export function withTurns(view:TraceView):TraceView{
  const turns=spans.map((s,i)=>({id:s.id,agentId:member(s),spanId:s.id,ordinal:Number(s.attributes.ordinal)||i+1,phase:s.attributes.phase??"",status:s.status,startMs:s.startMs,durationMs:s.durationMs}));
  return {...view,attempt:{...view.attempt,agents,turns}};
 }
-export const productionSource:TraceSource={async load(issueId,attempt){return withTurns(await GetExecutionTrace(Number(issueId),attempt) as unknown as TraceView);}};
+export const productionSource:TraceSource={async load(ref,attempt){
+ if(isChatTraceRef(ref)){
+  const chat=parseChatTraceRef(ref);
+  if(!chat)throw new Error("This chat trace link is not valid.");
+  return withTurns(await GetChatTrace(chat.projectId,chat.agentId,chat.conversationId) as unknown as TraceView);
+ }
+ return withTurns({origin:"ISSUE",...await GetExecutionTrace(Number(ref),attempt) as unknown as TraceView});
+}};
 
 export interface ExecutionRow{issueId:string;issueKey:string;projectId:string;title:string;phase:string;attempt:number;updatedAt:string}
 export async function listExecutions():Promise<ExecutionRow[]>{
@@ -98,7 +110,12 @@ export function usageFor(attempt:Attempt,id:string):Totals{
  return sumUsage(attempt.usage.filter(u=>ids.has(u.spanId)));
 }
 
-export type ExplorerRow=AttemptSummary & {issueId:string;issueKey:string;title:string};
+/** issueId is the route to the trace: an issue id, or a chat trace ref for a direct conversation. */
+export type ExplorerRow=AttemptSummary & {issueId:string;issueKey:string;title:string;origin:Origin};
+interface ChatTraceSummary{chat:ChatInfo;summary:AttemptSummary}
+export function chatRows(rows:ChatTraceSummary[]):ExplorerRow[]{
+ return rows.map(r=>({...r.summary,issueId:chatTraceRef(r.chat.projectId,r.chat.agentId,r.chat.conversationId),issueKey:r.chat.agent||"Unknown agent",title:r.chat.title||"Untitled conversation",origin:"CHAT"}));
+}
 export async function listTraceSummaries(projectId="all"):Promise<{rows:ExplorerRow[];limited:boolean;failed:number}>{
  const issues=(await listExecutions()).filter(r=>projectId==="all"||r.projectId===projectId);
  const selected=issues.slice(0,100);
@@ -108,9 +125,10 @@ export async function listTraceSummaries(projectId="all"):Promise<{rows:Explorer
   await Promise.all(selected.slice(i,i+4).map(async issue=>{
    try{
     const attempts=await ListAttemptSummaries(Number(issue.issueId)) as unknown as AttemptSummary[];
-    for(const a of attempts)rows.push({...a,issueId:issue.issueId,issueKey:issue.issueKey,title:issue.title});
+    for(const a of attempts)rows.push({...a,issueId:issue.issueId,issueKey:issue.issueKey,title:issue.title,origin:"ISSUE"});
    }catch{failed++;}
   }));
  }
+ try{rows.push(...chatRows((await ListChatTraces(projectId==="all"?0:Number(projectId)||0)??[]) as unknown as ChatTraceSummary[]));}catch{failed++;}
  return {rows,limited:issues.length>100||rows.length>=50&&selected.some(issue=>rows.filter(r=>r.issueId===issue.issueId).length>=50),failed};
 }

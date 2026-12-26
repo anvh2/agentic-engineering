@@ -32,7 +32,7 @@ func (s *service) review(ctx context.Context, e *execution) error {
 	}
 	trees := slices.Clone(e.row.Metadata.Trees)
 	answering := e.row.Metadata.Verdict == models.ReviewVerdictApproved
-	previous := slices.Clone(e.lastReviewed)
+	previous := slices.Clone(e.row.Metadata.LastReviewed)
 	lastRejection := e.row.Metadata.Rejection
 	var rejected *models.ExecutionRejection
 	if lastRejection != nil && slices.Equal(lastRejection.Trees, trees) && !answering {
@@ -88,13 +88,13 @@ func (s *service) review(ctx context.Context, e *execution) error {
 	if err != nil {
 		return err
 	}
-	if !answering {
-		s.mu.Lock()
-		e.lastReviewed = commits
-		s.mu.Unlock()
-	}
 	if verdict == nil && !answering {
 		return fmt.Errorf("%w: %s", erp.IssueReviewMissing, e.reviewer.agent.Name)
+	}
+	if !answering {
+		s.mu.Lock()
+		e.row.Metadata.LastReviewed = commits
+		s.mu.Unlock()
 	}
 	if err := s.verifyReviewed(ctx, e, trees, commits, heads); err != nil {
 		return err
@@ -287,7 +287,7 @@ func (s *service) capture(ctx context.Context, e *execution) error {
 				continue
 			}
 		}
-		snapshot, err := checkout.Capture(ctx, "Agentic Engineering snapshot: "+e.issue.Key+" "+e.row.Metadata.Request.Title)
+		snapshot, err := checkout.Capture(ctx, "Antra snapshot: "+e.issue.Key+" "+e.row.Metadata.Request.Title)
 		if err != nil {
 			logger.Error(err, "workspace.Capture", "repository", checkout.Repository.Name)
 			return fmt.Errorf("capture change in %s: %w", checkout.Repository.Name, err)

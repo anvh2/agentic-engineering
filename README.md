@@ -9,7 +9,9 @@ A macOS desktop workspace where AI coding agents running in their native Claude 
 
 ## Documentation
 
-Read in this order. Stop as soon as you have what you need.
+New to Antra? [docs/QUICKSTART.md](docs/QUICKSTART.md) goes from a fresh build to a first reviewed change.
+
+To work on the code, read in this order. Stop as soon as you have what you need.
 
 1. [AGENTS.md](AGENTS.md): engineering rules for anyone changing the code.
 2. [System baseline](docs/architecture/system-baseline.md): the architecture as implemented: components, entities, storage, processes and measurements.

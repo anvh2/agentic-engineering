@@ -84,6 +84,7 @@ func TestRunEndsWhileADescendantKeepsWriting(t *testing.T) {
 }
 
 func TestStopLeavesNoDescendant(t *testing.T) {
+	needsProcessTable(t)
 	python := "/usr/bin/python3"
 	if _, err := os.Stat(python); err != nil {
 		t.Skip("python3 is needed to start a command in its own session")
@@ -129,6 +130,7 @@ time.sleep(60)
 }
 
 func TestKillRemainingChecksTheIdentity(t *testing.T) {
+	needsProcessTable(t)
 	self := processIdentity{pid: os.Getpid(), started: time.Unix(0, 0)}
 	if err := killRemaining([]processIdentity{self}); err != nil {
 		t.Fatal(err)

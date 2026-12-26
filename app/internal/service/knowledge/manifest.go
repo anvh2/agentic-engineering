@@ -2,6 +2,8 @@ package knowledge
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,6 +73,17 @@ func LoadLocal(ctx context.Context, path string) (_ knowledgeapi.KnowledgePack, 
 		}
 		e.Bytes = stat.Size()
 		e.Tokens = (stat.Size() + 3) / 4
+		// A declared digest is checked when the pack is connected, not only
+		// when a turn loads the document, so a bad pack is refused up front.
+		if e.SHA256 != "" {
+			body, err := readFile(directory, e.Path, maxDocumentBytes)
+			if err != nil {
+				return knowledgeapi.KnowledgePack{}, fmt.Errorf("read knowledge entry %s: %w", e.ID, err)
+			}
+			if digest := sha256.Sum256(body); !strings.EqualFold(hex.EncodeToString(digest[:]), e.SHA256) {
+				return knowledgeapi.KnowledgePack{}, fmt.Errorf("%w: knowledge checksum mismatch: %s", knowledgeapi.ErrInvalidManifest, e.ID)
+			}
+		}
 	}
 	p.Root = root
 	p.Manifest = manifest

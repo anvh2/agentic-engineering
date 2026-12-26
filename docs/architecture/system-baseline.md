@@ -25,7 +25,7 @@ service/collaboration/chat ──▶ external/acpclient (pooled ACP adapters) �
 
 | Layer | Packages under `app/internal` | Owns |
 |---|---|---|
-| Entry | `app/main.go`, `cmd` | Composition, startup and shutdown, Wails bindings (6 objects, 66 methods), the process watcher mode |
+| Entry | `app/main.go`, `cmd` | Composition, startup and shutdown, Wails bindings (7 objects, 108 methods), the process watcher mode |
 | Handlers | `handler/desktop`, `handler/mcp`, `handler/otlp` | Adapting Wails, MCP and OTLP to services; coalesced issue notifications |
 | Project | `service/project` | Projects, repositories and their configuration |
 | Team | `service/team`, `team/doctor` | The agent registry, roles, native capability diagnostics |
@@ -79,12 +79,15 @@ Boundaries that stay enforced:
 - A worktree has one holder. A run takes leases and releases them on exit, and a surviving process blocks reuse.
 - Budgets stop a turn. A second rejection of unchanged content escalates to the Director.
 - **Escalation is not failure (ADR-016).** An escalation still ends the attempt in phase `FAILED`, but its cause is `ESCALATION`. That covers a `BLOCKED:` handoff and a reviewer who keeps a finding the assignee disputed. Such an attempt is listed in `escalatedAttempts` and is not counted toward the three-attempt retry limit. It resumes only after the Director comments to an agent, and it resumes the same worktree and native sessions with the rounds, spend and history it already had. An unchanged resubmission without a dispute, exhausted rounds and runtime errors remain failures and count.
+- **Observed checks outrank reported ones (ADR-020).** The runtime derives the state of the tests (`PASSED`, `FAILED`, `STALE`, `MISSING`, `UNKNOWN`) from its own record of the commands and gives it to every review turn and to the Owner. No agent text changes it.
+- **An interruption is not a failed attempt (ADR-019).** A Stop, an application exit, a provider limit (`PROVIDER_LIMIT`), a provider outage (`PROVIDER_ERROR`) and an attempt in which no turn started are listed in `uncounted_attempt_numbers` and do not use up the retry limit. The worktree, the partial work, the session and the evidence stay. Nothing resumes without the Owner.
+- **Work can change hands (ADR-019).** `Continue` starts a new execution in the worktrees of a stopped one, with the agents and the text the issue has now. `continued_from` links them; the evidence, the reviews and the spend of both count for the work. An agent that stays keeps its native session, and a new one starts from a bounded checkpoint. An agent who implemented part of the work cannot review it.
 - **Change notifications are hints.** `workflow.Service` calls `Notify(issueID)` after the state is durable. The desktop coalesces the calls and emits at most one batch per 200 ms. A consumer re-reads the versioned checkpoint, so a lost, duplicated or reordered notification is harmless, and on start the consumer reconciles with `List`. A second consumer wraps `Notify` in the composition root. There is no event bus.
 - **Cost accounting.** Every turn records its usage, or is counted as unreported; unknown usage is never zero. Lead planning and any work that belongs to a delivery must run as such a turn. A Director chat reply and a turn record what their harness reported in the one `usage` table; DuckDB keeps the request-level telemetry.
 
 ## 5. Storage
 
-- **SQLite** is the authority for all domain state: 22 business tables, 19 declared indexes, migrations 001 to 056.
+- **SQLite** is the authority for all domain state: 25 business tables (`TestCleanInstallHasExactlyTheBusinessTables`), migrations 001 to 061. Migration 060 adds the project documents: `documents`, append-only `document_revisions` and `document_links` (ADR-022); 061 adds a plan's `follow_ups` (ADR-024).
   - WAL with full synchronization, eight open connections, 10 s lock wait.
   - `journal_size_limit` keeps the WAL at 4 MiB after a checkpoint.
   - Migrations are forward-only, checksummed, preceded by a backup, and a build refuses a newer schema.
@@ -109,9 +112,11 @@ Owner decision, 2026-12-13. They apply to every module and to agents that change
 ## 6. Interfaces and configuration
 
 - **MCP tools (4):** `send_message`, `read_messages`, `get_objective`, `submit_review`. Streamable HTTP on loopback, stateless JSON, per-turn bearer.
-- **Wails bindings:** `AgentConnection`, `DeliveryRuntime`, `ExecutionTracer`, `HarnessConsole`, `IssueRuntime`, `KnowledgeSource`. A binding test fixes the set.
-- **Environment options (16,** `app/config/config.go`**):**
-  - Paths and chat: `AE_DATA_DIR`, `AE_ACP_IDLE_TIMEOUT`.
+- **Wails bindings:** `AgentConnection`, `DeliveryRuntime`, `ExecutionTracer`, `HarnessConsole`, `IssueRuntime`, `KnowledgeSource`, `ProjectDocuments`. A binding test fixes the set.
+- **Project documents in the antra CLI:** `antra documents list|search|get|history|create|update|templates|status` for every agent of the grant project; `link`, `pause`, `antra issue create --plan`, `antra issue start --after-review` and `antra issue message` for the Lead. Approval, resume, stop and follow-ups are the Owner's, in the desktop (ADR-022, ADR-023, ADR-025). `antra guide` prints Antra's own playbooks without the application.
+- **Plan conversation as coordination channel (ADR-024):** the document service writes one keyed system note in a plan's conversation for each issue event the Lead must act on; with the Owner's per-plan switch the desktop gives the Lead a capped follow-up turn through the normal chat path. One chat turn runs per conversation (ADR-026): a conversation never runs two, and the Owner may chat with any agent while a Lead turn or follow-up runs. `AE_CHAT_CONCURRENCY` (default 3, 1 to 8) caps the turns running at once; a message over the cap waits in the desktop and is sent when a turn ends, and the runtime refuses a turn over the cap with a public message. `native-chat` events carry the conversation key, and Stop stops only its conversation (the Harness console keeps its per-harness turn and Stop).
+- **Environment options (19,** `app/config/config.go`**):**
+  - Paths and chat: `AE_DATA_DIR`, `AE_ACP_IDLE_TIMEOUT`, `AE_CHAT_TIMEOUT` (12 h, at most 24 h), `AE_CHAT_SILENCE` (30 min), `AE_CHAT_CONCURRENCY` (3, 1 to 8).
   - Turn limits: `AE_TURN_TIMEOUT`, `AE_TURN_SILENCE`, `AE_TURN_TOOL_CALLS`, `AE_TURN_REPEATED_FAILURES`.
   - Event writer: `AE_EVENT_CAPACITY`, `AE_EVENT_BATCH_SIZE`, `AE_EVENT_FLUSH_INTERVAL`.
   - Deadlines and quotas: `AE_PROBE_TIMEOUT`, `AE_MODEL_CATALOG_TIMEOUT`, `AE_WORKSPACE_COMMAND_TIMEOUT`, `AE_KNOWLEDGE_MAX_BYTES`.

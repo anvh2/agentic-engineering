@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
@@ -14,23 +13,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 )
-
-var (
-	shellWrapper = regexp.MustCompile(`^(?:\S*/)?(?:ba|z)?sh\s+-l?c\s+`)
-	testInvoker  = regexp.MustCompile(`^(?:[A-Za-z_]\w*=\S*\s+)*(?:go\s+test|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b|(?:npx\s+)?(?:vitest|jest)\b|pytest\b|python3?\s+-m\s+(?:pytest|unittest)\b|node\s+(?:--\S+\s+)*--test\b|cargo\s+test\b|make\s+(?:\S+\s+)*(?:test|check)\b|mvn\s+(?:\S+\s+)*(?:test|verify)\b|(?:\./)?gradlew?\s+(?:\S+\s+)*(?:test|check)\b|swift\s+test\b|dotnet\s+test\b|(?:bundle\s+exec\s+)?rspec\b|(?:\./)?(?:vendor/bin/)?phpunit\b)`)
-)
-
-func isTestCommand(command string) bool {
-	command = shellWrapper.ReplaceAllString(strings.TrimSpace(command), "")
-	command = strings.Trim(command, `"'`)
-	separators := strings.NewReplacer("&&", "\n", "||", "\n", ";", "\n", "|", "\n")
-	for _, part := range strings.Split(separators.Replace(command), "\n") {
-		if testInvoker.MatchString(strings.TrimLeft(part, " \t(")) {
-			return true
-		}
-	}
-	return false
-}
 
 func writePatch(path, patch string) (resultErr error) {
 	file, err := os.CreateTemp(filepath.Dir(path), "patch-*")

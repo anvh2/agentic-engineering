@@ -1,0 +1,21 @@
+/* Docked terminal below the editor. Sessions are tabs; each keeps its PTY. */
+.ws-terminal-panel{display:flex;flex-direction:column;flex:0 0 auto;min-width:0;min-height:120px;max-height:72%;position:relative;border-top:1px solid var(--antra-shell-border,#303034);background:var(--antra-shell-canvas,#141416);overflow:hidden}
+.ws-terminal-panel[hidden]{display:none!important}
+.ws-terminal-resizer{position:absolute;inset:-2px 0 auto;height:6px;cursor:ns-resize;z-index:4}
+.ws-terminal-resizer:hover,.ws-terminal-resizer:focus-visible{background:var(--antra-shell-selected-line,#a8a8b2);opacity:.4;outline:none}
+.ws-terminal-header{display:flex;align-items:center;gap:2px;height:28px;padding:0 var(--space-6) 0 var(--space-4);border-bottom:1px solid #222226;flex-shrink:0;min-width:0}
+.ws-terminal-header>small{white-space:nowrap;color:#85858f;font-size:var(--type-xs);margin:0 var(--space-6)}
+.ws-terminal-tabs{display:flex;align-items:stretch;gap:0;min-width:0;overflow-x:auto;scrollbar-width:none;height:100%}
+.ws-terminal-tab{display:flex;align-items:center;flex-shrink:0;border-bottom:1px solid transparent}
+.ws-terminal-tab[data-active=true]{border-bottom-color:var(--antra-shell-selected-line,#a8a8b2)}
+.workspace-view .ws-terminal-tab>button[role=tab]{display:flex;align-items:center;gap:5px;height:100%;padding:0 2px 0 8px;border:0;border-radius:0;background:transparent;color:var(--subtle);font-size:var(--type-control)}
+.workspace-view .ws-terminal-tab[data-active=true]>button[role=tab]{color:var(--ink)}
+.ws-terminal-tab small{color:#85858f;font-size:var(--type-xs)}
+.workspace-view .ws-terminal-tab .ws-icon-button{width:18px;height:18px;opacity:.6}
+.ws-terminal-tab:hover .ws-icon-button{opacity:1}
+.ws-terminal-path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.ws-terminal-host{flex:1;min-height:0;min-width:0;overflow:hidden;padding:var(--space-4) var(--space-8)}
+.ws-terminal-surface{height:100%;width:100%}
+.ws-terminal-host .xterm{height:100%}
+.ws-terminal-host .xterm-viewport{scrollbar-width:thin}
+.ws-terminal-error{padding:var(--space-4) var(--space-8);flex-shrink:0;margin:0}

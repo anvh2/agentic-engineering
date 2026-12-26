@@ -19,6 +19,8 @@ try{
  assert.match(html,/Saved exclusions \(3\)/);
  assert.match(html,/data-exclusion-clear >Clear all/);
  assert.match(html,/Codex cannot enforce skill exclusions/);
+ assert.match(html,/still run/);
+ assert.doesNotMatch(html,/refused/);
  assert.doesNotMatch(html,/unsaved/);
 
  html=savedExclusionsHTML("CODEX",set("comfy"),set("comfy","ui-ux-pro-max"));

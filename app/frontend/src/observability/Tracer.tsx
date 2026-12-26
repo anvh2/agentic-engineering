@@ -1,9 +1,13 @@
 import {useEffect,useMemo,useState} from "react";
 import {Activity,ChevronDown,ChevronRight,PanelRight,Search,RefreshCw,ArrowUpRight,Brain,Terminal} from "lucide-react";
-import {listTraceSummaries,productionSource,tokenCoverage,tokenCoverageLabel,usageFor,type Attempt,type ExplorerRow,type AttemptSummary,type Count,type Span,type Totals,type TraceView} from "./source";
+import {isChatTraceRef,listTraceSummaries,productionSource,tokenCoverage,tokenCoverageLabel,usageFor,type Attempt,type ExplorerRow,type AttemptSummary,type Count,type Span,type Totals,type TraceView} from "./source";
 import {cumulative,formatFigure,inputExcludingCacheReads,nonCacheRead,output,requestCumulative,requestInput,requestOutput,rowUsage,type Figure} from "./usage-view";
 import {cumulativeNote} from "../services/usage-totals";
 import "./tracer.css";
+import {EventsOn} from "../wailsjs/runtime/runtime";
+import {originMatches,originLabel} from "./chat-ref";
+
+const executionRefreshDelay=1500;
 
 const number=(n:Count)=>n===null?"—":n.toLocaleString();
 const money=(micro:Count)=>micro===null?"—":"$"+(micro/1e6).toFixed(4);
@@ -14,7 +18,8 @@ const countAttr=(v:string|undefined):Count=>v!==undefined&&/^\d+$/.test(v)&&Numb
 const requestCoverage=(attempt:Attempt)=>{
  const turns=attempt.turns.map(t=>attempt.spans.find(s=>s.id===t.spanId)?.attributes??{});
  const peaks=turns.map(a=>countAttr(a.max_prompt_tokens)).filter((n):n is number=>n!==null);
- return {peak:peaks.length?Math.max(...peaks):null,peakTurns:peaks.length,observedTurns:turns.filter(a=>a.request_granularity==="REQUEST").length,turns:turns.length};
+ const sessionPeaks=turns.map(a=>countAttr(a.peak_context_tokens)).filter((n):n is number=>n!==null);
+ return {peak:peaks.length?Math.max(...peaks):null,peakTurns:peaks.length,sessionPeak:sessionPeaks.length?Math.max(...sessionPeaks):null,sessionPeakTurns:sessionPeaks.length,observedTurns:turns.filter(a=>a.request_granularity==="REQUEST").length,turns:turns.length};
 };
 const ofTurns=(covered:number,turns:number)=>covered<turns?covered+" of "+turns+" turns":"";
 const hitRate=(read:Count,input:Count)=>read!==null&&input!==null&&input>0&&read<=input?(100*read/input).toFixed(1)+"%":"—";
@@ -52,21 +57,22 @@ export function Tracer({issueId:routed,initialAttempt=0,projectId="all"}:{issueI
    .finally(()=>{if(active)setLoading(false)});
   return()=>{active=false};
  },[issueId,attempt,reload]);
- const title=view?.issue.key?view.issue.key+" · "+view.issue.title:"";
+ const chat=view?.origin==="CHAT";
+ const title=chat?"Direct chat · "+(view?.chat?.agent||"Agent")+" · "+(view?.issue.title||"Untitled conversation"):view?.issue.key?view.issue.key+" · "+view.issue.title:"";
  return <section className="tracer">
   {issueId&&<header className="tracer-heading"><div className="tracer-issue-title" title={title}>{!routed&&picked&&<button className="tracer-crumb" aria-label="Trace explorer" onClick={()=>{setPicked("");setView(null);setAttempt(0)}}>Tracer /</button>} {title}</div></header>}
   {error?<div className="tracer-empty" role="alert"><Activity size={28}/><h2>Trace could not be loaded</h2><p>{error}</p><button onClick={()=>setReload(n=>n+1)}>Retry</button></div>
   :loading&&!view?<p>Loading trace…</p>
   :!issueId?<TraceExplorer projectId={projectId} onPick={(id,n)=>{setAttempt(n);setPicked(id)}}/>
   :view&&view.available&&view.attempt?<TraceBody key={view.attempt.traceId} view={view} attempt={view.attempt} select={setAttempt} loading={loading}/>
-  :<div className="tracer-empty"><Activity size={28}/><h2>No execution telemetry</h2><p>{reasons[view?.reason??""]??"Telemetry is unavailable."}</p>{view&&view.attempts.length>1&&<AttemptPicker attempts={view.attempts} value={attempt} onChange={setAttempt}/>}</div>}
+  :<div className="tracer-empty"><Activity size={28}/><h2>{isChatTraceRef(issueId)?"No chat turns yet":"No execution telemetry"}</h2><p>{isChatTraceRef(issueId)?"This conversation has no agent reply yet. A trace appears after the first reply.":reasons[view?.reason??""]??"Telemetry is unavailable."}</p>{view&&view.attempts.length>1&&<AttemptPicker attempts={view.attempts} value={attempt} onChange={setAttempt}/>}</div>}
  </section>;
 }
 
 function TraceExplorer({onPick,projectId}:{onPick:(id:string,attempt:number)=>void;projectId:string}){
  const [data,setData]=useState<Awaited<ReturnType<typeof listTraceSummaries>>|null>(null);
  const [error,setError]=useState(""),[reload,setReload]=useState(0);
- const [query,setQuery]=useState(""),[status,setStatus]=useState("All statuses"),[hours,setHours]=useState(24),[metric,setMetric]=useState("Duration");
+ const [query,setQuery]=useState(""),[status,setStatus]=useState("All statuses"),[hours,setHours]=useState(24),[metric,setMetric]=useState("Duration"),[origin,setOrigin]=useState("All origins");
  const [hover,setHover]=useState<ExplorerRow|null>(null);
  const [now,setNow]=useState(Date.now);
  useEffect(()=>{
@@ -75,7 +81,7 @@ function TraceExplorer({onPick,projectId}:{onPick:(id:string,attempt:number)=>vo
   return()=>{active=false};
  },[reload,projectId]);
  const from=now-hours*3600000;
- const rows=(data?.rows??[]).filter(r=>Date.parse(r.startedAt)>=from&&Date.parse(r.startedAt)<=now&&(status==="All statuses"||r.status===status)&&(r.issueKey+" "+r.title).toLowerCase().includes(query.toLowerCase()));
+ const rows=(data?.rows??[]).filter(r=>Date.parse(r.startedAt)>=from&&Date.parse(r.startedAt)<=now&&(status==="All statuses"||r.status===status)&&originMatches(r,origin)&&(r.issueKey+" "+r.title).toLowerCase().includes(query.toLowerCase()));
  const value=(r:ExplorerRow)=>metric==="Duration"?r.durationMs===null?null:r.durationMs/1000:metric==="Cache read"?r.totals.cacheReadTokens:r.totals.costMicroUsd===null?null:r.totals.costMicroUsd/1e6;
  const points=rows.filter(r=>value(r)!==null);
  const latencies=rows.flatMap(r=>r.finalized&&r.durationMs!==null?[r.durationMs]:[]).sort((a,b)=>a-b);
@@ -86,19 +92,19 @@ function TraceExplorer({onPick,projectId}:{onPick:(id:string,attempt:number)=>vo
  const failed=rows.filter(r=>r.status==="FAILED").length;
  return <div className="tracer-explorer">
   <div className="tracer-between"><h2>Trace explorer</h2></div>
-  <div className="tracer-toolbar"><div className="tracer-search"><Search size={15}/><input placeholder="Search issue or title…" value={query} onChange={e=>{setQuery(e.target.value);setHover(null)}}/></div><select aria-label="Status" value={status} onChange={e=>{setStatus(e.target.value);setHover(null)}}>{["All statuses",...new Set((data?.rows??[]).map(r=>r.status))].map(s=><option key={s}>{s}</option>)}</select><select aria-label="Time range" value={hours} onChange={e=>{setHours(Number(e.target.value));setHover(null)}}>{[1,6,12,24,168].map(h=><option key={h} value={h}>{h===168?"Last 7 days":"Last "+h+"h"}</option>)}</select><button className="tracer-icon-button" title="Refresh traces" aria-label="Refresh traces" onClick={()=>{setHover(null);setReload(n=>n+1)}}><RefreshCw size={15}/></button></div>
+  <div className="tracer-toolbar"><div className="tracer-search"><Search size={15}/><input placeholder="Search issue, agent or title…" value={query} onChange={e=>{setQuery(e.target.value);setHover(null)}}/></div><OriginPicker value={origin} onChange={v=>{setOrigin(v);setHover(null)}}/><select aria-label="Status" value={status} onChange={e=>{setStatus(e.target.value);setHover(null)}}>{["All statuses",...new Set((data?.rows??[]).map(r=>r.status))].map(s=><option key={s}>{s}</option>)}</select><select aria-label="Time range" value={hours} onChange={e=>{setHours(Number(e.target.value));setHover(null)}}>{[1,6,12,24,168].map(h=><option key={h} value={h}>{h===168?"Last 7 days":"Last "+h+"h"}</option>)}</select><button className="tracer-icon-button" title="Refresh traces" aria-label="Refresh traces" onClick={()=>{setHover(null);setReload(n=>n+1)}}><RefreshCw size={15}/></button></div>
   {error?<div className="tracer-empty" role="alert"><h3>Trace summaries could not be loaded</h3><p>{error}</p></div>:!data?<p>Loading trace summaries…</p>:<>
-  {(data.limited||data.failed>0)&&<div className="tracer-notice">Partial overview: bounded history or unavailable summaries. {data.failed} issue queries failed.</div>}
+  {(data.limited||data.failed>0)&&<div className="tracer-notice">Partial overview: bounded history or unavailable summaries. {data.failed} trace queries failed.</div>}
   <div className="tracer-budget">{[["Traces",rows.length],["P50 latency",percentile(.5)],["P95 latency",percentile(.95)],["Failed",rows.length?(100*failed/rows.length).toFixed(1)+"%":"—"]].map(([k,v])=><div className="tracer-stat" key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
   <div className="tracer-chart"><div className="tracer-between"><h3>Trace distribution</h3><select aria-label="Metric" value={metric} onChange={e=>{setMetric(e.target.value);setHover(null)}}>{["Duration","Cache read","Known cost"].map(m=><option key={m}>{m}</option>)}</select></div>
   <svg viewBox="0 0 720 260" role="group" aria-label="Trace distribution by start time">
    {[0,1,2,3,4].map(i=><g key={i}><line x1="90" x2="700" y1={220-i*47} y2={220-i*47} stroke="currentColor" opacity=".12"/><text x="82" y={224-i*47} textAnchor="end">{label(max*i/4)}</text><text x={90+i*152.5} y="244" textAnchor={i===4?"end":i===0?"start":"middle"}>{new Date(from+(now-from)*i/4).toLocaleString(undefined,{hour:"2-digit",minute:"2-digit",...(hours>24?{month:"short",day:"numeric"}:{})})}</text></g>)}
-   {points.map(r=><circle key={r.issueId+":"+r.attempt} cx={90+(Date.parse(r.startedAt)-from)/(now-from)*610} cy={220-(value(r)??0)/max*188} r="4.5" fill={color(r)} tabIndex={0} role="button" aria-label={r.issueKey+" attempt "+r.attempt} onMouseEnter={()=>setHover(r)} onMouseLeave={()=>setHover(null)} onFocus={()=>setHover(r)} onBlur={()=>setHover(null)} onClick={()=>onPick(r.issueId,r.attempt)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onPick(r.issueId,r.attempt)}}}><title>{r.issueKey+" · "+r.title+" · "+r.status+" · "+label(value(r)??0)}</title></circle>)}
+   {points.map(r=><circle key={r.issueId+":"+r.attempt} cx={90+(Date.parse(r.startedAt)-from)/(now-from)*610} cy={220-(value(r)??0)/max*188} r="4.5" fill={color(r)} tabIndex={0} role="button" aria-label={r.origin==="CHAT"?"Direct chat with "+r.issueKey+": "+r.title:r.issueKey+" attempt "+r.attempt} onMouseEnter={()=>setHover(r)} onMouseLeave={()=>setHover(null)} onFocus={()=>setHover(r)} onBlur={()=>setHover(null)} onClick={()=>onPick(r.issueId,r.attempt)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onPick(r.issueId,r.attempt)}}}><title>{originLabel(r)+" · "+r.issueKey+" · "+r.title+" · "+r.status+" · "+label(value(r)??0)}</title></circle>)}
   </svg>
   <small>Completed · Failed · Open · Stopped — {points.length} plotted; {rows.length-points.length} without this metric. Latency percentiles use finalized attempts only.</small>
   </div>
-  <div className="tracer-empty">{hover?<><h3>{hover.issueKey} · {hover.title}</h3><p>Attempt {hover.attempt} · {hover.status} · {duration(hover.durationMs)} · {money(hover.totals.costMicroUsd)}{hover.totals.simulated?" · Simulated":""}</p></>:<><Activity size={28}/><h3>{points.length?"Select a trace":"No matching trace measurements"}</h3><p>{points.length?"Click a point to inspect its waterfall and spans.":"Change the filters or record an execution."}</p></>}</div>
-  <small>Issue traces only · Known cost is not subscription quota. Simulated usage is not provider billing.</small>
+  <div className="tracer-empty">{hover?<><h3>{hover.issueKey} · {hover.title}</h3><p>{hover.origin==="CHAT"?"Direct chat":"Attempt "+hover.attempt} · {hover.status} · {duration(hover.durationMs)} · {money(hover.totals.costMicroUsd)}{hover.totals.simulated?" · Simulated":""}</p></>:<><Activity size={28}/><h3>{points.length?"Select a trace":"No matching trace measurements"}</h3><p>{points.length?"Click a point to inspect its waterfall and spans.":"Change the filters or record an execution."}</p></>}</div>
+  <small>Issue and direct chat traces · Chat traces come from stored replies, without per-request timing · Known cost is not subscription quota. Simulated usage is not provider billing.</small>
   </>}
  </div>;
 }
@@ -168,11 +174,11 @@ function TraceBody({view,attempt,select,loading}:{view:TraceView;attempt:Attempt
   return <>{cell(fig(inputExcludingCacheReads(u,partial)))}{cell(fig(output(u,partial)))}{cell(money(u.costMicroUsd))}</>;
  };
  return <>
- <div className="tracer-meta"><span className="pill">{attempt.status}</span>{!attempt.finalized&&<small>In progress or not finalized</small>}<small>{view.issue.assignee&&view.issue.reviewer?view.issue.assignee+" → "+view.issue.reviewer:""}{view.issue.repositoryCount?" · "+view.issue.repositoryCount+(view.issue.repositoryCount===1?" repository":" repositories"):""}</small><AttemptPicker attempts={view.attempts} value={attempt.attempt} onChange={select}/>{loading&&<small>Loading…</small>}</div>
+ <div className="tracer-meta"><span className="pill">{attempt.status}</span>{!attempt.finalized&&<small>In progress or not finalized</small>}<small>{view.origin==="CHAT"?"Direct chat"+(view.chat?.agent?" · "+view.chat.agent:"")+(view.chat?.harness?" · "+view.chat.harness:""):view.issue.assignee&&view.issue.reviewer?view.issue.assignee+" → "+view.issue.reviewer:""}{view.issue.repositoryCount?" · "+view.issue.repositoryCount+(view.issue.repositoryCount===1?" repository":" repositories"):""}</small><AttemptPicker attempts={view.attempts} value={attempt.attempt} onChange={select}/>{loading&&<small>Loading…</small>}</div>
  {view.pipeline&&view.pipeline.state!=="ACTIVE"&&<div className="tracer-notice" role="status">Telemetry pipeline {view.pipeline.state.toLowerCase()}: {view.pipeline.reasons.join(", ")||"no reason reported"}. Executions are not affected; some telemetry may be missing.</div>}
  {attempt.completeness&&attempt.completeness.status!=="COMPLETE"&&<div className="tracer-notice" role="status">Trace {attempt.completeness.status.toLowerCase()}: {attempt.completeness.reasons.join(", ")||"no reason reported"}. Absent figures are unknown, not zero.</div>}
  {attempt.truncated.length>0&&<div className="tracer-notice">Partial view: {attempt.truncated.join(", ")} exceeded the display bound.</div>}
- <div className="tracer-budget"><div className="tracer-budget-main"><small>Known estimated cost{limit!==null?" / budget":""}</small><strong>{money(t.costMicroUsd)}{limit!==null&&<small> / {money(limit)}</small>}</strong>{share!==null&&<div className="tracer-meter"><i style={{width:Math.min(100,share)+"%"}}/></div>}<small>{limit===null?"No budget snapshot recorded · ":share!==null?share.toFixed(1)+"% of snapshot budget · "+(attempt.budget?.enforcement??"")+" · ":""}{coverageLabel(t)}</small></div><div className="tracer-stat" title={inputTitle+", plus output. Cumulative processed tokens are in the Usage tab."}><small>Non-cache-read tokens</small><strong>{fig(nonCacheRead(t,partial))}</strong><small>{tokenCoverageLabel(attempt)}</small></div><div className="tracer-stat" title="The largest input context a single model request carried in this attempt."><small>Peak request context</small><strong>{number(coverage.peak)}</strong><small>{coverage.peak===null?"Not observed":ofTurns(coverage.peakTurns,coverage.turns)||"Largest single request"}</small></div><div className="tracer-stat"><small>Cache hit rate</small><strong>{aggregateHitRate(t,partial)}</strong><small>Cache read / input</small></div><div className="tracer-stat tracer-stat-secondary" title={cumulativeNote}><small>Cumulative tokens</small><strong>{fig(cumulative(t,partial))}</strong><small>Incl. repeated cache reads · not quota</small></div><div className="tracer-stat"><small>{attempt.finalized?"Elapsed":"Elapsed so far"}</small><strong>{duration(attempt.durationMs??span)}</strong></div><div className="tracer-stat"><small>Turns · requests</small><strong>{turnsCount} · {requestCount||"—"}</strong><small>{ofTurns(coverage.observedTurns,coverage.turns)?"Requests observed in "+ofTurns(coverage.observedTurns,coverage.turns):"Observed model requests"}</small></div></div>
+ <div className="tracer-budget"><div className="tracer-budget-main"><small>Known estimated cost{limit!==null?" / budget":""}</small><strong>{money(t.costMicroUsd)}{limit!==null&&<small> / {money(limit)}</small>}</strong>{share!==null&&<div className="tracer-meter"><i style={{width:Math.min(100,share)+"%"}}/></div>}<small>{limit===null?"No budget snapshot recorded · ":share!==null?share.toFixed(1)+"% of snapshot budget · "+(attempt.budget?.enforcement??"")+" · ":""}{coverageLabel(t)}</small></div><div className="tracer-stat" title={inputTitle+", plus output. Cumulative processed tokens are in the Usage tab."}><small>Non-cache-read tokens</small><strong>{fig(nonCacheRead(t,partial))}</strong><small>{tokenCoverageLabel(attempt)}</small></div>{view.origin==="CHAT"?<div className="tracer-stat" title="The largest context occupancy the agent reported during a turn of this conversation. It is what the session held, not a sum of tokens."><small>Peak session context</small><strong>{number(coverage.sessionPeak)}</strong><small>{coverage.sessionPeak===null?"Not reported":ofTurns(coverage.sessionPeakTurns,coverage.turns)||"Largest reported"}</small></div>:<div className="tracer-stat" title="The largest input context a single model request carried in this attempt."><small>Peak request context</small><strong>{number(coverage.peak)}</strong><small>{coverage.peak===null?"Not observed":ofTurns(coverage.peakTurns,coverage.turns)||"Largest single request"}</small></div>}<div className="tracer-stat"><small>Cache hit rate</small><strong>{aggregateHitRate(t,partial)}</strong><small>Cache read / input</small></div><div className="tracer-stat tracer-stat-secondary" title={cumulativeNote}><small>Cumulative tokens</small><strong>{fig(cumulative(t,partial))}</strong><small>Incl. repeated cache reads · not quota</small></div><div className="tracer-stat"><small>{attempt.finalized?"Elapsed":"Elapsed so far"}</small><strong>{duration(attempt.durationMs??span)}</strong></div><div className="tracer-stat"><small>Turns · requests</small><strong>{turnsCount} · {requestCount||"—"}</strong><small>{ofTurns(coverage.observedTurns,coverage.turns)?"Requests observed in "+ofTurns(coverage.observedTurns,coverage.turns):"Observed model requests"}</small></div></div>
  <div className="tracer-tabs">{tabs.map(n=><button key={n} className={tab===n?"active":""} onClick={()=>setTab(n)}>{n}</button>)}</div>
  {tab==="Trace"?<>
  <div className="tracer-toolbar"><div className="tracer-search"><Search size={15} aria-hidden="true"/><input aria-label="Filter steps" placeholder="Filter steps…" value={query} onChange={e=>setQuery(e.target.value)}/></div><button onClick={()=>setCollapsed(allExpanded?new Set(attempt.spans.filter(s=>hasChildren(s.id)).map(s=>s.id)):new Set())}>{allExpanded?"Collapse":"Expand"}</button><button aria-label="Toggle inspector" onClick={()=>setPanel(v=>!v)}><PanelRight size={16}/></button></div>
@@ -261,21 +267,40 @@ function CompareTab({attempts,current,select}:{attempts:AttemptSummary[];current
 export function Executions({projectId}:{projectId:string}){
  const [data,setData]=useState<Awaited<ReturnType<typeof listTraceSummaries>>|null>(null);
  const [error,setError]=useState(""),[reload,setReload]=useState(0);
- const [query,setQuery]=useState(""),[status,setStatus]=useState("All statuses"),[sort,setSort]=useState("Latest");
+ const [query,setQuery]=useState(""),[status,setStatus]=useState("All statuses"),[sort,setSort]=useState("Latest"),[origin,setOrigin]=useState("All origins");
+ useEffect(()=>{setData(null)},[projectId]);
  useEffect(()=>{
-  let active=true;setData(null);setError("");
+  let active=true;setError("");
   listTraceSummaries(projectId).then(r=>{if(active)setData(r)}).catch(e=>{if(active)setError(String(e))});
   return()=>{active=false};
  },[projectId,reload]);
- const rows=(data?.rows??[]).filter(r=>(status==="All statuses"||r.status===status)&&(r.issueKey+" "+r.title).toLowerCase().includes(query.toLowerCase())).sort((a,b)=>sort==="Duration"?(b.durationMs??-1)-(a.durationMs??-1):sort==="Known cost"?(b.totals.costMicroUsd??-1)-(a.totals.costMicroUsd??-1):Date.parse(b.startedAt)-Date.parse(a.startedAt));
+ // A running issue emits many execution events. Refresh the list once they
+ // settle, in place, so the Owner's search, filter and sort stay as they are.
+ useEffect(()=>{
+  if(!(window as any).runtime?.EventsOnMultiple)return;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  const off=EventsOn("issue-execution",()=>{clearTimeout(timer);timer=setTimeout(()=>setReload(n=>n+1),executionRefreshDelay)});
+  return()=>{clearTimeout(timer);off()};
+ },[]);
+ const rows=(data?.rows??[]).filter(r=>(status==="All statuses"||r.status===status)&&originMatches(r,origin)&&(r.issueKey+" "+r.title).toLowerCase().includes(query.toLowerCase())).sort((a,b)=>sort==="Duration"?(b.durationMs??-1)-(a.durationMs??-1):sort==="Known cost"?(b.totals.costMicroUsd??-1)-(a.totals.costMicroUsd??-1):Date.parse(b.startedAt)-Date.parse(a.startedAt));
  const tokens=(t:Totals)=>fig(nonCacheRead(t));
  const open=(r:ExplorerRow)=>window.dispatchEvent(new CustomEvent("ae:open-trace",{detail:{issueId:r.issueId,attempt:r.attempt}}));
- return <section className="tracer tracer-executions">
-  <div className="tracer-between"><div><h2>Executions</h2><small>Execution attempts across issues</small></div><small>{data?rows.length+" attempts":""}</small></div>
-  <div className="tracer-toolbar"><div className="tracer-search"><Search size={15}/><input placeholder="Search execution or issue…" value={query} onChange={e=>setQuery(e.target.value)}/></div><select aria-label="Origin"><option>Issue</option></select><select aria-label="Status" value={status} onChange={e=>setStatus(e.target.value)}>{["All statuses",...new Set((data?.rows??[]).map(r=>r.status))].map(s=><option key={s}>{s}</option>)}</select><select aria-label="Sort" value={sort} onChange={e=>setSort(e.target.value)}>{["Latest","Duration","Known cost"].map(s=><option key={s}>{s}</option>)}</select><button className="tracer-icon-button" title="Refresh executions" aria-label="Refresh executions" onClick={()=>setReload(n=>n+1)}><RefreshCw size={15}/></button></div>
+ const all=data?.rows??[];
+ const knownCosts=all.filter(r=>r.totals.costMicroUsd!==null&&!r.totals.simulated);
+ const stats=[["Active",all.filter(r=>["RUNNING","IN_PROGRESS","ACTIVE"].includes(r.status.toUpperCase())).length,"Observed traces"],["Completed",all.filter(r=>["DONE","COMPLETED","SUCCEEDED","ACCEPTED"].includes(r.status.toUpperCase())).length,"Recorded traces"],["Failed",all.filter(r=>["FAILED","INTERRUPTED","CANCELLED","LOST","QUARANTINED"].includes(r.status.toUpperCase())).length,"Inspect evidence"],["Known cost",knownCosts.length?money(knownCosts.reduce((n,r)=>n+(r.totals.costMicroUsd??0),0)):"—","Reported only"]];
+ return <section className="tracer tracer-executions desk-page">
+  <div className="desk-page-head"><div><h1>Executions</h1><small>Execution attempts across issues and direct chat conversations</small></div><small>{data?rows.length+" traces":""}</small></div>
+  {data&&<div className="desk-metrics">{stats.map(([label,value,detail])=><div className="desk-metric" key={label}><small>{label}</small><strong>{value}</strong><small>{detail}</small></div>)}</div>}
+  <div className="tracer-toolbar"><div className="tracer-search"><Search size={15}/><input placeholder="Search execution or issue…" value={query} onChange={e=>setQuery(e.target.value)}/></div><OriginPicker value={origin} onChange={setOrigin}/><select aria-label="Status" value={status} onChange={e=>setStatus(e.target.value)}>{["All statuses",...new Set((data?.rows??[]).map(r=>r.status))].map(s=><option key={s}>{s}</option>)}</select><select aria-label="Sort" value={sort} onChange={e=>setSort(e.target.value)}>{["Latest","Duration","Known cost"].map(s=><option key={s}>{s}</option>)}</select><button className="tracer-icon-button" title="Refresh executions" aria-label="Refresh executions" onClick={()=>setReload(n=>n+1)}><RefreshCw size={15}/></button></div>
   {error?<div className="tracer-empty" role="alert"><h3>Executions could not be loaded</h3><p>{error}</p></div>:!data?<p>Loading executions…</p>:<>
-  {(data.limited||data.failed>0)&&<div className="tracer-notice">Partial history · {data.failed} issue queries failed.</div>}
-  {rows.length?<div className="tracer-execution-table"><table><thead><tr><th>Execution</th><th>Status</th><th>Duration</th><th title="Input excluding cache reads, plus output">Non-cache-read</th><th>Known cost</th><th aria-label="Open trace"/></tr></thead><tbody>{rows.map(r=><tr key={r.issueId+":"+r.attempt} onClick={()=>open(r)}><td><button className="tracer-execution-title" onClick={e=>{e.stopPropagation();open(r)}}>{r.title}</button><small>{r.issueKey} · Issue · #{r.attempt}</small></td><td><span className="tracer-status-dot" data-status={r.status}/>{r.status.toLowerCase().replace(/_/g," ")}</td><td>{duration(r.durationMs)}</td><td>{tokens(r.totals)}</td><td>{money(r.totals.costMicroUsd)}{r.totals.simulated&&<small>Simulated</small>}{r.totals.costCoverage==="PARTIAL"&&<small>Partial</small>}</td><td><ArrowUpRight size={14}/></td></tr>)}</tbody></table></div>:<div className="tracer-empty"><Activity size={28}/><h3>No matching executions</h3><p>Change filters or start an issue execution.</p></div>}
-  <small>Persisted issue traces · Known cost is not subscription quota. Simulated usage is not provider billing.</small></>}
+  {(data.limited||data.failed>0)&&<div className="tracer-notice">Partial history · {data.failed} trace queries failed.</div>}
+  {rows.length?<div className="desk-card"><header className="desk-card-header"><h2>Execution history</h2><small>{rows.length} traces</small></header><div className="tracer-execution-table"><table><thead><tr><th>Execution</th><th>Status</th><th>Duration</th><th title="Input excluding cache reads, plus output">Non-cache-read</th><th>Known cost</th><th aria-label="Open trace"/></tr></thead><tbody>{rows.map(r=><tr key={r.issueId+":"+r.attempt} onClick={()=>open(r)}><td><button className="tracer-execution-title" onClick={e=>{e.stopPropagation();open(r)}}>{r.title}</button><small>{r.origin==="CHAT"?r.issueKey+" · Direct chat":r.issueKey+" · Issue · #"+r.attempt}</small></td><td><span className="tracer-status-dot" data-status={r.status}/>{r.status.toLowerCase().replace(/_/g," ")}</td><td>{duration(r.durationMs)}</td><td>{tokens(r.totals)}</td><td>{money(r.totals.costMicroUsd)}{r.totals.simulated&&<small>Simulated</small>}{r.totals.costCoverage==="PARTIAL"&&<small>Partial</small>}</td><td><ArrowUpRight size={14}/></td></tr>)}</tbody></table></div></div>:<div className="tracer-empty"><Activity size={28}/><h3>No matching executions</h3><p>Change filters or start an issue execution.</p></div>}
+  <small>Persisted issue traces and direct chat traces from stored replies · Known cost is not subscription quota. Simulated usage is not provider billing.</small></>}
  </section>;
 }
+
+const origins=["All origins","Issue","Direct chat"];
+function OriginPicker({value,onChange}:{value:string;onChange:(v:string)=>void}){
+ return <select aria-label="Origin" value={value} onChange={e=>onChange(e.target.value)}>{origins.map(o=><option key={o}>{o}</option>)}</select>;
+}
+

@@ -11,15 +11,16 @@ func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 		"*cmd.AgentConnection": {"CheckEnvironment", "DiscoverUserMCP", "DiscoverUserPlugins", "DiscoverUserSkills", "InstallAdapter", "ListAgentModels", "ScanAgent"},
 		"*cmd.KnowledgeSource": {"ImportJSON", "ListGitRefs", "LoadLocal", "ReadEntry", "SyncRepository"},
 		"*cmd.HarnessConsole": {
-			"ArchiveChatConversation", "BrowseRepository", "ChatConversations", "ChatHistory", "ChatUsage", "CurrentRepository", "DetectProjectTools", "NewChatConversation", "OpenTerminal", "RecordChatNote",
-			"RenameChatConversation", "RespondDecision", "RespondPermission", "RestoreChatConversation", "RunAgentContextChat", "RunPrompt", "SaveChatRepository", "ScanProjectFolder", "StopPrompt",
+			"ArchiveChatConversation", "AskAgentSide", "BrowseRepository", "ChatCapacity", "ChatConversations", "ChatHistory", "ChatUsage", "CommitInitialFiles", "Confirm", "CurrentRepository", "DeleteChatConversation", "DetectProjectTools", "InitializeRepository", "NewChatConversation", "Notify", "OpenTerminal", "RecordChatNote",
+			"RenameChatConversation", "RespondDecision", "RespondPermission", "RestoreChatConversation", "RunAgentContextChat", "RunPrompt", "SaveChatRepository", "ScanProjectFolder", "SteerAgentChat", "StopChat", "StopPrompt",
 		},
 		"*cmd.DeliveryRuntime": {
 			"IssueDelivery", "IssueDeliveryHistory", "ProjectDeliveries", "PullRequestStatus", "RetryDelivery",
 		},
-		"*cmd.ExecutionTracer": {"GetExecutionTrace", "ListAttemptSummaries"},
+		"*cmd.ExecutionTracer":  {"GetChatTrace", "GetExecutionTrace", "ListAttemptSummaries", "ListChatTraces"},
+		"*cmd.ProjectDocuments": {"ApproveDocument", "ConversationDocuments", "CreateDocument", "DocumentTemplates", "DueFollowUps", "GetDocument", "IssuePlans", "ListDocuments", "OrchestratePlan", "PlanFollowUp", "SetPlanFollowUps", "UpdateDocument"},
 		"*cmd.IssueRuntime": {
-			"AcceptIssue", "AcceptIssueWithDelivery", "CommentOnIssue", "CompleteIssueManually", "DeleteKnowledge", "DeleteTeamAgent", "DiscoverSelectedWorkspaceMCP", "DiscoverSelectedWorkspaceSkills", "GetIssueExecution", "IssueConversation", "ListInactiveTeamAgents", "ListIssueExecutions", "ListKnowledge", "ListProjects", "ListRoles", "ListTeamAgents", "ListWorkingIssues", "PreviewDelivery", "PreviewExecutionContext", "PreviewRoleLaunch", "SaveDesktopSettings", "SaveHarnessPaths", "SaveKnowledge", "SaveProject", "SaveRole", "SaveRoleSkillExclusions", "SaveTeamAgent", "SaveWorkingIssue", "SelectProject", "SendConversationMessage", "SetTeamAgentActive", "Settings", "StartIssue", "StopIssue", "SyncKnowledgeSource", "TeamAgentActivity",
+			"AcceptIssue", "AcceptIssueWithDelivery", "CheckoutGitStatus", "CommentOnIssue", "CompleteIssueManually", "DeleteKnowledge", "DeleteTeamAgent", "DiscoverSelectedWorkspaceMCP", "DiscoverSelectedWorkspaceSkills", "GetIssueExecution", "IndexCheckoutFiles", "IndexWorkspaceFiles", "IssueConversation", "ListCheckoutFiles", "ListInactiveTeamAgents", "ListIssueExecutions", "ListKnowledge", "ListProjects", "ListRoles", "ListTeamAgents", "ListWorkingIssues", "ListWorkspaceFiles", "NativeHarnessSettings", "PreviewDelivery", "PreviewExecutionContext", "PreviewRoleLaunch", "ReadCheckoutFile", "ReadCheckoutFileAtHead", "ReadWorkspaceFile", "ReadWorkspaceTerminal", "ResizeWorkspaceTerminal", "SaveClaudeIsolation", "SaveDesktopSettings", "SaveHarnessPaths", "SaveKnowledge", "SaveLaunchPolicy", "SaveProject", "SaveRole", "SaveRoleSkillExclusions", "SaveTeamAgent", "SaveWorkingIssue", "SelectProject", "SendConversationMessage", "SetTeamAgentActive", "Settings", "StartIssue", "StartWorkspaceTerminal", "StopIssue", "StopWorkspaceTerminal", "SyncKnowledgeSource", "TeamAgentActivity", "WriteWorkspaceTerminal",
 		},
 	}
 	bindings := wailsBindings(desktopHandlers{})

@@ -73,7 +73,24 @@ func (s *service) SendMessage(ctx context.Context, principal executionapi.Princi
 }
 
 func (s *service) PostHumanMessage(ctx context.Context, issueID int64, to, body, key string) (models.Message, error) {
-	logger := s.log.WithName("Collaboration.PostHumanMessage")
+	return s.postToExecution(ctx, issueID, models.Message{SenderType: models.SenderTypeHuman, Sender: models.UsernameHuman, Recipient: to}, body, key)
+}
+
+// PostLeadMessage stores a message from the issue's Lead. It is an agent
+// message that carries the Lead's username and the Lead mark, so the
+// execution delivers it like a Director comment and labels it as the Lead's.
+func (s *service) PostLeadMessage(ctx context.Context, issueID int64, lead, to, body, key string) (models.Message, error) {
+	if strings.TrimSpace(lead) == "" || lead == models.UsernameHuman {
+		return models.Message{}, erp.Invalidf("lead is required")
+	}
+	return s.postToExecution(ctx, issueID, models.Message{
+		SenderType: models.SenderTypeAgent, Sender: lead, Recipient: to, Metadata: models.MessageMetadata{Lead: true},
+	}, body, key)
+}
+
+func (s *service) postToExecution(ctx context.Context, issueID int64, message models.Message, body, key string) (models.Message, error) {
+	logger := s.log.WithName("Collaboration.postToExecution")
+	to := message.Recipient
 	if err := validateBody(body, api.MaxMessageBytes, "message body"); err != nil {
 		return models.Message{}, err
 	}
@@ -106,17 +123,12 @@ func (s *service) PostHumanMessage(ctx context.Context, issueID int64, to, body,
 		logger.Error(err, "Store.ExecutionConversation")
 		return models.Message{}, erp.Internal
 	}
-	message := models.Message{
-		ConversationID: conversation.ID,
-		ExecutionID:    &execution.ID,
-		Key:            &key,
-		Checksum:       checksum(to, body),
-		Type:           models.MessageTypeText,
-		SenderType:     models.SenderTypeHuman,
-		Sender:         models.UsernameHuman,
-		Recipient:      to,
-		Content:        body,
-	}
+	message.ConversationID = conversation.ID
+	message.ExecutionID = &execution.ID
+	message.Key = &key
+	message.Checksum = checksum(to, body)
+	message.Type = models.MessageTypeText
+	message.Content = body
 	if n := len(attempts); n > 0 {
 		message.AttemptID = &attempts[n-1].ID
 	}

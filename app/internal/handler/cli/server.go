@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-logr/logr"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
 	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
@@ -52,6 +53,21 @@ type Comments interface {
 	Comment(context.Context, int64, string, string) (executionapi.CommentResult, error)
 }
 
+// Executions starts, stops and reads issue executions through the issue
+// workflow service, the same service the desktop Start and Stop use.
+type Executions interface {
+	Start(context.Context, executionapi.StartRequest) (executionapi.Execution, error)
+	Stop(context.Context, int64) (executionapi.Execution, error)
+	LeadMessage(ctx context.Context, issueID int64, lead, to, key, body string) (executionapi.CommentResult, error)
+	Get(context.Context, int64) (executionapi.Execution, error)
+}
+
+// Conversations reads an issue's execution conversation through the
+// collaboration service, the same read the desktop issue page makes.
+type Conversations interface {
+	Conversation(context.Context, int64, collaborationapi.ConversationQuery) (collaborationapi.ConversationPage, error)
+}
+
 // Sources resolve the application services when a request arrives, so the
 // server answers "not ready" until the issue runtime has started. Notify is
 // the desktop's issue change notification.
@@ -59,7 +75,14 @@ type Sources struct {
 	Records  func() (Records, error)
 	Work     func() (Work, error)
 	Comments func() (Comments, error)
-	Notify   func(issueID int64)
+	// Executions is optional; without it the execution commands answer
+	// "not ready".
+	Executions func() (Executions, error)
+	// Conversations is optional like Executions.
+	Conversations func() (Conversations, error)
+	// Documents is optional like Executions.
+	Documents func() (Documents, error)
+	Notify    func(issueID int64)
 }
 
 // SocketPath returns the CLI socket path inside the data directory.
@@ -187,12 +210,25 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("PATCH /v1/issues/{ref}", s.handle("issue.update", s.updateIssue))
 	mux.Handle("PUT /v1/issues/{ref}/assignee", s.handle("issue.assign", s.assignIssue))
 	mux.Handle("POST /v1/issues/{ref}/comments", s.handle("issue.comment", s.commentIssue))
+	mux.Handle("POST /v1/issues/{ref}/start", s.handle("issue.start", s.startIssue))
+	mux.Handle("POST /v1/issues/{ref}/stop", s.handle("issue.stop", s.stopIssue))
+	mux.Handle("POST /v1/issues/{ref}/message", s.handle("issue.message", s.messageIssue))
+	mux.Handle("GET /v1/issues/{ref}/execution", s.handle("issue.execution", s.issueExecution))
+	mux.Handle("GET /v1/issues/{ref}/conversation", s.handle("issue.conversation", s.issueConversation))
 	mux.Handle("GET /v1/projects", s.handle("project.list", s.listProjects))
 	mux.Handle("GET /v1/projects/{ref}", s.handle("project.get", s.getProject))
 	mux.Handle("GET /v1/agents", s.handle("agent.list", s.listAgents))
 	mux.Handle("GET /v1/agents/{ref}", s.handle("agent.get", s.getAgent))
 	mux.Handle("GET /v1/roles", s.handle("role.list", s.listRoles))
 	mux.Handle("GET /v1/roles/{ref}", s.handle("role.get", s.getRole))
+	mux.Handle("GET /v1/documents", s.handle("documents.list", s.listDocuments))
+	mux.Handle("POST /v1/documents", s.handle("documents.create", s.createDocument))
+	mux.Handle("GET /v1/documents/{ref}", s.handle("documents.get", s.getDocument))
+	mux.Handle("POST /v1/documents/{ref}/revisions", s.handle("documents.update", s.updateDocument))
+	mux.Handle("PUT /v1/documents/{ref}/issues/{issue}", s.handle("documents.link", s.linkDocumentIssue))
+	mux.Handle("POST /v1/documents/{ref}/pause", s.handle("documents.pause", s.pausePlan))
+	mux.Handle("GET /v1/documents/{ref}/status", s.handle("documents.status", s.planStatus))
+	mux.Handle("GET /v1/document-templates", s.handle("documents.templates", s.documentTemplates))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, failure(CodeNotFound, "unknown CLI operation"))
 	})
@@ -279,6 +315,28 @@ func (s *Server) comments() (Comments, *Error) {
 		return nil, notReady()
 	}
 	return comments, nil
+}
+
+func (s *Server) executions() (Executions, *Error) {
+	if s.sources.Executions == nil {
+		return nil, notReady()
+	}
+	executions, err := s.sources.Executions()
+	if err != nil || executions == nil {
+		return nil, notReady()
+	}
+	return executions, nil
+}
+
+func (s *Server) conversations() (Conversations, *Error) {
+	if s.sources.Conversations == nil {
+		return nil, notReady()
+	}
+	conversations, err := s.sources.Conversations()
+	if err != nil || conversations == nil {
+		return nil, notReady()
+	}
+	return conversations, nil
 }
 
 func (s *Server) notify(issueID int64) {

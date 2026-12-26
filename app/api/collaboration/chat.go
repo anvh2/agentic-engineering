@@ -73,10 +73,22 @@ type ChatResult struct {
 	Commands               []acpclient.Command                `json:"commands"`
 	ACPUsage               *acpclient.Usage                   `json:"acp_usage,omitempty"`
 	ACPContext             *acpclient.ContextUsage            `json:"acp_context,omitempty"`
+	// PeakContextTokens is the largest context the agent reported during the
+	// turn; zero when it reported none.
+	PeakContextTokens int64 `json:"peak_context_tokens,omitempty"`
+	// ACPCostCurrent tells whether ACPContext's cumulative cost was reported
+	// during this turn (see acpclient.Result.CostCurrent).
+	ACPCostCurrent bool `json:"-"`
+	// ProviderLimited says the turn ended on the provider's usage or rate
+	// limit, as the runtime classifies native errors (agent.ProviderLimited).
+	ProviderLimited bool `json:"provider_limited,omitempty"`
 }
 
 type ChatEvents struct {
-	Chat      func(name, kind, body string)
+	Chat func(name, kind, body string)
+	// Turn is Chat with the conversation the event belongs to, so the Owner
+	// can follow several conversations at once.
+	Turn      func(key ChatKey, name, kind, body string)
 	Knowledge func(knowledgeapi.KnowledgeTraceEvent)
 }
 
@@ -85,6 +97,14 @@ type ChatPrompt struct {
 	BinaryPath string
 	Directory  string
 	Text       string
+}
+
+// ChatAttachment is a file the Owner adds to a message: its name, declared
+// type and base64 content.
+type ChatAttachment struct {
+	Name     string `json:"name"`
+	MimeType string `json:"mime_type"`
+	Data     string `json:"data"`
 }
 
 type ChatAgentPrompt struct {
@@ -99,4 +119,7 @@ type ChatAgentPrompt struct {
 	Author         string
 	Knowledge      knowledgeapi.KnowledgeContextRequest
 	Text           string
+	Attachments    []ChatAttachment
+	// FollowUp names the plan-event notes this prompt carries (ADR-024).
+	FollowUp *models.MessageFollowUp
 }

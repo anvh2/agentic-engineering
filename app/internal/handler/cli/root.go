@@ -19,7 +19,7 @@ const DefaultTimeout = 15 * time.Second
 
 // Commands are the top-level words that make the Antra binary act as the
 // CLI instead of starting the desktop application.
-var Commands = []string{"issue", "project", "agent", "role", "version"}
+var Commands = []string{"issue", "project", "agent", "role", "documents", "knowledge", "guide", "version"}
 
 // IO is the process environment of one CLI invocation.
 type IO struct {
@@ -44,9 +44,9 @@ type group struct {
 }
 
 var (
-	issueCommands = []command{listCommand, getCommand, createCommand, updateCommand, assignCommand, commentCommand}
+	issueCommands = []command{listCommand, getCommand, createCommand, updateCommand, assignCommand, commentCommand, messageCommand, startCommand, stopCommand, executionCommand, conversationCommand}
 	groups        = []group{
-		{name: "issue", summary: "List, read, create, update, assign and comment on issues", commands: issueCommands,
+		{name: "issue", summary: "List, read, create, update, assign, comment on, start and stop issues", commands: issueCommands,
 			note: "Issues are named by their numeric id or their key, such as AEP-12."},
 		{name: "project", summary: "List and read projects (read-only)", commands: projectCommands,
 			note: "Projects are named by their numeric id or their key, such as AEP."},
@@ -54,6 +54,8 @@ var (
 			note: "Agents are named by their numeric id or their username."},
 		{name: "role", summary: "List and read team roles (read-only)", commands: roleCommands,
 			note: "Roles are named by their numeric id or their name."},
+		{name: "documents", summary: "Search, read and write the project's Markdown documents: plans, designs, decisions", commands: documentCommands,
+			note: "Documents are named by their numeric id or their key, such as AEP-PLAN-1. A revision, once stored, never changes;\nthe Owner approves plans in Antra, and a plan's issues start only after its approval."},
 	}
 )
 
@@ -63,14 +65,19 @@ Usage:
   antra <command> [arguments] [flags]
 
 Commands:
-  issue     List, read, create, update, assign and comment on issues
+  issue     List, read, create, update, assign, comment on, start and stop issues
   project   List and read projects (read-only)
   agent     List and read team agents (read-only)
+  role      List and read team roles (read-only)
+  documents Search, read and write the project's Markdown documents: plans, designs, decisions
+  knowledge List and read the engineering knowledge for your role
+  guide     Read Antra's playbooks: lead-planning, lead-orchestration, lead-integration
   version   Print the Antra build
 
-Every command talks to the running Antra desktop application through
-ANTRA_CLI_SOCKET with the token in ANTRA_CLI_TOKEN. Antra sets both for the
-agent sessions it starts.
+Issue, project, agent, role and documents commands talk to the running Antra desktop
+application through ANTRA_CLI_SOCKET with the token in ANTRA_CLI_TOKEN.
+Knowledge commands read ANTRA_KNOWLEDGE_DIR. Antra sets these for the agent
+sessions it starts.
 
 Exit codes: 0 ok, 1 failure, 2 usage, 3 Antra not running or not ready,
 4 unauthorized, 5 not found, 6 conflict.
@@ -89,6 +96,12 @@ func Main(ctx context.Context, args []string, env IO) int {
 	}
 	if args[0] == "version" {
 		return runVersion(args[1:], env)
+	}
+	if args[0] == "guide" {
+		return runGuide(args[1:], env)
+	}
+	if args[0] == "knowledge" {
+		return runKnowledge(args[1:], env)
 	}
 	for _, g := range groups {
 		if g.name == args[0] {
@@ -160,10 +173,7 @@ func run(ctx context.Context, noun string, cmd command, args []string, env IO) i
 	if *timeout <= 0 {
 		return report(failure(CodeUsage, "--timeout must be positive"))
 	}
-	client, failed := clientFrom(env)
-	if failed != nil {
-		return report(failed)
-	}
+	client := clientFrom(env)
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
 	result, human, err := act(ctx, client, positional)
@@ -198,16 +208,19 @@ func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
-func clientFrom(env IO) (*Client, *Error) {
+// clientFrom returns the client for the session. A client without a socket
+// or token fails its first request, so a command reports a mistake in its own
+// arguments before it says that Antra cannot be reached.
+func clientFrom(env IO) *Client {
 	socket := strings.TrimSpace(env.Getenv(envSocket))
 	if socket == "" {
-		return nil, failure(CodeNotRunning, "Antra is not running for this session: "+envSocket+" is not set")
+		return &Client{unavailable: failure(CodeNotRunning, "Antra is not running for this session: "+envSocket+" is not set")}
 	}
 	token := strings.TrimSpace(env.Getenv(envToken))
 	if token == "" {
-		return nil, failure(CodeUnauthorized, envToken+" is not set")
+		return &Client{unavailable: failure(CodeUnauthorized, envToken+" is not set")}
 	}
-	return NewClient(socket, token), nil
+	return NewClient(socket, token)
 }
 
 func writeResult(w io.Writer, v any) {
@@ -231,6 +244,10 @@ func runVersion(args []string, env IO) int {
 	build := buildinfo.Current()
 	if *jsonOut {
 		writeResult(env.Stdout, build)
+		return ExitOK
+	}
+	if build.Version != "" {
+		fmt.Fprintf(env.Stdout, "antra %s %s (%s)\n", build.Version, build.Label(), build.GoVersion)
 		return ExitOK
 	}
 	fmt.Fprintf(env.Stdout, "antra %s (%s)\n", build.Label(), build.GoVersion)

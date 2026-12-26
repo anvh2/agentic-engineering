@@ -24,8 +24,12 @@ func instructions(e *execution, m *member, preview exemodels.ContextPreview) str
 		peer, duty, peerDuty = &e.assignee, "INDEPENDENT REVIEWER", "assignee"
 	}
 	var repositories strings.Builder
+	from := ""
+	if branch := e.row.Metadata.Request.BaseBranch; branch != "" && e.row.Metadata.Request.WorkspacePolicy == models.WorkspacePolicyIsolated {
+		from = " on branch " + branch
+	}
 	for _, c := range e.checkouts {
-		fmt.Fprintf(&repositories, "- %s: %s (base commit %s)\n", c.Repository.Name, c.Dir, c.Base)
+		fmt.Fprintf(&repositories, "- %s: %s (base commit %s%s)\n", c.Repository.Name, c.Dir, c.Base, from)
 	}
 	var base strings.Builder
 	fmt.Fprintf(&base, `You are %s (@%s), a Team agent with the role %s. On this objective your duty is %s.
@@ -132,6 +136,8 @@ func reviewChanges(e *execution, previous, commits []string) string {
 	for i, c := range e.checkouts {
 		if previous[i] != "" && previous[i] != commits[i] {
 			fmt.Fprintf(&changes, "- %s: since the previous review run `git diff %s %s`\n", c.Repository.Name, previous[i], commits[i])
+		} else if previous[i] == "" && commits[i] != "" {
+			fmt.Fprintf(&changes, "- %s: not part of the previous review; run `git diff %s %s`\n", c.Repository.Name, c.Base, commits[i])
 		}
 	}
 	return changes.String()
@@ -182,6 +188,8 @@ func (s *service) resumesSession(ctx context.Context, m *member, binary agent.Bi
 	}
 	return resumes
 }
+
+const objectiveUpdate = "\n\nThe Director changed the objective after your last turn. The text below replaces the earlier one. Check the work that is already in the worktrees against it: keep what still fits and change what does not."
 
 func objectiveContext(e *execution) string {
 	const cut = "\n[cut by the runtime: call get_objective for the full text]"

@@ -9,6 +9,7 @@ import (
 )
 
 func TestLeaseIsHeldByASurvivingNativeProcess(t *testing.T) {
+	needsProcessTable(t)
 	path := filepath.Join(t.TempDir(), "workspace.lock")
 	lease, err := OpenLease(path)
 	if err != nil {
