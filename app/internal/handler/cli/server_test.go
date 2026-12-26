@@ -184,6 +184,7 @@ type harness struct {
 	runs    *runs
 	pages   *pages
 	docs    *docs
+	ci      CI
 	grants  *Grants
 	server  *Server
 	socket  string
@@ -237,6 +238,12 @@ func (h *harness) sources() Sources {
 		},
 		Documents: func() (Documents, error) {
 			return h.docs, ready()
+		},
+		CI: func() (CI, error) {
+			if h.ci == nil {
+				return nil, erp.NotReady
+			}
+			return h.ci, ready()
 		},
 		Notify: h.backend.notify,
 	}

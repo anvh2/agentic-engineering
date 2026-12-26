@@ -130,8 +130,10 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		Store:       engine.store,
 		Executions:  func() document.Executions { return service },
 		TemplateDir: filepath.Join(cfg.DataDir, "document-templates"),
-		Changed:     documentChanged,
-		Log:         log,
+		// git, with the workspace command timeout, verifies the commits of reports and evidence.
+		CommitExists: workspace.CommitExists,
+		Changed:      documentChanged,
+		Log:          log,
 	})
 	consume := documents.IssueChanged
 	planConsumer.Store(&consume)

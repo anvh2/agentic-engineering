@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -35,27 +36,34 @@ type Documents interface {
 	MayStart(ctx context.Context, issueID int64) error
 	MayStartAfterReview(ctx context.Context, issueID int64, reviewed documentapi.Reviewed) ([]string, error)
 	Templates() []documentapi.Template
+	AddEvidence(ctx context.Context, add documentapi.AddEvidence) (documentapi.Evidence, error)
+	Evidence(ctx context.Context, plan int64, filter documentapi.EvidenceFilter) ([]documentapi.Evidence, error)
+	EvidenceItem(ctx context.Context, plan int64, key string) (documentapi.Evidence, error)
 }
 
 // DocumentView is the CLI representation of a document. Content is the
 // Markdown of revision Shown.
 type DocumentView struct {
-	ID               int64                  `json:"id"`
-	UID              string                 `json:"uid"`
-	Key              string                 `json:"key"`
-	Project          string                 `json:"project"`
-	Type             string                 `json:"type"`
-	Title            string                 `json:"title"`
-	Revision         int64                  `json:"revision"`
-	ApprovedRevision int64                  `json:"approved_revision"`
-	Orchestration    string                 `json:"orchestration"`
-	Author           string                 `json:"author"`
-	UpdatedAt        time.Time              `json:"updated_at"`
-	Snippet          string                 `json:"snippet,omitempty"`
-	Shown            int64                  `json:"shown,omitempty"`
-	Content          string                 `json:"content,omitempty"`
-	Issues           []documentapi.Issue    `json:"issues,omitempty"`
-	Revisions        []documentapi.Revision `json:"revisions,omitempty"`
+	ID               int64     `json:"id"`
+	UID              string    `json:"uid"`
+	Key              string    `json:"key"`
+	Project          string    `json:"project"`
+	Type             string    `json:"type"`
+	Title            string    `json:"title"`
+	Revision         int64     `json:"revision"`
+	ApprovedRevision int64     `json:"approved_revision"`
+	Orchestration    string    `json:"orchestration"`
+	Author           string    `json:"author"`
+	UpdatedAt        time.Time `json:"updated_at"`
+	Snippet          string    `json:"snippet,omitempty"`
+	Shown            int64     `json:"shown,omitempty"`
+	Content          string    `json:"content,omitempty"`
+	// Plan, Verdict and Commits are those of a report, as of revision Shown.
+	Plan      string                 `json:"plan,omitempty"`
+	Verdict   string                 `json:"verdict,omitempty"`
+	Commits   []models.ReportCommit  `json:"commits,omitempty"`
+	Issues    []documentapi.Issue    `json:"issues,omitempty"`
+	Revisions []documentapi.Revision `json:"revisions,omitempty"`
 }
 
 // DocumentListResult is the response of documents list and search.
@@ -83,6 +91,85 @@ type DocumentWrite struct {
 	Content string `json:"content"`
 	Note    string `json:"note,omitempty"`
 	Base    int64  `json:"base,omitempty"`
+	// Plan, Verdict and Commits are those of a report; the service refuses
+	// them for any other type.
+	Plan    string               `json:"plan,omitempty"`
+	Verdict string               `json:"verdict,omitempty"`
+	Commits []documentapi.Commit `json:"commits,omitempty"`
+}
+
+// commitFlags collects the repeatable --commit [<repository>=]<sha>.
+type commitFlags []documentapi.Commit
+
+func (c *commitFlags) String() string {
+	parts := make([]string, len(*c))
+	for i, commit := range *c {
+		parts[i] = commit.Repository + "=" + commit.SHA
+	}
+	return strings.Join(parts, ",")
+}
+
+func (c *commitFlags) Set(value string) error {
+	repository, sha, named := strings.Cut(value, "=")
+	if !named {
+		repository, sha = "", value
+	}
+	repository, sha = strings.TrimSpace(repository), strings.TrimSpace(sha)
+	if sha == "" || (named && repository == "") {
+		return fmt.Errorf("%q is not [<repository>=]<sha>", value)
+	}
+	*c = append(*c, documentapi.Commit{Repository: repository, SHA: strings.ToLower(sha)})
+	return nil
+}
+
+// reportFlags registers the flags of a report and returns what they gave.
+func reportFlags(fs *flag.FlagSet) func(*DocumentWrite) *Error {
+	plan := fs.String("plan", "", "report: the key of the plan it verifies, such as AEP-PLAN-3")
+	verdict := fs.String("verdict", "", "report: "+strings.Join(verdictWords, ", "))
+	var commits commitFlags
+	fs.Var(&commits, "commit", "report: a commit it verified, [<repository>=]<sha>, one per repository; repeat for each (the repository may be left out in a single-repository project)")
+	return func(write *DocumentWrite) *Error {
+		write.Plan = strings.TrimSpace(*plan)
+		if *verdict != "" {
+			upper := strings.ToUpper(strings.TrimSpace(*verdict))
+			if !slices.Contains(verdictWords, upper) {
+				return failure(CodeInvalid, "verdict must be one of "+strings.Join(verdictWords, ", "))
+			}
+			write.Verdict = upper
+		}
+		write.Commits = commits
+		return nil
+	}
+}
+
+var verdictWords = func() []string {
+	words := make([]string, len(models.ReportVerdicts))
+	for i, verdict := range models.ReportVerdicts {
+		words[i] = string(verdict)
+	}
+	return words
+}()
+
+// report turns the report fields of a request into the service's; it is nil
+// when the request names none, and the service then requires none for the
+// type.
+func (s *Server) report(ctx context.Context, documents Documents, c *call, req DocumentWrite) (*documentapi.Report, *Error) {
+	if req.Plan == "" && req.Verdict == "" && len(req.Commits) == 0 {
+		return nil, nil
+	}
+	report := &documentapi.Report{Verdict: models.ReportVerdict(strings.ToUpper(strings.TrimSpace(req.Verdict))), Commits: req.Commits}
+	if req.Plan != "" {
+		id, err := documents.Resolve(ctx, req.Plan)
+		if err != nil {
+			return nil, failure(CodeNotFound, fmt.Sprintf("plan %s was not found", req.Plan))
+		}
+		plan, err := documents.Get(ctx, id, 0)
+		if err != nil || !c.scope.allows(plan.ProjectID) {
+			return nil, failure(CodeNotFound, fmt.Sprintf("plan %s was not found", req.Plan))
+		}
+		report.PlanID = plan.ID
+	}
+	return report, nil
 }
 
 // LinkRequest ties an issue to a plan with the issues it waits for.
@@ -171,22 +258,28 @@ var documentCommands = []command{
 	{
 		name:    "create",
 		summary: "Create a document from a Markdown file, or from the type's template without one",
-		usage:   "antra documents create --title <title> [--type <type>] [--file <path|->] [--project <id|key>] [--note <text>] [--json]",
+		usage:   "antra documents create --title <title> [--type <type>] [--file <path|->] [--project <id|key>] [--note <text>] [--plan <key> --verdict <verdict> --commit [<repository>=]<sha>]... [--json]",
 		setup: func(fs *flag.FlagSet) action {
 			title := fs.String("title", "", "document title (required)")
 			kind := fs.String("type", "general", "document type: "+strings.Join(documentTypes, ", "))
 			file := fs.String("file", "", "Markdown file, - for standard input (default: the type's template)")
 			project := fs.String("project", "", "project id or key; defaults to the project of the agent's grant")
 			note := fs.String("note", "", "what this revision is")
+			report := reportFlags(fs)
 			return func(ctx context.Context, client *Client, _ []string) (any, func(io.Writer), error) {
 				if strings.TrimSpace(*title) == "" {
 					return nil, nil, failure(CodeUsage, "--title is required")
+				}
+				write := DocumentWrite{Project: *project, Type: *kind, Title: *title, Note: *note}
+				if failed := report(&write); failed != nil {
+					return nil, nil, failed
 				}
 				content, failed := readMarkdown(*file)
 				if failed != nil {
 					return nil, nil, failed
 				}
-				result, err := client.CreateDocument(ctx, DocumentWrite{Project: *project, Type: *kind, Title: *title, Content: content, Note: *note})
+				write.Content = content
+				result, err := client.CreateDocument(ctx, write)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -197,22 +290,28 @@ var documentCommands = []command{
 	{
 		name:    "update",
 		summary: "Store a new revision from a Markdown file; approved revisions never change",
-		usage:   "antra documents update <id|key> --file <path|-> [--base <n>] [--title <title>] [--note <text>] [--json]",
+		usage:   "antra documents update <id|key> --file <path|-> [--base <n>] [--title <title>] [--note <text>] [--plan <key>] [--verdict <verdict>] [--commit [<repository>=]<sha>]... [--json]",
 		args:    1,
 		setup: func(fs *flag.FlagSet) action {
 			file := fs.String("file", "", "Markdown file, - for standard input (required)")
 			base := fs.Int64("base", 0, "revision you edited; refused when another revision came after it (default: the latest)")
 			title := fs.String("title", "", "new title (default: unchanged)")
 			note := fs.String("note", "", "what changed")
+			report := reportFlags(fs)
 			return func(ctx context.Context, client *Client, args []string) (any, func(io.Writer), error) {
 				if strings.TrimSpace(*file) == "" {
 					return nil, nil, failure(CodeUsage, "--file is required")
+				}
+				write := DocumentWrite{Title: *title, Note: *note, Base: *base}
+				if failed := report(&write); failed != nil {
+					return nil, nil, failed
 				}
 				content, failed := readMarkdown(*file)
 				if failed != nil {
 					return nil, nil, failed
 				}
-				result, err := client.UpdateDocument(ctx, args[0], DocumentWrite{Title: *title, Content: content, Note: *note, Base: *base})
+				write.Content = content
+				result, err := client.UpdateDocument(ctx, args[0], write)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -517,8 +616,12 @@ func (s *Server) createDocument(ctx context.Context, c *call) (any, *Error) {
 			}
 		}
 	}
+	report, failed := s.report(ctx, documents, c, req)
+	if failed != nil {
+		return nil, failed
+	}
 	created, err := documents.Create(ctx, documentapi.Create{ProjectID: project, Type: kind, Title: req.Title, Content: content, Note: req.Note,
-		Author: author, ConversationID: c.scope.ConversationID})
+		Author: author, ConversationID: c.scope.ConversationID, Report: report})
 	if err != nil {
 		return nil, documentError(err)
 	}
@@ -542,8 +645,12 @@ func (s *Server) updateDocument(ctx context.Context, c *call) (any, *Error) {
 	if base == 0 {
 		base = current.Revision
 	}
+	report, failed := s.report(ctx, documents, c, req)
+	if failed != nil {
+		return nil, failed
+	}
 	updated, err := documents.Update(ctx, documentapi.Update{DocumentID: current.ID, Base: base, Title: req.Title, Content: req.Content, Note: req.Note,
-		Author: author, ConversationID: c.scope.ConversationID})
+		Author: author, ConversationID: c.scope.ConversationID, Report: report})
 	if err != nil {
 		return nil, documentError(err)
 	}
@@ -624,13 +731,14 @@ func summaryView(summary documentapi.Summary) DocumentView {
 	return DocumentView{
 		ID: summary.ID, UID: summary.UID, Key: summary.Key, Project: summary.ProjectKey, Type: strings.ToLower(string(summary.Type)), Title: summary.Title,
 		Revision: summary.Revision, ApprovedRevision: summary.ApprovedRevision, Orchestration: string(summary.Orchestration), Author: summary.Author,
-		UpdatedAt: summary.UpdatedAt, Snippet: summary.Snippet,
+		UpdatedAt: summary.UpdatedAt, Snippet: summary.Snippet, Plan: summary.PlanKey,
 	}
 }
 
 func documentView(document documentapi.Document) DocumentView {
 	view := summaryView(document.Summary)
 	view.Shown, view.Content, view.Issues, view.Revisions = document.Shown.Number, document.Shown.Content, document.Issues, document.Revisions
+	view.Verdict, view.Commits = string(document.Shown.Subject.Verdict), document.Shown.Subject.Commits
 	return view
 }
 
@@ -662,6 +770,13 @@ func printDocuments(w io.Writer, documents []DocumentView) {
 
 func printDocument(w io.Writer, document DocumentView) {
 	fmt.Fprintf(w, "%s  %s · %s · revision %d of %d · %s\n\n", document.Key, document.Title, document.Type, document.Shown, document.Revision, approval(document))
+	if document.Plan != "" {
+		fmt.Fprintf(w, "Verifies %s: %s\n", document.Plan, document.Verdict)
+		for _, commit := range document.Commits {
+			fmt.Fprintf(w, "  %s at %s\n", commit.Repository, commit.SHA)
+		}
+		fmt.Fprintln(w)
+	}
 	fmt.Fprintln(w, strings.TrimRight(document.Content, "\n"))
 	if len(document.Issues) > 0 {
 		fmt.Fprintln(w, "\nIssues:")

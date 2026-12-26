@@ -16,6 +16,7 @@ import (
 
 	api "github.com/anvh2/agentic-engineering/app/api/document"
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
 	workapi "github.com/anvh2/agentic-engineering/app/api/work"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
@@ -51,6 +52,13 @@ type Service interface {
 	Templates() []api.Template
 	ConversationDocuments(ctx context.Context, conversationID int64) ([]api.Shown, error)
 	IssuePlans(ctx context.Context, projectID int64) ([]api.IssuePlan, error)
+	// AddEvidence appends a verification record to a plan. The recorder and
+	// its role come from the caller's authenticated agent.
+	AddEvidence(ctx context.Context, add api.AddEvidence) (api.Evidence, error)
+	// Evidence lists a plan's records without image bytes.
+	Evidence(ctx context.Context, plan int64, filter api.EvidenceFilter) ([]api.Evidence, error)
+	// EvidenceItem reads one record, such as EV-3, with its image bytes.
+	EvidenceItem(ctx context.Context, plan int64, key string) (api.Evidence, error)
 	// SetFollowUps turns a plan's Lead follow-ups on or off (Owner only).
 	SetFollowUps(ctx context.Context, id int64, state models.FollowUps) (api.Document, error)
 	// FollowUp reads where a plan's follow-ups stand.
@@ -80,6 +88,10 @@ type Store interface {
 	RunningPlans(ctx context.Context) ([]models.Document, error)
 	ConversationDocuments(ctx context.Context, conversationID int64) ([]api.Shown, error)
 	IssuePlans(ctx context.Context, projectID int64) ([]api.IssuePlan, error)
+	Project(ctx context.Context, id int64) (projectapi.Project, error)
+	AddEvidence(ctx context.Context, record api.EvidenceRecord, uid string) (api.Evidence, error)
+	Evidence(ctx context.Context, plan int64, filter api.EvidenceFilter) ([]api.Evidence, error)
+	EvidenceItem(ctx context.Context, plan, number int64) (api.Evidence, error)
 	Issue(ctx context.Context, id int64) (workapi.Issue, error)
 }
 
@@ -99,6 +111,9 @@ type Config struct {
 	// TemplateDir holds Markdown templates that add to or replace the
 	// built-in ones, one file per template.
 	TemplateDir string
+	// CommitExists reports whether a repository directory holds a commit; it
+	// runs git with its command timeout. Without it no commit can be named.
+	CommitExists func(ctx context.Context, dir, sha string) (bool, error)
 	// Changed is told when a document changes, for the desktop to refresh.
 	Changed func(documentID int64)
 	Log     logr.Logger
@@ -162,6 +177,9 @@ func (s *service) Create(ctx context.Context, create api.Create) (api.Document, 
 	if err := validText(create.Title, create.Content, create.Note); err != nil {
 		return api.Document{}, err
 	}
+	if err := s.checkNewReport(ctx, &create); err != nil {
+		return api.Document{}, err
+	}
 	id, err := s.cfg.Store.CreateDocument(ctx, create, uuid.NewString(), uuid.NewString())
 	if err != nil {
 		return api.Document{}, s.storeError(err, "Store.CreateDocument")
@@ -172,14 +190,17 @@ func (s *service) Create(ctx context.Context, create api.Create) (api.Document, 
 
 func (s *service) Update(ctx context.Context, update api.Update) (api.Document, error) {
 	update.Title = strings.TrimSpace(update.Title)
+	current, err := s.Get(ctx, update.DocumentID, 0)
+	if err != nil {
+		return api.Document{}, err
+	}
 	if update.Title == "" {
-		current, err := s.Get(ctx, update.DocumentID, 0)
-		if err != nil {
-			return api.Document{}, err
-		}
 		update.Title = current.Title
 	}
 	if err := validText(update.Title, update.Content, update.Note); err != nil {
+		return api.Document{}, err
+	}
+	if err := s.checkUpdatedReport(ctx, current, &update); err != nil {
 		return api.Document{}, err
 	}
 	if _, err := s.cfg.Store.ReviseDocument(ctx, update, uuid.NewString()); err != nil {

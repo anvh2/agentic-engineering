@@ -9,6 +9,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
+	"github.com/anvh2/agentic-engineering/app/internal/handler/cli"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/service/delivery"
@@ -79,3 +80,15 @@ func (refusedProvider) Status(context.Context, remote.Repository, int) (remote.S
 }
 
 func deliveryProvider() delivery.Provider { return refusedProvider{} }
+
+type refusedCI struct{}
+
+func (refusedCI) Remote(context.Context, string) (remote.Repository, error) {
+	return remote.Repository{}, errMockProvider
+}
+
+func (refusedCI) Checks(context.Context, remote.Repository, int) (remote.PullRequestChecks, error) {
+	return remote.PullRequestChecks{}, errMockProvider
+}
+
+func ciReader() cli.CI { return refusedCI{} }

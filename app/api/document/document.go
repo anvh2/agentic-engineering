@@ -17,6 +17,18 @@ const (
 	MaxTitleBytes = 200
 	// MaxNoteBytes bounds a revision note.
 	MaxNoteBytes = 2000
+	// MaxCommandBytes bounds the command of a check evidence record.
+	MaxCommandBytes = 2 * 1024
+	// MaxCaptionBytes bounds a screenshot caption.
+	MaxCaptionBytes = 500
+	// MaxScenarioBytes bounds the scenario a screenshot shows.
+	MaxScenarioBytes = 500
+	// MaxNoteBodyBytes bounds a note evidence record.
+	MaxNoteBodyBytes = 4 * 1024
+	// MaxOutputBytes is how much of a command's output is kept: the tail.
+	MaxOutputBytes = 16 * 1024
+	// MaxImageBytes bounds a screenshot.
+	MaxImageBytes = 2 * 1024 * 1024
 	// SyncLocal is the sync status of every document until a remote exists.
 	SyncLocal = "LOCAL"
 	// OwnerAuthor is the author name of the Owner's revisions and approvals.
@@ -41,6 +53,8 @@ type Revision struct {
 	ApprovedAt    *time.Time   `json:"approved_at"`
 	ApprovedBy    string       `json:"approved_by"`
 	CreatedAt     time.Time    `json:"created_at"`
+	// Subject is what a REPORT revision verifies; empty for other types.
+	Subject models.ReportSubject `json:"subject"`
 }
 
 // Issue is an issue created from a plan, with the approved revision it came
@@ -72,6 +86,8 @@ type Conversation struct {
 type Summary struct {
 	models.Document
 	ProjectKey string `json:"project_key"`
+	// PlanKey is the key of the plan a REPORT verifies; empty otherwise.
+	PlanKey string `json:"plan_key,omitempty"`
 	// Snippet is the text around the first match of a search.
 	Snippet string `json:"snippet,omitempty"`
 }
@@ -115,6 +131,25 @@ type Create struct {
 	Author    Author
 	// ConversationID is the direct conversation the document comes from.
 	ConversationID int64
+	// Report is set for a REPORT and only for a REPORT.
+	Report *Report
+}
+
+// Commit names a commit of a project repository. Repository is the
+// repository name; it may be empty when the project has one repository.
+type Commit struct {
+	Repository string `json:"repository"`
+	SHA        string `json:"sha"`
+	// RepositoryID is filled by the service when it resolves Repository.
+	RepositoryID int64 `json:"repository_id,omitempty"`
+}
+
+// Report is what a REPORT says besides its Markdown: the plan it verifies, a
+// verdict and the commits it verified, at most one per repository.
+type Report struct {
+	PlanID  int64
+	Verdict models.ReportVerdict
+	Commits []Commit
 }
 
 // Update is a new revision. Base is the revision the author edited; when
@@ -128,6 +163,8 @@ type Update struct {
 	Note           string
 	Author         Author
 	ConversationID int64
+	// Report is set for a REPORT and only for a REPORT.
+	Report *Report
 }
 
 // Query selects documents of one project. Text matches the title and the

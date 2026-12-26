@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,6 +31,7 @@ var documentPrefixes = map[models.DocumentType]string{
 	models.DocumentTypeGuideline:     "GUIDE",
 	models.DocumentTypeRetrospective: "RETRO",
 	models.DocumentTypeGeneral:       "DOC",
+	models.DocumentTypeReport:        "REPORT",
 }
 
 const snippetRunes = 160
@@ -122,9 +124,28 @@ func (s *Store) documentSummaries(ctx context.Context, query models.DocumentQuer
 	if err != nil {
 		return nil, err
 	}
+	var planIDs []int64
+	for _, document := range documents {
+		if document.PlanID != nil {
+			planIDs = append(planIDs, *document.PlanID)
+		}
+	}
+	planKeys := map[int64]string{}
+	if len(planIDs) > 0 {
+		var plans []models.Document
+		if err := models.NewDocumentQuerySet(ctx, s.orm).IDIn(planIDs...).All(&plans); err != nil {
+			return nil, err
+		}
+		for _, plan := range plans {
+			planKeys[plan.ID] = plan.Key
+		}
+	}
 	result := make([]api.Summary, len(documents))
 	for i, document := range documents {
 		result[i] = api.Summary{Document: document, ProjectKey: keys[document.ProjectID]}
+		if document.PlanID != nil {
+			result[i].PlanKey = planKeys[*document.PlanID]
+		}
 	}
 	return result, nil
 }
@@ -216,7 +237,7 @@ func (s *Store) Document(ctx context.Context, id, number int64) (api.Document, e
 func revisionView(revision models.DocumentRevision) api.Revision {
 	return api.Revision{
 		UID: revision.UID, Number: revision.Number, Base: revision.Base, Title: revision.Title, ContentSHA256: revision.ContentSHA256,
-		Author: revision.Author, Actor: revision.Actor, Note: revision.Note, ApprovedAt: revision.ApprovedAt, ApprovedBy: revision.ApprovedBy, CreatedAt: revision.CreatedAt,
+		Author: revision.Author, Actor: revision.Actor, Note: revision.Note, ApprovedAt: revision.ApprovedAt, ApprovedBy: revision.ApprovedBy, CreatedAt: revision.CreatedAt, Subject: revision.Subject,
 	}
 }
 
@@ -374,17 +395,34 @@ func (s *Store) CreateDocument(ctx context.Context, create api.Create, uid, revi
 			conversation := create.ConversationID
 			document.ConversationID = &conversation
 		}
+		subject := models.ReportSubject{}
+		if create.Report != nil {
+			plan := create.Report.PlanID
+			document.PlanID = &plan
+			subject = reportSubject(*create.Report)
+		}
 		if err := document.Create(db.WithContext(ctx)); err != nil {
 			return err
 		}
 		created = document.ID
 		revision := newRevision(revisionUID, created, 1, 0, create.Title, create.Content, create.Note, create.Author, now)
+		revision.Subject = subject
 		if err := revision.Create(db.WithContext(ctx)); err != nil {
 			return err
 		}
 		return linkConversation(ctx, db, created, 1, create.ConversationID, now)
 	})
 	return created, err
+}
+
+// reportSubject is what a REPORT revision stores: the verdict and each commit
+// with the repository the service resolved.
+func reportSubject(report api.Report) models.ReportSubject {
+	subject := models.ReportSubject{Verdict: report.Verdict, Commits: make([]models.ReportCommit, len(report.Commits))}
+	for i, commit := range report.Commits {
+		subject.Commits[i] = models.ReportCommit{RepositoryID: commit.RepositoryID, Repository: commit.Repository, SHA: commit.SHA}
+	}
+	return subject
 }
 
 func newRevision(uid string, document, number, base int64, title, content, note string, author api.Author, now time.Time) models.DocumentRevision {
@@ -425,7 +463,11 @@ func (s *Store) ReviseDocument(ctx context.Context, update api.Update, revisionU
 			return missing(err)
 		}
 		now := time.Now().UTC()
-		if latest.Title == update.Title && latest.Content == update.Content {
+		subject := latest.Subject
+		if update.Report != nil {
+			subject = reportSubject(*update.Report)
+		}
+		if latest.Title == update.Title && latest.Content == update.Content && reflect.DeepEqual(latest.Subject, subject) {
 			number = latest.Number
 			return linkConversation(ctx, db, document.ID, number, update.ConversationID, now)
 		}
@@ -434,6 +476,7 @@ func (s *Store) ReviseDocument(ctx context.Context, update api.Update, revisionU
 		}
 		number = document.Revision + 1
 		revision := newRevision(revisionUID, document.ID, number, update.Base, update.Title, update.Content, update.Note, update.Author, now)
+		revision.Subject = subject
 		if err := revision.Create(db.WithContext(ctx)); err != nil {
 			return err
 		}

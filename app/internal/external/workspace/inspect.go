@@ -4,9 +4,38 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 )
+
+var commitHash = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+
+// ValidCommitHash reports whether sha is a full SHA-1 or SHA-256 commit hash
+// in lower case, the only form a report or evidence may name.
+func ValidCommitHash(sha string) bool { return commitHash.MatchString(sha) }
+
+// CommitExists reports whether the repository at dir holds the commit sha. A
+// value that is not a full commit hash is an error and never reaches git, so
+// it can not be taken for an option or a revision expression.
+func CommitExists(ctx context.Context, dir, sha string) (bool, error) {
+	if !ValidCommitHash(sha) {
+		return false, fmt.Errorf("%q is not a full commit hash", sha)
+	}
+	_, err := run(ctx, inspectEnv, "-C", dir, "cat-file", "-e", sha+"^{commit}")
+	if err == nil {
+		return true, nil
+	}
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return false, nil
+	}
+	return false, err
+}
 
 // Inspection is read-only. GIT_OPTIONAL_LOCKS=0 stops `git status` from
 // refreshing the index, so looking at a checkout an agent is using never

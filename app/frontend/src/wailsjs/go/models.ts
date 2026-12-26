@@ -1434,6 +1434,7 @@ export namespace document {
 	    approved_by: string;
 	    // Go type: time
 	    created_at: any;
+	    subject: models.ReportSubject;
 	
 	    static createFrom(source: any = {}) {
 	        return new Revision(source);
@@ -1453,6 +1454,7 @@ export namespace document {
 	        this.approved_at = this.convertValues(source["approved_at"], null);
 	        this.approved_by = source["approved_by"];
 	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.subject = this.convertValues(source["subject"], models.ReportSubject);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1485,6 +1487,7 @@ export namespace document {
 	    orchestration: string;
 	    follow_ups: string;
 	    conversation_id?: number;
+	    plan_id?: number;
 	    author: string;
 	    version: number;
 	    // Go type: time
@@ -1492,6 +1495,7 @@ export namespace document {
 	    // Go type: time
 	    updated_at: any;
 	    project_key: string;
+	    plan_key?: string;
 	    snippet?: string;
 	    shown: Revision;
 	    revisions: Revision[];
@@ -1516,11 +1520,13 @@ export namespace document {
 	        this.orchestration = source["orchestration"];
 	        this.follow_ups = source["follow_ups"];
 	        this.conversation_id = source["conversation_id"];
+	        this.plan_id = source["plan_id"];
 	        this.author = source["author"];
 	        this.version = source["version"];
 	        this.created_at = this.convertValues(source["created_at"], null);
 	        this.updated_at = this.convertValues(source["updated_at"], null);
 	        this.project_key = source["project_key"];
+	        this.plan_key = source["plan_key"];
 	        this.snippet = source["snippet"];
 	        this.shown = this.convertValues(source["shown"], Revision);
 	        this.revisions = this.convertValues(source["revisions"], Revision);
@@ -1675,6 +1681,7 @@ export namespace document {
 	    orchestration: string;
 	    follow_ups: string;
 	    conversation_id?: number;
+	    plan_id?: number;
 	    author: string;
 	    version: number;
 	    // Go type: time
@@ -1682,6 +1689,7 @@ export namespace document {
 	    // Go type: time
 	    updated_at: any;
 	    project_key: string;
+	    plan_key?: string;
 	    snippet?: string;
 	    shown: Revision;
 	    // Go type: time
@@ -1704,11 +1712,13 @@ export namespace document {
 	        this.orchestration = source["orchestration"];
 	        this.follow_ups = source["follow_ups"];
 	        this.conversation_id = source["conversation_id"];
+	        this.plan_id = source["plan_id"];
 	        this.author = source["author"];
 	        this.version = source["version"];
 	        this.created_at = this.convertValues(source["created_at"], null);
 	        this.updated_at = this.convertValues(source["updated_at"], null);
 	        this.project_key = source["project_key"];
+	        this.plan_key = source["plan_key"];
 	        this.snippet = source["snippet"];
 	        this.shown = this.convertValues(source["shown"], Revision);
 	        this.at = this.convertValues(source["at"], null);
@@ -1744,6 +1754,7 @@ export namespace document {
 	    orchestration: string;
 	    follow_ups: string;
 	    conversation_id?: number;
+	    plan_id?: number;
 	    author: string;
 	    version: number;
 	    // Go type: time
@@ -1751,6 +1762,7 @@ export namespace document {
 	    // Go type: time
 	    updated_at: any;
 	    project_key: string;
+	    plan_key?: string;
 	    snippet?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -1770,11 +1782,13 @@ export namespace document {
 	        this.orchestration = source["orchestration"];
 	        this.follow_ups = source["follow_ups"];
 	        this.conversation_id = source["conversation_id"];
+	        this.plan_id = source["plan_id"];
 	        this.author = source["author"];
 	        this.version = source["version"];
 	        this.created_at = this.convertValues(source["created_at"], null);
 	        this.updated_at = this.convertValues(source["updated_at"], null);
 	        this.project_key = source["project_key"];
+	        this.plan_key = source["plan_key"];
 	        this.snippet = source["snippet"];
 	    }
 	
@@ -3586,6 +3600,54 @@ export namespace models {
 	
 	
 	
+	export class ReportCommit {
+	    repository_id: number;
+	    repository: string;
+	    sha: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ReportCommit(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repository_id = source["repository_id"];
+	        this.repository = source["repository"];
+	        this.sha = source["sha"];
+	    }
+	}
+	export class ReportSubject {
+	    verdict?: string;
+	    commits?: ReportCommit[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ReportSubject(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.verdict = source["verdict"];
+	        this.commits = this.convertValues(source["commits"], ReportCommit);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	
 	export class RoleImport {
 	    source_id: string;
