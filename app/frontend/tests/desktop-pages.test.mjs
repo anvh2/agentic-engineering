@@ -76,7 +76,8 @@ try{
  assert.match(doc.querySelector("[data-execution-context-preview]").textContent,/Review repository guidance/);
  // Context discovery is a simulated flow, not evidence of new runtime reads.
  const graph=()=>doc.querySelector("[data-knowledge-preview] svg");
- assert.equal(graph().style.maxWidth,"620px","The detailed graph must not grow with a wide panel");
+ assert.equal(graph().style.maxWidth,"580px","The detailed graph must not grow with a wide panel");
+ assert.deepEqual([...graph().querySelectorAll("[data-graph-stage]")].map(stage=>stage.getAttribute("data-graph-stage")),["bootstrap","native-harness","context-discovery","context-manifest","execution","verification"]);
  for(const [key,label] of [["engineering-knowledge","Engineering Knowledge"],["project-memory","Project Memory"],["repository-intelligence","Repository Intelligence"],["context-manifest","Issue Context Manifest"]]){
   assert.equal(graph().querySelector('[data-context-stage="'+key+'"]').getAttribute("aria-label"),label);
  }
