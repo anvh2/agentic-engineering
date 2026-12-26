@@ -6,8 +6,40 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestCommitExistsFindsACommitOfTheRepositoryAndRefusesAnythingElse(t *testing.T) {
+	ctx := context.Background()
+	repository, git := fixtureRepository(t, map[string]string{"a.txt": "a"})
+	head := strings.TrimSpace(git("rev-parse", "HEAD"))
+	other, _ := fixtureRepository(t, map[string]string{"b.txt": "b"})
+	type tryCase struct {
+		dir, sha string
+		want     bool
+	}
+	for name, tc := range map[string]tryCase{
+		"a commit of the repository":     {repository.Path, head, true},
+		"a commit of another repository": {other.Path, head, false},
+		"a well-formed absent commit":    {repository.Path, strings.Repeat("0", 40), false},
+	} {
+		got, err := CommitExists(ctx, tc.dir, tc.sha)
+		if err != nil || got != tc.want {
+			t.Errorf("%s: CommitExists = %t, %v, want %t", name, got, err, tc.want)
+		}
+	}
+	for _, sha := range []string{"", "HEAD", "--help", head[:12], strings.ToUpper(head), head + "^{tree}"} {
+		if _, err := CommitExists(ctx, repository.Path, sha); err == nil {
+			t.Errorf("CommitExists(%q) = nil error, want a refusal", sha)
+		}
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := CommitExists(cancelled, repository.Path, head); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled CommitExists error = %v, want context.Canceled", err)
+	}
+}
 
 func TestParseStatusReadsBranchAndEveryRecordKind(t *testing.T) {
 	out := "# branch.oid 0123abcd\x00# branch.head feature/x\x00# branch.upstream origin/feature/x\x00# branch.ab +2 -1\x00" +

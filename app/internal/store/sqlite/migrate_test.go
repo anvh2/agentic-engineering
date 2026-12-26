@@ -378,7 +378,7 @@ var businessTables = []string{
 
 // laterTables were added after the last legacy version, so an upgrade that
 // stops there does not have them.
-var laterTables = []string{"documents", "document_revisions", "document_links"}
+var laterTables = []string{"documents", "document_revisions", "document_links", "evidence"}
 
 func tablesIn(t *testing.T, db *sql.DB) []string {
 	t.Helper()
@@ -624,6 +624,112 @@ func TestUpgradeEndsDeliveryAtTheDraftPullRequest(t *testing.T) {
 		`UPDATE delivery_repositories SET recovery_class = 'WAITING' WHERE uid = 'd2'`,
 		`INSERT INTO delivery_events(group_id, seq, kind, actor, summary, created_at) VALUES (1, 99, 'X', 'PROVIDER', 'x', ` + at + `)`,
 	} {
+		if _, err := db.Exec(statement); err == nil {
+			t.Errorf("the database accepted: %s", statement)
+		}
+	}
+}
+
+// upgradeFrom061 builds a v061 database holding a plan with two revisions, an
+// issue link and a conversation link, then applies the later migrations.
+func upgradeFrom061(t *testing.T) *sql.DB {
+	t.Helper()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v061.sqlite")
+	db, err := openThrough(ctx, path, 61)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const at = `'2026-12-25T08:00:00Z'`
+	for _, seed := range []string{
+		`INSERT INTO projects(id, name, description, key, delivery_policy, metadata, created_at, updated_at) VALUES (1, 'Antra', '', 'AEP', 'KEEP_ISOLATED', '{}', ` + at + `, ` + at + `)`,
+		`INSERT INTO documents(id, uid, key, project_id, type, title, revision, approved_revision, orchestration, follow_ups, conversation_id, author, version, created_at, updated_at)
+			VALUES (1, 'u1', 'AEP-PLAN-1', 1, 'PLAN', 'Retry', 2, 1, 'RUNNING', 'ON', NULL, 'lead', 3, ` + at + `, ` + at + `),
+			       (2, 'u2', 'AEP-DOC-1', 1, 'GENERAL', 'Notes', 1, 0, 'IDLE', 'HELD', NULL, 'Owner', 1, ` + at + `, ` + at + `)`,
+		`INSERT INTO document_revisions(id, uid, document_id, number, base, title, content, content_sha256, author, actor, note, approved_at, approved_by, created_at)
+			VALUES (1, 'r1', 1, 1, 0, 'Retry', '# One', 'a1', 'lead', 'RUNTIME', '', ` + at + `, 'Owner', ` + at + `),
+			       (2, 'r2', 1, 2, 1, 'Retry', '# Two', 'a2', 'lead', 'RUNTIME', 'edit', NULL, '', ` + at + `),
+			       (3, 'r3', 2, 1, 0, 'Notes', 'n', 'a3', 'Owner', 'HUMAN', '', NULL, '', ` + at + `)`,
+		`INSERT INTO document_links(id, document_id, revision, kind, target_id, depends_on, created_at) VALUES (1, 1, 1, 'ISSUE', 7, '[3]', ` + at + `), (2, 1, 2, 'CONVERSATION', 1, '[]', ` + at + `)`,
+	} {
+		if _, err := db.ExecContext(ctx, seed); err != nil {
+			t.Fatalf("seed %.60q: %v", seed, err)
+		}
+	}
+	migrations, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := applyMigrations(ctx, db, migrations, nil); err != nil {
+		t.Fatalf("upgrade from 61: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return db
+}
+
+func TestUpgradeFrom061KeepsEveryDocumentRevisionAndLink(t *testing.T) {
+	db := upgradeFrom061(t)
+	for query, want := range map[string]string{
+		`SELECT count(*) FROM documents`:          "2",
+		`SELECT count(*) FROM document_revisions`: "3",
+		`SELECT count(*) FROM document_links`:     "2",
+		`SELECT key || '|' || type || '|' || revision || '|' || approved_revision || '|' || orchestration || '|' || follow_ups || '|' || version || '|' || coalesce(conversation_id, 'none') || '|' || coalesce(plan_id, 'none')
+			FROM documents WHERE id = 1`: "AEP-PLAN-1|PLAN|2|1|RUNNING|ON|3|none|none",
+		`SELECT follow_ups FROM documents WHERE id = 2`:                                                                                "HELD",
+		`SELECT group_concat(subject, ',') FROM (SELECT subject FROM document_revisions ORDER BY id)`:                                  "{},{},{}",
+		`SELECT approved_by FROM document_revisions WHERE id = 1`:                                                                      "Owner",
+		`SELECT depends_on FROM document_links WHERE kind = 'ISSUE'`:                                                                   "[3]",
+		`SELECT count(*) FROM pragma_foreign_key_check`:                                                                                "0",
+		`SELECT group_concat("table" || '>' || "from", ',') FROM (SELECT * FROM pragma_foreign_key_list('documents') ORDER BY "from")`: "conversations>conversation_id,documents>plan_id,projects>project_id",
+		`SELECT count(*) FROM sqlite_master WHERE name IN ('ix_documents_project_id', 'trg_document_revisions_approved', 'trg_document_revisions_kept', 'trg_evidence_immutable', 'trg_evidence_kept')`: "5",
+	} {
+		var got string
+		if err := db.QueryRow(query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, want %q (%v)", query, got, want, err)
+		}
+	}
+	// The references to documents still point at the rebuilt table.
+	var next int64
+	if err := db.QueryRow(`INSERT INTO documents(uid, key, project_id, type, title, author, created_at, updated_at) VALUES ('u3', 'AEP-PLAN-2', 1, 'PLAN', 'Next', 'lead', '2026-12-25T09:00:00Z', '2026-12-25T09:00:00Z') RETURNING id`).Scan(&next); err != nil || next != 3 {
+		t.Fatalf("the next document id = %d, %v, want 3", next, err)
+	}
+	if _, err := db.Exec(`DELETE FROM documents WHERE id = 1`); err == nil {
+		t.Error("a document with revisions was deleted: the references were lost in the rebuild")
+	}
+}
+
+func TestMigration062RefusesWhatItGuards(t *testing.T) {
+	db := upgradeFrom061(t)
+	const at = `'2026-12-26T08:00:00Z'`
+	const evidence = `INSERT INTO evidence(uid, project_id, document_id, number, kind, provenance, recorded_by, role, summary, created_at) VALUES `
+	sha := strings.Repeat("a", 40)
+	for name, statement := range map[string]string{
+		"a report without a plan":                  `INSERT INTO documents(uid, key, project_id, type, title, author, created_at, updated_at) VALUES ('x1', 'AEP-REPORT-1', 1, 'REPORT', 'R', 'lead', ` + at + `, ` + at + `)`,
+		"a plan reference on a plan":               `INSERT INTO documents(uid, key, project_id, type, title, plan_id, author, created_at, updated_at) VALUES ('x2', 'AEP-PLAN-9', 1, 'PLAN', 'P', 1, 'lead', ` + at + `, ` + at + `)`,
+		"a report of a document that is no plan":   `INSERT INTO documents(uid, key, project_id, type, title, plan_id, author, created_at, updated_at) VALUES ('x3', 'AEP-REPORT-2', 1, 'REPORT', 'R', 2, 'lead', ` + at + `, ` + at + `)`,
+		"a revision subject that is not an object": `INSERT INTO document_revisions(uid, document_id, number, base, title, content, content_sha256, author, actor, subject, created_at) VALUES ('s1', 2, 2, 1, 'Notes', 'n', 'a', 'Owner', 'HUMAN', '[]', ` + at + `)`,
+		"evidence of an unknown kind":              evidence + `('e1', 1, 1, 1, 'VIDEO', 'AGENT', 'dev', 'Developer', 's', ` + at + `)`,
+		"a check without a repository":             evidence + `('e2', 1, 1, 1, 'CHECK', 'AGENT', 'dev', 'Developer', 's', ` + at + `)`,
+		"evidence of a document that is no plan":   evidence + `('e3', 1, 2, 1, 'NOTE', 'AGENT', 'dev', 'Developer', 's', ` + at + `)`,
+		"a commit without a repository":            `INSERT INTO evidence(uid, project_id, document_id, number, kind, provenance, recorded_by, role, commit_sha, summary, created_at) VALUES ('e4', 1, 1, 1, 'NOTE', 'AGENT', 'dev', 'Developer', '` + sha + `', 's', ` + at + `)`,
+		"a screenshot without an image":            evidence + `('e5', 1, 1, 1, 'SCREENSHOT', 'AGENT', 'dev', 'Developer', 's', ` + at + `)`,
+		"output above 16 KB":                       `INSERT INTO evidence(uid, project_id, document_id, number, kind, provenance, recorded_by, role, summary, output, created_at) VALUES ('e6', 1, 1, 1, 'NOTE', 'AGENT', 'dev', 'Developer', 's', hex(zeroblob(9000)), ` + at + `)`,
+	} {
+		if _, err := db.Exec(statement); err == nil {
+			t.Errorf("the database accepted %s", name)
+		}
+	}
+	if _, err := db.Exec(evidence + `('ok', 1, 1, 1, 'NOTE', 'AGENT', 'dev', 'Developer', 'fine', ` + at + `)`); err != nil {
+		t.Fatalf("a note was refused: %v", err)
+	}
+	if _, err := db.Exec(evidence + `('dup', 1, 1, 1, 'NOTE', 'AGENT', 'dev', 'Developer', 'again', ` + at + `)`); err == nil {
+		t.Error("two records took the same EV number of a plan")
+	}
+	for _, statement := range []string{`UPDATE evidence SET summary = 'changed'`, `DELETE FROM evidence`, `UPDATE document_revisions SET subject = '{"verdict":"READY"}' WHERE id = 3`} {
 		if _, err := db.Exec(statement); err == nil {
 			t.Errorf("the database accepted: %s", statement)
 		}

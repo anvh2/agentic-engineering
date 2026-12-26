@@ -92,6 +92,24 @@ var builtinTemplates = map[models.DocumentType]string{
 `,
 	models.DocumentTypeGeneral: `# Title
 `,
+	models.DocumentTypeReport: `# Title
+
+## Verdict
+
+READY, LIMITATIONS or NOT_READY, as recorded with the report, and why.
+
+## Verified Commits
+
+The commit of each repository this report verified.
+
+## Evidence
+
+The evidence records (EV-n) that support the verdict.
+
+## Limitations and Risks
+
+## Follow-ups
+`,
 }
 
 // Templates returns the built-in template of every type, each replaced by a

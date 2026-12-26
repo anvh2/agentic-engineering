@@ -14,12 +14,15 @@ const (
 	DocumentTypeGuideline     DocumentType = "GUIDELINE"
 	DocumentTypeRetrospective DocumentType = "RETROSPECTIVE"
 	DocumentTypeGeneral       DocumentType = "GENERAL"
+	// DocumentTypeReport verifies a plan: it names the plan, a verdict and the
+	// commits that were verified (AEP-PLAN-3).
+	DocumentTypeReport DocumentType = "REPORT"
 )
 
 // DocumentTypes lists the types in the order the UI offers them.
 var DocumentTypes = []DocumentType{
 	DocumentTypePlan, DocumentTypeDesign, DocumentTypeDecision, DocumentTypeSpecification,
-	DocumentTypeGuideline, DocumentTypeRetrospective, DocumentTypeGeneral,
+	DocumentTypeGuideline, DocumentTypeRetrospective, DocumentTypeGeneral, DocumentTypeReport,
 }
 
 // Orchestration says whether Antra starts a plan's ready issues. RUNNING
@@ -46,6 +49,32 @@ const (
 	FollowUpsHeld FollowUps = "HELD"
 )
 
+// ReportVerdict is the conclusion of a REPORT.
+type ReportVerdict string
+
+const (
+	VerdictReady       ReportVerdict = "READY"
+	VerdictLimitations ReportVerdict = "LIMITATIONS"
+	VerdictNotReady    ReportVerdict = "NOT_READY"
+)
+
+// ReportVerdicts lists the verdicts a report may give.
+var ReportVerdicts = []ReportVerdict{VerdictReady, VerdictLimitations, VerdictNotReady}
+
+// ReportCommit is a commit a REPORT verified, in one repository.
+type ReportCommit struct {
+	RepositoryID int64  `json:"repository_id"`
+	Repository   string `json:"repository"`
+	SHA          string `json:"sha"`
+}
+
+// ReportSubject is stored with each revision of a REPORT. Its zero value is
+// stored as an empty object for every other type.
+type ReportSubject struct {
+	Verdict ReportVerdict  `json:"verdict,omitempty"`
+	Commits []ReportCommit `json:"commits,omitempty"`
+}
+
 // DocumentLinkKind names what a document link points to.
 type DocumentLinkKind string
 
@@ -69,30 +98,34 @@ type Document struct {
 	Orchestration    Orchestration `json:"orchestration" gorm:"column:orchestration"`
 	FollowUps        FollowUps     `json:"follow_ups" gorm:"column:follow_ups;default:OFF"`
 	ConversationID   *int64        `json:"conversation_id" gorm:"column:conversation_id"`
-	Author           string        `json:"author" gorm:"column:author"`
-	Version          int64         `json:"version" gorm:"column:version"`
-	CreatedAt        time.Time     `json:"created_at" gorm:"column:created_at"`
-	UpdatedAt        time.Time     `json:"updated_at" gorm:"column:updated_at"`
+	// PlanID is the plan a REPORT verifies; nil for every other type.
+	PlanID    *int64    `json:"plan_id" gorm:"column:plan_id"`
+	Author    string    `json:"author" gorm:"column:author"`
+	Version   int64     `json:"version" gorm:"column:version"`
+	CreatedAt time.Time `json:"created_at" gorm:"column:created_at"`
+	UpdatedAt time.Time `json:"updated_at" gorm:"column:updated_at"`
 }
 
 func (Document) TableName() string { return "documents" }
 
 // gen:qs
 type DocumentRevision struct {
-	ID            int64      `json:"id" gorm:"column:id;primaryKey"`
-	UID           string     `json:"uid" gorm:"column:uid"`
-	DocumentID    int64      `json:"document_id" gorm:"column:document_id"`
-	Number        int64      `json:"number" gorm:"column:number"`
-	Base          int64      `json:"base" gorm:"column:base"`
-	Title         string     `json:"title" gorm:"column:title"`
-	Content       string     `json:"content" gorm:"column:content"`
-	ContentSHA256 string     `json:"content_sha256" gorm:"column:content_sha256"`
-	Author        string     `json:"author" gorm:"column:author"`
-	Actor         Actor      `json:"actor" gorm:"column:actor"`
-	Note          string     `json:"note" gorm:"column:note"`
-	ApprovedAt    *time.Time `json:"approved_at" gorm:"column:approved_at"`
-	ApprovedBy    string     `json:"approved_by" gorm:"column:approved_by"`
-	CreatedAt     time.Time  `json:"created_at" gorm:"column:created_at"`
+	ID            int64  `json:"id" gorm:"column:id;primaryKey"`
+	UID           string `json:"uid" gorm:"column:uid"`
+	DocumentID    int64  `json:"document_id" gorm:"column:document_id"`
+	Number        int64  `json:"number" gorm:"column:number"`
+	Base          int64  `json:"base" gorm:"column:base"`
+	Title         string `json:"title" gorm:"column:title"`
+	Content       string `json:"content" gorm:"column:content"`
+	ContentSHA256 string `json:"content_sha256" gorm:"column:content_sha256"`
+	// Subject is what a REPORT revision verifies; empty for other types.
+	Subject    ReportSubject `json:"subject" gorm:"column:subject;serializer:json"`
+	Author     string        `json:"author" gorm:"column:author"`
+	Actor      Actor         `json:"actor" gorm:"column:actor"`
+	Note       string        `json:"note" gorm:"column:note"`
+	ApprovedAt *time.Time    `json:"approved_at" gorm:"column:approved_at"`
+	ApprovedBy string        `json:"approved_by" gorm:"column:approved_by"`
+	CreatedAt  time.Time     `json:"created_at" gorm:"column:created_at"`
 }
 
 func (DocumentRevision) TableName() string { return "document_revisions" }

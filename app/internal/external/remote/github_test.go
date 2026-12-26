@@ -187,6 +187,63 @@ func TestGHIsFoundWhenTheAppStartsWithTheLaunchdPATH(t *testing.T) {
 	}
 }
 
+const checksReply = `{"number":7,"url":"https://github.com/org/repo/pull/7","headRefOid":"` + head + `","headRefName":"x","baseRefName":"main","state":"OPEN","isDraft":false,
+	"statusCheckRollup":[
+	{"__typename":"CheckRun","name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://ci/1"},
+	{"__typename":"CheckRun","name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://ci/2"},
+	{"__typename":"CheckRun","name":"lint","workflowName":"CI","status":"COMPLETED","conclusion":"CANCELLED","detailsUrl":"https://ci/3"},
+	{"__typename":"CheckRun","name":"e2e","workflowName":"CI","status":"COMPLETED","conclusion":"SKIPPED","detailsUrl":"https://ci/4"},
+	{"__typename":"CheckRun","name":"deploy","workflowName":"CD","status":"IN_PROGRESS","conclusion":"","detailsUrl":"https://ci/5"},
+	{"__typename":"CheckRun","name":"stale","workflowName":"CI","status":"COMPLETED","conclusion":"STALE","detailsUrl":"https://ci/6"},
+	{"__typename":"StatusContext","context":"legacy/ci","state":"SUCCESS","targetUrl":"https://ci/7"},
+	{"__typename":"StatusContext","context":"legacy/lint","state":"PENDING","targetUrl":"https://ci/8"}]}`
+
+func TestChecksReadsTheHeadAndEveryCheckAndCountsOutcomesSeparately(t *testing.T) {
+	s := &script{t: t, replies: []string{checksReply}}
+	got, err := NewGitHubWithRunner(s.run).Checks(context.Background(), repository, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Head != head || got.Number != 7 || len(got.Checks) != 8 {
+		t.Fatalf("Checks() = %+v", got)
+	}
+	if want := (Check{Name: "test", Workflow: "CI", Status: "COMPLETED", Conclusion: "FAILURE", URL: "https://ci/2"}); got.Checks[1] != want {
+		t.Fatalf("check = %+v, want %+v", got.Checks[1], want)
+	}
+	if status := got.Checks[7]; status.Name != "legacy/lint" || status.Conclusion != "PENDING" || status.URL != "https://ci/8" {
+		t.Fatalf("commit status = %+v", status)
+	}
+	counts := Count(got.Checks)
+	if want := (CheckCounts{Success: 2, Failure: 1, Cancelled: 2, Skipped: 1, Pending: 2}); counts != want {
+		t.Fatalf("counts = %+v, want %+v", counts, want)
+	}
+	if want := "2 success, 1 failure, 2 cancelled, 1 skipped, 2 pending"; counts.String() != want {
+		t.Fatalf("summary = %q, want %q", counts.String(), want)
+	}
+	if args := strings.Join(s.calls[0].args, " "); !strings.HasPrefix(args, "pr view 7 --repo org/repo --json ") || !strings.Contains(args, "statusCheckRollup") {
+		t.Fatalf("arguments = %q", args)
+	}
+}
+
+func TestChecksRefusesWhatCannotBeRead(t *testing.T) {
+	if _, err := NewGitHubWithRunner((&script{t: t}).run).Checks(context.Background(), repository, 0); err == nil {
+		t.Fatal("a missing pull request number was accepted")
+	}
+	if _, err := NewGitHubWithRunner((&script{t: t, fail: errors.New("no pull request")}).run).Checks(context.Background(), repository, 7); err == nil {
+		t.Fatal("a provider failure was swallowed")
+	}
+	if _, err := NewGitHubWithRunner((&script{t: t, replies: []string{`not json`}}).run).Checks(context.Background(), repository, 7); err == nil {
+		t.Fatal("an undecodable reply was accepted")
+	}
+}
+
+func TestCancelledChecksAreNeverFailures(t *testing.T) {
+	counts := Count([]Check{{Status: "COMPLETED", Conclusion: "CANCELLED"}, {Status: "COMPLETED", Conclusion: "CANCELLED"}})
+	if counts.Failure != 0 || counts.Cancelled != 2 {
+		t.Fatalf("counts = %+v", counts)
+	}
+}
+
 func TestMissingGHIsNamed(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PATH", t.TempDir())

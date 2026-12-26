@@ -28,6 +28,12 @@ type docs struct {
 	// pending are the unfinished dependencies, by issue id, a start after
 	// review checks.
 	pending map[int64]string
+	// creates and updates are the requests the service received, for tests
+	// of what the CLI sent; added and evidence belong to evidence_test.go.
+	creates  []documentapi.Create
+	updates  []documentapi.Update
+	added    []documentapi.AddEvidence
+	evidence []documentapi.Evidence
 }
 
 func newDocs() *docs { return &docs{contents: map[int64][]string{}} }
@@ -79,10 +85,15 @@ func (d *docs) Get(_ context.Context, id, revision int64) (documentapi.Document,
 func (d *docs) Create(ctx context.Context, create documentapi.Create) (documentapi.Document, error) {
 	d.mu.Lock()
 	id := int64(len(d.documents) + 1)
+	d.creates = append(d.creates, create)
 	document := documentapi.Document{Summary: documentapi.Summary{Document: models.Document{
 		ID: id, Key: fmt.Sprintf("AEP-%s-%d", create.Type, id), ProjectID: create.ProjectID, Type: create.Type, Title: create.Title,
 		Revision: 1, Author: create.Author.Name, Orchestration: models.OrchestrationIdle,
-	}}}
+	}, ProjectKey: map[int64]string{1: "AEP", 2: "OTH"}[create.ProjectID]}}
+	if create.Report != nil {
+		plan := create.Report.PlanID
+		document.PlanID = &plan
+	}
 	if create.ConversationID > 0 {
 		conversation := create.ConversationID
 		document.ConversationID = &conversation
@@ -95,6 +106,7 @@ func (d *docs) Create(ctx context.Context, create documentapi.Create) (documenta
 
 func (d *docs) Update(ctx context.Context, update documentapi.Update) (documentapi.Document, error) {
 	d.mu.Lock()
+	d.updates = append(d.updates, update)
 	for i := range d.documents {
 		if d.documents[i].ID == update.DocumentID {
 			if update.Base != d.documents[i].Revision {

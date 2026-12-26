@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/cli"
 )
 
@@ -164,8 +166,31 @@ func (a *application) cliSources() cli.Sources {
 			}
 			return started.documents, nil
 		},
+		CI:     func() (cli.CI, error) { return ciReader(), nil },
 		Notify: a.notifyIssue,
 	}
+}
+
+// githubCI reads a pull request's checks with gh and names the GitHub
+// repository of a checkout by its git remote.
+type githubCI struct {
+	github *remote.GitHub
+}
+
+func (c githubCI) Remote(ctx context.Context, dir string) (remote.Repository, error) {
+	branch, err := workspace.TargetBranch(ctx, dir)
+	if err != nil {
+		branch = "main"
+	}
+	origin, err := workspace.ResolveRemote(ctx, dir, branch)
+	if err != nil {
+		return remote.Repository{}, err
+	}
+	return remote.ParseRepository(origin.URL)
+}
+
+func (c githubCI) Checks(ctx context.Context, repository remote.Repository, number int) (remote.PullRequestChecks, error) {
+	return c.github.Checks(ctx, repository, number)
 }
 
 // notifyIssue tells the desktop that an issue changed, as the runtime does.

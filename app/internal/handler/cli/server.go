@@ -82,7 +82,10 @@ type Sources struct {
 	Conversations func() (Conversations, error)
 	// Documents is optional like Executions.
 	Documents func() (Documents, error)
-	Notify    func(issueID int64)
+	// CI is optional like Executions; without it 'evidence ci' answers
+	// "not ready".
+	CI     func() (CI, error)
+	Notify func(issueID int64)
 }
 
 // SocketPath returns the CLI socket path inside the data directory.
@@ -125,7 +128,7 @@ func Listen(socket string, grants *Grants, sources Sources, log logr.Logger) (*S
 	if err := removeStale(socket); err != nil {
 		return nil, err
 	}
-	listener, err := net.Listen("unix", socket)
+	listener, err := listenUnix(socket) // TEMP-PIPE
 	if err != nil {
 		return nil, fmt.Errorf("listen on CLI socket: %w", err)
 	}
@@ -228,6 +231,12 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("PUT /v1/documents/{ref}/issues/{issue}", s.handle("documents.link", s.linkDocumentIssue))
 	mux.Handle("POST /v1/documents/{ref}/pause", s.handle("documents.pause", s.pausePlan))
 	mux.Handle("GET /v1/documents/{ref}/status", s.handle("documents.status", s.planStatus))
+	mux.Handle("GET /v1/documents/{ref}/evidence", s.handle("evidence.list", s.listEvidence))
+	mux.Handle("GET /v1/documents/{ref}/evidence/{key}", s.handle("evidence.get", s.getEvidence))
+	mux.Handle("POST /v1/documents/{ref}/evidence", s.handle("evidence.add", s.addEvidence))
+	mux.Handle("POST /v1/documents/{ref}/evidence/ci", s.handle("evidence.ci", s.addCI))
+	// Only a screenshot carries an image, so only this route takes a larger body.
+	mux.Handle("POST /v1/documents/{ref}/evidence/screenshot", s.handleLimited(MaxScreenshotRequestBytes, "evidence.screenshot", s.addScreenshot))
 	mux.Handle("GET /v1/document-templates", s.handle("documents.templates", s.documentTemplates))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, failure(CodeNotFound, "unknown CLI operation"))
@@ -238,6 +247,11 @@ func (s *Server) routes() http.Handler {
 // handle authenticates the bearer token, bounds the request and attributes
 // every write it makes to the runtime actor, never to the human Owner.
 func (s *Server) handle(operation string, next handlerFunc) http.Handler {
+	return s.handleLimited(MaxRequestBytes, operation, next)
+}
+
+// handleLimited is handle with its own bound on the request body.
+func (s *Server) handleLimited(limit int64, operation string, next handlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 		defer func() {
@@ -261,7 +275,7 @@ func (s *Server) handle(operation string, next handlerFunc) http.Handler {
 			writeError(w, failure(CodeTimeout, "the Antra CLI server is busy"))
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, MaxRequestBytes)
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		ctx = models.WithActor(ctx, models.ActorRuntime)
 		result, failed := next(ctx, &call{scope: scope, request: r.WithContext(ctx)})
 		if ctx.Err() != nil && (failed == nil || failed.Code == CodeInternal) {
