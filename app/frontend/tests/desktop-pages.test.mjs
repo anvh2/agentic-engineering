@@ -75,22 +75,17 @@ try{
  assert.ok(doc.querySelector(".team-split"),"agent card opens original detail");
  assert.match(doc.querySelector("[data-execution-context-preview]").textContent,/Review repository guidance/);
  // Context discovery is a simulated flow, not evidence of new runtime reads.
- const graph=()=>doc.querySelector("[data-context-overview]");
- const details=()=>doc.querySelector("[data-knowledge-details]");
- assert.equal(Number(graph().getAttribute("viewBox").split(" ")[3]),312,"The overview stays compact");
- assert.equal(details().open,false,"Knowledge document details are collapsed by default");
+ const graph=()=>doc.querySelector("[data-knowledge-preview] svg");
+ assert.equal(graph().style.maxWidth,"620px","The detailed graph must not grow with a wide panel");
  for(const [key,label] of [["engineering-knowledge","Engineering Knowledge"],["project-memory","Project Memory"],["repository-intelligence","Repository Intelligence"],["context-manifest","Issue Context Manifest"]]){
   assert.equal(graph().querySelector('[data-context-stage="'+key+'"]').getAttribute("aria-label"),label);
  }
  assert.match(graph().querySelector('[data-context-stage="project-memory"]').textContent,/Target · not measured/);
  assert.match(graph().querySelector('[data-context-stage="repository-intelligence"]').textContent,/Target · not measured/);
  assert.equal(JSON.parse(doc.querySelector("[data-knowledge-preview]").getAttribute("data-knowledge-entries")).length,1,"Only configured engineering documents contribute to preview estimates");
- await app.click("[data-knowledge-details] summary");
- assert.ok(details().open,"Document groups can be opened on demand");
  await app.click("[data-knowledge-group-toggle]");
- assert.equal(details().querySelector("[data-knowledge-group-toggle]").getAttribute("aria-expanded"),"true");
- assert.ok(details().querySelector("[data-knowledge-label]"));
- assert.equal(graph().getAttribute("viewBox"),"0 0 840 312","Expanding documents must not resize the overview");
+ assert.equal(graph().querySelector("[data-knowledge-group-toggle]").getAttribute("aria-expanded"),"true");
+ assert.ok(graph().querySelector("[data-knowledge-label]"));
  await app.click('[data-tab="Knowledge Timeline"]');
  assert.ok(doc.querySelector("[data-knowledge-preview] table"));
  assert.match(doc.querySelector("[data-knowledge-preview] table").textContent,/Go conventions/);
@@ -98,9 +93,7 @@ try{
  assert.ok(doc.querySelector("[data-knowledge-category]"));
  await app.click('[data-tab="Knowledge Graph"]');
  assert.ok(graph());
- assert.equal(details().open,false);
- await app.click("[data-knowledge-details] summary");
- assert.equal(details().querySelector("[data-knowledge-group-toggle]").getAttribute("aria-expanded"),"true");
+ assert.equal(graph().querySelector("[data-knowledge-group-toggle]").getAttribute("aria-expanded"),"true");
  await app.click("[data-knowledge-replay]");
  assert.match(doc.querySelector("[data-knowledge-phase]").textContent,/Waiting/);
  await nav("Engineering DNA");

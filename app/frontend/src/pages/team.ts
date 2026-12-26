@@ -491,6 +491,7 @@ function updateKnowledgePlayback(root:Element,step:number){
  set("[data-knowledge-phase]",knowledgePlaybackPhases[step]);
  set("[data-knowledge-count]",loaded.length+" / "+entries.length);
  set("[data-knowledge-total]",total.toLocaleString());
+ set("[data-knowledge-total-svg]","Engineering Knowledge · "+total.toLocaleString()+" est. tokens");
  root.querySelectorAll("[data-knowledge-node],[data-knowledge-edge]").forEach(el=>{
   const node=el.hasAttribute("data-knowledge-node");
   const phase=Number(el.getAttribute(node?"data-knowledge-node":"data-knowledge-edge"));
@@ -544,7 +545,7 @@ function knowledgePreview(agent:{id:string;name:string;role:string;harness:strin
  const view=match?.[1]==="Documents"?"Timeline":match?.[1]||"Graph",step=Number(match?.[2]||0);
  const loaded=entries.filter(e=>e.phase<=step);
  const total=loaded.reduce((sum,e)=>sum+e.tokens,0);
- const motion='<style>@keyframes knowledge-flow{from{stroke-dasharray:5 7;stroke-dashoffset:24}to{stroke-dasharray:5 7;stroke-dashoffset:0}}@keyframes knowledge-node{from{opacity:.45}to{opacity:1}}.knowledge-flow-active{animation:knowledge-flow .65s linear 2}.knowledge-node-active{animation:knowledge-node .65s ease-out}[data-knowledge-node],[data-knowledge-edge]{transition:stroke .35s ease,fill .35s ease}[data-knowledge-bar]{transition:width .4s ease}@media(prefers-reduced-motion:reduce){.knowledge-flow-active,.knowledge-node-active{animation:none}}.knowledge-graph{overflow-x:auto}.knowledge-details{margin-top:4px;border-top:1px solid var(--edge);padding-top:9px}.knowledge-details>summary{cursor:pointer;color:var(--ink);font-size:12px}.knowledge-details-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;padding:10px 0 2px}.knowledge-detail-heading{display:block;color:var(--subtle);margin-bottom:5px;font-size:11px}.knowledge-group{border:1px solid var(--edge);border-radius:5px;margin-bottom:6px;overflow:hidden}.knowledge-group-button{width:100%;display:flex;align-items:center;justify-content:space-between;text-align:left;padding:7px 9px;background:transparent;border:0;border-radius:0;gap:8px}.knowledge-group-button strong,.knowledge-group-button small{display:block;overflow-wrap:anywhere}.knowledge-group-button strong{font-size:12px;font-weight:500}.knowledge-group-button small,.knowledge-group-docs small{color:var(--subtle);font-size:10px}.knowledge-group-docs{border-top:1px solid var(--edge);padding:3px 9px}.knowledge-group-docs>div{display:flex;justify-content:space-between;gap:8px;align-items:baseline;padding:5px 0;flex-wrap:wrap}.knowledge-group-docs span{font-size:12px;overflow-wrap:anywhere}</style>';
+ const motion='<style>@keyframes knowledge-flow{from{stroke-dasharray:5 7;stroke-dashoffset:24}to{stroke-dasharray:5 7;stroke-dashoffset:0}}@keyframes knowledge-node{from{opacity:.45}to{opacity:1}}.knowledge-flow-active{animation:knowledge-flow .65s linear 2}.knowledge-node-active{animation:knowledge-node .65s ease-out}[data-knowledge-node],[data-knowledge-edge]{transition:stroke .35s ease,fill .35s ease}[data-knowledge-bar]{transition:width .4s ease}@media(prefers-reduced-motion:reduce){.knowledge-flow-active,.knowledge-node-active{animation:none}}</style>';
  const groupEntries=(items:typeof entries)=>{
   const groups=new Map<string,{title:string;docs:typeof entries}>();
   for(const e of items){
@@ -559,56 +560,78 @@ function knowledgePreview(agent:{id:string;name:string;role:string;harness:strin
  const foundation=groupEntries(entries.filter(e=>e.phase===knowledgePhase.bootstrap));
  const local=groupEntries(entries.filter(e=>e.phase!==knowledgePhase.bootstrap));
  const groupKey=(g:typeof foundation[number],section:string)=>JSON.stringify([agent.id,section,g.docs[0].id]);
- const knowledgeCount=(count:number)=>count+" "+(count===1?"document":"documents");
- const groupPanel=(g:typeof foundation[number],section:string)=>{
-  const key=groupKey(g,section),open=expandedKnowledgeGroups.has(key);
+ const groupHeight=(g:typeof foundation[number],section:string)=>expandedKnowledgeGroups.has(groupKey(g,section))?62+g.docs.length*62:52;
+ const groupOffset=(groups:typeof foundation,section:string,i:number)=>groups.slice(0,i).reduce((sum,g)=>sum+groupHeight(g,section)+10,0);
+ const discoveryY=282;
+ const pillarsY=discoveryY+48;
+ const groupsY=pillarsY+169;
+ const discoveryBottom=groupsY+Math.max(52,groupOffset(foundation,"bootstrap",foundation.length),groupOffset(local,"local",local.length))+14;
+ const manifestY=discoveryBottom+42;
+ const executionY=manifestY+100;
+ const evidenceY=executionY+100;
+ const height=evidenceY+106;
+ const label=(x:number,y:number,t:string)=>'<text x="'+x+'" y="'+y+'" fill="var(--subtle)" font-size="10">'+esc(t)+'</text>';
+ const palette={agent:["#29263b","#a99ad9"],claude:["#352821","#d97757"],codex:["#27272a","#d4d4d8"],execution:["#242e3b","#79a7d7"],evidence:["#332e23","#c5ac72"],knowledge:["#25332d","#79a98e"],memory:["#332b24","#b69a75"],repository:["#233330","#6ba6a2"],manifest:["#2c2d33","#8a909c"]};
+ const box=(x:number,y:number,w:number,h:number,t:string,sub:string,colors:string[])=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="7" fill="'+colors[0]+'" stroke="'+colors[1]+'"/><text x="'+(x+12)+'" y="'+(y+22)+'" fill="var(--ink)" font-size="13">'+esc(t)+'</text>'+label(x+12,y+40,sub);
+ const node=(e:typeof entries[number],x:number,y:number,w:number)=>{
+  const active=e.phase<=step;
+  return '<rect data-knowledge-node="'+e.phase+'" class="'+(active&&e.phase===step?'knowledge-node-active':'')+'" x="'+x+'" y="'+y+'" width="'+w+'" height="52" rx="6" fill="'+(active?'#25332d':'var(--raised)')+'" stroke="'+(active?'#79a98e':'var(--edge)')+'"/><text x="'+(x+10)+'" y="'+(y+19)+'" fill="var(--ink)" font-size="12">'+esc(e.name.length>34?e.name.slice(0,31)+"…":e.name)+'</text><text data-knowledge-label="'+e.phase+'" data-tokens="'+e.tokens+'" x="'+(x+10)+'" y="'+(y+37)+'" fill="var(--subtle)" font-size="10">'+(active?'Preview loaded · '+e.tokens+' est. tokens':'Available')+'</text>';
+ };
+ const groupNode=(g:typeof foundation[number],x:number,y:number,w:number,section:string)=>{
+  const phase=Math.min(...g.docs.map(e=>e.phase));
+  const active=phase<=step;
   const tokens=g.docs.reduce((sum,e)=>sum+e.tokens,0);
-  return '<div class="knowledge-group"><button type="button" class="knowledge-group-button" data-knowledge-group-toggle="'+esc(key)+'" aria-expanded="'+open+'"><span><strong>'+esc(g.title)+'</strong><small>'+knowledgeCount(g.docs.length)+' · '+tokens.toLocaleString()+' est. tokens</small></span><span aria-hidden="true">'+(open?'⌃':'⌄')+'</span></button>'+
-   (open?'<div class="knowledge-group-docs">'+g.docs.map(e=>'<div><span>'+esc(e.name)+'</span><small data-knowledge-label="'+e.phase+'" data-tokens="'+e.tokens+'">'+(e.phase<=step?'Preview loaded · '+e.tokens+' est. tokens':'Available')+'</small></div>').join("")+'</div>':"")+'</div>';
+  const key=groupKey(g,section),open=expandedKnowledgeGroups.has(key);
+  return '<rect data-knowledge-node="'+phase+'" class="'+(active&&phase===step?'knowledge-node-active':'')+'" x="'+x+'" y="'+y+'" width="'+w+'" height="'+groupHeight(g,section)+'" rx="6" fill="'+(active?'#25332d':'var(--raised)')+'" stroke="'+(active?'#79a98e':'var(--edge)')+'"/>'+
+   '<g data-knowledge-group-toggle="'+esc(key)+'" role="button" tabindex="0" aria-expanded="'+open+'" aria-label="'+esc(g.title)+'" style="cursor:pointer"><rect x="'+x+'" y="'+y+'" width="'+w+'" height="52" fill="transparent"/><text x="'+(x+10)+'" y="'+(y+19)+'" fill="var(--ink)" font-size="12">'+esc(g.title)+'</text>'+label(x+10,y+37,g.docs.length+' documents · '+tokens.toLocaleString()+' est. tokens')+'<text x="'+(x+w-18)+'" y="'+(y+19)+'" fill="var(--subtle)" font-size="12">'+(open?'⌃':'⌄')+'</text></g>'+
+   (open?g.docs.map((e,i)=>node(e,x+8,y+54+i*62,w-16)).join(""):"");
  };
- const details='<details class="knowledge-details" data-knowledge-details><summary>Engineering Knowledge details <span class="muted">· '+knowledgeCount(entries.length)+'</span></summary><div class="knowledge-details-grid" data-knowledge-details-grid>'+
-  '<div><small class="knowledge-detail-heading">Bootstrap</small>'+(foundation.map(g=>groupPanel(g,"bootstrap")).join("")||'<p class="team-note">No bootstrap documents</p>')+'</div>'+
-  '<div><small class="knowledge-detail-heading">On demand</small>'+(local.map(g=>groupPanel(g,"local")).join("")||'<p class="team-note">No assigned documents</p>')+'</div></div></details>';
- const label=(x:number,y:number,t:string)=>'<text x="'+x+'" y="'+y+'" fill="var(--subtle)" font-size="11">'+esc(t)+'</text>';
- const palette={neutral:["var(--raised)","#62636b"],agent:["var(--raised)","#8177a0"],knowledge:["#25332d","#79a98e"],memory:["#302a24","#b69a75"],repository:["#233330","#6ba6a2"]};
- const width=248;
- const box=(x:number,y:number,t:string,sub:string,phase:number,colors:string[]=palette.neutral)=>{
-  const title=t.length>32?t.slice(0,29)+"…":t;
-  return '<g><title>'+esc(t)+'</title><rect data-context-phase="'+phase+'" x="'+x+'" y="'+y+'" width="'+width+'" height="54" rx="6" fill="'+colors[0]+'" stroke="'+colors[1]+'" stroke-width="'+(phase===step?2:1)+'"/><text x="'+(x+12)+'" y="'+(y+21)+'" fill="var(--ink)" font-size="13" font-weight="600">'+esc(title)+'</text>'+label(x+12,y+40,sub)+'</g>';
+ const edge=(phase:number,d:string)=>'<path data-knowledge-edge="'+phase+'" class="'+(phase===step?'knowledge-flow-active':'')+'" d="'+d+'" fill="none" stroke="'+(phase<=step?'#79a98e':'var(--edge)')+'" stroke-dasharray="'+(phase<=step?'none':'4 4')+'"/>';
+ const contextCard=(x:number,phase:number,key:string,title:string[],lines:string[],colors:string[])=>{
+  const y=pillarsY,w=188,h=112;
+  return '<g data-context-stage="'+key+'" aria-label="'+esc(title.join(" "))+'"><rect data-context-phase="'+phase+'" x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="7" fill="'+colors[0]+'" stroke="'+colors[1]+'" stroke-width="'+(phase===step?2:1)+'"/>'+
+   title.map((t,i)=>'<text x="'+(x+12)+'" y="'+(y+20+i*16)+'" fill="var(--ink)" font-size="13" font-weight="600">'+esc(t)+'</text>').join("")+
+   lines.map((t,i)=>label(x+12,y+60+i*16,t)).join("")+'</g>';
  };
- const edge=(phase:number,d:string,arrow=false)=>'<path data-knowledge-edge="'+phase+'" class="'+(phase===step?'knowledge-flow-active':'')+'" d="'+d+'" fill="none" stroke="'+(phase<=step?'#79a98e':'var(--edge)')+'" stroke-dasharray="'+(phase<=step?'none':'4 4')+'" stroke-linecap="round" stroke-linejoin="round"'+(arrow?' marker-end="url(#context-preview-arrow)"':'')+'/>';
- const contextCard=(x:number,phase:number,key:string,title:string,lines:string[],colors:string[])=>{
-  const y=114,h=88;
-  return '<g data-context-stage="'+key+'" aria-label="'+esc(title)+'"><rect data-context-phase="'+phase+'" x="'+x+'" y="'+y+'" width="'+width+'" height="'+h+'" rx="7" fill="'+colors[0]+'" stroke="'+colors[1]+'" stroke-width="'+(phase===step?2:1)+'"/><text x="'+(x+12)+'" y="'+(y+23)+'" fill="var(--ink)" font-size="14" font-weight="600">'+esc(title)+'</text>'+
-   lines.map((t,i)=>label(x+12,y+43+i*16,t)).join("")+'</g>';
- };
- const bootstrapCount=entries.filter(e=>e.phase===knowledgePhase.bootstrap).length;
- const graph='<div class="overflow knowledge-graph"><svg data-context-overview role="img" aria-label="Agent context discovery and execution flow, simulated preview" viewBox="0 0 840 312" style="width:100%;max-width:840px;min-width:640px;display:block;margin:0 auto">'+
-  '<defs><marker id="context-preview-arrow" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0 0L5 2.5L0 5" fill="#92959d"/></marker></defs>'+
-  box(24,16,agent.name,"Agent · "+agent.role,knowledgePhase.bootstrap,palette.agent)+
-  edge(knowledgePhase.bootstrap,"M272 43H294",true)+
-  box(296,16,"Bootstrap context","Task objective · Index (target)",knowledgePhase.bootstrap)+
-  edge(knowledgePhase.bootstrap,"M544 43H566",true)+
-  box(568,16,agentProduct(agent.harness),"Native harness · Read / search",knowledgePhase.bootstrap)+
-  label(24,92,"Context discovery")+
-  edge(knowledgePhase.bootstrap,"M692 70V102H148V112",true)+
-  edge(knowledgePhase.projectMemory,"M420 102V112",true)+
-  edge(knowledgePhase.repositoryIntelligence,"M692 70V112",true)+
-  contextCard(24,knowledgePhase.bootstrap,"engineering-knowledge","Engineering Knowledge",["Standards · Patterns · Practices",bootstrapCount+" bootstrap · "+(entries.length-bootstrapCount)+" on demand",knowledgeCount(entries.length)+" configured"],palette.knowledge)+
-  contextCard(296,knowledgePhase.projectMemory,"project-memory","Project Memory",["Approved designs / ADRs","Issue outcomes · Lessons","Target · not measured"],palette.memory)+
-  contextCard(568,knowledgePhase.repositoryIntelligence,"repository-intelligence","Repository Intelligence",["Worktree map · Native search","LSP / symbols (optional)","Target · not measured"],palette.repository)+
-  edge(knowledgePhase.manifest,"M692 202V220H420V202")+
-  edge(knowledgePhase.manifest,"M420 220H148V202")+
-  edge(knowledgePhase.manifest,"M148 220V242",true)+
-  '<g data-context-stage="context-manifest" aria-label="Issue Context Manifest">'+box(24,244,"Issue Context Manifest · target","Refs · Revisions · Reasons · Budget",knowledgePhase.manifest)+'</g>'+
-  edge(knowledgePhase.planning,"M272 271H294",true)+
-  box(296,244,"Task execution","Planning · Implementation",knowledgePhase.planning)+
-  edge(knowledgePhase.verification,"M544 271H566",true)+
-  box(568,244,"Verification & evidence","Verify · Record outcomes (target)",knowledgePhase.verification)+
-  '</svg></div>'+details;
+ const graph='<div class="overflow"><svg role="img" aria-label="Agent context discovery and execution flow, simulated preview" viewBox="0 0 660 '+height+'" style="width:100%;max-width:620px;min-width:460px;display:block;margin:0 auto;border:1px solid var(--edge);border-radius:7px">'+
+  box(220,18,220,58,agent.name,agent.role+" · "+agentProduct(agent.harness),palette.agent)+
+  edge(knowledgePhase.bootstrap,"M330 76V99")+
+  label(24,96,"01 · BOOTSTRAP CONTEXT")+
+  box(188,99,284,60,"Bootstrap context","Task objective · Compact knowledge index (target)",palette.knowledge)+
+  edge(knowledgePhase.bootstrap,"M330 159V199")+
+  label(24,189,"02 · NATIVE HARNESS")+
+  box(188,199,284,60,agentProduct(agent.harness),"Native read / search tools",agent.harness==="CLAUDE"?palette.claude:palette.codex)+
+  edge(knowledgePhase.bootstrap,"M330 259V"+discoveryY)+
+  '<rect x="24" y="'+discoveryY+'" width="612" height="'+(discoveryBottom-discoveryY)+'" rx="8" fill="none" stroke="var(--edge)"/>'+
+  label(40,discoveryY+21,"03 · CONTEXT DISCOVERY")+
+  edge(knowledgePhase.bootstrap,"M330 "+discoveryY+"V"+(pillarsY-13)+"H134V"+pillarsY)+
+  edge(knowledgePhase.projectMemory,"M330 "+(pillarsY-13)+"V"+pillarsY)+
+  edge(knowledgePhase.repositoryIntelligence,"M330 "+(pillarsY-13)+"H526V"+pillarsY)+
+  contextCard(40,knowledgePhase.bootstrap,"engineering-knowledge",["Engineering","Knowledge"],["Standards · Patterns · Practices","Bootstrap · On demand",entries.length+" configured documents"],palette.knowledge)+
+  contextCard(236,knowledgePhase.projectMemory,"project-memory",["Project","Memory"],["Approved designs / ADRs","Issue outcomes · Lessons","Target · not measured"],palette.memory)+
+  contextCard(432,knowledgePhase.repositoryIntelligence,"repository-intelligence",["Repository","Intelligence"],["Worktree map · Native search","LSP / symbols (optional)","Target · not measured"],palette.repository)+
+  edge(knowledgePhase.bootstrap,"M134 "+(pillarsY+112)+"V"+(groupsY-42))+
+  '<path d="M40 '+(groupsY-42)+'H620" stroke="var(--edge)" fill="none"/>'+
+  label(40,groupsY-25,"Engineering Knowledge · configured documents")+
+  label(40,groupsY-8,"BOOTSTRAP")+label(334,groupsY-8,"ON DEMAND")+
+  foundation.map((g,i)=>groupNode(g,40,groupsY+groupOffset(foundation,"bootstrap",i),286,"bootstrap")).join("")+
+  local.map((g,i)=>groupNode(g,334,groupsY+groupOffset(local,"local",i),286,"local")).join("")+
+  (!foundation.length?label(40,groupsY+24,"No bootstrap documents"):"")+
+  (!local.length?label(334,groupsY+24,"No assigned documents"):"")+
+  edge(knowledgePhase.manifest,"M330 "+discoveryBottom+"V"+manifestY)+
+  label(24,manifestY-10,"04 · CONTEXT MANIFEST")+
+  '<g data-context-stage="context-manifest" data-context-phase="'+knowledgePhase.manifest+'" aria-label="Issue Context Manifest">'+box(142,manifestY,376,60,"Issue Context Manifest","References · Revisions · Reasons · Budget (target)",palette.manifest)+'</g>'+
+  edge(knowledgePhase.planning,"M330 "+(manifestY+60)+"V"+executionY)+
+  label(24,executionY-10,"05 · EXECUTION")+
+  box(142,executionY,376,60,"Task execution","Planning · Implementation · Load on demand",palette.execution)+
+  edge(knowledgePhase.verification,"M330 "+(executionY+60)+"V"+evidenceY)+
+  label(24,evidenceY-10,"06 · VERIFICATION")+
+  box(142,evidenceY,376,60,"Response & evidence","Verification · Record outcomes (target)",palette.evidence)+
+  '<text x="24" y="'+(height-26)+'" fill="var(--subtle)" font-size="11" data-knowledge-total-svg>Engineering Knowledge · '+total.toLocaleString()+' est. tokens</text>'+
+  label(24,height-12,"Configuration preview · Simulated execution")+'</svg></div>';
  const timeline='<div class="overflow"><table><thead><tr><th>Phase</th><th>Knowledge</th><th>Source</th><th>Status</th></tr></thead><tbody>'+entries.map(e=>'<tr><td>'+esc(phases[e.phase])+'</td><td>'+esc(e.name)+'</td><td>'+esc(e.reason)+'</td><td data-knowledge-status="'+e.phase+'">'+(e.phase<=step?'Preview loaded':'Available')+'</td></tr>').join("")+'</tbody></table></div>';
  const usage=["DNA","Role","Standard","Skill","Reference"].map(k=>{const n=loaded.filter(e=>e.kind===k).reduce((sum,e)=>sum+e.tokens,0);return line(esc(k),'<span data-knowledge-category="'+k+'">'+n.toLocaleString()+' tokens</span>')+'<div class="progress"><i data-knowledge-bar="'+k+'" style="width:'+(total?100*n/total:0)+'%"></i></div>';}).join("");
- return '<div data-knowledge-preview data-knowledge-entries="'+esc(JSON.stringify(entries))+'">'+motion+'<section class="panel"><div class="between"><h3>Agent context preview</h3><small class="muted" title="Engineering Knowledge: '+esc(pack?.id??"No connected pack")+' '+esc(pack?.version??"")+'; playback is illustrative, not native read telemetry">Preview</small></div>'+(!pack?'<p class="team-note">No engineering knowledge source connected. <button data-page="Engineering DNA">Connect knowledge source</button></p>':"")+'<div class="chips" role="group" aria-label="Knowledge view">'+["Graph","Timeline","Context"].map(v=>'<button data-tab="Knowledge '+v+'" aria-pressed="'+(v===view)+'" style="padding:5px 10px;'+(v===view?'background:var(--raised);':'')+'">'+v+'</button>').join("")+'</div><div class="between space" style="flex-wrap:wrap;gap:8px"><span data-knowledge-phase>'+esc(phases[step])+'</span><span class="muted"><span data-knowledge-count>'+loaded.length+" / "+entries.length+'</span> docs preview loaded · <span title="Size-derived estimate (bytes / 4); not actual model token usage"><span data-knowledge-total>'+total.toLocaleString()+'</span> est. tokens</span></span></div>'+(view==="Graph"?graph:view==="Timeline"?timeline:usage)+'<div class="between space"><small class="muted">Simulated playback · No model calls</small><button data-knowledge-replay>↻ Replay</button></div></section></div>';
+ return '<div data-knowledge-preview data-knowledge-entries="'+esc(JSON.stringify(entries))+'">'+motion+'<section class="panel"><div class="between"><h3>Agent context preview</h3><small class="muted" title="Engineering Knowledge: '+esc(pack?.id??"No connected pack")+' '+esc(pack?.version??"")+'; playback is illustrative, not native read telemetry">Preview</small></div>'+(!pack?'<p class="team-note">No engineering knowledge source connected. <button data-page="Engineering DNA">Connect knowledge source</button></p>':"")+'<div class="chips" role="group" aria-label="Knowledge view">'+["Graph","Timeline","Context"].map(v=>'<button data-tab="Knowledge '+v+'" aria-pressed="'+(v===view)+'" style="padding:5px 10px;'+(v===view?'background:var(--raised);':'')+'">'+v+'</button>').join("")+'</div><div class="between space" style="flex-wrap:wrap;gap:8px"><span data-knowledge-phase>'+esc(phases[step])+'</span><span class="muted"><span data-knowledge-count>'+loaded.length+" / "+entries.length+'</span> knowledge docs preview loaded · <span title="Size-derived estimate (bytes / 4); not actual model token usage"><span data-knowledge-total>'+total.toLocaleString()+'</span> est. tokens</span></span></div>'+(view==="Graph"?graph:view==="Timeline"?timeline:usage)+'<div class="between space"><small class="muted">Simulated playback · No model calls</small><button data-knowledge-replay>↻ Replay</button></div></section></div>';
 }
 
 function assignmentPanel(ctx:ViewContext,id:string,role:string):string{
@@ -647,9 +670,9 @@ export function toggleKnowledgeGroup(target:Element,ctx:ViewContext):boolean {
  if(expandedKnowledgeGroups.has(key))expandedKnowledgeGroups.delete(key);else expandedKnowledgeGroups.add(key);
  const template=document.createElement("template");
  template.innerHTML=knowledgePreview(agent,ctx);
- const next=template.content.querySelector("[data-knowledge-details-grid]");
- const current=preview.querySelector("[data-knowledge-details-grid]");
- if(next&&current){current.replaceWith(next);if(knowledgePlaybackStep>=0)updateKnowledgePlayback(preview,knowledgePlaybackStep);Array.from(next.querySelectorAll<HTMLButtonElement>("[data-knowledge-group-toggle]")).find(el=>el.getAttribute("data-knowledge-group-toggle")===key)?.focus();}
+ const next=template.content.querySelector("svg");
+ const current=preview.querySelector("svg");
+ if(next&&current){current.replaceWith(next);if(knowledgePlaybackStep>=0)updateKnowledgePlayback(preview,knowledgePlaybackStep);Array.from(next.querySelectorAll("[data-knowledge-group-toggle]")).find(el=>el.getAttribute("data-knowledge-group-toggle")===key)?.dispatchEvent(new Event("focus"));}
  return true;
 }
 
