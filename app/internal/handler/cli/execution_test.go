@@ -314,7 +314,7 @@ func TestALeadStartsAfterReviewOnlyWhenEveryUnfinishedDependencyPassedReview(t *
 	h.runs.byIssue[1] = e
 	h.runs.mu.Unlock()
 
-	key := "5d0c8e6a-2f4b-4c1d-9e7a-3b2c1d0e9f8a"
+	key := uuid.NewString()
 	for range 2 {
 		if code, _, stderr := h.run(t, leadAgent, "issue", "start", dependent.Key, "--after-review", "--key", key); code != 0 {
 			t.Fatalf("start after review = %d, %q", code, stderr)

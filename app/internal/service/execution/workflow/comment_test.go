@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
@@ -15,7 +17,7 @@ import (
 // real store (lead_message_test.go).
 func TestALeadMessageIsRefusedBeforeAnyReadWhenMalformed(t *testing.T) {
 	s := &service{}
-	const key = "4c1f6a2e-9b7d-4e3a-8f5c-2d1b0a9e8c7f"
+	key := uuid.NewString()
 	cases := []struct {
 		name, lead, key, body string
 		want                  error
