@@ -51,8 +51,11 @@ jobs:
           docs='^(docs/|engineering/|benchmarks/|[^/]+\.md$|LICENSE$)'
           code=false
           go=false
-          if grep -qvE "$docs" files; then code=true; fi
-          if grep -vE "$docs" files | grep -qvE '^app/frontend/'; then go=true; fi
+          # No 'grep -q' at the end of a pipe: it exits on the first match, the
+          # first grep dies of SIGPIPE and pipefail turns a match into a miss.
+          nondocs=$(grep -vE "$docs" files || true)
+          if [[ -n "$nondocs" ]]; then code=true; fi
+          if [[ -n "$(grep -vE '^app/frontend/' <<<"$nondocs" || true)" ]]; then go=true; fi
           echo "code=$code go=$go"
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "go=$go" >> "$GITHUB_OUTPUT"
