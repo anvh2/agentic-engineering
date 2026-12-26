@@ -564,7 +564,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(data.page){page=data.page==="Today"?"Overview":data.page;detail=page==="Chat"&&profiles(state).length?"agent:"+profiles(state)[0].id:"";tab=data.pageTab||"";if(page==="Usage & Cost")void loadChatUsage().then(()=>{if(page==="Usage & Cost"&&!modal)render();});}
     else if(data.project){page="Projects";projectFilter=data.project;detail=data.project;tab="General";}
     else if("back" in data){detail="";tab="";}
-    else if(data.tab){if(page==="Engineering DNA"){workspace.active="";workspace.query="";workspace.kind="All";workspace.load="All";}if(/^Knowledge (Graph|Documents|Context)$/.test(data.tab))tab=data.tab;else{tab=data.tab;detail="";}}
+    else if(data.tab){if(page==="Engineering DNA"){workspace.active="";workspace.query="";workspace.kind="All";workspace.load="All";}if(/^Knowledge (Graph|Timeline|Documents|Context)$/.test(data.tab))tab=data.tab;else{tab=data.tab;detail="";}}
     else if(data.open)modal=data.open;
     else if("cancel" in data)modal="";
     else if("create" in data){

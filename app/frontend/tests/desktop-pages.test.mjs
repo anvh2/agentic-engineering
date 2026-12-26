@@ -74,6 +74,27 @@ try{
  await app.click('.desk-agent-card [data-harness="7"]');
  assert.ok(doc.querySelector(".team-split"),"agent card opens original detail");
  assert.match(doc.querySelector("[data-execution-context-preview]").textContent,/Review repository guidance/);
+ // Context discovery is a simulated flow, not evidence of new runtime reads.
+ const graph=()=>doc.querySelector("[data-knowledge-preview] svg");
+ for(const [key,label] of [["engineering-knowledge","Engineering Knowledge"],["project-memory","Project Memory"],["repository-intelligence","Repository Intelligence"],["context-manifest","Issue Context Manifest"]]){
+  assert.equal(graph().querySelector('[data-context-stage="'+key+'"]').getAttribute("aria-label"),label);
+ }
+ assert.match(graph().querySelector('[data-context-stage="project-memory"]').textContent,/Target · not measured/);
+ assert.match(graph().querySelector('[data-context-stage="repository-intelligence"]').textContent,/Target · not measured/);
+ assert.equal(JSON.parse(doc.querySelector("[data-knowledge-preview]").getAttribute("data-knowledge-entries")).length,1,"Only configured engineering documents contribute to preview estimates");
+ await app.click("[data-knowledge-group-toggle]");
+ assert.equal(graph().querySelector("[data-knowledge-group-toggle]").getAttribute("aria-expanded"),"true");
+ assert.ok(graph().querySelector("[data-knowledge-label]"));
+ await app.click('[data-tab="Knowledge Timeline"]');
+ assert.ok(doc.querySelector("[data-knowledge-preview] table"));
+ assert.match(doc.querySelector("[data-knowledge-preview] table").textContent,/Go conventions/);
+ await app.click('[data-tab="Knowledge Context"]');
+ assert.ok(doc.querySelector("[data-knowledge-category]"));
+ await app.click('[data-tab="Knowledge Graph"]');
+ assert.ok(graph());
+ assert.equal(graph().querySelector("[data-knowledge-group-toggle]").getAttribute("aria-expanded"),"true");
+ await app.click("[data-knowledge-replay]");
+ assert.match(doc.querySelector("[data-knowledge-phase]").textContent,/Waiting/);
  await nav("Engineering DNA");
  assert.match(doc.querySelector(".kn-library").textContent,/Go conventions/);
  assert.equal(doc.querySelectorAll("#knowledge-list tr").length,1);
