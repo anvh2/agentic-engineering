@@ -188,3 +188,8 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .orchestration-follow-ups[aria-pressed="true"]{color:var(--ink);background:var(--raised)}
 .orchestration-follow-ups:hover{background:var(--selection);color:var(--ink)}
 .orchestration-pending{color:var(--subtle)}
+
+.docs-group{display:grid;min-width:0}
+.docs-group-toggle{display:flex;align-items:center;gap:8px;text-align:left;padding:8px;background:transparent;border:0;color:var(--subtle);font-size:var(--type-control)}
+.docs-group-toggle span{flex:1;font-weight:var(--weight-strong)}
+.docs-group-toggle:hover{background:var(--raised);color:var(--ink)}
