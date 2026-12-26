@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	deliveryapi "github.com/anvh2/agentic-engineering/app/api/delivery"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 )
 
@@ -213,8 +214,8 @@ func TestChecksReadsTheHeadAndEveryCheckAndCountsOutcomesSeparately(t *testing.T
 	if status := got.Checks[7]; status.Name != "legacy/lint" || status.Conclusion != "PENDING" || status.URL != "https://ci/8" {
 		t.Fatalf("commit status = %+v", status)
 	}
-	counts := Count(got.Checks)
-	if want := (CheckCounts{Success: 2, Failure: 1, Cancelled: 2, Skipped: 1, Pending: 2}); counts != want {
+	counts := deliveryapi.CountChecks(got.Checks)
+	if want := (deliveryapi.CheckCounts{Success: 2, Failure: 1, Cancelled: 2, Skipped: 1, Pending: 2}); counts != want {
 		t.Fatalf("counts = %+v, want %+v", counts, want)
 	}
 	if want := "2 success, 1 failure, 2 cancelled, 1 skipped, 2 pending"; counts.String() != want {
@@ -234,13 +235,6 @@ func TestChecksRefusesWhatCannotBeRead(t *testing.T) {
 	}
 	if _, err := NewGitHubWithRunner((&script{t: t, replies: []string{`not json`}}).run).Checks(context.Background(), repository, 7); err == nil {
 		t.Fatal("an undecodable reply was accepted")
-	}
-}
-
-func TestCancelledChecksAreNeverFailures(t *testing.T) {
-	counts := Count([]Check{{Status: "COMPLETED", Conclusion: "CANCELLED"}, {Status: "COMPLETED", Conclusion: "CANCELLED"}})
-	if counts.Failure != 0 || counts.Cancelled != 2 {
-		t.Fatalf("counts = %+v", counts)
 	}
 }
 

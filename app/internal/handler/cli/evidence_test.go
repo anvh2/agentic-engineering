@@ -443,7 +443,10 @@ func TestListFiltersAndShowSavesTheScreenshotToANewFile(t *testing.T) {
 	if code, _, _ := e.run(t, projectAgent, "evidence", "show", "--plan", "AEP-PLAN-1", "EV-9"); code != ExitNotFound {
 		t.Fatalf("a missing record = exit %d, want not found", code)
 	}
-	code, stdout, _ = e.run(t, projectAgent, "evidence", "show", "--plan", "AEP-PLAN-1", "EV-1")
+	code, stdout, stderr = e.run(t, projectAgent, "evidence", "show", "--plan", "AEP-PLAN-1", "EV-1")
+	if code != 0 {
+		t.Fatalf("show = %d %q %q", code, stdout, stderr)
+	}
 	for _, want := range []string{"exit code 2", "repository api at " + head, "recorded by emma (Developer, agent)"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("show = %q, missing %q", stdout, want)
@@ -503,7 +506,7 @@ func TestCIIsReadOnTheServerAndCancelledJobsAreNeverFailures(t *testing.T) {
 	e.ci = fakeCI{github: remote.NewGitHubWithRunner(gh(ciReply, nil, &calls)), remotes: map[string]remote.Repository{e.api: {Owner: "acme", Name: "api"}}}
 	t.Chdir(t.TempDir()) // the server reads CI; no checkout is involved
 	code, stdout, stderr := e.run(t, emma, "evidence", "ci", "--plan", "AEP-PLAN-1", "--pr", "7")
-	if code != 0 || !strings.Contains(stdout, "Recorded EV-1 (ci) for AEP-PLAN-1 at api@0123456789: PR #7: 2 success, 1 failure, 2 cancelled, 1 skipped, 2 pending") {
+	if code != 0 || !strings.Contains(stdout, "Recorded EV-1 (ci) for AEP-PLAN-1 at api@"+ciHead[:10]+": PR #7: 2 success, 1 failure, 2 cancelled, 1 skipped, 2 pending") {
 		t.Fatalf("ci = %d %q %q", code, stdout, stderr)
 	}
 	got := e.lastAdded(t)

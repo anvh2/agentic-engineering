@@ -14,9 +14,9 @@ import (
 	"text/tabwriter"
 	"time"
 
+	deliveryapi "github.com/anvh2/agentic-engineering/app/api/delivery"
 	documentapi "github.com/anvh2/agentic-engineering/app/api/document"
 	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
-	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
@@ -29,8 +29,8 @@ const MaxScreenshotRequestBytes = 4 << 20
 // CI reads a pull request's checks on GitHub. Remote names the GitHub
 // repository a checkout's remote points at.
 type CI interface {
-	Remote(ctx context.Context, dir string) (remote.Repository, error)
-	Checks(ctx context.Context, repository remote.Repository, number int) (remote.PullRequestChecks, error)
+	Remote(ctx context.Context, dir string) (deliveryapi.HostedRepository, error)
+	Checks(ctx context.Context, repository deliveryapi.HostedRepository, number int) (deliveryapi.PullRequestChecks, error)
 }
 
 // EvidenceView is the CLI representation of an evidence record. Image is set
@@ -701,7 +701,7 @@ func (s *Server) addCI(ctx context.Context, c *call) (any, *Error) {
 	}
 	item, err := evidence.AddEvidence(ctx, documentapi.AddEvidence{
 		PlanID: plan.ID, Kind: models.EvidenceCI, Provenance: models.ProvenanceAntra, RecordedBy: models.AntraRecorder, Role: agent.Role.Name,
-		Repository: local.Name, CommitSHA: strings.ToLower(read.Head), Summary: fmt.Sprintf("PR #%d: %s", read.Number, remote.Count(read.Checks)), Detail: detail,
+		Repository: local.Name, CommitSHA: strings.ToLower(read.Head), Summary: fmt.Sprintf("PR #%d: %s", read.Number, deliveryapi.CountChecks(read.Checks)), Detail: detail,
 	})
 	if err != nil {
 		return nil, evidenceError(err)
@@ -712,7 +712,7 @@ func (s *Server) addCI(ctx context.Context, c *call) (any, *Error) {
 // githubRepository picks the project repository to read CI for and its
 // GitHub name: the one --repository names or, without it, the only
 // repository of the project whose remote is on GitHub.
-func githubRepository(ctx context.Context, ci CI, repositories []models.Repository, name string) (models.Repository, remote.Repository, *Error) {
+func githubRepository(ctx context.Context, ci CI, repositories []models.Repository, name string) (models.Repository, deliveryapi.HostedRepository, *Error) {
 	name = strings.TrimSpace(name)
 	var matches []models.Repository
 	var names []string
@@ -723,15 +723,15 @@ func githubRepository(ctx context.Context, ci CI, repositories []models.Reposito
 		}
 	}
 	if name != "" && len(matches) == 0 {
-		return models.Repository{}, remote.Repository{}, failure(CodeInvalid, fmt.Sprintf("repository %q is not linked to the project; it links %s", name, strings.Join(names, ", ")))
+		return models.Repository{}, deliveryapi.HostedRepository{}, failure(CodeInvalid, fmt.Sprintf("repository %q is not linked to the project; it links %s", name, strings.Join(names, ", ")))
 	}
 	var found []models.Repository
-	var hosted []remote.Repository
+	var hosted []deliveryapi.HostedRepository
 	for _, repository := range matches {
 		github, err := ci.Remote(ctx, repository.LocalPath)
 		if err != nil {
 			if ctx.Err() != nil {
-				return models.Repository{}, remote.Repository{}, serviceError(ctx.Err())
+				return models.Repository{}, deliveryapi.HostedRepository{}, serviceError(ctx.Err())
 			}
 			continue
 		}
@@ -741,15 +741,15 @@ func githubRepository(ctx context.Context, ci CI, repositories []models.Reposito
 	case len(found) == 1:
 		return found[0], hosted[0], nil
 	case len(found) == 0 && name != "":
-		return models.Repository{}, remote.Repository{}, failure(CodeInvalid, fmt.Sprintf("repository %s has no GitHub remote", name))
+		return models.Repository{}, deliveryapi.HostedRepository{}, failure(CodeInvalid, fmt.Sprintf("repository %s has no GitHub remote", name))
 	case len(found) == 0:
-		return models.Repository{}, remote.Repository{}, failure(CodeInvalid, "no repository of the project has a GitHub remote")
+		return models.Repository{}, deliveryapi.HostedRepository{}, failure(CodeInvalid, "no repository of the project has a GitHub remote")
 	}
 	hostedNames := make([]string, len(found))
 	for i, repository := range found {
 		hostedNames[i] = repository.Name
 	}
-	return models.Repository{}, remote.Repository{}, failure(CodeInvalid, "name the repository with --repository: "+strings.Join(hostedNames, ", "))
+	return models.Repository{}, deliveryapi.HostedRepository{}, failure(CodeInvalid, "name the repository with --repository: "+strings.Join(hostedNames, ", "))
 }
 
 func evidenceView(item documentapi.Evidence, withImage bool) EvidenceView {

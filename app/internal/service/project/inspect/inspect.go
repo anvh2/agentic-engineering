@@ -1,9 +1,11 @@
 // Package inspect reads the Git state of a linked repository or an agent
-// checkout for the Owner's Workspace. Every operation is read-only: nothing
-// here stages, commits, checks out or refreshes the index.
+// checkout for the Owner's Workspace and for the evidence the CLI records.
+// Every operation is read-only: nothing here stages, commits, checks out or
+// refreshes the index.
 package inspect
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -50,7 +52,35 @@ var (
 	ErrTooLarge = errors.New("file at HEAD exceeds the preview limit")
 	// ErrBinary is returned for a HEAD file that is not UTF-8 text.
 	ErrBinary = errors.New("binary files cannot be previewed")
+	// ErrNotCheckout is returned outside the work tree of a Git checkout.
+	ErrNotCheckout = errors.New("the directory is not in a git checkout")
+	// ErrNoCommit is returned for a checkout without a commit at HEAD.
+	ErrNoCommit = errors.New("the checkout has no commit at HEAD")
 )
+
+// Checkout is what a checkout says about the work verified in it: the root of
+// the repository it belongs to, the commit at HEAD and whether the tree has
+// uncommitted changes.
+type Checkout struct {
+	Root   string
+	Commit string
+	Dirty  bool
+}
+
+// ReadCheckout reads the checkout that holds dir.
+func ReadCheckout(ctx context.Context, dir string) (Checkout, error) {
+	state, err := workspace.InspectCheckout(ctx, dir)
+	if errors.Is(err, workspace.ErrNoWorkTree) {
+		return Checkout{}, ErrNotCheckout
+	}
+	if errors.Is(err, workspace.ErrNoCommit) {
+		return Checkout{}, ErrNoCommit
+	}
+	if err != nil {
+		return Checkout{}, cmp.Or(ctx.Err(), err)
+	}
+	return Checkout(state), nil
+}
 
 // ReadStatus inspects root. allowed decides, per slash-separated relative
 // path, whether the Workspace may show it.

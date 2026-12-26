@@ -6,16 +6,26 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	deliveryapi "github.com/anvh2/agentic-engineering/app/api/delivery"
 )
 
 var ErrUnsupported = errors.New("the remote is not a supported GitHub repository")
 
-type Repository struct {
-	Owner string
-	Name  string
-}
+// These are the provider's names for the contract types api/delivery owns.
+type (
+	Repository        = deliveryapi.HostedRepository
+	State             = deliveryapi.PullRequestState
+	PullRequest       = deliveryapi.PullRequest
+	Check             = deliveryapi.PullRequestCheck
+	PullRequestChecks = deliveryapi.PullRequestChecks
+)
 
-func (r Repository) String() string { return r.Owner + "/" + r.Name }
+const (
+	Open   = deliveryapi.PullRequestOpen
+	Merged = deliveryapi.PullRequestMerged
+	Closed = deliveryapi.PullRequestClosed
+)
 
 var part = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$`)
 
@@ -43,24 +53,6 @@ func ParseRepository(raw string) (Repository, error) {
 		return Repository{}, fmt.Errorf("%w: %q", ErrUnsupported, raw)
 	}
 	return Repository{Owner: owner, Name: name}, nil
-}
-
-type State string
-
-const (
-	Open   State = "OPEN"
-	Merged State = "MERGED"
-	Closed State = "CLOSED"
-)
-
-type PullRequest struct {
-	Number     int
-	URL        string
-	Head       string
-	HeadBranch string
-	BaseBranch string
-	State      State
-	Draft      bool
 }
 
 // Values reported for a pull request's current head. NONE means GitHub

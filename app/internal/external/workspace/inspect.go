@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -42,8 +45,60 @@ func CommitExists(ctx context.Context, dir, sha string) (bool, error) {
 // writes to it or competes for its index lock.
 var inspectEnv = map[string]string{"GIT_OPTIONAL_LOCKS": "0"}
 
-// ErrBlobTooLarge reports a HEAD blob above the caller's limit.
-var ErrBlobTooLarge = errors.New("file at HEAD exceeds the preview limit")
+var (
+	// ErrBlobTooLarge reports a HEAD blob above the caller's limit.
+	ErrBlobTooLarge = errors.New("file at HEAD exceeds the preview limit")
+	// ErrNoWorkTree reports a directory outside the work tree of a Git checkout.
+	ErrNoWorkTree = errors.New("the directory is not in a Git work tree")
+	// ErrNoCommit reports a checkout without a commit at HEAD.
+	ErrNoCommit = errors.New("the checkout has no commit at HEAD")
+)
+
+// CheckoutState is the repository, HEAD commit and dirty flag of one checkout.
+type CheckoutState struct {
+	Root   string
+	Commit string
+	Dirty  bool
+}
+
+// InspectCheckout reads the checkout that holds dir. Dirty is what git status
+// reports under the checkout's own configuration. A linked worktree belongs to
+// the repository that owns its common Git directory; a checkout whose common
+// directory is not named .git (a submodule, a separate Git directory) is its
+// own root.
+func InspectCheckout(ctx context.Context, dir string) (CheckoutState, error) {
+	// The runner's filtered environment drops the variables that move git's
+	// configuration and global excludes; without them Dirty would not follow
+	// the caller's own settings.
+	env := maps.Clone(inspectEnv)
+	for _, name := range []string{"GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM", "XDG_CONFIG_HOME"} {
+		if value, ok := os.LookupEnv(name); ok {
+			env[name] = value
+		}
+	}
+	top, err := run(ctx, env, "-C", dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return CheckoutState{}, fmt.Errorf("%w: %w", ErrNoWorkTree, err)
+	}
+	state := CheckoutState{Root: strings.TrimSpace(top)}
+	common, err := run(ctx, env, "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if gitDir := strings.TrimSpace(common); err == nil && filepath.Base(gitDir) == ".git" {
+		state.Root = filepath.Dir(gitDir)
+	}
+	head, err := run(ctx, env, "-C", dir, "rev-parse", "HEAD")
+	if err != nil {
+		return CheckoutState{}, fmt.Errorf("%w: %w", ErrNoCommit, err)
+	}
+	state.Commit = strings.ToLower(strings.TrimSpace(head))
+	// Only whether status prints anything matters, so its size never fails the read.
+	status := &cappedBuffer{limit: 1, truncate: true}
+	if err := runTo(ctx, env, status, "-C", dir, "status", "--porcelain"); err != nil {
+		// The CLI prints this text, so it names the query that failed.
+		return CheckoutState{}, fmt.Errorf("git status: %s", strings.TrimPrefix(err.Error(), "git: "))
+	}
+	state.Dirty = status.buf.Len() > 0
+	return state, nil
+}
 
 // StatusEntry is one changed path. Index and Worktree are porcelain status
 // letters ('M', 'A', 'D', 'R', 'C', 'T', 'U', '?' or '.' for unchanged).

@@ -175,23 +175,6 @@ type statusJSON struct {
 	Checks           []checkJSON `json:"statusCheckRollup"`
 }
 
-// Check is one CI check of a pull request's head. Status is the lifecycle of
-// the run (QUEUED, IN_PROGRESS, COMPLETED); Conclusion is its outcome once
-// completed. A commit status reports its state as the conclusion.
-type Check struct {
-	Name       string
-	Workflow   string
-	Status     string
-	Conclusion string
-	URL        string
-}
-
-// PullRequestChecks is a pull request with every check of its current head.
-type PullRequestChecks struct {
-	PullRequest
-	Checks []Check
-}
-
 // Checks reads the head commit of a pull request and every check on it. It
 // only reads.
 func (g *GitHub) Checks(ctx context.Context, repository Repository, number int) (PullRequestChecks, error) {
@@ -217,39 +200,6 @@ func (g *GitHub) Checks(ctx context.Context, repository Repository, number int) 
 		})
 	}
 	return result, nil
-}
-
-// CheckCounts counts checks by outcome. A cancelled or abandoned run is never
-// a failure, and a skipped one is never a pass.
-type CheckCounts struct {
-	Success, Failure, Cancelled, Skipped, Pending int
-}
-
-// Count sorts each check into exactly one outcome.
-func Count(checks []Check) CheckCounts {
-	var counts CheckCounts
-	for _, check := range checks {
-		switch {
-		case check.Status != "COMPLETED":
-			counts.Pending++
-		case check.Conclusion == "SUCCESS":
-			counts.Success++
-		case check.Conclusion == "CANCELLED", check.Conclusion == "STALE":
-			counts.Cancelled++
-		case check.Conclusion == "SKIPPED", check.Conclusion == "NEUTRAL":
-			counts.Skipped++
-		case check.Conclusion == "", check.Conclusion == "PENDING", check.Conclusion == "EXPECTED":
-			counts.Pending++
-		default: // FAILURE, ERROR, TIMED_OUT, ACTION_REQUIRED, STARTUP_FAILURE
-			counts.Failure++
-		}
-	}
-	return counts
-}
-
-// String is the summary line of the counts, in a fixed order.
-func (c CheckCounts) String() string {
-	return fmt.Sprintf("%d success, %d failure, %d cancelled, %d skipped, %d pending", c.Success, c.Failure, c.Cancelled, c.Skipped, c.Pending)
 }
 
 // Status reads CI, review and merge state for the pull request's current

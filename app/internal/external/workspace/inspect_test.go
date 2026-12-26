@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -150,6 +151,10 @@ func TestInspectStatusAndHeadBlobNeverWriteTheCheckout(t *testing.T) {
 		t.Fatalf("limit: found=%t err=%v", found, err)
 	}
 
+	if state, err := InspectCheckout(ctx, dir); err != nil || !state.Dirty {
+		t.Fatalf("checkout = %+v %v", state, err)
+	}
+
 	after, err := os.ReadFile(index)
 	if err != nil {
 		t.Fatal(err)
@@ -160,6 +165,120 @@ func TestInspectStatusAndHeadBlobNeverWriteTheCheckout(t *testing.T) {
 	}
 	if !bytes.Equal(before, after) || !info.ModTime().Equal(later.ModTime()) {
 		t.Fatal("inspection rewrote the checkout's index")
+	}
+}
+
+func checkoutState(t *testing.T, dir string) CheckoutState {
+	t.Helper()
+	state, err := InspectCheckout(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
+func TestInspectCheckoutReadsTheWholeTreeUnderItsOwnConfiguration(t *testing.T) {
+	repository, git := fixtureRepository(t, map[string]string{"sub/a.txt": "a"})
+	root, sub := repository.Path, filepath.Join(repository.Path, "sub")
+	clean := CheckoutState{Root: root, Commit: strings.TrimSpace(git("rev-parse", "HEAD"))}
+	if got := checkoutState(t, sub); got != clean {
+		t.Fatalf("clean checkout = %+v, want %+v", got, clean)
+	}
+	writeFile(t, root, "new.txt", "outside the subdirectory")
+	if got := checkoutState(t, sub); !got.Dirty {
+		t.Fatalf("checkout with an untracked file = %+v", got)
+	}
+	git("config", "status.showUntrackedFiles", "no")
+	if got := checkoutState(t, root); got != clean {
+		t.Fatalf("checkout that hides untracked files = %+v", got)
+	}
+}
+
+func TestInspectCheckoutMapsALinkedWorktreeToItsRepository(t *testing.T) {
+	repository, git := fixtureRepository(t, map[string]string{"a.txt": "a"})
+	worktree := filepath.Join(repository.Path, ".worktrees", "issue")
+	git("worktree", "add", "--quiet", "-b", "issue", worktree)
+	writeFile(t, worktree, "a.txt", "work")
+	git("-C", worktree, "-c", "user.name=Fixture", "-c", "user.email=test@localhost", "commit", "--quiet", "-am", "work")
+	want := CheckoutState{Root: repository.Path, Commit: strings.TrimSpace(git("-C", worktree, "rev-parse", "HEAD"))}
+	if got := checkoutState(t, worktree); got != want {
+		t.Fatalf("worktree checkout = %+v, want %+v", got, want)
+	}
+	// Git itself reports the unignored .worktrees/ of the main checkout.
+	if got := checkoutState(t, repository.Path); !got.Dirty || got.Commit == want.Commit {
+		t.Fatalf("main checkout = %+v", got)
+	}
+}
+
+func TestInspectCheckoutReportsSubmoduleChangesUnlessConfiguredToIgnoreThem(t *testing.T) {
+	library, _ := fixtureRepository(t, map[string]string{"a.txt": "a"})
+	repository, git := fixtureRepository(t, map[string]string{"b.txt": "b"})
+	git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", library.Path, "lib")
+	git("-c", "user.name=Fixture", "-c", "user.email=test@localhost", "commit", "--quiet", "-m", "lib")
+	if got := checkoutState(t, repository.Path); got.Dirty {
+		t.Fatalf("clean submodule = %+v", got)
+	}
+	writeFile(t, repository.Path, "lib/a.txt", "changed")
+	if got := checkoutState(t, repository.Path); !got.Dirty {
+		t.Fatalf("changed submodule = %+v", got)
+	}
+	git("config", "submodule.lib.ignore", "all")
+	if got := checkoutState(t, repository.Path); got.Dirty {
+		t.Fatalf("ignored submodule = %+v", got)
+	}
+}
+
+func TestInspectCheckoutFollowsTheCallersGitConfigurationFile(t *testing.T) {
+	repository, _ := fixtureRepository(t, map[string]string{"a.txt": "a"})
+	settings := t.TempDir()
+	writeFile(t, settings, "ignore", "*.log\n")
+	writeFile(t, settings, "config", "[core]\n\texcludesFile = "+filepath.Join(settings, "ignore")+"\n")
+	writeFile(t, repository.Path, "build.log", "noise")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(settings, "config"))
+	if got := checkoutState(t, repository.Path); got.Dirty {
+		t.Fatalf("checkout with a globally ignored file = %+v", got)
+	}
+}
+
+func TestInspectCheckoutReadsAStatusLargerThanTheRunnersOutputLimit(t *testing.T) {
+	repository, git := fixtureRepository(t, map[string]string{"a.txt": "a"})
+	blob := strings.TrimSpace(git("rev-parse", "HEAD:a.txt"))
+	// Index entries without files: status prints one long line for each.
+	deep := strings.Repeat(strings.Repeat("d", 200)+"/", 4)
+	for batch := range 55 {
+		args := []string{"update-index", "--add"}
+		for i := range 200 {
+			args = append(args, "--cacheinfo", fmt.Sprintf("100644,%s,%s%d-%d", blob, deep, batch, i))
+		}
+		git(args...)
+	}
+	if _, err := run(context.Background(), nil, "-C", repository.Path, "status", "--porcelain"); !errors.Is(err, ErrPatchTooLarge) {
+		t.Fatalf("the status must exceed the limit: %v", err)
+	}
+	if got := checkoutState(t, repository.Path); !got.Dirty {
+		t.Fatalf("checkout = %+v", got)
+	}
+}
+
+func TestInspectCheckoutNamesAFailedStatusQuery(t *testing.T) {
+	repository, _ := fixtureRepository(t, map[string]string{"a.txt": "a"})
+	writeFile(t, repository.Path, ".git/index", "not an index")
+	_, err := InspectCheckout(context.Background(), repository.Path)
+	if err == nil || !strings.HasPrefix(err.Error(), "git status: exit status 128: ") {
+		t.Fatalf("corrupt index = %v", err)
+	}
+}
+
+func TestInspectCheckoutRefusesWhatHasNoWorkTreeOrCommit(t *testing.T) {
+	ctx := context.Background()
+	if _, err := InspectCheckout(ctx, t.TempDir()); !errors.Is(err, ErrNoWorkTree) {
+		t.Fatalf("outside a checkout = %v", err)
+	}
+	dir := t.TempDir()
+	f := fixture{t: t, dir: dir}
+	f.git("init", "--quiet", "-b", "main")
+	if _, err := InspectCheckout(ctx, dir); !errors.Is(err, ErrNoCommit) {
+		t.Fatalf("unborn HEAD = %v", err)
 	}
 }
 

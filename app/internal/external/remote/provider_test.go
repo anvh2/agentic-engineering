@@ -39,9 +39,3 @@ func TestParseRepository(t *testing.T) {
 		}
 	}
 }
-
-func TestRepositoryString(t *testing.T) {
-	if got := (Repository{Owner: "o", Name: "n"}).String(); got != "o/n" {
-		t.Fatalf("String() = %q", got)
-	}
-}

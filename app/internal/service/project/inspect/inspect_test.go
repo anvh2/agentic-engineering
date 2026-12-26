@@ -84,6 +84,24 @@ func TestReadStatusOutsideARepositoryIsUnavailable(t *testing.T) {
 	}
 }
 
+func TestReadCheckoutTranslatesWhatCannotBeRead(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if _, err := ReadCheckout(ctx, dir); !errors.Is(err, ErrNotCheckout) {
+		t.Fatalf("outside a checkout = %v", err)
+	}
+	git(t, dir, "init", "--quiet", "-b", "main")
+	if _, err := ReadCheckout(ctx, dir); !errors.Is(err, ErrNoCommit) {
+		t.Fatalf("unborn HEAD = %v", err)
+	}
+	write(t, dir, "app.go", "package app\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "--quiet", "-m", "base")
+	if got, err := ReadCheckout(ctx, dir); err != nil || got.Root == "" || len(got.Commit) != 40 || got.Dirty {
+		t.Fatalf("checkout = %+v %v", got, err)
+	}
+}
+
 func TestReadHeadFile(t *testing.T) {
 	dir := t.TempDir()
 	git(t, dir, "init", "--quiet", "-b", "main")
