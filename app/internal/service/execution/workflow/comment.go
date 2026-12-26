@@ -58,12 +58,17 @@ func (s *service) comment(ctx context.Context, issueID int64, key, body string, 
 		logger.Error(err, "Store.Issue")
 		return none, erp.IssueExecutionFailed
 	}
-	if issue.Status == models.IssueStatusDone {
+	actor := models.ActorFrom(ctx)
+	if issue.Status == models.IssueStatusDone && actor == models.ActorHuman {
 		return none, erp.Invalid(erp.CommentNeedsReopen)
 	}
-	e, err := s.executionLocked(ctx, issueID)
-	if err != nil {
-		return none, erp.IssueExecutionFailed
+	// A Done issue takes record-only agent comments without touching its execution.
+	var e *execution
+	if issue.Status != models.IssueStatusDone {
+		e, err = s.executionLocked(ctx, issueID)
+		if err != nil {
+			return none, erp.IssueExecutionFailed
+		}
 	}
 	checksum := commentChecksum(body, attempt, agentIDs)
 	if e != nil {
@@ -81,7 +86,6 @@ func (s *service) comment(ctx context.Context, issueID int64, key, body string, 
 	if e != nil && (e.row.Phase == models.ExecutionPhaseAccepting || e.row.Phase == models.ExecutionPhaseAccepted) {
 		return none, erp.Invalid(erp.CommentNotAccepted)
 	}
-	actor := models.ActorFrom(ctx)
 	saved, err := s.store.AddIssueComment(ctx, issueID, models.IssueComment{Key: &key, Actor: actor, Content: body})
 	if errors.Is(err, store.ErrStale) {
 		return none, erp.Conflict

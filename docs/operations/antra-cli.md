@@ -228,7 +228,7 @@ issue executions (they keep using the embedded MCP with turn-bound tokens).
 | Issues | `SaveWorkingIssue` (new) / `work.Service.Save` | `antra issue create` | new issue, CREATED activity (RUNTIME), desktop notify | implemented |
 | Issues | `SaveWorkingIssue` (edit) / `work.Service.Save` | `antra issue update` | issue version bump, STATUS_CHANGED activity (RUNTIME), notify | implemented |
 | Issues | `SaveWorkingIssue` (assignee, reviewer) / `work.Service.Save` | `antra issue assign` | assignee and reviewer change, notify; no execution start | implemented |
-| Issues | `CommentOnIssue` / `workflow.Service.Comment` | `antra issue comment` | comment + COMMENTED activity (RUNTIME), notify | implemented |
+| Issues | `CommentOnIssue` / `workflow.Service.Comment` | `antra issue comment` | comment + COMMENTED activity (RUNTIME), notify; on Done issues the comment is recorded without delivery, reopening or execution changes, and the issue stays Done. | implemented |
 | Issues | `CompleteIssueManually` / `work.Service.CompleteManually` | `antra issue complete` | forces DONE with a Director reason | not exposed: a Director override |
 | Executions | `StartIssue` / `workflow.Service.Start` | `antra issue start` | launches native turns, spends budget; attribution comment (RUNTIME) | implemented for active Lead agents only (ADR-021) |
 | Executions | `StopIssue` / `workflow.Service.Stop` | `antra issue stop` | cancels running turns; attribution comment (RUNTIME) | implemented for active Lead agents only (ADR-021) |
