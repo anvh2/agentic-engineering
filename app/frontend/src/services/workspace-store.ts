@@ -40,7 +40,12 @@ export interface WorkspaceUI {
  wordWrap:boolean;diffInline:boolean;worktreesExpanded:boolean;
 }
 
-export const ui:WorkspaceUI={project:"",repo:"",checkout:"",side:"Files",chatOpen:false,collapsedRoots:new Set(),expandedRoots:new Set(),leftWidth:260,rightWidth:320,terminalHeight:240,wordWrap:false,diffInline:false,worktreesExpanded:true};
+const projectUI=new Map<string,WorkspaceUI>();
+export function workspaceUI(project:string):WorkspaceUI{
+ let state=projectUI.get(project);
+ if(!state){state={project,repo:"",checkout:"",side:"Files",chatOpen:false,collapsedRoots:new Set(),expandedRoots:new Set(),leftWidth:260,rightWidth:320,terminalHeight:240,wordWrap:false,diffInline:false,worktreesExpanded:true};projectUI.set(project,state)}
+ return state;
+}
 const checkouts=new Map<string,CheckoutState>();
 let version=0;
 const listeners=new Set<()=>void>();
@@ -100,6 +105,6 @@ export function reveal(state:CheckoutState,path:string){
 /** Test hook: forget all Workspace state. */
 export function resetWorkspaceStore(){
  checkouts.clear();
- Object.assign(ui,{project:"",repo:"",checkout:"",side:"Files",chatOpen:false,collapsedRoots:new Set(),expandedRoots:new Set(),wordWrap:false,diffInline:false,worktreesExpanded:true});
+ projectUI.clear();
  changed();
 }

@@ -1,4 +1,4 @@
-import {ui as workspaceUI} from "./services/workspace-store";
+import {workspaceUI} from "./services/workspace-store";
 import { budgetCentsFrom, syncDesktopSettings } from "./services/desktop-settings";
 import { persistKnowledgeSource } from "./services/knowledge-source";
 import { reviewerIsAssignee } from "./services/review-independence";
@@ -188,9 +188,9 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   // Project documents: the Documents view in Context and the plan cards in
   // Chat. A card's approval asks the Lead, in the card's conversation, to
   // start; nothing else sends a message on the Owner's behalf.
-  const chatUpdate=(agent:string)=>()=>{if(page==="Chat"&&detail==="agent:"+agent&&!modal)render()};
+  const chatUpdate=(agent:string)=>()=>{if(page==="Workspace")window.dispatchEvent(new Event("ae:daily-chat"));if(page==="Chat"&&detail==="agent:"+agent&&!modal)render()};
   installDocumentActions(root,ctx,()=>{if(page==="Documents"&&!modal)render()});
-  installPlanCardActions(root,()=>{if(page==="Chat"&&!modal)render()},(agent,project,text)=>void sendAgentChat(state,agent,text,chatUpdate(agent),project));
+  installPlanCardActions(root,()=>{if(page==="Workspace")window.dispatchEvent(new Event("ae:daily-chat"));if(page==="Chat"&&!modal)render()},(agent,project,text)=>void sendAgentChat(state,agent,text,chatUpdate(agent),project));
   watchDocuments();watchIssuePlans();
   // Lead follow-ups (ADR-024): a due follow-up is a Lead turn in the plan's
   // conversation; the Owner's screen is never moved to it.
@@ -260,7 +260,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(page==="Overview"&&data.overviewWorkspace){
       const target=getProject(data.overviewProject||"");
       if(!target||!target.repos.includes(data.overviewWorkspace)||!state.repos.some(r=>r.id===data.overviewWorkspace))return;
-      projectFilter=target.id;Object.assign(workspaceUI,{project:target.id,repo:data.overviewWorkspace,checkout:data.overviewCheckout||""});page="Workspace";tab="";detail="";render();return;
+      projectFilter=target.id;Object.assign(workspaceUI(target.id),{repo:data.overviewWorkspace,checkout:data.overviewCheckout||"",side:"Files"});page="Workspace";tab="";detail="";render();return;
     }
     if(page==="Overview"&&data.overviewNewIssue&&getProject(data.overviewNewIssue)){
       projectFilter=data.overviewNewIssue;page="Objectives";tab="";detail="new-issue:TODO";render();return;

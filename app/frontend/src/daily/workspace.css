@@ -30,27 +30,27 @@
 .ws-spin{animation:ws-spin 1s linear infinite}
 @keyframes ws-spin{to{transform:rotate(360deg)}}
 
-/* Bottom scope bar */
+/* Scope bar */
 .ws-scope-bar{display:flex;align-items:center;gap:var(--space-8);height:34px;margin:0;padding:0 var(--space-8) 0 var(--space-12);border-bottom:1px solid var(--antra-shell-border,#303034);background:var(--antra-shell-surface,#1b1b1e);min-width:0;flex-shrink:0}
 .ws-scope,.ws-scope-actions{display:flex;align-items:center;gap:var(--space-4);min-width:0}
 .ws-scope{flex:1}
 .ws-scope>svg{flex-shrink:0;color:var(--subtle)}
-.ws-scope select{min-width:0;max-width:200px;height:24px;padding:0 var(--space-6);font-size:var(--type-control);background:transparent;border-color:transparent}
-.ws-scope select:hover,.ws-scope select:focus{background:var(--antra-shell-hover,#29292d)}
+.ws-scope-label{min-width:0;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-control)}
 /* direction:rtl clips a path from its start; the <bdi> inside keeps its slashes in order. */
 .ws-root-path{margin-left:var(--space-8);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#77777f;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--type-xs);direction:rtl;text-align:left}
 .ws-scope-actions{flex-shrink:0;gap:2px}
 
 /* Body */
 .ws-body{display:flex;flex:1;min-height:0;min-width:0;overflow:hidden}
-.ws-left{display:flex;flex-direction:column;width:var(--ws-left,260px);flex:0 0 var(--ws-left,260px);min-width:0;min-height:0;background:var(--antra-shell-sidebar,#19191c);position:relative}
-.ws-right{display:flex;flex-direction:column;width:var(--ws-right,280px);flex:0 0 var(--ws-right,280px);min-width:0;min-height:0;background:var(--antra-shell-sidebar,#19191c);overflow:auto}
+.ws-left{height:auto;position:static;top:auto;padding:0;overflow:hidden;display:flex;flex-direction:column;width:var(--ws-left,260px);flex:0 0 var(--ws-left,260px);min-width:0;min-height:0;background:var(--antra-shell-sidebar,#19191c);position:static}
+.ws-right{height:auto;position:static;top:auto;padding:0;border-right:0;display:flex;flex-direction:column;width:var(--ws-right,280px);flex:0 0 var(--ws-right,280px);min-width:0;min-height:0;background:var(--antra-shell-sidebar,#19191c);overflow:auto}
 .ws-center{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:hidden}
 .ws-splitter{flex:0 0 5px;margin:0 -2px;z-index:3;cursor:col-resize;position:relative;background:transparent}
 .ws-splitter::after{content:"";position:absolute;inset:0 2px;background:var(--antra-shell-border,#303034)}
 .ws-splitter:hover::after,.ws-splitter:focus-visible::after{background:var(--antra-shell-selected-line,#a8a8b2);opacity:.6}
 .ws-splitter:focus-visible{outline:none}
-.ws-side-tabs{container-type:inline-size;display:flex;gap:0;height:32px;padding:0 var(--space-4);border-top:1px solid var(--antra-shell-border,#303034);flex-shrink:0}
+.ws-sidebar-content{display:flex;flex:1 1 0;min-height:0;min-width:0;overflow:hidden;flex-direction:column}
+.ws-side-tabs{container-type:inline-size;display:flex;gap:0;height:32px;padding:0 var(--space-4);border-bottom:1px solid var(--antra-shell-border,#303034);flex-shrink:0}
 .workspace-view .ws-side-tabs button{display:flex;align-items:center;gap:var(--space-4);border:0;border-top:2px solid transparent;border-radius:0;background:transparent;color:var(--subtle);padding:0 var(--space-4);font-size:var(--type-control);height:32px;flex:1;min-width:0;justify-content:center;white-space:nowrap}
 .workspace-view .ws-side-tabs button:hover{color:var(--ink)}
 .workspace-view .ws-side-tabs button[aria-selected=true]{color:var(--ink);border-top-color:var(--antra-shell-selected-line,#a8a8b2)}
@@ -179,12 +179,12 @@
 
 /* Checkout navigator: one current checkout plus recorded issue worktrees.
  * Keep it compact and scroll only the worktree list, leaving space for files. */
-.ws-checkouts{flex:none;min-height:60px;display:flex;flex-direction:column;overflow:visible;margin-top:auto;border-top:1px solid var(--antra-shell-border,#303034);padding:4px 0}
+.ws-checkouts{flex:none;min-height:0;display:flex;flex-direction:column;overflow:hidden;border-top:1px solid var(--antra-shell-border,#303034);padding:4px 0}
 .ws-checkout-group-label{display:flex;align-items:center;gap:4px;padding:4px 10px;color:var(--subtle);font-size:var(--type-meta);font-weight:var(--weight-strong);line-height:16px;min-width:0;flex-shrink:0}
 .workspace-view .ws-checkout-disclosure{width:100%;height:28px;min-height:28px;flex:0 0 28px;background:transparent;border:0;border-radius:0;color:var(--subtle);text-align:left;justify-content:flex-start}
 .ws-checkout-disclosure span{flex:1}.ws-checkout-disclosure small{font-size:var(--type-xs);font-weight:normal}
 .ws-checkout-disclosure:hover{background:var(--antra-shell-hover,#29292d)}
-.ws-checkout-list{min-height:0;max-height:min(180px,24vh);overflow:auto;scrollbar-width:thin}
+.ws-checkout-list{min-height:0;max-height:min(180px,22vh);overflow:auto;scrollbar-width:thin}
 .ws-checkout-row{flex-shrink:0;display:flex;align-items:center;gap:1px;margin:1px 5px;padding-right:3px;border-radius:var(--radius-small)}
 .ws-checkout-row:hover{background:var(--antra-shell-hover,#29292d)}
 .ws-checkout-row.active{background:var(--antra-shell-selected,#303035)}
@@ -216,9 +216,6 @@
 .ws-repo-toggle>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-meta);font-weight:var(--weight-strong)}
 .ws-explorer[data-selected=true] .ws-repo-toggle{color:var(--ink)}
 .ws-chat{overflow:hidden}
-.ws-chat-scope{display:flex;flex-direction:column;gap:4px;padding:6px 10px;border-bottom:var(--border-default);min-width:0}
-.ws-chat-scope select{width:100%;min-width:0}
-.ws-chat-scope small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--subtle)}
 .ws-chat-host{display:flex;flex:1;min-height:0;min-width:0;overflow:hidden}
 .ws-chat-host>.direct-chat{flex:1;min-height:0;min-width:0;height:auto;max-height:none;gap:0;padding:0}
 .ws-chat-host .chat-timeline{flex:1;min-height:0;overflow:hidden}
@@ -230,3 +227,12 @@
 .ws-chat-host .chat-composer{padding:7px}
 .ws-chat-host .chat-input-row{flex-wrap:wrap}
 .ws-chat-host .chat-input-row textarea{min-width:60px}
+
+.ws-chat-host>.direct-chat{flex:1 1 0}
+.ws-chat-host .chat-header{padding:10px 12px;flex-shrink:0;min-width:0}
+.ws-chat-host .chat-header-title{min-width:0}
+.ws-chat-host .chat-header-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-chat-host .chat-toolbar{gap:4px}
+.ws-chat-host .chat-toolbar select{width:auto;min-width:0;max-width:100%;font-size:var(--type-control)}
+.ws-chat-host .chat-bottom{width:100%;box-sizing:border-box;max-height:55%;overflow:auto}
+.ws-chat-host .chat-input-row textarea{max-height:100px}

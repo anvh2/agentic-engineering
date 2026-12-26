@@ -17,12 +17,12 @@ const tree={
  "1:7:0:0":{"":[{name:"client.md",path:"client.md",directory:false,size:10}]},
  "2:6:0:0":{"":[{name:"operations.md",path:"operations.md",directory:false,size:10}]},
 };
-const content={"1:5:0:0|src/import.ts":"export const fixed = true;","1:5:0:0|README.md":"# api\nline two","1:5:41:2|AGENT.md":"agent notes"};
+const content={"1:5:0:0|src/import.ts":"export const fixed = true;","1:5:0:0|README.md":"# api\nline two","1:5:41:2|AGENT.md":"agent notes","1:7:0:0|client.md":"client notes","2:6:0:0|operations.md":"operations notes"};
 const chatRuns=[],chatStops=[],chatPermissions=[];
 let finishChat;
 const backend=defaultBackend({HarnessConsole:{
- ChatConversations:async k=>[{id:k.agent_id+100,agent_id:k.agent_id,project_id:k.project_id,title:"Project conversation",archived:false,messages:1}],
- ChatHistory:async k=>({conversation_id:k.conversation_id,repository_dir:"/private/dev/api",messages:[{sender_type:"AGENT",sender:k.agent_id===7?"Emma":"Rex",content:"History for "+k.agent_id,created_at:"2026-12-25T10:00:00Z"}]}),
+ ChatConversations:async k=>[{id:k.agent_id+100+(k.project_id-1)*1000,agent_id:k.agent_id,project_id:k.project_id,title:"Project "+k.project_id+" conversation",archived:false,messages:1}],
+ ChatHistory:async k=>({conversation_id:k.conversation_id,repository_dir:k.project_id===1?"/private/dev/api":"/private/ops",messages:[{sender_type:"AGENT",sender:k.agent_id===7?"Emma":"Rex",content:"History for "+k.agent_id+" in project "+k.project_id,created_at:"2026-12-25T10:00:00Z"}]}),
  RunAgentContextChat:async(...args)=>{chatRuns.push(args);return new Promise(resolve=>{finishChat=()=>resolve({output:"Done",error:"",commands:[]})})},
  StopChat:async k=>{chatStops.push(k);finishChat()},
  RespondPermission:async(k,id,option)=>{chatPermissions.push([k,id,option])},
@@ -32,7 +32,7 @@ const backend=defaultBackend({HarnessConsole:{
  ListIssueExecutions:async()=>[run],GetIssueExecution:async()=>run,IssueConversation:async()=>({messages:[],attempts:[],has_more:false}),
  ListWorkspaceFiles:async()=>assert.fail("checkout-aware builds use ListCheckoutFiles"),
  ListCheckoutFiles:async(target,path)=>{calls.push(["list",where(target),path]);const entries=tree[where(target)]?.[path];if(!entries)throw new Error("Path unavailable");return {path,entries,truncated:false}},
- ReadCheckoutFile:async(target,path)=>{calls.push(["read",where(target),path]);if(deferRead)return new Promise(resolve=>{finishRead=()=>resolve({path,content:"stale preview",size:13})});if(path==="logo.png")return {path,content:"",size:67,image_mime:"image/png",image_base64:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+9f1kAAAAASUVORK5CYII="};const text=content[where(target)+"|"+path];if(text===undefined)throw new Error("Path unavailable");return {path,content:text,size:text.length}},
+ ReadCheckoutFile:async(target,path)=>{calls.push(["read",where(target),path]);if(deferRead&&where(target)==="1:5:0:0")return new Promise(resolve=>{finishRead=()=>resolve({path,content:"stale preview",size:13})});if(path==="logo.png")return {path,content:"",size:67,image_mime:"image/png",image_base64:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+9f1kAAAAASUVORK5CYII="};const text=content[where(target)+"|"+path];if(text===undefined)throw new Error("Path unavailable");return {path,content:text,size:text.length}},
  ReadCheckoutFileAtHead:async(target,path)=>{calls.push(["head",where(target),path]);return {path,content:"export const fixed = false;",size:27,exists:true}},
  IndexCheckoutFiles:async(target)=>{calls.push(["index",where(target)]);return {paths:Object.keys(content).filter(k=>k.startsWith(where(target)+"|")).map(k=>k.split("|")[1]),truncated:false}},
  CheckoutGitStatus:async(target)=>{calls.push(["git",where(target)]);const root=where(target)==="1:5:0:0";if(root&&deferGit)return new Promise(resolve=>{finishGit=()=>resolve({branch:"stale-root",detached:false,head:"old",upstream:"",ahead:0,behind:0,files:[],hidden:0,truncated:false,inspected_at:"2026-12-23T09:00:00Z"})});return {branch:root?"main":target.repository_id===7?"client-main":target.repository_id===6?"ops-main":"antra/ANT-41",detached:false,head:"def4567890",upstream:"",ahead:root?1:0,behind:0,files:root?[{path:"src/import.ts",original:"",status:"MODIFIED",staged:false,unstaged:true}]:[],hidden:root?1:0,truncated:false,inspected_at:"2026-12-23T09:00:00Z"}},
@@ -68,7 +68,7 @@ try{
  const follows=(after,before)=>Boolean(before.compareDocumentPosition(after)&app.w.Node.DOCUMENT_POSITION_FOLLOWING);
  assert.ok(follows(q('[aria-label="Checkouts"]'),q('.ws-explorer')),"checkout navigator is below the file explorer");
  assert.ok(follows(q('.ws-body'),q('[aria-label="Workspace controls"]')),"scope controls stay above the editor and sidebar");
- assert.ok(follows(q('.ws-side-tabs'),q('[aria-label="Checkouts"]')),"Files / Changes / Activity tabs sit at the bottom of the sidebar");
+ assert.ok(follows(q(".ws-sidebar-content"),q(".ws-side-tabs")),"Files / Changes / Activity tabs stay above the scrollable explorer");
  assert.ok(item("src"));assert.ok(item("README.md"));
  assert.deepEqual(calls.filter(c=>c[0]==="list"),[["list","1:5:0:0",""]],"only the root folder is listed");
  assert.ok(!calls.some(c=>c[0]==="read"),"no file is opened automatically");
@@ -81,7 +81,9 @@ try{
  await click(groups()[0]);assert.equal(q('[aria-label="Select worktree ANT-41"]'),null);
  assert.ok(q('[aria-label="Select current checkout"]'),"current checkout stays selectable while worktrees are collapsed");
  await click(groups()[0]);assert.ok(q('[aria-label="Select worktree ANT-41"]'));
- assert.deepEqual([...q('[aria-label="Linked repositories"]').querySelectorAll(".ws-repo-toggle")].map(b=>b.textContent),["api","client","ops-api"],"all linked project repositories are visible without scanning them");
+ assert.deepEqual([...q('[aria-label="Linked repositories"]').querySelectorAll(".ws-repo-toggle")].map(b=>b.textContent),["api","client"],"only repositories linked to the selected global project are visible");
+ assert.equal(q('[aria-label="Select project"]'),null);
+ assert.equal(q('[aria-label="Select repository"]'),null);
  assert.equal(q('[aria-label="Copy checkout path"]'),null);
  assert.equal(q('[aria-label="Push from current checkout terminal"]'),null);
  await click(q('[aria-label="Toggle agent chat"]'));
@@ -89,7 +91,9 @@ try{
  assert.equal(q('[aria-label="Toggle details panel"]'),null);
  assert.equal(q('.ws-chat select[aria-label*="model"]'),null);
  assert.match(q(".ws-chat-host").textContent,/History for 7/);
- const chatAgent=q('[aria-label="Chat agent"]');
+ assert.match(q(".ws-chat-host .chat-header-title").textContent,/Project 1 conversation/);
+ assert.doesNotMatch(q(".ws-chat-host").textContent,/Project chat ·/);
+ const chatAgent=q('.chat-composer [aria-label="Chat agent"]');
  await change(chatAgent,"8");
  assert.match(q(".ws-chat-host").textContent,/History for 8/);
  assert.doesNotMatch(q(".ws-chat-host").textContent,/History for 7/);
@@ -186,7 +190,7 @@ try{
  assert.equal(diff.dataset.sideBySide,"true");
  await click(q('[aria-label="Inline diff"]'));assert.equal(q(".ws-diff").dataset.sideBySide,"false");
  await click(q('[aria-label="Open file"]'));assert.match(editor().textContent,/export const fixed/);
- assert.equal(side("Files").getAttribute("aria-selected"),"false","opening from Changes keeps the current side view");
+ assert.equal(side("Files").getAttribute("aria-selected"),"true","opening the file returns to Explorer");
 
  // Activity is secondary: selecting an execution inspects it here; the issue
  // opens only through an explicit action.
@@ -222,20 +226,28 @@ try{
  deferRead=true;
  await click(q('[aria-label="Reload file"]'));
  assert.ok(finishRead);
- await change(q('[aria-label="Select repository"]'),"7");
+ await click(side("Files"));
+ if(!item("client.md"))await click([...view().querySelectorAll(".ws-repo-toggle")].find(b=>b.textContent==="client"));
+ await click(item("client.md"));
  finishRead();await settle(30);deferRead=false;
  assert.ok(item("client.md"));
  assert.doesNotMatch(view().textContent,/stale preview/);
- await change(q('[aria-label="Select repository"]'),"5");
+ await click(side("Files"));
+ if(!item("README.md"))await click([...view().querySelectorAll(".ws-repo-toggle")].find(b=>b.textContent==="api"));
+ await click(item("README.md"));
 
  // A late status response must not overwrite the selected checkout's branch.
  await click(side("Changes"));deferGit=true;
  await click(q('[aria-label="Refresh Git status"]'));assert.ok(finishGit);
- await change(q('[aria-label="Select repository"]'),"7");
+ await click(side("Files"));
+ if(!item("client.md"))await click([...view().querySelectorAll(".ws-repo-toggle")].find(b=>b.textContent==="client"));
+ await click(item("client.md"));
  assert.match(app.doc.querySelector(".app-statusbar [data-status-branch]").textContent,/client-main/);
  finishGit();deferGit=false;await settle(30);
  assert.match(app.doc.querySelector(".app-statusbar [data-status-branch]").textContent,/client-main/);
- await change(q('[aria-label="Select repository"]'),"5");
+ await click(side("Files"));
+ if(!item("README.md"))await click([...view().querySelectorAll(".ws-repo-toggle")].find(b=>b.textContent==="api"));
+ await click(item("README.md"));
  await click(side("Files"));
 
  // Terminal: Cmd+J toggles a docked shell; hiding keeps the session.
@@ -260,12 +272,27 @@ try{
  assert.deepEqual(starts().at(-1).slice(2),[1,5,41,2]);
  assert.equal(terminal().querySelectorAll('[role="tab"]').length,2);
  // Another project's view never shows these shells, and never stops them.
- await change(q('[aria-label="Select project"]'),"2");
+ await app.click('[data-switch-project="2"]');
  await click(side("Files"));
  assert.ok(item("operations.md"));assert.equal(terminal(),null);assert.equal(stops().length,0);
  assert.doesNotMatch(view().textContent,/\/private\/dev\/api|export const fixed|ANT-41/);
- await change(q('[aria-label="Select project"]'),"1");
+ assert.deepEqual([...q('[aria-label="Linked repositories"]').querySelectorAll(".ws-repo-toggle")].map(b=>b.textContent),["ops-api"]);
+ await click(q('[aria-label="Toggle agent chat"]'));
+ assert.match(q(".ws-chat-host").textContent,/History for 7 in project 2/);
+ assert.doesNotMatch(q(".ws-chat-host").textContent,/in project 1/);
+ await change(q("#workspace-chat-prompt"),"Operations private draft");
+ await app.click('[data-switch-project="all"]');
+ assert.match(view().textContent,/Select a project/);
+ assert.equal(q('[aria-label="Linked repositories"]'),null);
+ assert.equal(q('[aria-label="Workspace chat"]'),null);
+
+ await app.click('[data-switch-project="1"]');
  assert.equal(terminal().querySelectorAll('[role="tab"]').length,2);
+ assert.equal(q('[aria-label="Workspace chat"]'),null,"project 2 panel state is isolated");
+ await click(q('[aria-label="Toggle agent chat"]'));
+ assert.equal(q("#workspace-chat-prompt").value.includes("Operations private draft"),false);
+ assert.doesNotMatch(q(".ws-chat-host").textContent,/in project 2/);
+ await click(q('[aria-label="Close chat panel"]'));
  // Close stops exactly the closed session.
  const agentShell=starts().at(-1)[1];
  await click(q('[aria-label="Close terminal ANT-41"]',terminal()));

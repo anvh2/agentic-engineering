@@ -5,7 +5,7 @@ import {allExecutions,type Execution} from "../services/issue-runtime";
 import {issues,enumLabel,priorities} from "../services/work-board";
 import {profiles} from "../services/agent-chat";
 import {agentKey,listConversations,type ConversationSummary} from "../services/chat-history";
-import {ui} from "../services/workspace-store";
+import {workspaceUI} from "../services/workspace-store";
 import {runningLive} from "../services/harness-console";
 import type {Agent} from "../types";
 import "./overview.css";
@@ -44,7 +44,8 @@ export function OverviewDashboard({ctx,attention}:{ctx:ViewContext;attention:Att
  const queueEmpty=!attention.length&&!active.length&&!queue.length;
  const newIssueProps=filter==="all"?{onClick:()=>setSelected("new-issue")} : {"data-home-issue":"new"};
  const working=agents.filter(a=>active.some(x=>x.runs.some(r=>r.current&&r.state==="RUNNING"&&r.agentId===a.id))||runningLive().some(l=>String(l.state.chatKey?.agent_id)===a.id&&(filter==="all"||String(l.state.chatKey?.project_id)===filter)));
- const projects=ctx.state.projects.filter(p=>scoped(p.id)), workspaceProject=projects.find(p=>p.id===ui.project)??projects.find(p=>p.repos.length);
+ const projects=ctx.state.projects.filter(p=>scoped(p.id)), workspaceProject=projects.find(p=>p.repos.length);
+ const ui=workspaceUI(workspaceProject?.id??"");
  const repository=ctx.state.repos.find(r=>workspaceProject?.repos.includes(r.id)&&r.id===ui.repo)??ctx.state.repos.find(r=>workspaceProject?.repos.includes(r.id));
  const remembered=Boolean(workspaceProject&&repository&&ui.project===workspaceProject.id&&(!ui.repo||ui.repo===repository.id));
  const worktree=remembered?executions.find(x=>x.projectId===workspaceProject?.id&&x.issueId+":"+x.attempt===ui.checkout&&x.repositories.some(r=>r.assigneeDir&&r.assigneeDir!==repository?.path&&(r.id?r.id===repository?.id:r.path===repository?.path))):undefined;

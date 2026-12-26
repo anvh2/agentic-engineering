@@ -4,7 +4,7 @@ import type {ViewContext} from "../view-context";
 import type {Repository} from "../types";
 import {allExecutions,subscribe as subscribeExecutions} from "../services/issue-runtime";
 import {checkoutBrowserAvailable,checkoutGitStatus,gitStatusAvailable,headFileAvailable,imagePreviewURL,readCheckoutFile,readCheckoutFileAtHead,rootTarget,targetKey,workspaceBrowserAvailable,type ChangedFile,type WorkspaceFile,type WorkspaceTarget} from "../services/workspace-browser";
-import {changed,checkoutState,closeTab,openTab,pinTab,reveal,tabId,ui,useWorkspaceStore,type CheckoutState,type EditorTab,type SideView} from "../services/workspace-store";
+import {changed,checkoutState,closeTab,openTab,pinTab,reveal,tabId,workspaceUI,useWorkspaceStore,type CheckoutState,type EditorTab,type SideView} from "../services/workspace-store";
 import {setWorkspaceContext} from "../services/workspace-context";
 import type {TerminalTarget} from "../services/workspace-terminal";
 import {navigateProductivity} from "./navigation";
@@ -62,26 +62,23 @@ function Splitter({label,value,min,max,invert=false,onChange}:{label:string;valu
   onPointerDown={e=>{if(e.button!==0)return;const start=e.clientX,base=value,el=e.currentTarget;el.setPointerCapture(e.pointerId);el.onpointermove=ev=>onChange(clamp(base+(invert?start-ev.clientX:ev.clientX-start)));el.onpointerup=el.onpointercancel=()=>{el.onpointermove=null;el.onpointerup=null;el.onpointercancel=null}}}/>;
 }
 
-let lastFilter="";
 export function Workspace({ctx}:{ctx:ViewContext}){
+ const project=ctx.nav.projectFilter;
+ if(!ctx.getProject(project))return <div className="daily-view workspace-view"><Empty title="Select a project" detail="Choose a project using the global project switcher to open its workspace."/></div>;
+ return <ProjectWorkspace key={project} ctx={ctx} project={project}/>;
+}
+
+function ProjectWorkspace({ctx,project}:{ctx:ViewContext;project:string}){
  useWorkspaceStore();
  useTerminals();
  const [, setRevision]=useState(0);
  useEffect(()=>subscribeExecutions(()=>setRevision(v=>v+1)),[]);
- // Follow the global project selection when it names one project.
- if(ctx.nav.projectFilter!==lastFilter){
-  lastFilter=ctx.nav.projectFilter;
-  if(ctx.getProject(ctx.nav.projectFilter)&&ui.project!==ctx.nav.projectFilter)Object.assign(ui,{project:ctx.nav.projectFilter,repo:"",checkout:""});
- }
- // Every linked repository is visible, even when the global filter
- // names a project. Each operation still uses a validated project/repo pair.
- const repos=ctx.state.repos.filter(r=>ctx.state.projects.some(p=>p.repos.includes(r.id)));
- const projectFor=(r:Repository)=>ctx.state.projects.find(p=>p.id===ui.project&&p.repos.includes(r.id))??ctx.state.projects.find(p=>p.repos.includes(r.id));
- if(!ctx.getProject(ui.project))Object.assign(ui,{project:ctx.state.projects[0]?.id??"",repo:"",checkout:""});
- const preferred=ctx.getProject(ui.project);
- const repo=repos.find(r=>r.id===ui.repo&&preferred?.repos.includes(r.id))??repos.find(r=>preferred?.repos.includes(r.id))??repos[0];
- if(repo&&(ui.repo!==repo.id||!preferred?.repos.includes(repo.id)))Object.assign(ui,{project:projectFor(repo)?.id??"",repo:repo.id,checkout:""});
- const project=ui.project,p=ctx.getProject(project);
+ const ui=workspaceUI(project),p=ctx.getProject(project);
+ // Only the global project switcher defines scope. Never fall back to
+ // a repository from another project, even when this project is empty.
+ const repos=ctx.state.repos.filter(r=>p?.repos.includes(r.id));
+ const repo=repos.find(r=>r.id===ui.repo)??repos[0];
+ if(repo?.id!==ui.repo)Object.assign(ui,{repo:repo?.id??"",checkout:"",side:"Files"});
  const rows=repo?captures(project,repo):[];
  const browseCheckouts=checkoutBrowserAvailable();
  const checkouts=browseCheckouts?rows.filter(c=>c.repo.assigneeDir&&c.repo.assigneeDir!==repo?.path):[];
@@ -138,9 +135,9 @@ export function Workspace({ctx}:{ctx:ViewContext}){
 
  const select=(patch:Partial<typeof ui>)=>{Object.assign(ui,patch);setQuickOpen(false);changed()};
  const releaseFile=(tab:EditorTab,forScope=scope)=>{if(tab.kind==="file"){files.delete(forScope+"|"+tab.path);disposeModel(forScope,tab.path)}};
- const selectRepository=(id:string,side:SideView="Files")=>{const selected=repos.find(r=>r.id===id),owner=selected&&projectFor(selected);if(owner){ui.collapsedRoots.delete(id);select({project:owner.id,repo:id,checkout:"",side})}};
+ const selectRepository=(id:string,side:SideView="Files")=>{if(repos.some(r=>r.id===id)){ui.collapsedRoots.delete(id);select({repo:id,checkout:"",side})}};
  const expandSelected=()=>{ui.collapsedRoots.delete(repo?.id??"");changed()};
- const openFile=(path:string,revealIt=false,preview=false)=>{const replaced=openTab(state,{kind:"file",path},preview);if(replaced)releaseFile(replaced);if(revealIt){reveal(state,path);for(const folder of state.expanded)loadFolder(target,state,folder)}};
+ const openFile=(path:string,revealIt=false,preview=false)=>{const replaced=openTab(state,{kind:"file",path},preview);if(replaced)releaseFile(replaced);if(revealIt){ui.side="Files";expandSelected();reveal(state,path);for(const folder of state.expanded)loadFolder(target,state,folder)}};
  const openDiff=(file:ChangedFile)=>openTab(state,{kind:"diff",path:file.path,original:file.original,status:file.status});
  const openCapture=(c:Capture)=>openTab(state,{kind:"capture",issue:c.run.issueId,attempt:c.run.attempt,title:c.run.issueKey});
  const close=(id:string)=>{const tab=state.tabs.find(t=>tabId(t)===id);if(tab)releaseFile(tab);closeTab(state,id)};
@@ -153,7 +150,7 @@ export function Workspace({ctx}:{ctx:ViewContext}){
   if(terminalVisible()&&projectTerminals(project).length){setTerminalVisible(false);return}
   showTerminal(terminalTarget(checkout),terminalLabel(checkout));
  };
- const browse=(c:Capture)=>select({checkout:captureKey(c),side:"Files"});
+ const browse=(c:Capture)=>{expandSelected();select({checkout:captureKey(c),side:"Files"})};
  const reviewCheckout=(c?:Capture)=>{
   if(!repo)return;
   select({checkout:c?captureKey(c):"",side:"Changes"});
@@ -233,9 +230,8 @@ export function Workspace({ctx}:{ctx:ViewContext}){
   <header className="ws-scope-bar" aria-label="Workspace controls">
    <div className="ws-scope">
     <FolderGit2 size={15}/>
-    <select aria-label="Select project" value={project} onChange={e=>select({project:e.currentTarget.value,repo:"",checkout:""})}><option value="">Select project</option>{ctx.state.projects.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select>
-    <ChevronRight size={13}/>
-    <select aria-label="Select repository" title={repo?.path} value={repo?.id??""} onChange={e=>selectRepository(e.currentTarget.value)}>{!repo&&<option value="">No repository</option>}{repos.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select>
+    <span className="ws-scope-label">{p?.name}</span>
+    {repo&&<><ChevronRight size={13}/><span className="ws-scope-label" title={repo.path}>{repo.name}</span></>}
     {repo&&<><ChevronRight size={13}/><span className="ws-selected-checkout" title={rootPath}>{missingCheckout?"Checkout unavailable":checkout?checkout.run.issueKey:"Current checkout"}</span></>}
     {repo&&<small className="ws-root-path" title={rootPath}><bdi>{rootPath}</bdi></small>}
    </div>
@@ -246,14 +242,16 @@ export function Workspace({ctx}:{ctx:ViewContext}){
    </>}{p&&<button className="ws-icon-button" title="Manage repositories" aria-label="Manage repositories" onClick={()=>navigateProductivity({kind:"project",id:p.id,tab:"Repositories"})}><Settings2 size={15}/></button>}</div>
   </header>
   {!workspaceBrowserAvailable()&&!browseCheckouts?<Empty title="Workspace requires the desktop app" detail="File browsing, Git status and terminals are provided by the native backend."/>
-  :!repo?<Empty title="No linked repositories" detail="Select a project with a linked repository, or link one in project settings."/>
+  :!repo?<Empty title="No linked repositories" detail="Link a repository in this project’s settings."/>
   :<div className="ws-body">
    <aside className="ws-left" aria-label="Workspace sidebar">
+    <nav className="ws-side-tabs" role="tablist" aria-label="Workspace views">{(["Files","Changes","Activity"] as const).map(name=><button key={name} role="tab" title={name} aria-label={name} aria-selected={side===name} disabled={missingCheckout&&name!=="Files"} onClick={()=>{ui.side=name;changed()}}>
+     {name==="Files"?<Folder size={14}/>:name==="Changes"?<GitCompare size={14}/>:<History size={14}/>}<span>{name}</span>{sideCounts[name]>0&&<small>{sideCounts[name]}</small>}</button>)}</nav>
+    <div className="ws-sidebar-content">
     {side==="Files"?<div className="ws-repositories" aria-label="Linked repositories">
      {repos.map(r=>{
-      const selected=r.id===repo.id,owner=projectFor(r);
-      if(!owner)return null;
-      const t=selected&&!missingCheckout?target:rootTarget(owner.id,r.id);
+      const selected=r.id===repo.id;
+      const t=selected&&!missingCheckout?target:rootTarget(project,r.id);
       const key=targetKey(t),s=checkoutState(key);
       const expanded=!ui.collapsedRoots.has(r.id)&&(selected||ui.expandedRoots.has(r.id));
       const label=selected&&!missingCheckout?rootLabel:r.name;
@@ -266,9 +264,9 @@ export function Workspace({ctx}:{ctx:ViewContext}){
      })}
     </div>:!missingCheckout&&(side==="Changes"?<ChangesView status={git} loading={state.gitLoading} error={state.gitError} available={gitStatusAvailable()} activePath={active&&active.kind!=="capture"?active.path:""} captured={capturedChanges} onOpenDiff={openDiff} onOpenFile={path=>openFile(path,true)} onRefresh={()=>refreshGit()} onShowCaptured={()=>{if(checkout?.repo.files.length)openCapture(checkout);else{ui.side="Activity";changed()}}}/>
      :<ActivityView rows={rows} selected={active?.kind==="capture"?active.issue+":"+active.attempt:""} canBrowse={browseCheckouts} onSelect={openCapture} onBrowse={browse} onTerminal={c=>showTerminal(terminalTarget(c),terminalLabel(c))}/>)}
-    <CheckoutList repository={repo} worktrees={checkouts} selected={ui.checkout} rootGit={rootGit} rootBusy={rootBusy} canBrowse={browseCheckouts} onSelect={key=>{expandSelected();select({checkout:key})}} onReview={reviewCheckout}/>
-    {!missingCheckout&&<nav className="ws-side-tabs" role="tablist" aria-label="Workspace views">{(["Files","Changes","Activity"] as const).map(name=><button key={name} role="tab" title={name} aria-label={name} aria-selected={side===name} onClick={()=>{ui.side=name;changed()}}>
-     {name==="Files"?<Folder size={14}/>:name==="Changes"?<GitCompare size={14}/>:<History size={14}/>}<span>{name}</span>{sideCounts[name]>0&&<small>{sideCounts[name]}</small>}</button>)}</nav>}
+    </div>
+    <CheckoutList repository={repo} worktrees={checkouts} selected={ui.checkout} rootGit={rootGit} rootBusy={rootBusy} canBrowse={browseCheckouts} expanded={ui.worktreesExpanded} onToggle={()=>{ui.worktreesExpanded=!ui.worktreesExpanded;changed()}} onSelect={key=>{expandSelected();select({checkout:key,side:"Files"})}} onReview={reviewCheckout}/>
+
    </aside>
    <Splitter label="Resize sidebar" value={ui.leftWidth} min={180} max={480} onChange={v=>{ui.leftWidth=v;changed()}}/>
    <section className="ws-center" aria-label="Editor">
@@ -284,7 +282,7 @@ export function Workspace({ctx}:{ctx:ViewContext}){
     <TerminalDock project={project} height={ui.terminalHeight} onResize={h=>{ui.terminalHeight=h;changed()}} onNew={()=>openTerminal(terminalTarget(checkout),terminalLabel(checkout))}/></>}
    </section>
    {ui.chatOpen&&!missingCheckout&&<><Splitter label="Resize chat panel" value={ui.rightWidth} min={260} max={560} invert onChange={v=>{ui.rightWidth=v;changed()}}/>
-    <aside className="ws-right ws-chat" aria-label="Workspace chat"><div className="ws-pane-head"><strong>Chat</strong><button className="ws-icon-button" aria-label="Close chat panel" title="Close" onClick={()=>{ui.chatOpen=false;changed()}}><X size={14}/></button></div><WorkspaceChat key={project} ctx={ctx} project={project}/></aside></>}
+    <aside className="ws-right ws-chat" aria-label="Workspace chat"><WorkspaceChat key={project} ctx={ctx} project={project} onClose={()=>{ui.chatOpen=false;changed()}}/></aside></>}
   </div>}
   {repo&&!missingCheckout&&quickOpen&&<WorkspaceFileSearch target={target} label={rootLabel} onSelect={path=>{setQuickOpen(false);openFile(path,true)}} onClose={()=>setQuickOpen(false)}/>}
  </div>;

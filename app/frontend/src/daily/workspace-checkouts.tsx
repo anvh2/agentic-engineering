@@ -1,5 +1,5 @@
 import {ChevronDown,ChevronRight,GitBranch,GitCompare,GitFork} from "lucide-react";
-import {changed,ui} from "../services/workspace-store";
+
 import type {Repository} from "../types";
 import type {WorkspaceGitStatus} from "../services/workspace-browser";
 import {enumLabel} from "../services/work-board";
@@ -7,11 +7,10 @@ import {captureKey,type Capture} from "./workspace-activity";
 
 /** The selected checkout, not an issue-detail navigation list. All paths and
  * worktrees come from linked repositories and recorded execution targets. */
-export function CheckoutList({repository,worktrees,selected,rootGit,rootBusy,canBrowse,onSelect,onReview}:{
+export function CheckoutList({repository,worktrees,selected,rootGit,rootBusy,canBrowse,expanded,onToggle,onSelect,onReview}:{
  repository:Repository;worktrees:Capture[];selected:string;rootGit?:WorkspaceGitStatus;rootBusy:boolean;canBrowse:boolean;
- onSelect:(key:string)=>void;onReview:(capture?:Capture)=>void;
+ expanded:boolean;onToggle:()=>void;onSelect:(key:string)=>void;onReview:(capture?:Capture)=>void;
 }){
- const expanded=ui.worktreesExpanded;
  const rootBranch=rootGit?(rootGit.detached?"detached at "+rootGit.head.slice(0,8):rootGit.branch):"";
  return <section className="ws-checkouts" aria-label="Checkouts">
   <div className={"ws-checkout-row"+(!selected?" active":"")}>
@@ -20,7 +19,7 @@ export function CheckoutList({repository,worktrees,selected,rootGit,rootBusy,can
    </button>
    <button className="ws-icon-button" title="Review current checkout changes" aria-label="Review current checkout changes" onClick={()=>onReview()}><GitCompare size={14}/></button>
   </div>
-  <button className="ws-checkout-group-label ws-checkout-disclosure" aria-expanded={expanded} onClick={()=>{ui.worktreesExpanded=!expanded;changed()}}>
+  <button className="ws-checkout-group-label ws-checkout-disclosure" aria-expanded={expanded} onClick={onToggle}>
    {expanded?<ChevronDown size={13}/>:<ChevronRight size={13}/>}<span>Issue worktrees</span><small>{worktrees.length}</small>
   </button>
   {expanded&&<div className="ws-checkout-list">
