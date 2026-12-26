@@ -3471,6 +3471,7 @@ export namespace models {
 	    run?: MessageRun;
 	    attachments?: MessageAttachment[];
 	    steered?: boolean;
+	    lead?: boolean;
 	    plan_event?: MessagePlanEvent;
 	    follow_up?: MessageFollowUp;
 	
@@ -3487,6 +3488,7 @@ export namespace models {
 	        this.run = this.convertValues(source["run"], MessageRun);
 	        this.attachments = this.convertValues(source["attachments"], MessageAttachment);
 	        this.steered = source["steered"];
+	        this.lead = source["lead"];
 	        this.plan_event = this.convertValues(source["plan_event"], MessagePlanEvent);
 	        this.follow_up = this.convertValues(source["follow_up"], MessageFollowUp);
 	    }
