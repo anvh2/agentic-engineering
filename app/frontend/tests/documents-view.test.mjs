@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {build} from "esbuild";
 import {JSDOM} from "jsdom";
 
-const dom=new JSDOM("<!doctype html><div id=root></div>",{pretendToBeVisual:true});
+const dom=new JSDOM("<!doctype html><div id=root></div>",{pretendToBeVisual:true,url:"https://antra.test"});
 const w=dom.window;
 Object.assign(globalThis,{window:w,document:w.document,Element:w.Element,HTMLElement:w.HTMLElement,HTMLInputElement:w.HTMLInputElement,HTMLTextAreaElement:w.HTMLTextAreaElement,HTMLSelectElement:w.HTMLSelectElement,CustomEvent:w.CustomEvent});
 
@@ -257,4 +257,57 @@ test("the reader leaves out only a first heading that repeats the title",()=>{
  assert.equal(withoutTitle("  # ship DOCUMENTS #\nBody","Ship documents"),"Body");
  assert.equal(withoutTitle("# Other\n\nBody","Ship documents"),"# Other\n\nBody");
  assert.equal(withoutTitle("Intro\n# Ship documents","Ship documents"),"Intro\n# Ship documents");
+});
+
+
+test("navigator groups in type order, counts unknown types as General and persists collapse",async()=>{
+ await open();
+ const original=documentsView.list;
+ documentsView.list=["GENERAL","REPORT","RETROSPECTIVE","GUIDELINE","SPECIFICATION","DECISION","DESIGN","PLAN","FUTURE"].map((type,i)=>({...original[0],id:100+i,type}));
+ render();
+ assert.deepEqual([...root.querySelectorAll("[data-doc-group]")].map(b=>b.textContent),["Plans1","Designs1","Decisions1","Specifications1","Guidelines1","Retrospectives1","Reports1","General2"]);
+ await click($('[data-doc-group="GENERAL"]'));
+ assert.equal($('[data-doc-group="GENERAL"]').getAttribute("aria-expanded"),"false");
+ assert.equal(root.querySelectorAll('[data-doc-group="GENERAL"] + button').length,0);
+ assert.ok(JSON.parse(w.localStorage.getItem("antra.documents.navigator")).collapsed.includes("GENERAL"));
+ const restored=await bundle("pages/documents.ts");
+ assert.ok(restored.documentsView.collapsedGroups.has("GENERAL"),"collapse survives module reload");
+ render();
+ assert.equal($('[data-doc-group="GENERAL"]').getAttribute("aria-expanded"),"false");
+ documentsView.query="match";
+ documentsView.listKey=JSON.stringify(["7","ALL","match"]);
+ render();
+ assert.ok([...root.querySelectorAll("[data-doc-group]")].every(b=>b.getAttribute("aria-expanded")==="true"));
+ assert.equal(root.querySelectorAll("[data-doc-select]").length,9);
+ documentsView.query="";documentsView.list=original;reloadDocuments();await open();
+ documentsView.collapsedGroups.add("PLAN");render();
+ showDocument({id:9});await open();
+ assert.equal($('[data-doc-group="PLAN"]').getAttribute("aria-expanded"),"true");
+});
+
+test("Copy writes exact older revision through Wails and reports refusal",async()=>{
+ reset();showDocument({id:9,revision:1});await open();
+ const content="# Ship documents\r\n\r\n  exact **Markdown**  \n";
+ documentsView.doc.shown.content=content;
+ let copied;
+ w.runtime={ClipboardSetText:async text=>{copied=text;return true;}};
+ await click($("[data-doc-copy]"));
+ assert.equal(copied,content);
+ assert.match($(".docs-notice").textContent,/Copied revision 1/);
+ w.runtime.ClipboardSetText=async()=>false;
+ await click($("[data-doc-copy]"));
+ assert.doesNotMatch($(".docs-notice").textContent,/Copied revision/);
+ assert.match($(".docs-notice").textContent,/Clipboard refused/);
+ delete w.runtime;
+ Object.defineProperty(w.navigator,"clipboard",{configurable:true,value:{writeText:async text=>{copied=text;}}});
+ copied=undefined;
+ await click($("[data-doc-copy]"));
+ assert.equal(copied,content);
+ assert.match($(".docs-notice").textContent,/Copied revision 1/);
+ documentsView.docLoading=true;render();
+ assert.equal($("[data-doc-copy]").disabled,true);
+ documentsView.docLoading=false;
+ showDocument({id:9,edit:true});await open();
+ assert.equal($("[data-doc-copy]"),null);
+ documentsView.mode="view";
 });

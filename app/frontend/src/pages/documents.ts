@@ -3,6 +3,7 @@
 // Document, Activity and History views, and properties on demand. Documents
 // are stored by Antra, never in the repository.
 import "../components/documents.css";
+import {ClipboardSetText} from "../wailsjs/runtime/runtime";
 import {escapeHTML as esc} from "../components/primitives";
 import {renderMarkdown} from "../services/markdown";
 import {dbId} from "../services/views";
@@ -17,15 +18,27 @@ type Mode="view"|"edit"|"create";
 type Tab="document"|"activity"|"history";
 interface Draft {title:string;content:string;note:string;base:number;type:string;template:string;preview:boolean}
 
+const navigatorKey="antra.documents.navigator";
+function readNavigator():{width:number;collapsed:string[]}{
+ try{
+  const saved=JSON.parse(window.localStorage.getItem(navigatorKey)??"null");
+  return {width:typeof saved?.width==="number"&&Number.isFinite(saved.width)?Math.max(200,Math.min(420,saved.width)):272,collapsed:Array.isArray(saved?.collapsed)?saved.collapsed.filter((v:unknown)=>typeof v==="string"):[]};
+ }catch{return {width:272,collapsed:[]};}
+}
+const savedNavigator=readNavigator();
+const groups=[["PLAN","Plans"],["DESIGN","Designs"],["DECISION","Decisions"],["SPECIFICATION","Specifications"],["GUIDELINE","Guidelines"],["RETROSPECTIVE","Retrospectives"],["REPORT","Reports"],["GENERAL","General"]] as const;
+const groupType=(type:string)=>groups.some(([key])=>key===type)?type:"GENERAL";
+function saveNavigator(){try{window.localStorage.setItem(navigatorKey,JSON.stringify({width:view.navWidth,collapsed:[...view.collapsedGroups]}));}catch{/* Preferences are optional when storage is unavailable. */}}
+
 /** The view's state, kept across renders like the other pages. */
 export const documentsView={
  type:"ALL",query:"",project:"",
  list:[] as DocumentSummary[],listKey:"",listProject:"",loading:false,loaded:false,error:"",
- selected:0,revision:0,doc:undefined as ProjectDocument|undefined,docKey:"",docError:"",
+ selected:0,revision:0,doc:undefined as ProjectDocument|undefined,docKey:"",docError:"",docLoading:false,
  mode:"view" as Mode,tab:"document" as Tab,
  draft:{title:"",content:"",note:"",base:0,type:"PLAN",template:"",preview:false} as Draft,
  templates:[] as DocumentTemplate[],templatesLoaded:false,
- navCollapsed:false,navWidth:272,propertiesOpen:false,
+ navCollapsed:false,navWidth:savedNavigator.width,collapsedGroups:new Set(savedNavigator.collapsed),expandSelected:false,propertiesOpen:false,
  busy:false,notice:"",kickoff:undefined as {agent:string;project:string;conversation:string;key:string;revision:number}|undefined,
  // The document a list reload was already asked for, so a document missing
  // from the list is looked for once, not on every render.
@@ -66,8 +79,8 @@ function loadList(project:string){
 function loadDocument(){
  const key=view.selected+":"+view.revision;
  if(!view.selected||view.docKey===key)return;
- view.docKey=key;
- getDocument(view.selected,view.revision).then(doc=>{if(view.docKey===key){view.doc=doc;view.docError="";}}).catch(error=>{if(view.docKey===key){view.doc=undefined;view.docError=documentError(error,"open the document")}}).finally(()=>{if(view.docKey===key)rerender();});
+ view.docKey=key;view.docLoading=true;
+ getDocument(view.selected,view.revision).then(doc=>{if(view.docKey===key){view.doc=doc;view.docError="";if(view.expandSelected){view.collapsedGroups.delete(groupType(doc.type));view.expandSelected=false;saveNavigator();}}}).catch(error=>{if(view.docKey===key){view.doc=undefined;view.docError=documentError(error,"open the document")}}).finally(()=>{if(view.docKey===key){view.docLoading=false;rerender();}});
 }
 
 function loadTemplates(){
@@ -152,12 +165,17 @@ function renderNavigator(project:string,ctx:ViewContext):string{
   '<button type="button" class="docs-icon" data-doc-nav-toggle aria-label="Hide documents" title="Hide documents">'+icons.collapse+'</button></header>';
  const tools='<div class="docs-nav-tools">'+projects+'<label class="docs-search">'+icons.search+'<input type="search" placeholder="Search" aria-label="Search documents" data-doc-search value="'+esc(view.query)+'"></label>'+
   '<select aria-label="Document type" data-doc-type>'+["ALL",...documentTypes].map(t=>'<option value="'+t+'"'+(t===view.type?" selected":"")+'>'+(t==="ALL"?"All types":typeLabel(t))+'</option>').join("")+'</select></div>';
- const rows=view.list.map(d=>{
+ const rows=groups.map(([type,label])=>{
+  const documents=view.list.filter(d=>groupType(d.type)===type);
+  if(!documents.length)return "";
+  const expanded=Boolean(view.query.trim())||!view.collapsedGroups.has(type);
+  return '<section class="docs-group"><button type="button" class="docs-group-toggle" data-doc-group="'+type+'" aria-expanded="'+expanded+'"><span>'+label+'</span><small>'+documents.length+'</small></button>'+(expanded?documents.map(d=>{
   const state=approval(d),current=d.id===view.selected&&view.mode!=="create";
   return '<button type="button" class="docs-row" data-doc-select="'+d.id+'" aria-current="'+current+'">'+
    '<span class="docs-row-title"><span class="docs-dot" data-state="'+state.status+'" title="'+esc(state.label)+'"></span><span>'+esc(d.title)+'</span></span>'+
    '<small>'+esc(d.key)+' · '+esc(typeLabel(d.type))+' · '+esc(ago(d.updated_at))+'</small>'+
    (d.snippet?'<small class="docs-snippet">'+esc(d.snippet)+'</small>':"")+'</button>';
+ }).join(""):"")+'</section>';
  }).join("");
  const filtered=Boolean(view.query.trim()||view.type!=="ALL");
  const empty=!view.loaded&&view.loading?'<p class="docs-nav-note">Loading…</p>':view.error?'<p class="docs-nav-note" role="alert">'+esc(view.error)+'</p>':
@@ -257,6 +275,7 @@ function renderDocument(doc:ProjectDocument,ctx:ViewContext):string{
  const origin=doc.conversations.find(c=>c.id===doc.conversation_id);
  const originText=origin?' · from <button type="button" class="docs-link-button" data-doc-chat="'+origin.id+'" data-doc-chat-agent="'+origin.agent_id+'" data-doc-chat-project="'+origin.project_id+'">'+esc(plainTitle(origin.title)||"a conversation")+'</button>':"";
  const actions=[
+  '<button type="button" data-doc-copy'+(!documentReady()? " disabled":"")+'>Copy</button>',
   plan&&doc.approved_revision&&doc.orchestration==="RUNNING"?'<button type="button" data-doc-orchestrate="PAUSED">Pause</button><button type="button" data-doc-orchestrate="STOPPED">Stop</button>':"",
   plan&&doc.approved_revision&&(doc.orchestration==="PAUSED"||doc.orchestration==="STOPPED")?'<button type="button" data-doc-orchestrate="RUNNING">Resume</button>':"",
   latest?'<button type="button" data-doc-edit>Edit</button>':"",
@@ -295,11 +314,14 @@ function applyTemplate(){
  d.content=t?t.content.replace(/^# .*$/m,"# "+(d.title||"Untitled")):"";
 }
 
+const documentReady=()=>!view.docLoading&&view.doc?.id===view.selected&&view.docKey===view.selected+":"+view.revision&&!view.docError&&(view.revision===0?view.doc.shown.number===view.doc.revision:view.doc.shown.number===view.revision);
+
 function openDocument(id:number,revision=0){view.selected=id;view.revision=revision;view.mode="view";view.notice="";view.kickoff=undefined;}
 
 /** showDocument opens a document from elsewhere, such as a plan card. */
 export function showDocument(target:{id:number;revision?:number;edit?:boolean}){
  openDocument(target.id,target.edit?0:target.revision??0);
+ view.expandSelected=true;
  view.tab="document";
  reloadDocuments();
  if(target.edit)void getDocument(target.id,0).then(doc=>{view.doc=doc;view.docKey=doc.id+":0";startEdit(doc);rerender();}).catch(error=>fail(error,"open the document"));
@@ -318,9 +340,9 @@ export async function approveRevision(id:number,revision:number):Promise<Project
 }
 
 // The navigator is resized by dragging its edge or with the arrow keys; the
-// width holds across documents for the session.
+// width and collapsed groups are saved together across sessions.
 function installResize(root:HTMLElement){
- const apply=(handle:Element,width:number)=>{view.navWidth=Math.max(navLimits.min,Math.min(navLimits.max,width));handle.closest<HTMLElement>(".docs-workspace")?.style.setProperty("--docs-nav-width",view.navWidth+"px");};
+ const apply=(handle:Element,width:number)=>{view.navWidth=Math.max(navLimits.min,Math.min(navLimits.max,width));handle.closest<HTMLElement>(".docs-workspace")?.style.setProperty("--docs-nav-width",view.navWidth+"px");saveNavigator();};
  root.addEventListener("pointerdown",event=>{
   const handle=event.target instanceof Element?event.target.closest<HTMLElement>("[data-doc-resize]"):null;
   if(!handle)return;
@@ -348,6 +370,23 @@ export function installDocumentActions(root:HTMLElement,ctx:ViewContext,refresh:
   const el=event.target.closest<HTMLElement>("button");
   if(!el||!el.closest("[data-documents]"))return;
   const data=el.dataset;
+  if(data.docGroup){
+   if(view.query.trim())return;
+   if(view.collapsedGroups.has(data.docGroup))view.collapsedGroups.delete(data.docGroup);else view.collapsedGroups.add(data.docGroup);
+   saveNavigator();refresh();root.querySelector<HTMLButtonElement>('[data-doc-group="'+data.docGroup+'"]')?.focus();return;
+  }
+  if("docCopy" in data){
+   if(!documentReady()||view.mode!=="view"||!view.doc)return;
+   const doc=view.doc,shown=doc.shown;
+   void (async()=>{
+    try{
+     if("runtime" in window){if(!await ClipboardSetText(shown.content))throw new Error("Clipboard refused the text.");}
+     else await window.navigator.clipboard.writeText(shown.content);
+     if(view.doc===doc&&documentReady()&&view.mode==="view"){view.notice="Copied revision "+shown.number;refresh();}
+    }catch(error){if(view.doc===doc&&documentReady()&&view.mode==="view"){view.notice=documentError(error,"copy the revision");refresh();}}
+   })();
+   return;
+  }
   if(data.docSelect){openDocument(Number(data.docSelect));refresh();return;}
   if(data.docRevision!==undefined){view.revision=Number(data.docRevision);view.tab="document";view.notice="";refresh();return;}
   if(data.docTab){view.tab=data.docTab as Tab;refresh();return;}
