@@ -61,21 +61,27 @@ type CheckoutState struct {
 	Dirty  bool
 }
 
-// InspectCheckout reads the checkout that holds dir. Dirty is what git status
-// reports under the checkout's own configuration. A linked worktree belongs to
-// the repository that owns its common Git directory; a checkout whose common
-// directory is not named .git (a submodule, a separate Git directory) is its
-// own root.
-func InspectCheckout(ctx context.Context, dir string) (CheckoutState, error) {
-	// The runner's filtered environment drops the variables that move git's
-	// configuration and global excludes; without them Dirty would not follow
-	// the caller's own settings.
+// callerEnv is the inspection environment with the caller's own git settings.
+// The runner's filtered environment drops the variables that move git's
+// configuration and global excludes; without them a dirty state or a file list
+// would not follow what the caller's git says.
+func callerEnv() map[string]string {
 	env := maps.Clone(inspectEnv)
 	for _, name := range []string{"GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM", "XDG_CONFIG_HOME"} {
 		if value, ok := os.LookupEnv(name); ok {
 			env[name] = value
 		}
 	}
+	return env
+}
+
+// InspectCheckout reads the checkout that holds dir. Dirty is what git status
+// reports under the checkout's own configuration. A linked worktree belongs to
+// the repository that owns its common Git directory; a checkout whose common
+// directory is not named .git (a submodule, a separate Git directory) is its
+// own root.
+func InspectCheckout(ctx context.Context, dir string) (CheckoutState, error) {
+	env := callerEnv()
 	top, err := run(ctx, env, "-C", dir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return CheckoutState{}, fmt.Errorf("%w: %w", ErrNoWorkTree, err)
@@ -134,31 +140,54 @@ func InspectStatus(ctx context.Context, dir string, limit int) (StatusReport, er
 
 func parseStatus(out string, limit int) StatusReport {
 	report := StatusReport{Entries: []StatusEntry{}}
-	records := strings.Split(out, "\x00")
-	for i := 0; i < len(records); i++ {
-		record := records[i]
-		if record == "" {
-			continue
-		}
-		if header, ok := strings.CutPrefix(record, "# "); ok {
-			parseBranchHeader(&report, header)
-			continue
-		}
-		entry, renamed, ok := parseStatusEntry(record)
-		if renamed && i+1 < len(records) {
-			i++
-			entry.Original = records[i]
-		}
-		if !ok {
-			continue
-		}
+	reader := statusReader{report: &report, each: func(entry StatusEntry) {
 		if len(report.Entries) >= limit {
 			report.Truncated = true
-			continue
+			return
 		}
 		report.Entries = append(report.Entries, entry)
+	}}
+	for record := range strings.SplitSeq(out, "\x00") {
+		reader.record(record)
 	}
 	return report
+}
+
+// statusReader reads porcelain v2 records one at a time: branch headers go into
+// report and each changed path is passed to each.
+type statusReader struct {
+	report *StatusReport
+	each   func(StatusEntry)
+	// renamed holds a rename until its source, the next record, arrives.
+	renamed        StatusEntry
+	awaitingSource bool
+	valid          bool
+}
+
+func (r *statusReader) record(record string) {
+	if r.awaitingSource {
+		r.awaitingSource = false
+		r.renamed.Original = record
+		if r.valid {
+			r.each(r.renamed)
+		}
+		return
+	}
+	if record == "" {
+		return
+	}
+	if header, ok := strings.CutPrefix(record, "# "); ok {
+		parseBranchHeader(r.report, header)
+		return
+	}
+	entry, renamed, ok := parseStatusEntry(record)
+	if renamed {
+		r.renamed, r.awaitingSource, r.valid = entry, true, ok
+		return
+	}
+	if ok {
+		r.each(entry)
+	}
 }
 
 func parseBranchHeader(report *StatusReport, header string) {

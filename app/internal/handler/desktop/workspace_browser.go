@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/pathrules"
 )
 
 const (
@@ -80,30 +81,6 @@ func linkedWorkspaceRoot(projects []projectapi.Project, projectID, repositoryID 
 	return "", errors.New("repository is not linked to this project")
 }
 
-// Exclude generated dependencies, runtime worktrees, hidden credentials and
-// Git internals from both listing and direct reads. Explicitly allow common
-// source-control configuration files. This is not a secret scanner.
-func workspaceNameAllowed(name string) bool {
-	lower := strings.ToLower(name)
-	if strings.ContainsAny(name, "\\:\r\n\t") || !utf8.ValidString(name) {
-		return false
-	}
-	switch lower {
-	case "node_modules", "dist", "build", "target", "credentials.json", "secrets.json", "id_rsa", "id_ed25519":
-		return false
-	case ".github", ".gitignore", ".gitattributes", ".editorconfig", ".golangci.yml", ".golangci.yaml":
-		return true
-	}
-	if strings.HasPrefix(lower, ".") {
-		return false
-	}
-	switch filepath.Ext(lower) {
-	case ".pem", ".key", ".p12", ".pfx", ".keystore":
-		return false
-	}
-	return true
-}
-
 func workspaceRelative(relative string, allowRoot bool) (string, error) {
 	if allowRoot && relative == "" {
 		return ".", nil
@@ -111,10 +88,8 @@ func workspaceRelative(relative string, allowRoot bool) (string, error) {
 	if relative == "." || !fs.ValidPath(relative) || !filepath.IsLocal(filepath.FromSlash(relative)) {
 		return "", errors.New("invalid workspace-relative path")
 	}
-	for _, part := range strings.Split(relative, "/") {
-		if !workspaceNameAllowed(part) {
-			return "", errors.New("this path is excluded from workspace browsing")
-		}
+	if !pathrules.PathAllowed(relative) {
+		return "", errors.New("this path is excluded from workspace browsing")
 	}
 	return filepath.FromSlash(relative), nil
 }
@@ -177,7 +152,7 @@ func listWorkspaceDirectory(directory, relative string) (WorkspaceDirectory, err
 		entries = entries[:maxWorkspaceDirectoryEntries]
 	}
 	for _, entry := range entries {
-		if !workspaceNameAllowed(entry.Name()) || entry.Type()&os.ModeSymlink != 0 {
+		if !pathrules.NameAllowed(entry.Name()) || entry.Type()&os.ModeSymlink != 0 {
 			continue
 		}
 		info, err := entry.Info()

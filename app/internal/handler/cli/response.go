@@ -32,6 +32,8 @@ const (
 	CodeTimeout      = "timeout"
 	CodeCanceled     = "canceled"
 	CodeInternal     = "internal"
+	// CodeUnavailable is a local tool that cannot answer; it exits with 1.
+	CodeUnavailable = "unavailable"
 )
 
 // Error is the structured error a command reports.

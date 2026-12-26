@@ -85,6 +85,10 @@ type ProcessSpec struct {
 	Finished   func() bool
 	OnStart    func()
 	Grace      time.Duration
+	// SweepGroup kills what is left of the process group once the process has
+	// ended, without reading the process table. It is for one-shot tools, which
+	// have no reason to leave anything behind.
+	SweepGroup bool
 }
 
 type ProcessResult struct {
@@ -199,6 +203,11 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 	waitErr := process.wait()
 	<-stopped
 	<-inputDone
+	if spec.SweepGroup {
+		// An empty group answers ESRCH, or EPERM for one that only holds a
+		// process not reaped yet: there is nothing left to end either way.
+		_ = signalProcessGroup(cmd.Process.Pid, syscall.SIGKILL)
+	}
 	if inputErr != nil && !errors.Is(inputErr, syscall.EPIPE) {
 		readErr = errors.Join(readErr, inputErr)
 	}

@@ -635,13 +635,7 @@ func run(ctx context.Context, env map[string]string, args ...string) (string, er
 func runTo(ctx context.Context, env map[string]string, stdout io.Writer, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, CommandTimeout())
 	defer cancel()
-	safe := []string{"--no-pager", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}
-	cmd := exec.CommandContext(ctx, "git", append(safe, args...)...)
-	extra := map[string]string{"GIT_TERMINAL_PROMPT": "0"}
-	for key, value := range env {
-		extra[key] = value
-	}
-	cmd.Env = agent.CleanEnv(extra)
+	cmd := gitCommand(ctx, env, args)
 	stderr := &cappedBuffer{limit: maxStderrBytes, truncate: true}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
@@ -649,6 +643,19 @@ func runTo(ctx context.Context, env map[string]string, stdout io.Writer, args ..
 		return fmt.Errorf("git: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return nil
+}
+
+// gitCommand builds a git process with hooks and fsmonitor off and only the
+// filtered environment.
+func gitCommand(ctx context.Context, env map[string]string, args []string) *exec.Cmd {
+	safe := []string{"--no-pager", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}
+	cmd := exec.CommandContext(ctx, "git", append(safe, args...)...)
+	extra := map[string]string{"GIT_TERMINAL_PROMPT": "0"}
+	for key, value := range env {
+		extra[key] = value
+	}
+	cmd.Env = agent.CleanEnv(extra)
+	return cmd
 }
 
 func Current(ctx context.Context) (string, error) {

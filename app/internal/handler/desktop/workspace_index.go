@@ -7,6 +7,8 @@ import (
 	"os"
 	"path"
 	"sort"
+
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/pathrules"
 )
 
 const (
@@ -63,7 +65,7 @@ func indexWorkspaceFiles(ctx context.Context, directory string) (WorkspaceFileIn
 					return nil
 				}
 				visited++
-				if !workspaceNameAllowed(entry.Name()) || entry.Type()&os.ModeSymlink != 0 {
+				if !pathrules.NameAllowed(entry.Name()) || entry.Type()&os.ModeSymlink != 0 {
 					continue
 				}
 				info, err := entry.Info()
