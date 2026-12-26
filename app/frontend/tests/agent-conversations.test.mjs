@@ -41,6 +41,7 @@ try{
    return {output:"Done.",error:"",session_id:"native-"+c.id,commands:[]};
   },
   StopPrompt:async()=>{},
+  StopChat:async()=>{},
  };
  globalThis.window={go:{cmd:{HarnessConsole:console_,IssueRuntime:{}}},runtime:undefined,addEventListener(){},localStorage:{getItem:()=>null,setItem(){}}};
  globalThis.localStorage=window.localStorage;

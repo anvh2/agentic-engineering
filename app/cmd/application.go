@@ -110,7 +110,7 @@ func Run() error {
 	managed := acpclient.NewManaged(adapters)
 	pool := acpclient.New(cfg.ACPIdle, log)
 	pool.SetResolver(managed)
-	chatConfig := chat.Config{Timeout: cfg.ChatTimeout, Silence: cfg.ChatSilence, CacheDir: cfg.CacheDir}
+	chatConfig := chat.Config{Timeout: cfg.ChatTimeout, Silence: cfg.ChatSilence, Concurrency: cfg.ChatConcurrency, CacheDir: cfg.CacheDir}
 	chatConfig, transport := chatRuntime(chatConfig, pool)
 	app := &application{
 		cfg:      cfg,

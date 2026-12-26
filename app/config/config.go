@@ -18,6 +18,7 @@ type Config struct {
 	ACPIdle                 time.Duration
 	ChatTimeout             time.Duration
 	ChatSilence             time.Duration
+	ChatConcurrency         int
 	GitTimeout              time.Duration
 	GitRefsTimeout          time.Duration
 	ShutdownTimeout         time.Duration
@@ -46,6 +47,7 @@ func Load() (Config, error) {
 		ACPIdle:                 DefaultACPIdle,
 		ChatTimeout:             12 * time.Hour,
 		ChatSilence:             30 * time.Minute,
+		ChatConcurrency:         3,
 		GitTimeout:              120 * time.Second,
 		GitRefsTimeout:          30 * time.Second,
 		ShutdownTimeout:         30 * time.Second,
@@ -75,6 +77,7 @@ func Load() (Config, error) {
 		target   *int
 		min, max int
 	}{
+		{"AE_CHAT_CONCURRENCY", &cfg.ChatConcurrency, 1, 8},
 		{"AE_EVENT_BATCH_SIZE", &cfg.EventBatchSize, 1, 4096},
 		{"AE_EVENT_CAPACITY", &cfg.EventCapacity, 1, 65536},
 		{"AE_TURN_REPEATED_FAILURES", &cfg.TurnRepeatedFailures, 2, 100},

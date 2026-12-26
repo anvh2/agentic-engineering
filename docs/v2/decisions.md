@@ -461,3 +461,19 @@ Only the Director's comments reached an execution's agents; a Lead's comment was
 Limits: a Lead message does not reach an execution that has no worktrees yet (it is refused, not queued as a Director comment is).
 
 Tests: `internal/handler/cli/message_test.go`, `internal/service/execution/workflow/messages_test.go`, `tests/execution/lead_message_test.go`.
+
+## ADR-026 — One chat turn per conversation, with a global cap
+
+Date: 2026-12-26. Status: implemented on `hardening/m1-alpha3`; plan AEP-PLAN-2 revision 2 (approved by the Owner 2026-12-26), finding R-1 of AEP-DESIGN-1 and E-9 of the overnight evidence.
+
+One running turn per harness meant the Owner could not talk to another agent, or stop one conversation, while a Lead turn or a Lead follow-up ran on the same harness.
+
+- **Registry.** The chat service keys running turns by the conversation's approval scope (`approvalScope(key)`), registered once the conversation is resolved and before the message is stored. A conversation runs one turn; the Harness console keeps its harness key.
+- **Cap.** `AE_CHAT_CONCURRENCY` (default 3, bounded 1 to 8) caps the turns running at once. A turn over the cap is refused with "N chats are running; send this when one ends" and stores nothing.
+- **Stop.** `StopChat(key)` stops only that conversation; `StopPrompt(harness)` stays for the console; `Close` still cancels every turn.
+- **Events.** `native-chat` carries `key` (agent, project, conversation) besides `name`. Permission and decision scopes already named the conversation.
+- **Desktop.** Live output is kept per conversation key (`chats`); `consoles[harness]` stays for the Harness console page. The busy-harness wait of the interim becomes a wait for the cap (`whenCapacity`, read from `ChatCapacity`), with the same `waiting` mark: "N chats are running; sent when one ends". The status bar, Daily and the sidebar count across conversations. Follow-ups use the same wait.
+
+Limits: the cap is global, not per harness or per agent; two turns of one harness share the provider's own rate limits.
+
+Tests: `internal/service/collaboration/chat/service_test.go`, `config/config_test.go`, `frontend/tests/chat-live-conversations.test.mjs`, `chat-steering`, `follow-ups`.

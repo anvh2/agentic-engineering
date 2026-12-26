@@ -168,8 +168,12 @@ func (h *service) ChooseRepository(ctx context.Context, key api.ChatKey, directo
 	return nil
 }
 
-func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt string, meta models.MessageMetadata, events api.ChatEvents,
-	run func(api.ChatEvents, api.ChatConversation) runResult) api.ChatResult {
+// turnStarter registers the turn of a resolved conversation and returns the
+// context that stops it. A nil one runs the turn under the caller's context.
+type turnStarter func(ctx context.Context, key api.ChatKey) (context.Context, func(), error)
+
+func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt string, meta models.MessageMetadata, events api.ChatEvents, begin turnStarter,
+	run func(context.Context, api.ChatEvents, api.ChatConversation) runResult) api.ChatResult {
 	logger := h.log.WithName("Chat.recorded")
 	history, err := h.store(key)
 	if err != nil {
@@ -204,6 +208,16 @@ func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt 
 			return api.ChatResult{Error: errArchived.Error()}
 		}
 	}
+	if begin != nil {
+		// The turn starts only once its conversation is known, and before the
+		// message is saved: a turn over the cap leaves no message behind.
+		turnCtx, finish, err := begin(ctx, key)
+		if err != nil {
+			return api.ChatResult{Error: err.Error()}
+		}
+		defer finish()
+		ctx = turnCtx
+	}
 	var earlier api.ChatConversation
 	if key.AgentID != 0 {
 		if earlier, err = h.load(ctx, history, key, conversation); err != nil {
@@ -227,14 +241,19 @@ func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt 
 	}
 
 	transcript := &transcript{}
-	forward := events.Chat
+	forward, turn := events.Chat, events.Turn
 	events.Chat = func(name, kind, body string) {
 		transcript.add(kind, body)
 		if forward != nil {
 			forward(name, kind, body)
 		}
+		if turn != nil {
+			turn(key, name, kind, body)
+		}
 	}
-	result := run(events, earlier)
+	// The turn's own context: Stop, Close, the time limit and the silence
+	// watchdog reach the run through it.
+	result := run(ctx, events, earlier)
 	stopped := ctx.Err() != nil
 
 	replyCtx, cancelReply := writeCtx()

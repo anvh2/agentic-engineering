@@ -225,7 +225,7 @@ func TestRunACPExplainsWhyATurnStopped(t *testing.T) {
 
 func TestATurnStopsWhenTheAgentGoesSilentButNotWhileWaitingForTheOwner(t *testing.T) {
 	svc := New(Config{Timeout: time.Minute, Silence: 50 * time.Millisecond}, logr.Discard(), &scriptedACP{}, knowledge.BuildKnowledgeContext).(*service)
-	ctx, end, err := svc.beginRun(t.Context(), "CODEX")
+	ctx, end, err := svc.beginRun(t.Context(), api.ChatKey{Harness: "CODEX"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,10 +246,73 @@ func TestATurnStopsWhenTheAgentGoesSilentButNotWhileWaitingForTheOwner(t *testin
 		t.Fatal("a silent turn was not stopped")
 	}
 	end()
-	if _, again, err := svc.beginRun(t.Context(), "CODEX"); err != nil {
+	if _, again, err := svc.beginRun(t.Context(), api.ChatKey{Harness: "CODEX"}); err != nil {
 		t.Fatalf("the harness stayed busy after a silent turn: %v", err)
 	} else {
 		again()
+	}
+}
+
+func TestTurnsRunPerConversationUnderAGlobalCap(t *testing.T) {
+	svc := New(Config{Timeout: time.Minute, Concurrency: 2}, logr.Discard(), &scriptedACP{}, knowledge.BuildKnowledgeContext).(*service)
+	first := api.ChatKey{AgentID: 1, ProjectID: 1, ConversationID: 10}
+	second := api.ChatKey{AgentID: 1, ProjectID: 1, ConversationID: 11}
+	third := api.ChatKey{AgentID: 2, ProjectID: 1, ConversationID: 12}
+	ctx1, end1, err := svc.beginRun(t.Context(), first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx2, end2, err := svc.beginRun(t.Context(), second)
+	if err != nil {
+		t.Fatalf("a second conversation of the same agent was refused: %v", err)
+	}
+	if _, _, err := svc.beginRun(t.Context(), first); err == nil {
+		t.Fatal("a second turn in one conversation was accepted")
+	}
+	if _, _, err := svc.beginRun(t.Context(), third); err == nil || !strings.Contains(err.Error(), "2 chats are running") {
+		t.Fatalf("the turn over the cap = %v", err)
+	}
+	svc.StopChat(first)
+	if !errors.Is(context.Cause(ctx1), errStopped) || ctx2.Err() != nil {
+		t.Fatalf("stop reached first=%v second=%v", context.Cause(ctx1), ctx2.Err())
+	}
+	end1()
+	_, end3, err := svc.beginRun(t.Context(), third)
+	if err != nil {
+		t.Fatalf("a turn was refused after one ended: %v", err)
+	}
+	end3()
+	closed := make(chan error, 1)
+	go func() { closed <- svc.Close() }()
+	select {
+	case <-ctx2.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not cancel the running turn")
+	}
+	if !errors.Is(context.Cause(ctx2), errClosing) {
+		t.Fatalf("cause = %v", context.Cause(ctx2))
+	}
+	end2()
+	if err := <-closed; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStopPromptStopsOnlyTheHarnessConsole(t *testing.T) {
+	svc := New(Config{Timeout: time.Minute}, logr.Discard(), &scriptedACP{}, knowledge.BuildKnowledgeContext).(*service)
+	console, endConsole, err := svc.beginRun(t.Context(), api.ChatKey{Harness: models.HarnessCodex})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer endConsole()
+	chat, endChat, err := svc.beginRun(t.Context(), api.ChatKey{AgentID: 1, ConversationID: 5})
+	if err != nil {
+		t.Fatalf("the console blocked a conversation: %v", err)
+	}
+	defer endChat()
+	svc.StopPrompt(models.HarnessCodex)
+	if console.Err() == nil || chat.Err() != nil {
+		t.Fatalf("console=%v chat=%v", console.Err(), chat.Err())
 	}
 }
 

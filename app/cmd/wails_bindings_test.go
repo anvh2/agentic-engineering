@@ -11,8 +11,8 @@ func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 		"*cmd.AgentConnection": {"CheckEnvironment", "DiscoverUserMCP", "DiscoverUserPlugins", "DiscoverUserSkills", "InstallAdapter", "ListAgentModels", "ScanAgent"},
 		"*cmd.KnowledgeSource": {"ImportJSON", "ListGitRefs", "LoadLocal", "ReadEntry", "SyncRepository"},
 		"*cmd.HarnessConsole": {
-			"ArchiveChatConversation", "AskAgentSide", "BrowseRepository", "ChatConversations", "ChatHistory", "ChatUsage", "CommitInitialFiles", "Confirm", "CurrentRepository", "DeleteChatConversation", "DetectProjectTools", "InitializeRepository", "NewChatConversation", "Notify", "OpenTerminal", "RecordChatNote",
-			"RenameChatConversation", "RespondDecision", "RespondPermission", "RestoreChatConversation", "RunAgentContextChat", "RunPrompt", "SaveChatRepository", "ScanProjectFolder", "SteerAgentChat", "StopPrompt",
+			"ArchiveChatConversation", "AskAgentSide", "BrowseRepository", "ChatCapacity", "ChatConversations", "ChatHistory", "ChatUsage", "CommitInitialFiles", "Confirm", "CurrentRepository", "DeleteChatConversation", "DetectProjectTools", "InitializeRepository", "NewChatConversation", "Notify", "OpenTerminal", "RecordChatNote",
+			"RenameChatConversation", "RespondDecision", "RespondPermission", "RestoreChatConversation", "RunAgentContextChat", "RunPrompt", "SaveChatRepository", "ScanProjectFolder", "SteerAgentChat", "StopChat", "StopPrompt",
 		},
 		"*cmd.DeliveryRuntime": {
 			"IssueDelivery", "IssueDeliveryHistory", "ProjectDeliveries", "PullRequestStatus", "RetryDelivery",

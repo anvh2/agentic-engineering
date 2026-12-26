@@ -2,7 +2,8 @@ import {automaticFollowUp,type ChatMessage} from "./chat-conversation";
 import type {AppState,Agent} from "../types";
 import type {NativeResult} from "./native-result";
 import {contextLabel,costLabel,turnCacheLabel,turnInputOutputLabel} from "./acp-usage";
-import {runPrompt,consoles,stopPrompt,steerChat,askSide,whenIdle,type FollowUpInput} from "./harness-console";
+import {runPrompt,chatState,chatLiveId,stopChat,steerChat,askSide,whenCapacity,atCapacity,runningCount,type FollowUpInput} from "./harness-console";
+import {dbId} from "./views";
 import {agentProduct} from "./agent-connection";
 import {asPayload,asView,pendingAttachments,restoreAttachments,takeAttachments,type PendingAttachment} from "./chat-attachments";
 import {agentKey,archiveConversation,deleteConversation,listConversations,readConversation,recordNote,renameConversation,restoreConversation,startConversation,type ConversationSummary} from "./chat-history";
@@ -18,6 +19,10 @@ export interface Thread {list:ConversationSummary[];selected:string;loaded:boole
 export const threads:Record<string,Thread>={};
 /** The direct conversations of one agent in one project scope, and the one on screen. */
 export function thread(id:string,projectId="all"){return threads[JSON.stringify([projectId,id])]??={list:[],selected:"",loaded:false};}
+/** The live output id of one conversation: what the runtime's events carry. */
+export const liveIdOf=(id:string,projectId:string,conversationId:string)=>chatLiveId(dbId(id),dbId(agentKey(id,projectId).projectId),dbId(conversationId));
+/** The live output of one conversation's running turn. */
+export const liveOf=(id:string,projectId:string,conversationId:string)=>chatState(liveIdOf(id,projectId,conversationId));
 export const conversationOf=(id:string,projectId:string,conversationId:string)=>{const key=JSON.stringify([projectId,id,conversationId]);return conversations[key]??=({messages:[],running:false,error:""});};
 /** What the Owner has typed in a conversation's composer and not yet sent. */
 export const agentChatDrafts=new Map<string,string>();
@@ -175,13 +180,13 @@ export async function sendAgentChat(state:AppState,id:string,prompt:string,updat
  const a=profiles(state).find(a=>a.id===id);
  if(!a){c.error="No matching agent.";update();return;}
  const files=carried??takeAttachments(draft);
- // The harness runs another conversation's turn: the message waits and is
- // sent as soon as the harness is free, instead of failing.
- if(consoles[a.harness].running){
+ // The runtime runs as many chat turns as its cap allows: a message over the
+ // cap waits and is sent as soon as a turn ends, instead of failing.
+ if(atCapacity()){
   agentChatDrafts.delete(draft);
-  const waiting:ChatMessage={author:followUp?.automatic?"Antra · follow-up":"You",body:prompt,attachments:files.map(asView),at:new Date().toISOString(),waiting:agentProduct(a.harness)+" is busy in another conversation; sent when it is free"};
+  const waiting:ChatMessage={author:followUp?.automatic?"Antra · follow-up":"You",body:prompt,attachments:files.map(asView),at:new Date().toISOString(),waiting:runningCount()+" chats are running; sent when one ends"};
   c.messages.push(waiting);c.error="";update();
-  whenIdle(a.harness,()=>{c.messages=c.messages.filter(m=>m!==waiting);void sendAgentChat(state,id,prompt,update,projectId,files,followUp)});
+  whenCapacity(()=>{c.messages=c.messages.filter(m=>m!==waiting);void sendAgentChat(state,id,prompt,update,projectId,files,followUp)});
   return;
  }
  // Plan events the Lead was not given yet go with the Owner's message.
@@ -226,7 +231,7 @@ async function askSideQuestion(state:AppState,id:string,projectId:string,convers
  (c.side??=[]).push(entry);agentChatDrafts.delete(draft);c.error="";update();
  const project=state.projects.find(p=>p.id===projectId);
  const repositoryDir=c.repositoryDir??state.repos.find(r=>project?.repos.includes(r.id))?.path??"";
- const inProgress=c.running&&c.active?consoles[c.active.harness].output:"";
+ const inProgress=c.running&&c.active?liveOf(id,projectId,conversationId).output:"";
  try{
   const r=await askSide(a.harness,{request:{repositoryDir,agentId:a.id,root:state.knowledgePack?.root??"",role:a.role,languages:state.agentLanguages?.[a.id]??[],assigned:state.agentKnowledge?.[a.id]??[],task:question},model:a.model,author:a.name,projectId:agentKey(id,projectId).projectId,conversationId},question,inProgress);
   entry.answer=r.output;entry.error=r.error||(r.output?undefined:"No answer was returned.");
@@ -273,4 +278,4 @@ function releaseHeld(state:AppState,id:string,projectId:string,conversationId:st
  void sendAgentChat(state,id,prompt,update,projectId,files);
 }
 
-export async function stopAgentChat(id:string,projectId="all"){const c=conversation(id,projectId);c.cancelled=true;if(c.active)await stopPrompt(c.active.harness);}
+export async function stopAgentChat(id:string,projectId="all"){const c=conversation(id,projectId);c.cancelled=true;if(c.active)await stopChat(id,agentKey(id,projectId).projectId,thread(id,projectId).selected);}

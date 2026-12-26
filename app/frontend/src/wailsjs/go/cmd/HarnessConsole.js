@@ -14,6 +14,10 @@ export function BrowseRepository() {
   return window['go']['cmd']['HarnessConsole']['BrowseRepository']();
 }
 
+export function ChatCapacity() {
+  return window['go']['cmd']['HarnessConsole']['ChatCapacity']();
+}
+
 export function ChatConversations(arg1) {
   return window['go']['cmd']['HarnessConsole']['ChatConversations'](arg1);
 }
@@ -100,6 +104,10 @@ export function ScanProjectFolder(arg1) {
 
 export function SteerAgentChat(arg1, arg2, arg3, arg4) {
   return window['go']['cmd']['HarnessConsole']['SteerAgentChat'](arg1, arg2, arg3, arg4);
+}
+
+export function StopChat(arg1) {
+  return window['go']['cmd']['HarnessConsole']['StopChat'](arg1);
 }
 
 export function StopPrompt(arg1) {

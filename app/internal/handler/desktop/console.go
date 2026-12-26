@@ -100,6 +100,16 @@ func (h *HarnessConsole) StopPrompt(name string) {
 	h.service.StopPrompt(models.Harness(name))
 }
 
+// StopChat stops the turn running in the conversation key names, and no other.
+func (h *HarnessConsole) StopChat(key collaborationapi.ChatKey) {
+	h.service.StopChat(key)
+}
+
+// ChatCapacity is the number of chat turns that may run at once.
+func (h *HarnessConsole) ChatCapacity() int {
+	return h.service.Capacity()
+}
+
 func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
 	ctx, err := h.session.get()
 	if err != nil {
@@ -255,8 +265,8 @@ func (h *HarnessConsole) SaveChatRepository(key collaborationapi.ChatKey, direct
 
 func chatEvents(ctx context.Context) collaborationapi.ChatEvents {
 	return collaborationapi.ChatEvents{
-		Chat: func(name, kind, body string) {
-			runtime.EventsEmit(ctx, "native-chat", map[string]string{"name": name, "kind": kind, "body": body})
+		Turn: func(key collaborationapi.ChatKey, name, kind, body string) {
+			runtime.EventsEmit(ctx, "native-chat", map[string]any{"name": name, "kind": kind, "body": body, "key": key})
 		},
 		Knowledge: func(event knowledgeapi.KnowledgeTraceEvent) {
 			runtime.EventsEmit(ctx, "native-knowledge", event)

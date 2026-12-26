@@ -30,7 +30,7 @@ try{
  prompt.dispatchEvent(new app.w.Event("input",{bubbles:true}));
  await app.click("[data-agent-send]");
  await settle(30);
- await app.emit("native-chat",{name:"CLAUDE",kind:"permission",body:JSON.stringify({id:"p1",title:"Run go test ./...",options:[{id:"a",name:"Allow once",kind:"allow_once"}]})});
+ await app.emit("native-chat",{name:"CLAUDE",key:{agent_id:7,harness:"",project_id:1,conversation_id:1},kind:"permission",body:JSON.stringify({id:"p1",title:"Run go test ./...",options:[{id:"a",name:"Allow once",kind:"allow_once"}]})});
  await check("precondition: the card shows in the conversation",()=>assert.ok(app.doc.querySelector("[data-permission-id=p1]")));
  await app.click('.rail-item[data-page="Overview"]');
  const shell=app.doc.querySelector(".desktop-shell").textContent;

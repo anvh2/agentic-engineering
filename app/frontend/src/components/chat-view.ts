@@ -80,7 +80,7 @@ function renderCommandPrompt(body:string){
  return '<div class="chat-command-prompt"><code>'+escapeHTML(name)+'</code>'+(args?'<span>'+escapeHTML(args)+'</span>':"")+'</div>';
 }
 const isCommand=(m:ChatMessage)=>m.author==="You"&&/^\/\S+/.test(m.body.trim());
-export function renderMessage(m:ChatMessage,live?:{agent:Agent;activity:string;blocks?:ChatBlock[];command?:string}){
+export function renderMessage(m:ChatMessage,live?:{agent:Agent;id?:string;activity:string;blocks?:ChatBlock[];command?:string}){
  const cls=m.avatar?.tone??(m.author==="You"?"human":m.author==="Claude"?"claude":"codex");
  const time=messageTime(m.at);
  const avatar=m.avatar?renderChatAvatar(m.avatar,"group-avatar"):'<span class="group-avatar">'+escapeHTML(m.author[0]||"?")+'</span>';
@@ -89,22 +89,22 @@ export function renderMessage(m:ChatMessage,live?:{agent:Agent;activity:string;b
  // keeps the copy button in its header.
  const human=m.author==="You";
  const state=m.waiting?'<small class="chat-message-state queued" title="'+escapeHTML(m.waiting)+'">Waiting · '+escapeHTML(m.waiting)+'</small>':m.queued?'<small class="chat-message-state queued" title="The agent could not take it while working; it is sent when this turn ends">Held · sent when the turn ends</small>':m.steered?'<small class="chat-message-state steered" title="Sent while the agent was working, into its running turn">Sent during the turn</small>':"";
- const content='<div '+(live?'data-chat-live="'+live.agent+'"':'')+'>'+(isCommand(m)?renderCommandPrompt(m.body):renderBlocks(m.body,live?.blocks??m.blocks,m.markdown??m.author!=="You",m.markdown===true))+'</div>';
- const key=live?"live|"+live.agent:(m.at??"")+"|"+command;
+ const content='<div '+(live?'data-chat-live="'+escapeHTML(live.id??live.agent)+'"':'')+'>'+(isCommand(m)?renderCommandPrompt(m.body):renderBlocks(m.body,live?.blocks??m.blocks,m.markdown??m.author!=="You",m.markdown===true))+'</div>';
+ const key=live?"live|"+(live.id??live.agent):(m.at??"")+"|"+command;
  // A reply still streaming stays open so its progress shows.
  const open=Boolean(live)||expandedCommandOutputs.has(key);
  const body=command?'<details class="chat-command-output" data-command-key="'+escapeHTML(key)+'"'+(open?" open":"")+'><summary title="Show or hide the output"><code>'+escapeHTML(command)+'</code><small>Command output</small><span class="chat-command-toggle" aria-hidden="true"><span class="when-closed">Show output</span><span class="when-open">Hide output</span></span></summary>'+content+'</details>':content;
  return '<article class="group-message '+cls+(m.queued||m.waiting?" queued":"")+'">'+avatar+'<div class="group-message-content"><header>'+escapeHTML(m.author)+(time?' <time class="message-time" datetime="'+escapeHTML(m.at||"")+'" title="'+escapeHTML(messageTimeTitle(m.at))+'">'+escapeHTML(time)+'</time>':'')+state+(live||!human?'':'<button type="button" class="message-copy" data-copy-message aria-label="Copy message" title="Copy message">'+copyIcon+'</button>')+'</header>'+body+renderAttachments(m.attachments)+(m.error?'<div class="chat-error" role="alert">'+escapeHTML(m.error)+'</div>':'')+(m.footer?'<div class="message-status">'+m.footer+'</div>':'')+(live||human?'':'<div class="message-actions"><button type="button" class="message-copy-response" data-copy-message aria-label="Copy response" title="Copy response">'+copyIcon+'<span>Copy</span></button></div>')+(live?'<small data-chat-activity="'+live.agent+'" role="status" class="chat-native-activity'+(/approval|answer/i.test(live.activity)?" waiting":"")+'">'+activityMark+'<span data-activity-label>'+escapeHTML(activityLabel(live.agent,live.activity))+'</span></small>':'')+'</div></article>';
 }
-export function renderChatView(o:{title?:string;subtitle?:string;headerAvatar?:ChatAvatar;headerActions?:string;messages:ChatMessage[];transcript?:string;live?:{agent:Agent;author?:string;body:string;activity:string;blocks?:ChatBlock[];avatar?:ChatAvatar;command?:string}[];error?:string;errorActions?:string;welcome?:string;composer:string;aside?:string}){
+export function renderChatView(o:{title?:string;subtitle?:string;headerAvatar?:ChatAvatar;headerActions?:string;messages:ChatMessage[];transcript?:string;live?:{agent:Agent;id?:string;author?:string;body:string;activity:string;blocks?:ChatBlock[];avatar?:ChatAvatar;command?:string}[];error?:string;errorActions?:string;welcome?:string;composer:string;aside?:string}){
  const header=o.title?`<div class="group-header chat-header">${o.headerAvatar?renderChatAvatar(o.headerAvatar,"group-header-avatar"):`<span class="group-header-avatar">${escapeHTML(o.title[0]||"?")}</span>`}<div class="chat-header-title"><strong title="${escapeHTML(o.title)}">${escapeHTML(o.title)}</strong>${o.subtitle?`<small title="${escapeHTML(o.subtitle)}">${escapeHTML(o.subtitle)}</small>`:""}</div>${o.headerActions?`<div class="chat-header-actions">${o.headerActions}</div>`:""}</div>`:"";
  const body=o.transcript??(o.messages.length?o.messages.map(m=>renderMessage(m)).join(""):o.welcome||"");
  const live=(o.live||[]).map(l=>renderMessage({author:l.author??agentLabel(l.agent),body:l.body,avatar:l.avatar??agentChatAvatar(l.author??agentLabel(l.agent),l.agent)},l)).join("");
  const error=o.error?`<div class="chat-error" role="alert">${escapeHTML(o.error)}${o.errorActions||""}</div>`:"";
  return `<section class="direct-chat group-chat">${header}<div class="chat-timeline"><div class="chat-transcript" aria-live="polite">${body}${live}${o.aside??""}${error}</div><button type="button" class="chat-jump-latest" data-chat-jump hidden>Jump to latest <span aria-hidden="true">↓</span></button></div>${o.composer}</section>`;
 }
-export function updateChatStream(root:HTMLElement,agent:Agent,body:string,activity:string,blocks:ChatBlock[]=[]){
- const t=root.querySelector<HTMLElement>('[data-chat-live="'+agent+'"]'),a=root.querySelector('[data-chat-activity="'+agent+'"]');
+export function updateChatStream(root:HTMLElement,id:string,body:string,activity:string,blocks:ChatBlock[]=[],agent:Agent=id as Agent){
+ const t=root.querySelector<HTMLElement>('[data-chat-live="'+id+'"]'),a=root.querySelector('[data-chat-activity="'+id+'"]');
  const transcript=t?.closest(".chat-transcript");
  const follow=transcript?transcript.scrollHeight-transcript.scrollTop-transcript.clientHeight<followDistance:false;
  if(t){const open=new Set(Array.from(t.querySelectorAll<HTMLDetailsElement>("details[open]")).map(d=>d.dataset.toolId));const typing=document.activeElement instanceof HTMLInputElement&&t.contains(document.activeElement)&&document.activeElement.type==="text"?{key:document.activeElement.dataset.decisionField,at:document.activeElement.selectionStart}:undefined;t.innerHTML=renderBlocks(body,blocks,true,false);t.querySelectorAll<HTMLDetailsElement>("details").forEach(d=>{d.open=open.has(d.dataset.toolId);});if(typing?.key){const field=Array.from(t.querySelectorAll<HTMLInputElement>("input[data-decision-field]")).find(i=>i.dataset.decisionField===typing.key&&i.type==="text");if(field){field.focus();if(typing.at!==null)field.setSelectionRange(typing.at,typing.at);}}}

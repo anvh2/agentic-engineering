@@ -14,6 +14,7 @@ const find=k=>stored.find(c=>c.id===k.conversation_id&&key(c)===key(k));
 const calls={run:[],steer:[],held:[]};
 const turns=[];
 let turnError="";
+let capacity=3;
 const harness={
  ChatConversations:async k=>stored.filter(c=>key(c)===key(k)).map(c=>({id:c.id,title:c.title,archived:false,messages:c.messages.length,updated_at:"2026-12-26T01:00:00Z"})),
  NewChatConversation:async()=>{throw new Error("no new conversation expected")},
@@ -31,6 +32,8 @@ const harness={
  },
  SteerAgentChat:async(k,prompt,attachments,followUp)=>{calls.steer.push({k,prompt,followUp});},
  StopPrompt:async()=>{},
+ StopChat:async()=>{},
+ ChatCapacity:async()=>capacity,
 };
 const note={key:"p:41:410:reviewed",issue:"AEP-41",kind:"reviewed",text:"AEP-PLAN-2: AEP-41 passed independent review (round 1).",at:"2026-12-26T01:00:00Z"};
 const base={document_id:9,plan:"AEP-PLAN-2",state:"ON",orchestration:"RUNNING",project_id:1,conversation_id:1,agent_id:1,notes:[note],today:0,cap:12,due:true};
@@ -48,7 +51,7 @@ const documents={
 };
 globalThis.window={go:{cmd:{HarnessConsole:harness,ProjectDocuments:documents,IssueRuntime:{}}},runtime:{EventsOnMultiple:(name,cb)=>{(handlers[name]??=[]).push(cb);return ()=>{}}},addEventListener(){}};
 
-const {outputFiles:[out]}=await build({stdin:{contents:'export * from "./src/services/follow-ups.ts";export * from "./src/services/agent-chat.ts";export * from "./src/services/documents.ts";',resolveDir:new URL("..",import.meta.url).pathname,loader:"ts"},bundle:true,platform:"node",format:"esm",write:false,logLevel:"error",loader:{".css":"empty"}});
+const {outputFiles:[out]}=await build({stdin:{contents:'export * from "./src/services/follow-ups.ts";export * from "./src/services/agent-chat.ts";export * from "./src/services/documents.ts";export {loadChatCap} from "./src/services/harness-console.ts";',resolveDir:new URL("..",import.meta.url).pathname,loader:"ts"},bundle:true,platform:"node",format:"esm",write:false,logLevel:"error",loader:{".css":"empty"}});
 const m=await import("data:text/javascript;base64,"+Buffer.from(out.text).toString("base64"));
 const state={projects:[],repos:[],knowledgePack:{root:"/pack"},agentProfiles:{"1":{name:"Alex",username:"alex",role:"Lead",harness:"CLAUDE",model:""},"2":{name:"Andrew",username:"andrew",role:"Developer",harness:"CLAUDE",model:""}},agentLanguages:{},agentKnowledge:{}};
 let viewing=false;
@@ -115,8 +118,25 @@ test("notes the Lead was not given go with the Owner's own message",async()=>{
  await sending;
 });
 
-test("a message to another agent of a busy harness waits and is sent when the harness is free",async()=>{
+test("a second conversation of the same harness runs at once, under the cap",async()=>{
  due=[];
+ m.thread("1","1").selected="1";
+ const alex=m.sendAgentChat(state,"1","Status?",()=>{},"1");
+ await settle(60);
+ const before=calls.run.length;
+ m.thread("2","1").selected="3";
+ const andrew=m.sendAgentChat(state,"2","Andrew, rebase on main.",()=>{},"1");
+ await settle(60);
+ assert.equal(calls.run.length,before+1,"Andrew's turn started while Alex's runs");
+ assert.ok(!m.conversationOf("2","1","3").messages.some(x=>x.waiting));
+ turns.shift()();turns.shift()();
+ await alex;await andrew;
+ await settle(40);
+});
+
+test("a message over the cap waits and is sent when a turn ends",async()=>{
+ due=[];capacity=1;await m.loadChatCap();
+ m.thread("1","1").selected="1";
  m.thread("1","1").selected="1";
  const alex=m.sendAgentChat(state,"1","Status?",()=>{},"1");
  await settle(60);
@@ -126,12 +146,13 @@ test("a message to another agent of a busy harness waits and is sent when the ha
  await settle(20);
  assert.equal(calls.run.length,before,"nothing is sent while Claude runs Alex's turn");
  const waiting=m.conversationOf("2","1","3").messages.find(x=>x.waiting);
- assert.ok(waiting&&/busy in another conversation/.test(waiting.waiting),"the message shows it waits");
+ assert.ok(waiting&&/1 chats are running; sent when one ends/.test(waiting.waiting),"the message shows it waits for the cap");
  turns.shift()();
  await alex;
  await settle(80);
  assert.equal(calls.run.length,before+1);
  assert.equal(calls.run.at(-1)[5],3,"sent to Andrew's conversation");
+ capacity=3;await m.loadChatCap();
  assert.match(calls.run.at(-1)[8],/^Andrew, rebase on main\./);
  assert.ok(!m.conversationOf("2","1","3").messages.some(x=>x.waiting),"the waiting mark is gone");
  turns.shift()();

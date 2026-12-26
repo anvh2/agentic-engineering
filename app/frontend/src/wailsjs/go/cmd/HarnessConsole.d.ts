@@ -12,6 +12,8 @@ export function AskAgentSide(arg1:string,arg2:string,arg3:string,arg4:number,arg
 
 export function BrowseRepository():Promise<string>;
 
+export function ChatCapacity():Promise<number>;
+
 export function ChatConversations(arg1:collaboration.ChatKey):Promise<Array<collaboration.ConversationSummary>>;
 
 export function ChatHistory(arg1:collaboration.ChatKey):Promise<collaboration.ChatConversation>;
@@ -55,5 +57,7 @@ export function SaveChatRepository(arg1:collaboration.ChatKey,arg2:string):Promi
 export function ScanProjectFolder(arg1:string):Promise<desktop.FolderScan>;
 
 export function SteerAgentChat(arg1:collaboration.ChatKey,arg2:string,arg3:Array<collaboration.ChatAttachment>,arg4:models.MessageFollowUp):Promise<void>;
+
+export function StopChat(arg1:collaboration.ChatKey):Promise<void>;
 
 export function StopPrompt(arg1:string):Promise<void>;

@@ -85,7 +85,10 @@ type ChatResult struct {
 }
 
 type ChatEvents struct {
-	Chat      func(name, kind, body string)
+	Chat func(name, kind, body string)
+	// Turn is Chat with the conversation the event belongs to, so the Owner
+	// can follow several conversations at once.
+	Turn      func(key ChatKey, name, kind, body string)
 	Knowledge func(knowledgeapi.KnowledgeTraceEvent)
 }
 

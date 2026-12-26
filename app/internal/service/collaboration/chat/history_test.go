@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
@@ -109,6 +110,45 @@ func (m *memoryHistory) LastSessionCost(_ context.Context, _ int64, sessionID st
 	return 0, store.ErrMissing
 }
 
+// The run callback gets the turn's context, so Stop and Close end the work of
+// a conversation and free its slot; the other conversation keeps running.
+func TestStopAndCloseReachTheRunningTurnOfAConversation(t *testing.T) {
+	s := New(Config{Timeout: time.Minute}, logr.Discard(), &scriptedACP{}, knowledge.BuildKnowledgeContext).(*service)
+	s.UseHistory(&memoryHistory{})
+	started := make(chan struct{}, 2)
+	causes := make(chan error, 2)
+	turn := func(key api.ChatKey) {
+		s.recorded(t.Context(), key, "CLAUDE", "hello", models.MessageMetadata{}, api.ChatEvents{}, s.beginRun, func(ctx context.Context, _ api.ChatEvents, _ api.ChatConversation) runResult {
+			started <- struct{}{}
+			<-ctx.Done()
+			causes <- context.Cause(ctx)
+			return runResult{}
+		})
+	}
+	stopped := make(chan struct{})
+	go func() { turn(api.ChatKey{Harness: "CLAUDE"}); close(stopped) }()
+	// The fake history is not safe for concurrent writes: start one at a time.
+	<-started
+	closed := make(chan struct{})
+	go func() { turn(api.ChatKey{Harness: "CODEX"}); close(closed) }()
+	<-started
+	s.StopPrompt("CLAUDE")
+	if cause := <-causes; !errors.Is(cause, errStopped) {
+		t.Fatalf("stop cause = %v", cause)
+	}
+	<-stopped
+	if got := len(s.active); got != 1 {
+		t.Fatalf("running turns after one stop = %d, want 1", got)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if cause := <-causes; !errors.Is(cause, errClosing) {
+		t.Fatalf("close cause = %v", cause)
+	}
+	<-closed
+}
+
 func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 	key := api.ChatKey{Harness: "CLAUDE"}
 	service := func(history Store) *service {
@@ -124,7 +164,7 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		var forwarded int
 		events := api.ChatEvents{Chat: func(string, string, string) { forwarded++ }}
-		result := service(history).recorded(ctx, key, "CLAUDE", "hello", models.MessageMetadata{}, events, func(events api.ChatEvents, earlier api.ChatConversation) runResult {
+		result := service(history).recorded(ctx, key, "CLAUDE", "hello", models.MessageMetadata{}, events, nil, func(_ context.Context, events api.ChatEvents, earlier api.ChatConversation) runResult {
 			if len(earlier.Messages) != 0 {
 				t.Fatalf("nothing came before this prompt: %+v", earlier)
 			}
@@ -167,7 +207,7 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 
 	t.Run("nothing is sent when the prompt cannot be stored", func(t *testing.T) {
 		for _, history := range []Store{nil, &memoryHistory{failAfter: 1}} {
-			result := service(history).recorded(context.Background(), key, "CLAUDE", "hello", models.MessageMetadata{}, api.ChatEvents{}, func(api.ChatEvents, api.ChatConversation) runResult {
+			result := service(history).recorded(context.Background(), key, "CLAUDE", "hello", models.MessageMetadata{}, api.ChatEvents{}, nil, func(context.Context, api.ChatEvents, api.ChatConversation) runResult {
 				t.Fatal("must not run an unrecorded prompt")
 				return runResult{ChatResult: api.ChatResult{}}
 			})
@@ -179,7 +219,7 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 
 	t.Run("a lost reply is reported", func(t *testing.T) {
 		history := &memoryHistory{failAfter: 2}
-		result := service(history).recorded(context.Background(), key, "CLAUDE", "hello", models.MessageMetadata{}, api.ChatEvents{}, func(api.ChatEvents, api.ChatConversation) runResult {
+		result := service(history).recorded(context.Background(), key, "CLAUDE", "hello", models.MessageMetadata{}, api.ChatEvents{}, nil, func(context.Context, api.ChatEvents, api.ChatConversation) runResult {
 			return runResult{ChatResult: api.ChatResult{Output: "answer"}}
 		})
 		if result.Output != "answer" || result.Error != "the reply could not be saved" {
@@ -246,7 +286,7 @@ func TestConversationHistoryReadOnlyForAgentRecap(t *testing.T) {
 		history := &memoryHistory{messages: []models.Message{{SenderType: models.SenderTypeHuman, Content: "earlier"}}}
 		service := New(Config{}, logr.Discard(), nil, knowledge.BuildKnowledgeContext).(*service)
 		service.UseHistory(history)
-		result := service.recorded(context.Background(), tc.key, "CODEX", "continue", models.MessageMetadata{}, api.ChatEvents{}, func(_ api.ChatEvents, earlier api.ChatConversation) runResult {
+		result := service.recorded(context.Background(), tc.key, "CODEX", "continue", models.MessageMetadata{}, api.ChatEvents{}, nil, func(_ context.Context, _ api.ChatEvents, earlier api.ChatConversation) runResult {
 			if len(earlier.Messages) != tc.reads {
 				t.Errorf("key %+v got %d prior messages", tc.key, len(earlier.Messages))
 			}
@@ -421,7 +461,7 @@ func TestRecordedReplyCarriesItsUsage(t *testing.T) {
 	history := &memoryHistory{}
 	s := New(Config{Timeout: 1}, logr.Discard(), nil, knowledge.BuildKnowledgeContext).(*service)
 	s.UseHistory(history)
-	s.recorded(context.Background(), api.ChatKey{Harness: "CODEX"}, "CODEX", "hello", models.MessageMetadata{}, api.ChatEvents{}, func(api.ChatEvents, api.ChatConversation) runResult {
+	s.recorded(context.Background(), api.ChatKey{Harness: "CODEX"}, "CODEX", "hello", models.MessageMetadata{}, api.ChatEvents{}, nil, func(context.Context, api.ChatEvents, api.ChatConversation) runResult {
 		return runResult{
 			harness: "CODEX",
 			ChatResult: api.ChatResult{

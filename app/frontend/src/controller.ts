@@ -10,7 +10,7 @@ import { scopeIds } from "./services/issue-scope";
 import { setMachineTools, setProjectSaveError } from "./pages/projects";
 import { loadChatUsage } from "./services/chat-usage";
 import { toggleKnowledgeGroup, invalidateExecutionContextPreview, refreshExecutionContextPreview, syncModelFields, missingModelHarnesses } from "./pages/team";
-import {profiles,conversation,thread,loadThreadList,agentChatDrafts,agentDraftKey,loadThreads,selectConversation,newConversation,renameThread,archiveThread,restoreThread,deleteThread,ensureConversation,sendAgentChat,stopAgentChat,dismissSide} from "./services/agent-chat";
+import {profiles,conversation,thread,loadThreadList,agentChatDrafts,agentDraftKey,loadThreads,selectConversation,newConversation,renameThread,archiveThread,restoreThread,deleteThread,ensureConversation,sendAgentChat,stopAgentChat,dismissSide,liveIdOf} from "./services/agent-chat";
 import {BrowserOpenURL} from "./wailsjs/runtime/runtime";
 import {inspectIssueCommand} from "./services/issue-commands";
 import {ensureIssueConversation,retryIssueConversation,loadEarlierMessages} from "./services/issue-conversation";
@@ -18,7 +18,7 @@ import {execution,initIssueRuntime,moveIssue,reopenIssue,commentIssue,startIssue
 import {updateChatStream,expandedCommandOutputs} from "./components/chat-view";
 import {resizeChatPrompt} from "./components/chat-composer";
 import { saveIssue,statuses,priorities,issues,projectPrefix,setProjectPrefix } from "./services/work-board";
-import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole, respondPermission, respondDecision, editDecisionField } from "./services/harness-console";
+import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadChatCap, runningLive, liveState, loadConsole, respondPermission, respondDecision, editDecisionField } from "./services/harness-console";
 import { installAdapter, scanAgent, scanAgents } from "./services/agent-connection";
 import { loadNativeHarness, chooseIsolationMode, toggleIsolationLever, resetIsolationDraft, saveIsolation, saveLaunchPolicy } from "./services/native-harness-bridge";
 import { adapterConsentModal } from "./components/dialog";
@@ -118,7 +118,8 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   const syncStatus=()=>syncStatusBar(root,ctx);
   subscribeExecutions(syncStatus);
   subscribeWorkspaceContext(syncStatus);
-  subscribeChat(name=>{syncStatus();window.dispatchEvent(new Event("ae:daily-chat"));if(page!=="Chat")syncOwnerAttention(root);if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
+  void loadChatCap();
+  subscribeChat((live,name)=>{syncStatus();window.dispatchEvent(new Event("ae:daily-chat"));if(page!=="Chat")syncOwnerAttention(root);const output=liveState(live);if(page==="Chat"&&output)updateChatStream(root,live,output.output,output.activity,output.blocks,name);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active&&liveIdOf(detail.slice(6),projectFilter,thread(detail.slice(6),projectFilter).selected)===live){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
   window.addEventListener("ae:context-preview-updated",()=>{if(page==="Team"&&detail)render();});
   const persistProjects=async(rejected?:(reason:string)=>void)=>{
     try{
@@ -268,9 +269,9 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(data.dailyChat){
       const harness=data.dailyChat;if(harness!=="CLAUDE"&&harness!=="CODEX")return;
       const target=data.dailyProject||"all";if(target!=="all"&&!getProject(target))return;
-      const live=consoles[harness].chatKey;
       const agent=data.dailyAgent||"", conversationId=data.dailyConversation||"";
-      if(agent&&(!live||String(live.agent_id)!==agent||String(live.conversation_id||"")!==conversationId))return;
+      const live=runningLive().find(l=>l.harness===harness&&(!agent||(String(l.state.chatKey?.agent_id)===agent&&String(l.state.chatKey?.conversation_id||"")===conversationId)));
+      if(agent&&!live)return;
       if(agent&&!profiles(state).some(a=>a.id===agent))return;
       projectFilter=target;page="Chat";tab="";detail=agent?"agent:"+agent:harness;
       if(agent&&conversationId)selectConversation(agent,target,conversationId,render);else render();
@@ -338,7 +339,6 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(data.profileChat){
       const id=data.profileChat;
       const profile=profiles(state).find(a=>a.id===id);if(!profile)return;
-      if(consoles[profile.harness as Agent].running){notify("Harness already running");return;}
       page="Chat";detail="agent:"+id;tab="";render();return;
     }
     if(data.knowledgeImportMode){
@@ -529,13 +529,13 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(field){field.value="/"+data.directCommand+" ";field.focus();field.dispatchEvent(new Event("input",{bubbles:true}));}return;
     }
     if(data.decisionSubmit||data.decisionSkip){
-      const name=el.closest<HTMLElement>("[data-chat-live]")?.dataset.chatLive as Agent|undefined;
-      if(name==="CLAUDE"||name==="CODEX")void respondDecision(name,(data.decisionSubmit||data.decisionSkip)!,data.decisionSubmit?"accept":"decline",()=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks)});
+      const name=el.closest<HTMLElement>("[data-chat-live]")?.dataset.chatLive;
+      if(name)void respondDecision(name,(data.decisionSubmit||data.decisionSkip)!,data.decisionSubmit?"accept":"decline",()=>{const s=liveState(name);if(page==="Chat"&&s)updateChatStream(root,name,s.output,s.activity,s.blocks,s.harness)});
       return;
     }
     if(data.permissionRequest&&data.permissionOption){
-      const name=el.closest<HTMLElement>("[data-chat-live]")?.dataset.chatLive as Agent|undefined;
-      if(name==="CLAUDE"||name==="CODEX")void respondPermission(name,data.permissionRequest,data.permissionOption,()=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks)});
+      const name=el.closest<HTMLElement>("[data-chat-live]")?.dataset.chatLive;
+      if(name)void respondPermission(name,data.permissionRequest,data.permissionOption,()=>{const s=liveState(name);if(page==="Chat"&&s)updateChatStream(root,name,s.output,s.activity,s.blocks,s.harness)});
       return;
     }
     if("agentSend" in data){const id=detail.slice(6);void sendAgentChat(state,id,value("agent-chat-prompt"),()=>{window.dispatchEvent(new Event("ae:daily-chat"));if(page==="Chat"&&detail==="agent:"+id)render()},projectFilter);return;}
@@ -606,8 +606,8 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   root.addEventListener("input",event=>{
     const field=event.target;
     if(!(field instanceof HTMLInputElement)||!field.dataset.decisionField)return;
-    const card=field.closest<HTMLElement>("[data-decision-id]"),name=field.closest<HTMLElement>("[data-chat-live]")?.dataset.chatLive as Agent|undefined;
-    if(!card||(name!=="CLAUDE"&&name!=="CODEX"))return;
+    const card=field.closest<HTMLElement>("[data-decision-id]"),name=field.closest<HTMLElement>("[data-chat-live]")?.dataset.chatLive;
+    if(!card||!name)return;
     const block=editDecisionField(name,card.dataset.decisionId!,field.dataset.decisionField,field.dataset.decisionValue??field.value,field.checked||(field.type!=="checkbox"&&field.type!=="radio"));
     const submit=card.querySelector<HTMLButtonElement>("[data-decision-submit]");
     if(block&&submit)submit.disabled=!decisionAnswerable(block);

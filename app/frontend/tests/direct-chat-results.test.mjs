@@ -37,6 +37,7 @@ try{
    return {output:"Done.",error:"",session_id:"native-1",commands:[{name:"compact",description:"Compact the conversation"},{name:"context",description:"Show context"}],acp_usage:{inputTokens:1200,outputTokens:300,totalTokens:1500},acp_context:{used:1000,size:200000,cost:{amount:0.02,currency:"USD"}}};
   },
   StopPrompt:async()=>{},
+  StopChat:async()=>{},
  };
  globalThis.window={go:{cmd:{HarnessConsole:console_,IssueRuntime:{}}},runtime:undefined,addEventListener(){}};
  const outfile=join(dir,"agent-chat.mjs");

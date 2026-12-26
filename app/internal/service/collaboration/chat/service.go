@@ -94,9 +94,15 @@ type Config struct {
 	// Silence stops a turn when the agent sends nothing for this long. Time
 	// spent waiting for the Owner's approval does not count. Zero turns it
 	// off.
-	Silence  time.Duration
-	CacheDir string
+	Silence time.Duration
+	// Concurrency caps the chat turns running at once across all
+	// conversations. Zero means DefaultConcurrency.
+	Concurrency int
+	CacheDir    string
 }
+
+// DefaultConcurrency is the cap on concurrent chat turns when none is set.
+const DefaultConcurrency = 3
 
 type Service interface {
 	UseHistory(store Store)
@@ -113,7 +119,12 @@ type Service interface {
 	// SteerAgentPrompt sends a message into the turn running in the
 	// conversation key names, and records it.
 	SteerAgentPrompt(ctx context.Context, key api.ChatKey, text string, attachments []api.ChatAttachment, followUp *models.MessageFollowUp) error
+	// StopPrompt stops the Harness console's turn of this harness.
 	StopPrompt(harness models.Harness)
+	// StopChat stops only the turn running in the conversation key names.
+	StopChat(key api.ChatKey)
+	// Capacity is the number of chat turns that may run at once.
+	Capacity() int
 	RespondPermission(ctx context.Context, key api.ChatKey, requestID, optionID string) error
 	RespondDecision(ctx context.Context, key api.ChatKey, requestID string, answer acpclient.DecisionAnswer) error
 	UseAgentAccess(access AgentAccess)
@@ -166,8 +177,10 @@ type service struct {
 	preferences RolePreferences
 	settings    LaunchSettingsReader
 	access      AgentAccess
-	active      map[models.Harness]context.CancelCauseFunc
-	busy        map[int64]bool
+	// active holds the running turns by approval scope: one per conversation,
+	// and one for each harness console.
+	active map[string]context.CancelCauseFunc
+	busy   map[int64]bool
 	// sides are the side questions running, each in a session of its own.
 	sides  map[*func(error)]struct{}
 	closed bool
@@ -180,7 +193,7 @@ func New(cfg Config, logger logr.Logger, pool ACP, load knowledgeapi.Loader) Ser
 		cfg:       cfg,
 		acp:       pool,
 		knowledge: load,
-		active:    map[models.Harness]context.CancelCauseFunc{},
+		active:    map[string]context.CancelCauseFunc{},
 	}
 }
 
@@ -219,11 +232,6 @@ func consoleTarget(ctx context.Context, name, path, dir string) (string, string,
 }
 
 func (h *service) RunPrompt(ctx context.Context, req api.ChatPrompt, events api.ChatEvents) api.ChatResult {
-	ctx, finish, err := h.beginRun(ctx, req.Harness)
-	if err != nil {
-		return api.ChatResult{Error: err.Error()}
-	}
-	defer finish()
 	if strings.TrimSpace(req.Text) == "" || len(req.Text) > nativePromptLimit {
 		return api.ChatResult{Error: "prompt is empty or too long"}
 	}
@@ -238,7 +246,7 @@ func (h *service) RunPrompt(ctx context.Context, req api.ChatPrompt, events api.
 		return api.ChatResult{Error: err.Error()}
 	}
 	key := api.ChatKey{Harness: req.Harness}
-	return h.recorded(ctx, key, agent.Kind(req.Harness).Label(), req.Text, models.MessageMetadata{}, events, func(events api.ChatEvents, _ api.ChatConversation) runResult {
+	return h.recorded(ctx, key, agent.Kind(req.Harness).Label(), req.Text, models.MessageMetadata{}, events, h.beginRun, func(ctx context.Context, events api.ChatEvents, _ api.ChatConversation) runResult {
 		params := runParams{ChatPrompt: req, conversation: "console", approvalScope: approvalScope(key), launch: launch}
 		return h.runPrompt(ctx, params, events.Chat)
 	})
@@ -257,21 +265,36 @@ func (h *service) turnContext(ctx context.Context) (context.Context, func(error)
 	}
 }
 
-func (h *service) beginRun(ctx context.Context, name models.Harness) (context.Context, func(), error) {
+// beginRun registers the turn of the conversation key names and returns its
+// context. A conversation runs one turn, and no more than the configured
+// number of turns run at once.
+func (h *service) beginRun(ctx context.Context, key api.ChatKey) (context.Context, func(), error) {
+	scope := approvalScope(key)
 	ctx, cancel := h.turnContext(ctx)
 	h.mu.Lock()
-	if h.closed || h.active[name] != nil {
+	limit := h.Capacity()
+	switch {
+	case h.closed:
 		h.mu.Unlock()
 		cancel(nil)
-		return nil, nil, errors.New("chat is closed or harness already running")
+		return nil, nil, errors.New("chat is closed")
+	case h.active[scope] != nil:
+		h.mu.Unlock()
+		cancel(nil)
+		return nil, nil, errors.New("A turn is already running in this conversation")
+	case len(h.active) >= limit:
+		running := len(h.active)
+		h.mu.Unlock()
+		cancel(nil)
+		return nil, nil, fmt.Errorf("%d chats are running; send this when one ends", running)
 	}
-	h.active[name] = cancel
+	h.active[scope] = cancel
 	h.runs.Add(1)
 	h.mu.Unlock()
 	end := func() {
 		cancel(nil)
 		h.mu.Lock()
-		delete(h.active, name)
+		delete(h.active, scope)
 		h.mu.Unlock()
 		h.runs.Done()
 	}
@@ -558,9 +581,26 @@ func (h *service) failure(err error, operation string) api.ChatResult {
 }
 
 func (h *service) StopPrompt(name models.Harness) {
+	h.stop(api.ChatKey{Harness: name})
+}
+
+func (h *service) StopChat(key api.ChatKey) {
+	if key.Valid() {
+		h.stop(key)
+	}
+}
+
+func (h *service) Capacity() int {
+	if h.cfg.Concurrency <= 0 {
+		return DefaultConcurrency
+	}
+	return h.cfg.Concurrency
+}
+
+func (h *service) stop(key api.ChatKey) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if cancel := h.active[name]; cancel != nil {
+	if cancel := h.active[approvalScope(key)]; cancel != nil {
 		cancel(errStopped)
 	}
 }
@@ -604,11 +644,6 @@ func (h *service) OpenTerminal(ctx context.Context, harness models.Harness, path
 }
 
 func (h *service) RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, events api.ChatEvents) api.ChatResult {
-	ctx, finish, err := h.beginRun(ctx, req.Harness)
-	if err != nil {
-		return api.ChatResult{Error: err.Error()}
-	}
-	defer finish()
 	if strings.TrimSpace(req.Text) == "" || len(req.Text) > nativePromptLimit {
 		return api.ChatResult{Error: "prompt is empty or too long"}
 	}
@@ -622,7 +657,7 @@ func (h *service) RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, e
 	if err != nil {
 		return h.failure(err, "attach the files")
 	}
-	result := h.recorded(ctx, key, req.Author, req.Text, models.MessageMetadata{Attachments: saved, FollowUp: req.FollowUp}, events, func(events api.ChatEvents, earlier api.ChatConversation) runResult {
+	result := h.recorded(ctx, key, req.Author, req.Text, models.MessageMetadata{Attachments: saved, FollowUp: req.FollowUp}, events, h.beginRun, func(ctx context.Context, events api.ChatEvents, earlier api.ChatConversation) runResult {
 		// The stored conversation is part of the identity: its own session,
 		// working directory and decisions, never another conversation's.
 		req.ConversationID = earlier.ConversationID
