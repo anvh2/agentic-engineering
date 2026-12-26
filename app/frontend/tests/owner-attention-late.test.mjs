@@ -22,7 +22,7 @@ try{
  await settle(30);
  // The Owner leaves Chat while the turn runs; the card arrives afterwards.
  await app.click('.rail-item[data-page="Overview"]');
- await app.emit("native-chat",{name:"CLAUDE",kind:"permission",body:JSON.stringify({id:"p1",title:"Run go test ./...",options:[{id:"a",name:"Allow once",kind:"allow_once"}]})});
+ await app.emit("native-chat",{name:"CLAUDE",key:{agent_id:7,harness:"",project_id:1,conversation_id:1},kind:"permission",body:JSON.stringify({id:"p1",title:"Run go test ./...",options:[{id:"a",name:"Allow once",kind:"allow_once"}]})});
  await settle(30);
  const shell=app.doc.querySelector(".desktop-shell").textContent;
  try{assert.match(shell,/approval|waiting for you|needs you/i,"no waiting indicator for a card that arrived outside Chat");console.log("ok   late card shows outside Chat")}

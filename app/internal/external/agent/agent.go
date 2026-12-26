@@ -79,6 +79,11 @@ func ProviderLimited(nativeError string) bool {
 			return true
 		}
 	}
+	// Claude says "You've hit your 5-hour limit · resets 4:50am" (seen
+	// 2026-12-26): the account's limit, whatever its period.
+	if strings.Contains(text, "hit your") && strings.Contains(text, "limit") {
+		return true
+	}
 	// A bare "limit reached" also names unrelated failures such as a full
 	// context window, so it only counts when the message promises a reset.
 	return strings.Contains(text, "limit reached") && strings.Contains(text, "reset")

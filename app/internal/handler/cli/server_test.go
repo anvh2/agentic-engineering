@@ -460,3 +460,27 @@ func TestAServerTimeoutAndAClientCancellationEndTheRequest(t *testing.T) {
 		t.Fatalf("--timeout = %d %s", exit, stdout)
 	}
 }
+
+// leadMessage is one call that reached the workflow's Lead channel.
+type leadMessage struct {
+	issueID             int64
+	lead, to, key, body string
+}
+
+func (r *runs) LeadMessage(_ context.Context, issueID int64, lead, to, key, body string) (executionapi.CommentResult, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if to == "" {
+		to = "dev"
+	}
+	if to != "dev" && to != "rev" {
+		return executionapi.CommentResult{}, erp.Invalid(erp.CommentTargetInvalid)
+	}
+	for _, seen := range r.messages {
+		if seen.key == key {
+			return executionapi.CommentResult{Disposition: "queued", Recipients: []string{to}}, nil
+		}
+	}
+	r.messages = append(r.messages, leadMessage{issueID: issueID, lead: lead, to: to, key: key, body: body})
+	return executionapi.CommentResult{Disposition: "queued", Recipients: []string{to}}, nil
+}

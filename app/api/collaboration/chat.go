@@ -79,10 +79,16 @@ type ChatResult struct {
 	// ACPCostCurrent tells whether ACPContext's cumulative cost was reported
 	// during this turn (see acpclient.Result.CostCurrent).
 	ACPCostCurrent bool `json:"-"`
+	// ProviderLimited says the turn ended on the provider's usage or rate
+	// limit, as the runtime classifies native errors (agent.ProviderLimited).
+	ProviderLimited bool `json:"provider_limited,omitempty"`
 }
 
 type ChatEvents struct {
-	Chat      func(name, kind, body string)
+	Chat func(name, kind, body string)
+	// Turn is Chat with the conversation the event belongs to, so the Owner
+	// can follow several conversations at once.
+	Turn      func(key ChatKey, name, kind, body string)
 	Knowledge func(knowledgeapi.KnowledgeTraceEvent)
 }
 
@@ -114,4 +120,6 @@ type ChatAgentPrompt struct {
 	Knowledge      knowledgeapi.KnowledgeContextRequest
 	Text           string
 	Attachments    []ChatAttachment
+	// FollowUp names the plan-event notes this prompt carries (ADR-024).
+	FollowUp *models.MessageFollowUp
 }

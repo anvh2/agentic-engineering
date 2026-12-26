@@ -1,7 +1,7 @@
 import {ArchiveChatConversation,ChatConversations,ChatHistory,DeleteChatConversation,NewChatConversation,RecordChatNote,RenameChatConversation,RestoreChatConversation,SaveChatRepository} from "../wailsjs/go/cmd/HarnessConsole";
 import {collaboration} from "../wailsjs/go/models";
 import {SelectProject,Settings} from "../wailsjs/go/cmd/IssueRuntime";
-import {systemChatMessage,type ChatBlock,type ChatMessage} from "./chat-conversation";
+import {automaticFollowUp,systemChatMessage,type ChatBlock,type ChatMessage} from "./chat-conversation";
 import type {NativeResult} from "./native-result";
 import {dbId,viewId} from "./views";
 import {storedView} from "./chat-attachments";
@@ -23,7 +23,9 @@ export async function readConversation(key:ChatKey):Promise<StoredConversation>{
   conversationId:stored.conversation_id?viewId(stored.conversation_id):undefined,title:stored.title||undefined,archived:Boolean(stored.archived),
   repositoryDir:stored.repository_dir||undefined,
   messages:(stored.messages??[]).map(m=>({
-   ...(m.sender_type==="SYSTEM"?{...systemChatMessage(m.content,m.created_at),markdown:false}:{author:m.sender_type==="HUMAN"?"You":m.sender,body:m.content,at:m.created_at}),
+   ...(m.sender_type==="SYSTEM"?{...systemChatMessage(m.content,m.created_at),markdown:false}
+    :m.metadata?.follow_up?.automatic?automaticFollowUp(m.content,m.created_at)
+    :{author:m.sender_type==="HUMAN"?"You":m.sender,body:m.content,at:m.created_at}),
    error:m.metadata?.error,
    attachments:(m.metadata?.attachments??[]).map(a=>storedView(a.name,a.mime_type??"",a.size)),
    steered:Boolean(m.metadata?.steered),

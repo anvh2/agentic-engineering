@@ -411,3 +411,69 @@ Tests:
 - `frontend/tests/plan-card.test.mjs`
 - `frontend/tests/documents-view.test.mjs`
 - `frontend/tests/issue-plans.test.mjs`
+
+## ADR-023 — A Lead may start a plan issue after its dependencies pass review; one call reads a plan's state
+
+Date: 2026-12-26. Status: implemented on `proto/lead-orchestration` for plan AEP-PLAN-2 section A; **pending Owner approval of AEP-PLAN-2 and ratification**. It narrows ADR-022's "a dependency counts only when done" for explicit Lead starts.
+
+Without it a plan stalls after its first wave whenever the Owner is away: a dependency is satisfied only when DONE, and DONE needs the Director's acceptance. And a Lead picking a plan up after a turn boundary needed one read of the plan, one of the issue list and one per issue execution.
+
+- **`antra issue start <issue> --after-review`.** Active Lead only, through the same checks as `issue start` (ADR-021). The plan must be approved and not paused or stopped. Every dependency that is not DONE must have a current execution that is not running, in phase IN_REVIEW, with an APPROVED verdict: the state in which the Director can accept it. Anything else is a conflict naming the dependencies that block. The attribution comment says which dependencies the start relied on and that they are not yet accepted.
+- **What does not change.** The orchestration worker still starts only issues whose dependencies are DONE. DONE, acceptance and delivery stay the Director's. Budget, attempt and review caps apply unchanged.
+- **The Lead's duty.** Dependency order exists so later work builds on reviewed earlier work. Issue worktrees start from the base branch, so the Lead integrates the reviewed change into that branch before starting the dependent issue. If the Director later rejects the dependency, the dependent work may need rework; that is the trade-off of not waiting.
+- **`antra documents status <plan>`.** Read-only, every agent of the grant project. One response: approval and orchestration, then per issue its status, assignee and reviewer, unmet dependencies, current execution phase, attempt, review round and verdict, whether it is reviewed, and a derived next step naming whose action it is. Nothing new is stored; `--json` returns the structure.
+
+Alternatives rejected: counting an approved review as done for the worker (it would start dependents before anyone integrated the change, so they would build on a base without it); letting the Lead accept (acceptance is the Director's, ADR-002).
+
+Tests: `internal/service/document/service_test.go` (`TestAStartAfterReviewPassesOnlyDependenciesWhoseReviewApprovedThem`), `internal/handler/cli/execution_test.go` (`TestALeadStartsAfterReviewOnlyWhenEveryUnfinishedDependencyPassedReview`), `internal/handler/cli/plan_status_test.go`.
+
+## ADR-024 — Plan events reach the Lead; the Owner may let Antra give the Lead bounded follow-up turns
+
+Date: 2026-12-26. Status: implemented on `proto/lead-orchestration` for plan AEP-PLAN-2 section C; **pending Owner approval of AEP-PLAN-2 and ratification**. It adds a Lead-only, plan-scoped, Owner-enabled exception to ADR-015's "no automatic wakes".
+
+A Lead coordinated a plan only while one chat turn lasted. When an issue was reviewed, accepted, failed or was stopped by an application restart, nothing told the Lead; the Owner had to notice and prompt it. Dogfooding showed it: AEP-39 was started by the worker, stopped by a restart, and sat unnoticed with its plan still "running" (AEP-DESIGN-1, R-4).
+
+- **Notes.** When a plan issue reaches a state its Lead must act on, Antra writes one system note in the conversation the plan came from: reviewed and waiting for the Director, accepted, failed, stopped or interrupted for a reason other than a person's Stop (shutdown, turn limit, budget, provider limit or error, escalation), and once when every issue is done. Each note says the one next step and names `antra documents status`. A note has a key (plan, issue, execution, event); the check and the write are one transaction, so duplicated notifications and restarts write it once. Notes are written for running and paused plans, with follow-ups on or off.
+- **Follow-up turns.** Off by default per plan; the Owner turns them on from the orchestration card (migration 061, `documents.follow_ups`). When on, the plan runs and notes wait that the Lead was not given, the desktop gives the Lead one turn with those notes through the same path as an Owner message (same knowledge, model and launch settings). A turn already running in that conversation receives them as a mid-turn message. The prompt is stored as Antra's automatic follow-up, never as the Owner's, and records the notes it carried.
+- **Bounds.** At most 12 automatic turns per plan in a rolling day, counted from the stored prompts and shown on the card. None while the plan is paused or stopped. One in flight per plan; events that arrive meanwhile are carried by the next one. A follow-up that ends on a provider usage or rate limit sets the plan's follow-ups to HELD until the Owner turns them on again; a follow-up whose turn ended in an error (a limit, a stop) does not consume its notes, so they are given again with the next turn. A follow-up waiting for a busy harness, or while the Owner reads another conversation of the same Lead, is tried again a minute later; the Owner's screen is never moved. Chat Stop stops a follow-up turn like any other.
+- **Follow-ups off.** Notes the Lead was not given go with the Owner's next message in that conversation, so the Lead still learns them on the next turn without a turn of its own.
+- **Turn limit and mission are separate.** A mission is carried by the plan document, `antra documents status` and these notes, not by one long chat turn. `AE_CHAT_TIMEOUT` keeps the value the Owner chose; it bounds one inference turn only.
+
+Why this is not ADR-015's removed wake: it is for the Lead of an approved plan only, the Owner turns it on per plan, it is capped and visible, every turn is an ordinary chat turn the Owner can read and stop, and the issue workflow's own caps (attempts, review rounds, budget) are unchanged.
+
+Limits: the turn is launched by the desktop, so no follow-up runs while Antra is closed; notes written meanwhile are given on the next launch. The provider-limit detection reads the error text.
+
+Tests: `internal/service/document/followup_test.go`, `internal/store/sqlite/documents_test.go` (`TestAPlanEventNoteIsWrittenOnceAndFollowUpsAreThePlansOwn`), `frontend/tests/follow-ups.test.mjs`, `frontend/tests/orchestration-card.test.mjs`.
+
+## ADR-025 — A Lead agent may send labelled messages into a running or reviewed execution
+
+Date: 2026-12-26. Status: implemented on `hardening/m1-alpha3`; Lead decision, **pending Owner ratification** like ADR-021 (dogfooding DG-10).
+
+Only the Director's comments reached an execution's agents; a Lead's comment was recorded and never delivered, so a Lead could not unblock an agent or ask for a change without the Owner.
+
+- **Command.** `antra issue message <id|key> --body <text> [--to <username>] [--key <uuid>]`, active Lead agents only (the `leadControl` check of ADR-021, before the workflow is called). `--to` names the execution's assignee or reviewer; the assignee when empty. `antra issue comment` is unchanged and stays record-only for every agent.
+- **Storage.** The message is stored with SenderType AGENT, Sender = the Lead's username and metadata `lead: true`, never as "human". `collaboration.Service.PostLeadMessage` and `PostHumanMessage` share one store path.
+- **Delivery.** One predicate, `deliverable`, replaces the places that accepted only SenderTypeHuman (undelivered messages, unread notes, the checkpoint's delivered messages). Delivery is the Director comment's: queued while a turn runs and given at the next turn; on IN_REVIEW exactly one revision turn starts. A repeated key replays the stored receipt; the same key with another body is a conflict.
+- **Label.** The prompt shows "Message from the Lead (<username>), not the Director:" before the body and says a Lead message carries no acceptance, delivery choice or objective change. Agents reply with `send_message` as today.
+- **Caps.** Only a Director comment sets `restartRounds`. A Lead message never resets the review-round or attempt counts, so a Lead and an agent cannot loop past them. Budget enforcement and the HARD turn-boundary check apply unchanged.
+- **Refused with nothing stored.** A non-Lead caller, an execution that is not prepared, accepting, accepted or cancelled, an unknown recipient and a malformed key.
+
+Limits: a Lead message does not reach an execution that has no worktrees yet (it is refused, not queued as a Director comment is).
+
+Tests: `internal/handler/cli/message_test.go`, `internal/service/execution/workflow/messages_test.go`, `tests/execution/lead_message_test.go`.
+
+## ADR-026 — One chat turn per conversation, with a global cap
+
+Date: 2026-12-26. Status: implemented on `hardening/m1-alpha3`; plan AEP-PLAN-2 revision 2 (approved by the Owner 2026-12-26), finding R-1 of AEP-DESIGN-1 and E-9 of the overnight evidence.
+
+One running turn per harness meant the Owner could not talk to another agent, or stop one conversation, while a Lead turn or a Lead follow-up ran on the same harness.
+
+- **Registry.** The chat service keys running turns by the conversation's approval scope (`approvalScope(key)`), registered once the conversation is resolved and before the message is stored. A conversation runs one turn; the Harness console keeps its harness key.
+- **Cap.** `AE_CHAT_CONCURRENCY` (default 3, bounded 1 to 8) caps the turns running at once. A turn over the cap is refused with "N chats are running; send this when one ends" and stores nothing.
+- **Stop.** `StopChat(key)` stops only that conversation; `StopPrompt(harness)` stays for the console; `Close` still cancels every turn.
+- **Events.** `native-chat` carries `key` (agent, project, conversation) besides `name`. Permission and decision scopes already named the conversation.
+- **Desktop.** Live output is kept per conversation key (`chats`); `consoles[harness]` stays for the Harness console page. The busy-harness wait of the interim becomes a wait for the cap (`whenCapacity`, read from `ChatCapacity`), with the same `waiting` mark: "N chats are running; sent when one ends". The status bar, Daily and the sidebar count across conversations. Follow-ups use the same wait.
+
+Limits: the cap is global, not per harness or per agent; two turns of one harness share the provider's own rate limits.
+
+Tests: `internal/service/collaboration/chat/service_test.go`, `config/config_test.go`, `frontend/tests/chat-live-conversations.test.mjs`, `chat-steering`, `follow-ups`.

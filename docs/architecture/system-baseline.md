@@ -87,7 +87,7 @@ Boundaries that stay enforced:
 
 ## 5. Storage
 
-- **SQLite** is the authority for all domain state: 25 business tables (`TestCleanInstallHasExactlyTheBusinessTables`), migrations 001 to 060. Migration 060 adds the project documents: `documents`, append-only `document_revisions` and `document_links` (ADR-022).
+- **SQLite** is the authority for all domain state: 25 business tables (`TestCleanInstallHasExactlyTheBusinessTables`), migrations 001 to 061. Migration 060 adds the project documents: `documents`, append-only `document_revisions` and `document_links` (ADR-022); 061 adds a plan's `follow_ups` (ADR-024).
   - WAL with full synchronization, eight open connections, 10 s lock wait.
   - `journal_size_limit` keeps the WAL at 4 MiB after a checkpoint.
   - Migrations are forward-only, checksummed, preceded by a backup, and a build refuses a newer schema.
@@ -113,9 +113,10 @@ Owner decision, 2026-12-13. They apply to every module and to agents that change
 
 - **MCP tools (4):** `send_message`, `read_messages`, `get_objective`, `submit_review`. Streamable HTTP on loopback, stateless JSON, per-turn bearer.
 - **Wails bindings:** `AgentConnection`, `DeliveryRuntime`, `ExecutionTracer`, `HarnessConsole`, `IssueRuntime`, `KnowledgeSource`, `ProjectDocuments`. A binding test fixes the set.
-- **Project documents in the antra CLI:** `antra documents list|search|get|history|create|update|templates` for every agent of the grant project; `link`, `pause` and `antra issue create --plan` for the Lead. Approval, resume and stop are the Owner's, in the desktop (ADR-022).
-- **Environment options (18,** `app/config/config.go`**):**
-  - Paths and chat: `AE_DATA_DIR`, `AE_ACP_IDLE_TIMEOUT`, `AE_CHAT_TIMEOUT` (12 h, at most 24 h), `AE_CHAT_SILENCE` (30 min).
+- **Project documents in the antra CLI:** `antra documents list|search|get|history|create|update|templates|status` for every agent of the grant project; `link`, `pause`, `antra issue create --plan`, `antra issue start --after-review` and `antra issue message` for the Lead. Approval, resume, stop and follow-ups are the Owner's, in the desktop (ADR-022, ADR-023, ADR-025). `antra guide` prints Antra's own playbooks without the application.
+- **Plan conversation as coordination channel (ADR-024):** the document service writes one keyed system note in a plan's conversation for each issue event the Lead must act on; with the Owner's per-plan switch the desktop gives the Lead a capped follow-up turn through the normal chat path. One chat turn runs per conversation (ADR-026): a conversation never runs two, and the Owner may chat with any agent while a Lead turn or follow-up runs. `AE_CHAT_CONCURRENCY` (default 3, 1 to 8) caps the turns running at once; a message over the cap waits in the desktop and is sent when a turn ends, and the runtime refuses a turn over the cap with a public message. `native-chat` events carry the conversation key, and Stop stops only its conversation (the Harness console keeps its per-harness turn and Stop).
+- **Environment options (19,** `app/config/config.go`**):**
+  - Paths and chat: `AE_DATA_DIR`, `AE_ACP_IDLE_TIMEOUT`, `AE_CHAT_TIMEOUT` (12 h, at most 24 h), `AE_CHAT_SILENCE` (30 min), `AE_CHAT_CONCURRENCY` (3, 1 to 8).
   - Turn limits: `AE_TURN_TIMEOUT`, `AE_TURN_SILENCE`, `AE_TURN_TOOL_CALLS`, `AE_TURN_REPEATED_FAILURES`.
   - Event writer: `AE_EVENT_CAPACITY`, `AE_EVENT_BATCH_SIZE`, `AE_EVENT_FLUSH_INTERVAL`.
   - Deadlines and quotas: `AE_PROBE_TIMEOUT`, `AE_MODEL_CATALOG_TIMEOUT`, `AE_WORKSPACE_COMMAND_TIMEOUT`, `AE_KNOWLEDGE_MAX_BYTES`.

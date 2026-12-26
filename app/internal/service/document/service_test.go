@@ -33,6 +33,8 @@ type fakeExecutions struct {
 	stopped []int64
 	active  map[int64]bool
 	starts  chan int64
+	// views replaces the execution an issue reads, for follow-up tests.
+	views map[int64]executionapi.Execution
 }
 
 func newFakeExecutions() *fakeExecutions {
@@ -67,6 +69,9 @@ func (f *fakeExecutions) Stop(_ context.Context, issueID int64) (executionapi.Ex
 func (f *fakeExecutions) Get(_ context.Context, issueID int64) (executionapi.Execution, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if view, ok := f.views[issueID]; ok {
+		return view, nil
+	}
 	if _, ok := f.started[issueID]; !ok {
 		return executionapi.Execution{}, nil
 	}
@@ -222,5 +227,50 @@ func TestIssuesOutsideAPlanAreNotGated(t *testing.T) {
 	f := newFixture(t)
 	if err := f.service.MayStart(context.Background(), f.issue("loose", true)); err != nil {
 		t.Fatalf("an issue outside every plan err = %v", err)
+	}
+}
+
+func TestAStartAfterReviewPassesOnlyDependenciesWhoseReviewApprovedThem(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	plan := f.plan("# Retry")
+	first, second, dependent := f.issue("schema", true), f.issue("api", true), f.issue("ui", true)
+	if _, err := f.service.Approve(ctx, plan.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range []api.IssueLink{{DocumentID: plan.ID, IssueID: first}, {DocumentID: plan.ID, IssueID: second}, {DocumentID: plan.ID, IssueID: dependent, DependsOn: []int64{first, second}}} {
+		if err := f.service.LinkIssue(ctx, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reviewed := map[int64]bool{first: true}
+	check := func(_ context.Context, id int64) (bool, error) { return reviewed[id], nil }
+
+	if _, err := f.service.MayStartAfterReview(ctx, dependent, check); !errors.Is(err, erp.Conflict) {
+		t.Fatalf("one dependency not reviewed err = %v, want a conflict", err)
+	}
+	reviewed[second] = true
+	relied, err := f.service.MayStartAfterReview(ctx, dependent, check)
+	if err != nil || len(relied) != 2 {
+		t.Fatalf("both reviewed: relied = %v, err = %v", relied, err)
+	}
+	if err := f.service.MayStart(ctx, dependent); !errors.Is(err, erp.Conflict) {
+		t.Fatalf("a plain start must still wait for done dependencies, err = %v", err)
+	}
+	f.done(first)
+	if relied, err := f.service.MayStartAfterReview(ctx, dependent, check); err != nil || len(relied) != 1 {
+		t.Fatalf("a done dependency is not relied on: relied = %v, err = %v", relied, err)
+	}
+	if _, err := f.service.MayStartAfterReview(ctx, f.issue("loose", true), check); !errors.Is(err, erp.Conflict) {
+		t.Fatalf("an issue outside every plan err = %v, want a conflict", err)
+	}
+	if _, err := f.service.MayStartAfterReview(ctx, dependent, nil); !errors.Is(err, erp.InvalidArgument) {
+		t.Fatalf("no review state err = %v", err)
+	}
+	if _, err := f.service.Orchestrate(ctx, plan.ID, models.OrchestrationPaused); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.MayStartAfterReview(ctx, dependent, check); !errors.Is(err, erp.Conflict) {
+		t.Fatalf("a paused plan err = %v, want a conflict", err)
 	}
 }

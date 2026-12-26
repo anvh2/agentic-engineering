@@ -102,14 +102,14 @@ func TestSteerAgentPromptSendsIntoTheRunningTurnAndRecordsIt(t *testing.T) {
 	h.UseHistory(history)
 	key := api.ChatKey{AgentID: 3, ProjectID: 2, ConversationID: 9}
 	ctx := context.Background()
-	if err := h.SteerAgentPrompt(ctx, key, "also check tests", nil); !errors.Is(err, errNoLiveTurn) {
+	if err := h.SteerAgentPrompt(ctx, key, "also check tests", nil, nil); !errors.Is(err, errNoLiveTurn) {
 		t.Fatalf("no turn runs, so the message must wait for its own: %v", err)
 	}
 	if !h.markBusy(key.ConversationID) {
 		t.Fatal("conversation already busy")
 	}
 	defer h.releaseBusy(key.ConversationID)
-	err := h.SteerAgentPrompt(ctx, key, "also check tests", []api.ChatAttachment{{Name: "log.txt", Data: encoded("panic")}})
+	err := h.SteerAgentPrompt(ctx, key, "also check tests", []api.ChatAttachment{{Name: "log.txt", Data: encoded("panic")}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,13 +125,13 @@ func TestSteerAgentPromptSendsIntoTheRunningTurnAndRecordsIt(t *testing.T) {
 	}
 
 	pool.err = acpclient.ErrSteeringUnsupported
-	if err := h.SteerAgentPrompt(ctx, key, "more", nil); !errors.Is(err, errSteeringUnsupported) {
+	if err := h.SteerAgentPrompt(ctx, key, "more", nil, nil); !errors.Is(err, errSteeringUnsupported) {
 		t.Fatalf("an adapter that cannot take it: %v", err)
 	}
 	if len(history.messages) != 1 {
 		t.Fatal("a message the agent did not take must not be recorded as sent")
 	}
-	if err := h.SteerAgentPrompt(ctx, api.ChatKey{AgentID: 3}, "more", nil); err == nil {
+	if err := h.SteerAgentPrompt(ctx, api.ChatKey{AgentID: 3}, "more", nil, nil); err == nil {
 		t.Fatal("a steer must name its conversation")
 	}
 }
@@ -140,7 +140,7 @@ func TestSteerAgentPromptNeedsAnACPThatSteers(t *testing.T) {
 	h := New(Config{}, logr.Discard(), &scriptedACP{}, knowledge.BuildKnowledgeContext).(*service)
 	h.UseHistory(&memoryHistory{})
 	h.markBusy(4)
-	if err := h.SteerAgentPrompt(context.Background(), api.ChatKey{AgentID: 1, ConversationID: 4}, "more", nil); !errors.Is(err, errSteeringUnsupported) {
+	if err := h.SteerAgentPrompt(context.Background(), api.ChatKey{AgentID: 1, ConversationID: 4}, "more", nil, nil); !errors.Is(err, errSteeringUnsupported) {
 		t.Fatalf("got %v", err)
 	}
 }

@@ -23,6 +23,7 @@ type IssueService interface {
 	Stop(context.Context, int64) (executionapi.Execution, error)
 	Comment(context.Context, int64, string, string) (executionapi.CommentResult, error)
 	SendConversationMessage(context.Context, int64, string, string, int, []int64) (executionapi.CommentResult, error)
+	LeadMessage(ctx context.Context, issueID int64, lead, to, key, body string) (executionapi.CommentResult, error)
 	Accept(context.Context, int64, string) (executionapi.Execution, error)
 	PreviewDelivery(context.Context, int64, models.DeliveryPolicy) (deliveryapi.PlanView, error)
 	AcceptWithDelivery(context.Context, int64, string, executionapi.DeliveryChoice) (executionapi.Execution, error)

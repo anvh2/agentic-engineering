@@ -67,6 +67,13 @@ const navigationSections = [
  {title:"Manage", pages:["Projects","Settings"]}
 ];
 const navigationLabel=(page:string)=>page==="Engineering DNA"?"Knowledge":pageLabel(page);
+// The breadcrumb names the navigation section and page the Owner clicked,
+// then any nested resource; a page named like its section is shown once.
+export function breadcrumbTrail(page:string,nested:string[]=[]):string[]{
+ const section=navigationSections.find(s=>s.pages.includes(page))?.title;
+ const trail=[section,navigationLabel(page),...nested].filter((part):part is string=>Boolean(part));
+ return trail.filter((part,i)=>part!==trail[i-1]);
+}
 function primaryNavigation(page:string):string {
  return navigationSections.map(section=>'<div class="primary-nav-group"><div class="primary-nav-heading">'+section.title+'</div>'+
   section.pages.map(name=>{
@@ -205,7 +212,8 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const hasContext=Boolean(selectedProject)||["Chat","Knowledge"].includes(group.name);
  const primaryScroll=root.querySelector<HTMLElement>(".primary-nav-scroll")?.scrollTop??0;
  const shellClass=nav.page==="Chat"?"chat-page":nav.page==="Objectives"?"issues-page":nav.page==="Execution Tracer"||nav.page==="Sessions"?"tracer-page":"";
- const breadcrumb=nav.page==="Chat"?(nav.detail==="agent:group"?"Group":profiles(state).find(a=>"agent:"+a.id===nav.detail)?.name||"Chat"):group.name==="Team"?teamTab:group.name==="Knowledge"?knowledgeBreadcrumb:pageLabel(nav.page);
+ const nested=nav.page==="Chat"?[nav.detail==="agent:group"?"Group":profiles(state).find(a=>"agent:"+a.id===nav.detail)?.name||""]:group.name==="Team"?[teamTab]:group.name==="Knowledge"?[knowledgeBreadcrumb]:selectedProject?[selectedProject.name,settingsTab]:[];
+ const breadcrumb=breadcrumbTrail(nav.page,nested).map(escapeHTML).join('<span>/</span>');
  const pageContent=nav.page==="Objectives"?'<div id="work-root"></div>':nav.page==="Execution Tracer"||nav.page==="Sessions"?'<div id="trace-root"></div>':isDailyPage(nav.page)?'<div id="daily-root"></div>':renderPage(ctx);
  const platformShortcut=/Mac|iPhone|iPad/i.test(navigator.platform)?"⌘ K":"Ctrl K";
  const collapseIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>';
@@ -215,7 +223,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  root.innerHTML='<div class="native-dragbar antra-titlebar"><button class="native-top-action" type="button" data-quick-actions aria-label="Quick actions" aria-keyshortcuts="Meta+K Control+K" title="Search pages, projects, issues and agents (⌘K / Ctrl+K)">'+icon("Search")+'<span class="native-command-label">Search anything…</span><kbd class="native-command-shortcut">'+platformShortcut+'</kbd></button></div>'+
  '<div class="layout desktop-shell antra-shell"><nav id="primary-navigation" class="app-rail" aria-label="Primary navigation"><div class="primary-nav-header">'+projectAvatar+'<button type="button" class="primary-nav-toggle" aria-controls="primary-navigation" data-tooltip="Expand navigation">'+collapseIcon+'</button></div><div class="primary-nav-scroll">'+primaryNavigation(nav.page)+'</div></nav>'+
  (hasContext?'<aside id="context-sidebar" class="section-sidebar'+(group.name==="Chat"?" chat-context-sidebar":"")+'"><div class="section-heading">'+escapeHTML(contextTitle)+'</div><div class="context-nav-scroll">'+contextContent+'</div></aside>':"")+
- '<main class="'+shellClass+'"><div class="app-breadcrumb">'+escapeHTML(group.name==="Team"?pageLabel("Team"):group.name)+'<span>/</span>'+escapeHTML(breadcrumb)+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?"":'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+pageContent+'</div></main></div>'+renderStatusBar(ctx)+(nav.modal?renderDialog(ctx):"");
+ '<main class="'+shellClass+'"><div class="app-breadcrumb">'+breadcrumb+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?"":'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+pageContent+'</div></main></div>'+renderStatusBar(ctx)+(nav.modal?renderDialog(ctx):"");
  const shell=root.querySelector<HTMLElement>(".desktop-shell")!;
  const rail=shell.querySelector<HTMLElement>(".app-rail")!;
  const primaryToggle=root.querySelector<HTMLButtonElement>(".primary-nav-toggle")!;

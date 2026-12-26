@@ -25,7 +25,8 @@ try{
  assert.equal(rows[0].title,"Fix the README");
  assert.equal(rows[0].totals.costMicroUsd,null,"an unreported cost stays unknown, never zero");
  assert.equal(rows[1].issueId,"chat:0:8:9");
- assert.equal(rows[1].issueKey,"Direct chat");
+ // The origin column already says "Direct chat"; a missing agent is not named after it.
+ assert.equal(rows[1].issueKey,"Unknown agent");
  assert.equal(rows[1].title,"Untitled conversation");
  assert.equal(s.isChatTraceRef(rows[0].issueId),true);
 }finally{await rm(dir,{recursive:true,force:true});}

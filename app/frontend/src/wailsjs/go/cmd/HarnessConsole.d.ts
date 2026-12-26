@@ -4,12 +4,15 @@ import {collaboration} from '../models';
 import {knowledge} from '../models';
 import {desktop} from '../models';
 import {acpclient} from '../models';
+import {models} from '../models';
 
 export function ArchiveChatConversation(arg1:collaboration.ChatKey):Promise<void>;
 
 export function AskAgentSide(arg1:string,arg2:string,arg3:string,arg4:number,arg5:number,arg6:number,arg7:string,arg8:knowledge.KnowledgeContextRequest,arg9:string,arg10:string):Promise<collaboration.ChatResult>;
 
 export function BrowseRepository():Promise<string>;
+
+export function ChatCapacity():Promise<number>;
 
 export function ChatConversations(arg1:collaboration.ChatKey):Promise<Array<collaboration.ConversationSummary>>;
 
@@ -45,7 +48,7 @@ export function RespondPermission(arg1:collaboration.ChatKey,arg2:string,arg3:st
 
 export function RestoreChatConversation(arg1:collaboration.ChatKey):Promise<void>;
 
-export function RunAgentContextChat(arg1:string,arg2:string,arg3:string,arg4:number,arg5:number,arg6:number,arg7:string,arg8:knowledge.KnowledgeContextRequest,arg9:string,arg10:Array<collaboration.ChatAttachment>):Promise<collaboration.ChatResult>;
+export function RunAgentContextChat(arg1:string,arg2:string,arg3:string,arg4:number,arg5:number,arg6:number,arg7:string,arg8:knowledge.KnowledgeContextRequest,arg9:string,arg10:Array<collaboration.ChatAttachment>,arg11:models.MessageFollowUp):Promise<collaboration.ChatResult>;
 
 export function RunPrompt(arg1:string,arg2:string,arg3:string,arg4:string):Promise<collaboration.ChatResult>;
 
@@ -53,6 +56,8 @@ export function SaveChatRepository(arg1:collaboration.ChatKey,arg2:string):Promi
 
 export function ScanProjectFolder(arg1:string):Promise<desktop.FolderScan>;
 
-export function SteerAgentChat(arg1:collaboration.ChatKey,arg2:string,arg3:Array<collaboration.ChatAttachment>):Promise<void>;
+export function SteerAgentChat(arg1:collaboration.ChatKey,arg2:string,arg3:Array<collaboration.ChatAttachment>,arg4:models.MessageFollowUp):Promise<void>;
+
+export function StopChat(arg1:collaboration.ChatKey):Promise<void>;
 
 export function StopPrompt(arg1:string):Promise<void>;

@@ -16,7 +16,7 @@ const check=(name,fn)=>{try{fn();console.log("ok  ",name)}catch(e){failures.push
 const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
 try{
  const stored=[];let next=1;
- const calls={run:[],steer:[],side:[]};
+ const calls={run:[],steer:[],side:[],stop:[]};
  let steerError="";
  // Each run waits until the test finishes it, like a native turn.
  const turns=[];
@@ -44,7 +44,7 @@ try{
    find(k).messages.push({sender_type:"HUMAN",sender:"human",content:prompt,metadata:{steered:true}});
   },
   AskAgentSide:async(...args)=>{calls.side.push(args);return {output:"Because the module path changed.",error:"",commands:[]}},
-  StopPrompt:async()=>{turns.shift()?.()},
+  StopChat:async k=>{calls.stop.push(k);turns.shift()?.()},
  };
  globalThis.window={go:{cmd:{HarnessConsole:bridge,IssueRuntime:{}}},runtime:undefined,addEventListener(){}};
  const outfile=join(dir,"agent-chat.mjs");
@@ -104,6 +104,7 @@ try{
  await chat.sendAgentChat(state,agent,"one more thing",render,project);
  check("held again while the second turn runs",()=>assert.ok(c.messages.some(m=>m.body==="one more thing"&&m.queued)));
  await chat.stopAgentChat(agent,project);
+ check("Stop names the conversation it was pressed in",()=>assert.deepEqual(calls.stop,[{agent_id:7,harness:"",project_id:0,conversation_id:calls.run[0][5]}]));
  for(let i=0;i<20&&c.running;i++)await settle();
  check("after Stop a held message returns to the composer",()=>{
   assert.equal(calls.run.length,2,"nothing was sent after the stop");

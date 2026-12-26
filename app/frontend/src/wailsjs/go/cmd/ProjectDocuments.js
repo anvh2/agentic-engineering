@@ -18,6 +18,10 @@ export function DocumentTemplates() {
   return window['go']['cmd']['ProjectDocuments']['DocumentTemplates']();
 }
 
+export function DueFollowUps() {
+  return window['go']['cmd']['ProjectDocuments']['DueFollowUps']();
+}
+
 export function GetDocument(arg1, arg2) {
   return window['go']['cmd']['ProjectDocuments']['GetDocument'](arg1, arg2);
 }
@@ -32,6 +36,14 @@ export function ListDocuments(arg1, arg2, arg3) {
 
 export function OrchestratePlan(arg1, arg2) {
   return window['go']['cmd']['ProjectDocuments']['OrchestratePlan'](arg1, arg2);
+}
+
+export function PlanFollowUp(arg1) {
+  return window['go']['cmd']['ProjectDocuments']['PlanFollowUp'](arg1);
+}
+
+export function SetPlanFollowUps(arg1, arg2) {
+  return window['go']['cmd']['ProjectDocuments']['SetPlanFollowUps'](arg1, arg2);
 }
 
 export function UpdateDocument(arg1, arg2, arg3, arg4, arg5) {

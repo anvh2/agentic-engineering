@@ -266,7 +266,7 @@ export function Workspace({ctx}:{ctx:ViewContext}){
     <ChevronRight size={13}/>
     <select aria-label="Select repository" title={repo?.path} value={repo?.id??""} onChange={e=>select({repo:e.currentTarget.value,checkout:""})}>{!repo&&<option value="">No repository</option>}{repos.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select>
     {repo&&<><ChevronRight size={13}/><span className="ws-selected-checkout" title={rootPath}>{missingCheckout?"Checkout unavailable":checkout?checkout.run.issueKey:"Current checkout"}</span></>}
-    {repo&&<small className="ws-root-path" title={rootPath}>{rootPath}</small>}
+    {repo&&<small className="ws-root-path" title={rootPath}><bdi>{rootPath}</bdi></small>}
    </div>
    <div className="ws-scope-actions">{repo&&!missingCheckout&&<>
     {!checkout?<button className="ws-quiet ws-push-action" aria-label="Push from current checkout terminal" disabled={rootBusy} title={rootBusy?"An agent is working in the current checkout":"Open a fresh shell in the current checkout to review, commit and push manually"} onClick={openGitTerminal}><Upload size={14}/><span>Push via terminal</span></button>

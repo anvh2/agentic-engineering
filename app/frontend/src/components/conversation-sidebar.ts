@@ -1,9 +1,9 @@
 import {issues,enumLabel} from "../services/work-board";
 import {execution} from "../services/issue-runtime";
-import {profiles,thread,conversationOf} from "../services/agent-chat";
+import {profiles,thread,conversationOf,liveIdOf} from "../services/agent-chat";
 import type {ConversationSummary} from "../services/chat-history";
 import {agentChatAvatar} from "../services/chat-conversation";
-import {consoles} from "../services/harness-console";
+import {runningTurns,liveState,pendingBlocks} from "../services/harness-console";
 import type {ViewContext} from "../view-context";
 import {renderConversationMenu} from "./conversation-actions";
 import {renderChatAvatar} from "./chat-view";
@@ -11,7 +11,8 @@ import {escapeHTML} from "./primitives";
 
 // A chat turn that waits on the Owner's permission or answer times out if
 // nobody sees it, so it shows outside the open conversation too.
-export const waitsForOwner=(harness?:string)=>(["CLAUDE","CODEX"] as const).some(n=>(!harness||harness===n)&&consoles[n].running&&consoles[n].blocks.some(b=>(b.kind==="permission"||b.kind==="decision")&&b.status==="pending"));
+// With a live id it asks about that one turn, without it about every running turn.
+export const waitsForOwner=(live?:string)=>(live?[liveState(live)]:runningTurns()).some(c=>c!==undefined&&pendingBlocks(c).length>0);
 
 // The search text survives re-renders, which rebuild the sidebar.
 let conversationQuery="";
@@ -34,7 +35,7 @@ export function renderConversationSidebar(ctx:ViewContext,archivedOpen:boolean):
  // group holds every agent's and the issues that are Done.
  const directRow=(agentId:string,c:ConversationSummary,named:boolean)=>{
   const t=thread(agentId,nav.projectFilter),running=conversationOf(agentId,nav.projectFilter,c.id).running,renaming=t.renaming===c.id&&!c.archived;
-  const waiting=running&&waitsForOwner(agentProfiles.find(p=>p.id===agentId)?.harness);
+  const waiting=running&&waitsForOwner(liveIdOf(agentId,nav.projectFilter,c.id));
   const agent=named?agentProfiles.find(p=>p.id===agentId)?.name:"";
   const dot=waiting?'<span class="issue-chat-dot" data-status="WAITING" title="Waiting for your approval"></span>':running?'<span class="issue-chat-dot" data-status="IN_PROGRESS" title="Running"></span>':"";
   const label=renaming?'<input class="conversation-rename" data-conversation-rename="'+escapeHTML(c.id)+'" value="'+escapeHTML(c.title)+'" maxlength="80" aria-label="Conversation title">':'<button type="button" class="conversation-title" data-conversation-select="'+escapeHTML(c.id)+'" data-conversation-agent="'+escapeHTML(agentId)+'" title="'+escapeHTML((agent?agent+" · ":"")+c.title)+'">'+dot+'<span class="conversation-label"><span class="conversation-primary">'+escapeHTML(c.title)+'</span>'+(agent?'<small class="conversation-secondary">'+escapeHTML(agent)+'</small>':"")+'</span></button>';

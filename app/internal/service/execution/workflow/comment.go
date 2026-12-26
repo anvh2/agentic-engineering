@@ -58,12 +58,17 @@ func (s *service) comment(ctx context.Context, issueID int64, key, body string, 
 		logger.Error(err, "Store.Issue")
 		return none, erp.IssueExecutionFailed
 	}
-	if issue.Status == models.IssueStatusDone {
+	actor := models.ActorFrom(ctx)
+	if issue.Status == models.IssueStatusDone && actor == models.ActorHuman {
 		return none, erp.Invalid(erp.CommentNeedsReopen)
 	}
-	e, err := s.executionLocked(ctx, issueID)
-	if err != nil {
-		return none, erp.IssueExecutionFailed
+	// A Done issue takes record-only agent comments without touching its execution.
+	var e *execution
+	if issue.Status != models.IssueStatusDone {
+		e, err = s.executionLocked(ctx, issueID)
+		if err != nil {
+			return none, erp.IssueExecutionFailed
+		}
 	}
 	checksum := commentChecksum(body, attempt, agentIDs)
 	if e != nil {
@@ -81,7 +86,6 @@ func (s *service) comment(ctx context.Context, issueID int64, key, body string, 
 	if e != nil && (e.row.Phase == models.ExecutionPhaseAccepting || e.row.Phase == models.ExecutionPhaseAccepted) {
 		return none, erp.Invalid(erp.CommentNotAccepted)
 	}
-	actor := models.ActorFrom(ctx)
 	saved, err := s.store.AddIssueComment(ctx, issueID, models.IssueComment{Key: &key, Actor: actor, Content: body})
 	if errors.Is(err, store.ErrStale) {
 		return none, erp.Conflict
@@ -116,6 +120,14 @@ func (s *service) comment(ctx context.Context, issueID int64, key, body string, 
 	if len(targets) == 0 {
 		return result, s.remember(e, key, checksum, result)
 	}
+	return s.settleLocked(e, key, checksum, result, true)
+}
+
+// settleLocked decides what a message that was just posted does next: it
+// waits for the running turn, relaunches a reviewed execution, or waits for
+// the retry. restart says whether the sender may reset the review-round
+// count; only the Director may, so a Lead cannot loop past the caps.
+func (s *service) settleLocked(e *execution, key, checksum string, result executionapi.CommentResult, restart bool) (executionapi.CommentResult, error) {
 	if e.running {
 		result.Disposition = dispositionQueued
 		return result, s.remember(e, key, checksum, result)
@@ -123,13 +135,73 @@ func (s *service) comment(ctx context.Context, issueID int64, key, body string, 
 	if e.row.Phase == models.ExecutionPhaseInReview && !s.closing {
 		result.Disposition = dispositionStarted
 		if err := s.remember(e, key, checksum, result); err != nil {
-			return none, err
+			return executionapi.CommentResult{}, err
 		}
-		e.restartRounds = true
+		e.restartRounds = restart
 		return result, s.launchLocked(e)
 	}
 	result.Disposition = dispositionOnRetry
 	return result, s.remember(e, key, checksum, result)
+}
+
+// LeadMessage delivers a message from the issue's Lead to one agent of the
+// running or reviewed execution. It is delivered like a Director comment but
+// stored as the Lead's own agent message, never resets the review-round
+// count and is refused when the execution cannot take it now.
+func (s *service) LeadMessage(ctx context.Context, issueID int64, lead, to, key, body string) (executionapi.CommentResult, error) {
+	logger := s.log.WithName("Workflow.LeadMessage").WithValues("issue_id", issueID)
+	var none executionapi.CommentResult
+	body = strings.TrimSpace(body)
+	if body == "" || len(body) > collaborationapi.MaxMessageBytes || strings.TrimSpace(lead) == "" {
+		return none, erp.Invalid(erp.CommentLengthInvalid)
+	}
+	if id, err := uuid.Parse(key); err != nil || id.String() != key {
+		return none, erp.Invalid(erp.CommentRequestInvalid)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	issue, err := s.store.Issue(ctx, issueID)
+	if errors.Is(err, store.ErrMissing) {
+		return none, erp.IssueNotFound
+	}
+	if err != nil {
+		logger.Error(err, "Store.Issue")
+		return none, erp.IssueExecutionFailed
+	}
+	if issue.Status == models.IssueStatusDone {
+		return none, erp.Invalid(erp.CommentNeedsReopen)
+	}
+	e, err := s.executionLocked(ctx, issueID)
+	if err != nil {
+		return none, erp.IssueExecutionFailed
+	}
+	if e == nil || !e.prepared() || e.row.Phase == models.ExecutionPhaseCancelled || e.row.Phase == models.ExecutionPhaseAccepting || e.row.Phase == models.ExecutionPhaseAccepted {
+		return none, erp.Invalid(erp.CommentNotAccepted)
+	}
+	target := &e.assignee
+	if to != "" {
+		target = nil
+		for _, m := range e.members() {
+			if m.agent.Username == to {
+				target = m
+			}
+		}
+		if target == nil {
+			return none, erp.Invalid(erp.CommentTargetInvalid)
+		}
+	}
+	checksum := commentChecksum("lead\x00"+lead+"\x00"+target.agent.Username+"\x00"+body, 0, nil)
+	if receipt, known := e.row.Metadata.CommentReceipts[key]; known {
+		if receipt.Checksum != checksum {
+			return none, erp.Conflict
+		}
+		return replayed(receipt), nil
+	}
+	if err := s.postLead(ctx, e, lead, target, body, key); err != nil {
+		return none, err
+	}
+	result := executionapi.CommentResult{Disposition: dispositionRecorded, Recipients: []string{target.agent.Username}}
+	return s.settleLocked(e, key, checksum, result, false)
 }
 
 func commentTargets(e *execution, body string, attempt int, agentIDs []int64) ([]*member, error) {

@@ -8,6 +8,7 @@ import {renderMarkdown} from "../services/markdown";
 import {dbId} from "../services/views";
 import {agentChatAvatar} from "../services/chat-conversation";
 import {renderChatAvatar} from "../components/chat-view";
+import {setFollowUps} from "../services/follow-ups";
 import {approval,approveDocument,createDocument,documentError,documentTemplates,documentTypes,getDocument,kickoffText,listDocuments,orchestratePlan,orchestrationLabel,refreshCards,typeLabel,updateDocument,type DocumentSummary,type DocumentTemplate,type ProjectDocument} from "../services/documents";
 import {expandedPlanCards} from "../components/plan-card";
 import type {ViewContext} from "../view-context";
@@ -117,6 +118,25 @@ export function progressOf(issues:{status:string}[]){
  return {total:issues.length,done,active,waiting:issues.length-done-active,percent:issues.length?Math.round(done/issues.length*100):0};
 }
 
+/** plainTitle shows a conversation title without the Markdown marks its
+ * first message may start with, such as "# " or "> ". */
+export const plainTitle=(title:string)=>title.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+)/,"").replace(/\*\*|__|`/g,"").trim();
+
+type Conversation=Omit<ProjectDocument["conversations"][number],"convertValues">;
+/** conversationsOf lists each conversation once, origin first, then the
+ * most recent; a conversation that showed several revisions names them all. */
+export function conversationsOf(doc:Pick<ProjectDocument,"conversations"|"conversation_id">):(Conversation&{revisions:number[]})[]{
+ const byID=new Map<number,Conversation&{revisions:number[]}>();
+ for(const c of doc.conversations){
+  const seen=byID.get(c.id);
+  if(!seen){byID.set(c.id,{...c,revisions:[c.revision]});continue;}
+  if(!seen.revisions.includes(c.revision))seen.revisions.push(c.revision);
+  if(c.revision>seen.revision||Date.parse(String(c.created_at))>Date.parse(String(seen.created_at)))Object.assign(seen,{revision:Math.max(seen.revision,c.revision),created_at:c.created_at});
+ }
+ const at=(c:Conversation)=>Date.parse(String(c.created_at))||0;
+ return [...byID.values()].map(c=>({...c,revisions:c.revisions.sort((a,b)=>a-b)})).sort((a,b)=>Number(b.id===doc.conversation_id)-Number(a.id===doc.conversation_id)||at(b)-at(a));
+}
+
 const statusLabel=(status:string)=>({BACKLOG:"Backlog",TODO:"To do",IN_PROGRESS:"In progress",IN_REVIEW:"In review",DONE:"Done",CANCELLED:"Cancelled"} as Record<string,string>)[status]||status;
 
 function conversationAvatar(c:{agent_id:number;agent_name?:string;agent_harness?:string},ctx:ViewContext){
@@ -205,10 +225,11 @@ function renderActivityTab(doc:ProjectDocument,ctx:ViewContext):string{
     return '<li><button type="button" class="docs-issue" data-doc-issue="'+i.id+'" data-doc-issue-project="'+doc.project_id+'"><span class="docs-issue-status" data-status="'+esc(i.status)+'">'+esc(statusLabel(i.status))+'</span><span class="docs-issue-title"><strong>'+esc(i.key)+'</strong> '+esc(i.title)+'</span>'+
      '<small>'+(i.depends_on?.length?(blocked.length&&i.status!=="DONE"?"waits for "+esc(blocked.join(", ")):"after "+esc(i.depends_on.join(", "))):"no dependencies")+' · revision '+i.revision+'</small></button></li>';
    }).join("")+'</ul>':'<p class="docs-quiet">'+(doc.approved_revision?"No issues yet. The Lead creates them from the approved revision.":"No issues yet. After you approve a revision, the Lead breaks the plan into issues.")+'</p>')+'</section>';
- const conversations='<section class="docs-section"><h3>Conversations</h3>'+(doc.conversations.length?'<ul class="docs-conversations">'+doc.conversations.slice().sort((a,b)=>Number(b.id===doc.conversation_id)-Number(a.id===doc.conversation_id)).map(c=>{
+ const linked=conversationsOf(doc);
+ const conversations='<section class="docs-section"><h3>Conversations</h3>'+(linked.length?'<ul class="docs-conversations">'+linked.map(c=>{
   const who=conversationAvatar(c,ctx);
   return '<li><button type="button" class="docs-conversation" data-doc-chat="'+c.id+'" data-doc-chat-agent="'+c.agent_id+'" data-doc-chat-project="'+c.project_id+'">'+who.html+
-   '<span class="docs-conversation-text"><strong>'+esc(c.title||"Conversation with "+who.name)+'</strong><small>'+esc(who.name)+' · '+esc(ago(c.created_at))+' · revision '+c.revision+'</small></span>'+(c.id===doc.conversation_id?chip("Origin","ORIGIN"):"")+'</button></li>';
+   '<span class="docs-conversation-text"><strong>'+esc(plainTitle(c.title)||"Conversation with "+who.name)+'</strong><small>'+esc(who.name)+' · '+esc(ago(c.created_at))+' · '+(c.revisions.length>1?"revisions "+c.revisions.join(", "):"revision "+c.revision)+'</small></span>'+(c.id===doc.conversation_id?chip("Origin","ORIGIN"):"")+'</button></li>';
  }).join("")+'</ul>':'<p class="docs-quiet">Not discussed in a conversation.</p>')+'</section>';
  return '<div class="docs-activity">'+orchestration+issues+conversations+'</div>';
 }
@@ -234,7 +255,7 @@ function renderDocument(doc:ProjectDocument,ctx:ViewContext):string{
  const shown=doc.shown,latest=shown.number===doc.revision,plan=doc.type==="PLAN";
  const status=shown.approved_at?chip("Approved","APPROVED"):latest?chip("Awaiting approval","PENDING"):chip("Superseded","SUPERSEDED");
  const origin=doc.conversations.find(c=>c.id===doc.conversation_id);
- const originText=origin?' · from <button type="button" class="docs-link-button" data-doc-chat="'+origin.id+'" data-doc-chat-agent="'+origin.agent_id+'" data-doc-chat-project="'+origin.project_id+'">'+esc(origin.title||"a conversation")+'</button>':"";
+ const originText=origin?' · from <button type="button" class="docs-link-button" data-doc-chat="'+origin.id+'" data-doc-chat-agent="'+origin.agent_id+'" data-doc-chat-project="'+origin.project_id+'">'+esc(plainTitle(origin.title)||"a conversation")+'</button>':"";
  const actions=[
   plan&&doc.approved_revision&&doc.orchestration==="RUNNING"?'<button type="button" data-doc-orchestrate="PAUSED">Pause</button><button type="button" data-doc-orchestrate="STOPPED">Stop</button>':"",
   plan&&doc.approved_revision&&(doc.orchestration==="PAUSED"||doc.orchestration==="STOPPED")?'<button type="button" data-doc-orchestrate="RUNNING">Resume</button>':"",
@@ -242,7 +263,7 @@ function renderDocument(doc:ProjectDocument,ctx:ViewContext):string{
   latest&&!shown.approved_at?'<button type="button" class="primary" data-doc-approve="'+shown.number+'"'+(view.busy?" disabled":"")+'>Approve revision '+shown.number+'</button>':"",
   '<button type="button" class="docs-icon" data-doc-properties aria-pressed="'+view.propertiesOpen+'" aria-label="Properties" title="Properties">'+icons.properties+'</button>',
  ].join("");
- const counts={activity:doc.issues.length+doc.conversations.length,history:doc.revisions.length};
+ const counts={activity:doc.issues.length+new Set(doc.conversations.map(c=>c.id)).size,history:doc.revisions.length};
  const tab=(key:Tab,label:string,count?:number)=>'<button type="button" role="tab" aria-selected="'+(view.tab===key)+'" data-doc-tab="'+key+'">'+label+(count?'<small>'+count+'</small>':"")+'</button>';
  const body=view.tab==="activity"?renderActivityTab(doc,ctx):view.tab==="history"?renderHistoryTab(doc):renderDocumentTab(doc);
  return '<div class="docs-main-scroll"><div class="docs-sheet"><header class="docs-head">'+
@@ -415,6 +436,7 @@ export function installPlanCardActions(root:HTMLElement,refresh:()=>void,send:(a
  root.addEventListener("click",event=>{
   if(!(event.target instanceof Element))return;
   const el=event.target.closest<HTMLElement>("button");
+  if(el?.closest(".orchestration-card,.orchestration-monitor")){orchestrationAction(el,refresh);return;}
   const card=el?.closest<HTMLElement>(".plan-card");
   if(!el||!card)return;
   const data=el.dataset;
@@ -440,5 +462,44 @@ export function installPlanCardActions(root:HTMLElement,refresh:()=>void,send:(a
     refresh();
    }).catch(error=>{el.removeAttribute("disabled");el.textContent="Approve";card.querySelector(".plan-card-error")?.remove();card.insertAdjacentHTML("beforeend",'<div class="plan-card-error" role="alert">'+esc(documentError(error,"approve the revision"))+'</div>');});
   }
+ });
+}
+
+// A Stop asks once more on the same button before it stops running work.
+const stopArmed=new WeakSet<HTMLElement>();
+const orchestrationNotice=(state:string)=>state==="STOPPED"?"Stopped. Running executions of this plan were stopped; nothing restarts until you resume.":state==="PAUSED"?"Paused. Running executions finish; no new issue starts.":"Resumed. Ready issues start as their dependencies finish.";
+
+/** orchestrationAction handles the orchestration card and the plan section
+ * of Session Monitor: navigation and the Owner's Pause, Resume and Stop. */
+function orchestrationAction(el:HTMLElement,refresh:()=>void){
+ const data=el.dataset;
+ if(data.planIssue){window.dispatchEvent(new CustomEvent("ae:productivity-navigate",{detail:{kind:"issue",id:data.planIssue,project:data.planIssueProject}}));return;}
+ if(data.planWorking!==undefined){window.dispatchEvent(new CustomEvent("ae:productivity-navigate",{detail:{kind:"page",page:"Objectives"}}));return;}
+ if(data.openPlan){navigateDocuments({kind:"documents",project:data.planProject??"",id:Number(data.openPlan)});return;}
+ if(data.planFollowUps){
+  el.setAttribute("disabled","");
+  void setFollowUps(Number(data.planId),data.planFollowUps as "ON"|"OFF").then(refresh).catch(error=>{
+   el.removeAttribute("disabled");
+   el.closest(".orchestration-card")?.insertAdjacentHTML("beforeend",'<div class="orchestration-error plan-card-error" role="alert">'+esc(documentError(error,"change the follow-ups"))+'</div>');
+  });
+  return;
+ }
+ if(!data.planOrchestrate)return;
+ const state=data.planOrchestrate as "RUNNING"|"PAUSED"|"STOPPED";
+ if(state==="STOPPED"&&!stopArmed.has(el)){
+  stopArmed.add(el);el.textContent="Confirm stop";el.setAttribute("aria-label","Confirm: stop the plan and its running executions");
+  setTimeout(()=>{if(el.isConnected){stopArmed.delete(el);el.textContent="Stop";el.removeAttribute("aria-label");}},5000);
+  return;
+ }
+ const section=el.closest<HTMLElement>(".orchestration-card,.orchestration-monitor");
+ section?.querySelectorAll("button[data-plan-orchestrate]").forEach(b=>b.setAttribute("disabled",""));
+ orchestratePlan(Number(data.planId),state).then(()=>{
+  section?.querySelector(".orchestration-error")?.remove();
+  section?.insertAdjacentHTML("beforeend",'<small class="orchestration-notice" role="status">'+esc(orchestrationNotice(state))+'</small>');
+  reloadDocuments();refresh();
+ }).catch(error=>{
+  section?.querySelectorAll("button[data-plan-orchestrate]").forEach(b=>b.removeAttribute("disabled"));
+  section?.querySelector(".orchestration-error")?.remove();
+  section?.insertAdjacentHTML("beforeend",'<div class="orchestration-error plan-card-error" role="alert">'+esc(documentError(error,"change the orchestration"))+'</div>');
  });
 }

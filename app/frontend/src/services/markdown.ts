@@ -60,6 +60,28 @@ export function codeBlock(code:string,lang:string):string{
  return '<div class="md-code"><div class="md-code-bar"><span>'+label+'</span><button type="button" class="md-code-copy" data-copy-code aria-label="Copy code" title="Copy code">Copy</button></div><pre><code'+(knownLanguage(lang)?' data-lang="'+escape(lang.toLowerCase())+'"':"")+'>'+highlightCode(code,lang)+"</code></pre></div>";
 }
 
+interface ListItem {indent:number;ordered:boolean;text:string}
+
+// nestedList nests list items by their indentation: a deeper item opens a
+// list inside the item before it. Bullets and numbers can mix by level.
+function nestedList(items:ListItem[]):string{
+ const open:{indent:number;tag:string}[]=[];
+ let html="";
+ for(const item of items){
+  const tag=item.ordered?"ol":"ul";
+  while(open.length&&item.indent<open[open.length-1].indent)html+="</li></"+open.pop()!.tag+">";
+  const top=open[open.length-1];
+  if(top&&item.indent===top.indent&&top.tag===tag)html+="</li>";
+  else{
+   if(top&&item.indent===top.indent)html+="</li></"+open.pop()!.tag+">";
+   html+="<"+tag+">";open.push({indent:item.indent,tag});
+  }
+  html+="<li>"+inline(item.text);
+ }
+ while(open.length)html+="</li></"+open.pop()!.tag+">";
+ return html;
+}
+
 /** Document mode renders headings as a heading hierarchy and --- as a rule;
  * chat keeps headings as bold lines so replies stay compact. */
 export interface MarkdownOptions {document?:boolean}
@@ -97,6 +119,15 @@ export function renderMarkdown(body:string,options:MarkdownOptions={}):string{
    i++;continue;
   }
   if(options.document&&/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)){out.push("<hr>");i++;continue;}
+  if(options.document&&(bullet.test(line)||numbered.test(line))){
+   const items:ListItem[]=[];
+   for(;i<lines.length&&(bullet.test(lines[i])||numbered.test(lines[i]));i++){
+    const ordered=!bullet.test(lines[i]);
+    items.push({indent:/^\s*/.exec(lines[i])![0].replace(/\t/g,"    ").length,ordered,text:(ordered?numbered:bullet).exec(lines[i])![1]});
+   }
+   out.push(nestedList(items));
+   continue;
+  }
   const list=bullet.test(line)?bullet:numbered.test(line)?numbered:undefined;
   if(list){
    const items:string[]=[];

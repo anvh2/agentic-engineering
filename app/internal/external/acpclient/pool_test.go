@@ -612,7 +612,9 @@ func TestSteerIsRefusedWhenTheAdapterCannotTakeIt(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	cancel()
-	<-done
+	if err := <-done; err == nil {
+		t.Fatal("the cancelled turn reported no error")
+	}
 }
 
 // Attachments follow the text as the blocks the adapter said it takes.

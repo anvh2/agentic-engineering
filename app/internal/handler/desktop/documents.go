@@ -20,6 +20,9 @@ type DocumentService interface {
 	Templates() []documentapi.Template
 	ConversationDocuments(ctx context.Context, conversationID int64) ([]documentapi.Shown, error)
 	IssuePlans(ctx context.Context, projectID int64) ([]documentapi.IssuePlan, error)
+	SetFollowUps(ctx context.Context, id int64, state models.FollowUps) (documentapi.Document, error)
+	FollowUp(ctx context.Context, id int64) (documentapi.FollowUp, error)
+	DueFollowUps(ctx context.Context) ([]documentapi.FollowUp, error)
 }
 
 // ProjectDocuments serves the Owner's document operations. Every write is
@@ -124,4 +127,33 @@ func (d *ProjectDocuments) ConversationDocuments(conversationID int64) ([]docume
 		return nil, err
 	}
 	return service.ConversationDocuments(ctx, conversationID)
+}
+
+// SetPlanFollowUps turns a plan's Lead follow-ups on or off (ADR-024). Only
+// the Owner, through the desktop, turns them on.
+func (d *ProjectDocuments) SetPlanFollowUps(id int64, state string) (documentapi.Document, error) {
+	service, ctx, err := d.current()
+	if err != nil {
+		return documentapi.Document{}, err
+	}
+	return service.SetFollowUps(ctx, id, models.FollowUps(strings.ToUpper(state)))
+}
+
+// PlanFollowUp reads where a plan's follow-ups stand, for its card.
+func (d *ProjectDocuments) PlanFollowUp(id int64) (documentapi.FollowUp, error) {
+	service, ctx, err := d.current()
+	if err != nil {
+		return documentapi.FollowUp{}, err
+	}
+	return service.FollowUp(ctx, id)
+}
+
+// DueFollowUps lists the running plans whose Lead has a follow-up due; the
+// desktop gives each Lead its turn.
+func (d *ProjectDocuments) DueFollowUps() ([]documentapi.FollowUp, error) {
+	service, ctx, err := d.current()
+	if err != nil {
+		return nil, err
+	}
+	return service.DueFollowUps(ctx)
 }

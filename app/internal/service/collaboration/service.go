@@ -15,6 +15,7 @@ import (
 type Service interface {
 	SendMessage(ctx context.Context, principal executionapi.Principal, input api.SendMessageInput) (models.Message, error)
 	PostHumanMessage(ctx context.Context, issueID int64, to, body, key string) (models.Message, error)
+	PostLeadMessage(ctx context.Context, issueID int64, lead, to, body, key string) (models.Message, error)
 	PostNotice(ctx context.Context, executionID, attemptID int64, key, body string) error
 	ReadMessages(ctx context.Context, principal executionapi.Principal, afterID int64, limit int) (api.MessagePage, error)
 	UnreadMessages(ctx context.Context, participantID int64, maxBytes int) (api.MessagePage, error)

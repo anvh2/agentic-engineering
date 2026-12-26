@@ -187,6 +187,16 @@ func TestChatTraceRowsListDirectConversationsWithTheirRecordedUsageOnly(t *testi
 	reply := func(usage *models.Usage) api.ChatEntry {
 		return api.ChatEntry{Message: models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeAgent, Sender: "dev", Content: "done"}, Usage: usage}
 	}
+	// The first reply records how it ran; the latest one does not, so the
+	// harness comes from the latest reply that has it.
+	ran := reply
+	reply = func(usage *models.Usage) api.ChatEntry {
+		entry := ran(usage)
+		if usage != nil {
+			entry.Message.Metadata.Run = &models.MessageRun{Harness: models.HarnessClaude}
+		}
+		return entry
+	}
 	input, cost := int64(40), int64(2500)
 	for _, entries := range [][]api.ChatEntry{
 		{human("one")},
@@ -210,7 +220,8 @@ func TestChatTraceRowsListDirectConversationsWithTheirRecordedUsageOnly(t *testi
 	row := rows[0]
 	if row.ConversationID != direct.ID || row.AgentID != agent.ID || row.ProjectID == nil || *row.ProjectID != project ||
 		row.Metadata.Title != "Fix the README" || row.Prompts != 2 || row.Replies != 2 || row.Recorded != 1 ||
-		row.Input == nil || *row.Input != 40 || row.Output != nil || row.CostReplies != 1 || *row.CostMicroUSD != 2500 {
+		row.Input == nil || *row.Input != 40 || row.Output != nil || row.CostReplies != 1 || *row.CostMicroUSD != 2500 ||
+		row.Agent != "dev" || row.Harness != string(models.HarnessClaude) {
 		t.Fatalf("row = %+v", row)
 	}
 	if row.StartedAt.IsZero() || row.EndedAt.Before(row.StartedAt) {
@@ -219,6 +230,11 @@ func TestChatTraceRowsListDirectConversationsWithTheirRecordedUsageOnly(t *testi
 	all, err := db.ChatTraceRows(ctx, nil, 10)
 	if err != nil || len(all) != 2 {
 		t.Fatalf("every project = %+v, %v", all, err)
+	}
+	for _, row := range all {
+		if row.ConversationID == elsewhere.ID && (row.Agent != "dev" || row.Harness != "") {
+			t.Fatalf("a conversation whose replies recorded no run = %+v", row)
+		}
 	}
 	usage, err := db.ConversationUsage(ctx, direct.ID)
 	if err != nil || len(usage) != 1 || *usage[0].UncachedInput != 40 {

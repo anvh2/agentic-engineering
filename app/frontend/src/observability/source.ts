@@ -114,7 +114,7 @@ export function usageFor(attempt:Attempt,id:string):Totals{
 export type ExplorerRow=AttemptSummary & {issueId:string;issueKey:string;title:string;origin:Origin};
 interface ChatTraceSummary{chat:ChatInfo;summary:AttemptSummary}
 export function chatRows(rows:ChatTraceSummary[]):ExplorerRow[]{
- return rows.map(r=>({...r.summary,issueId:chatTraceRef(r.chat.projectId,r.chat.agentId,r.chat.conversationId),issueKey:r.chat.agent||"Direct chat",title:r.chat.title||"Untitled conversation",origin:"CHAT"}));
+ return rows.map(r=>({...r.summary,issueId:chatTraceRef(r.chat.projectId,r.chat.agentId,r.chat.conversationId),issueKey:r.chat.agent||"Unknown agent",title:r.chat.title||"Untitled conversation",origin:"CHAT"}));
 }
 export async function listTraceSummaries(projectId="all"):Promise<{rows:ExplorerRow[];limited:boolean;failed:number}>{
  const issues=(await listExecutions()).filter(r=>projectId==="all"||r.projectId===projectId);

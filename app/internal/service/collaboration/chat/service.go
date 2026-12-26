@@ -67,13 +67,10 @@ const (
 		"Before engineering work (design, code, review or tests), run `antra knowledge show --required` and follow those documents; list the others with `antra knowledge list`. Draft documents are provisional guidance, not approval.\n"
 	// leadPlanning is added for a Lead: plans are project documents, and
 	// the Owner's approval of a revision opens the work.
-	leadPlanning = "As Lead, start an implementation request, feature or technical initiative with a plan, not with code: search the project documents first " +
-		"(`antra documents search`), analyse the current code, write the plan with `antra documents create --type plan` (revise it with `antra documents update --base <n>`) " +
-		"and summarise it here; the Owner sees it as a card and approves a revision in Antra. Questions, status updates and read-only analysis need no plan. " +
-		"Only after the Owner approves a revision, create its issues with `antra issue create --plan <key> [--depends-on <issue>]` and assign them; Antra starts each " +
-		"assigned issue when its dependencies are done. A change within the approved scope needs no new approval; a change of architecture, acceptance criteria " +
-		"or scope needs a new revision, an explanation of its impact on existing issues and the Owner's approval before that work starts: until then Antra refuses " +
-		"new issues for the plan, existing issues go on, and `antra documents pause <key>` holds them when the change affects them. Keep completed work.\n"
+	leadPlanning = "As Lead, plan a feature or initiative before any code: write it with `antra documents create --type plan` after searching the existing documents, and summarise it here; " +
+		"the Owner approves a revision in Antra, and only then create its issues with `antra issue create --plan <key>`. A change of scope, architecture or acceptance criteria " +
+		"needs a new revision and the Owner's approval. Questions and analysis need no plan. Read `antra guide lead-planning` before planning and " +
+		"`antra guide lead-orchestration` before creating issues.\n"
 	antraWithoutCLI = "You are operating inside Antra as the %s. Engineering knowledge for this role is in %s.\n" +
 		"Before engineering work (design, code, review or tests), read the documents its index.json marks required and follow them; read the others only when relevant. Draft documents are provisional guidance, not approval.\n"
 )
@@ -97,9 +94,15 @@ type Config struct {
 	// Silence stops a turn when the agent sends nothing for this long. Time
 	// spent waiting for the Owner's approval does not count. Zero turns it
 	// off.
-	Silence  time.Duration
-	CacheDir string
+	Silence time.Duration
+	// Concurrency caps the chat turns running at once across all
+	// conversations. Zero means DefaultConcurrency.
+	Concurrency int
+	CacheDir    string
 }
+
+// DefaultConcurrency is the cap on concurrent chat turns when none is set.
+const DefaultConcurrency = 3
 
 type Service interface {
 	UseHistory(store Store)
@@ -115,8 +118,13 @@ type Service interface {
 	AskSide(ctx context.Context, req api.ChatAgentPrompt, inProgress string) api.ChatResult
 	// SteerAgentPrompt sends a message into the turn running in the
 	// conversation key names, and records it.
-	SteerAgentPrompt(ctx context.Context, key api.ChatKey, text string, attachments []api.ChatAttachment) error
+	SteerAgentPrompt(ctx context.Context, key api.ChatKey, text string, attachments []api.ChatAttachment, followUp *models.MessageFollowUp) error
+	// StopPrompt stops the Harness console's turn of this harness.
 	StopPrompt(harness models.Harness)
+	// StopChat stops only the turn running in the conversation key names.
+	StopChat(key api.ChatKey)
+	// Capacity is the number of chat turns that may run at once.
+	Capacity() int
 	RespondPermission(ctx context.Context, key api.ChatKey, requestID, optionID string) error
 	RespondDecision(ctx context.Context, key api.ChatKey, requestID string, answer acpclient.DecisionAnswer) error
 	UseAgentAccess(access AgentAccess)
@@ -169,8 +177,10 @@ type service struct {
 	preferences RolePreferences
 	settings    LaunchSettingsReader
 	access      AgentAccess
-	active      map[models.Harness]context.CancelCauseFunc
-	busy        map[int64]bool
+	// active holds the running turns by approval scope: one per conversation,
+	// and one for each harness console.
+	active map[string]context.CancelCauseFunc
+	busy   map[int64]bool
 	// sides are the side questions running, each in a session of its own.
 	sides  map[*func(error)]struct{}
 	closed bool
@@ -183,7 +193,7 @@ func New(cfg Config, logger logr.Logger, pool ACP, load knowledgeapi.Loader) Ser
 		cfg:       cfg,
 		acp:       pool,
 		knowledge: load,
-		active:    map[models.Harness]context.CancelCauseFunc{},
+		active:    map[string]context.CancelCauseFunc{},
 	}
 }
 
@@ -222,11 +232,6 @@ func consoleTarget(ctx context.Context, name, path, dir string) (string, string,
 }
 
 func (h *service) RunPrompt(ctx context.Context, req api.ChatPrompt, events api.ChatEvents) api.ChatResult {
-	ctx, finish, err := h.beginRun(ctx, req.Harness)
-	if err != nil {
-		return api.ChatResult{Error: err.Error()}
-	}
-	defer finish()
 	if strings.TrimSpace(req.Text) == "" || len(req.Text) > nativePromptLimit {
 		return api.ChatResult{Error: "prompt is empty or too long"}
 	}
@@ -241,7 +246,7 @@ func (h *service) RunPrompt(ctx context.Context, req api.ChatPrompt, events api.
 		return api.ChatResult{Error: err.Error()}
 	}
 	key := api.ChatKey{Harness: req.Harness}
-	return h.recorded(ctx, key, agent.Kind(req.Harness).Label(), req.Text, nil, events, func(events api.ChatEvents, _ api.ChatConversation) runResult {
+	return h.recorded(ctx, key, agent.Kind(req.Harness).Label(), req.Text, models.MessageMetadata{}, events, h.beginRun, func(ctx context.Context, events api.ChatEvents, _ api.ChatConversation) runResult {
 		params := runParams{ChatPrompt: req, conversation: "console", approvalScope: approvalScope(key), launch: launch}
 		return h.runPrompt(ctx, params, events.Chat)
 	})
@@ -260,21 +265,36 @@ func (h *service) turnContext(ctx context.Context) (context.Context, func(error)
 	}
 }
 
-func (h *service) beginRun(ctx context.Context, name models.Harness) (context.Context, func(), error) {
+// beginRun registers the turn of the conversation key names and returns its
+// context. A conversation runs one turn, and no more than the configured
+// number of turns run at once.
+func (h *service) beginRun(ctx context.Context, key api.ChatKey) (context.Context, func(), error) {
+	scope := approvalScope(key)
 	ctx, cancel := h.turnContext(ctx)
 	h.mu.Lock()
-	if h.closed || h.active[name] != nil {
+	limit := h.Capacity()
+	switch {
+	case h.closed:
 		h.mu.Unlock()
 		cancel(nil)
-		return nil, nil, errors.New("chat is closed or harness already running")
+		return nil, nil, errors.New("chat is closed")
+	case h.active[scope] != nil:
+		h.mu.Unlock()
+		cancel(nil)
+		return nil, nil, errors.New("A turn is already running in this conversation")
+	case len(h.active) >= limit:
+		running := len(h.active)
+		h.mu.Unlock()
+		cancel(nil)
+		return nil, nil, fmt.Errorf("%d chats are running; send this when one ends", running)
 	}
-	h.active[name] = cancel
+	h.active[scope] = cancel
 	h.runs.Add(1)
 	h.mu.Unlock()
 	end := func() {
 		cancel(nil)
 		h.mu.Lock()
-		delete(h.active, name)
+		delete(h.active, scope)
 		h.mu.Unlock()
 		h.runs.Done()
 	}
@@ -561,9 +581,26 @@ func (h *service) failure(err error, operation string) api.ChatResult {
 }
 
 func (h *service) StopPrompt(name models.Harness) {
+	h.stop(api.ChatKey{Harness: name})
+}
+
+func (h *service) StopChat(key api.ChatKey) {
+	if key.Valid() {
+		h.stop(key)
+	}
+}
+
+func (h *service) Capacity() int {
+	if h.cfg.Concurrency <= 0 {
+		return DefaultConcurrency
+	}
+	return h.cfg.Concurrency
+}
+
+func (h *service) stop(key api.ChatKey) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if cancel := h.active[name]; cancel != nil {
+	if cancel := h.active[approvalScope(key)]; cancel != nil {
 		cancel(errStopped)
 	}
 }
@@ -607,11 +644,6 @@ func (h *service) OpenTerminal(ctx context.Context, harness models.Harness, path
 }
 
 func (h *service) RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, events api.ChatEvents) api.ChatResult {
-	ctx, finish, err := h.beginRun(ctx, req.Harness)
-	if err != nil {
-		return api.ChatResult{Error: err.Error()}
-	}
-	defer finish()
 	if strings.TrimSpace(req.Text) == "" || len(req.Text) > nativePromptLimit {
 		return api.ChatResult{Error: "prompt is empty or too long"}
 	}
@@ -625,7 +657,7 @@ func (h *service) RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, e
 	if err != nil {
 		return h.failure(err, "attach the files")
 	}
-	return h.recorded(ctx, key, req.Author, req.Text, saved, events, func(events api.ChatEvents, earlier api.ChatConversation) runResult {
+	result := h.recorded(ctx, key, req.Author, req.Text, models.MessageMetadata{Attachments: saved, FollowUp: req.FollowUp}, events, h.beginRun, func(ctx context.Context, events api.ChatEvents, earlier api.ChatConversation) runResult {
 		// The stored conversation is part of the identity: its own session,
 		// working directory and decisions, never another conversation's.
 		req.ConversationID = earlier.ConversationID
@@ -635,6 +667,8 @@ func (h *service) RunAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, e
 		}
 		return h.runAgentPrompt(ctx, req, string(identity), earlier, files, events)
 	})
+	result.ProviderLimited = result.Error != "" && agent.ProviderLimited(result.Error)
+	return result
 }
 
 // Words the composer reads to hold a message until the running turn ends.
@@ -643,7 +677,7 @@ var (
 	errSteeringUnsupported = errors.New("this agent does not take messages while it works")
 )
 
-func (h *service) SteerAgentPrompt(ctx context.Context, key api.ChatKey, text string, attachments []api.ChatAttachment) error {
+func (h *service) SteerAgentPrompt(ctx context.Context, key api.ChatKey, text string, attachments []api.ChatAttachment, followUp *models.MessageFollowUp) error {
 	logger := h.log.WithName("Chat.SteerAgentPrompt")
 	if key.AgentID == 0 || key.ConversationID == 0 {
 		return erp.Invalidf("unknown conversation")
@@ -681,6 +715,7 @@ func (h *service) SteerAgentPrompt(ctx context.Context, key api.ChatKey, text st
 	}
 	entry := question(text, saved...)
 	entry.Message.Metadata.Steered = true
+	entry.Message.Metadata.FollowUp = followUp
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), historyTimeout)
 	defer cancel()
 	if err := history.AppendChatMessages(saveCtx, key.ConversationID, []api.ChatEntry{entry}); err != nil {

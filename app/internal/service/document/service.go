@@ -43,9 +43,20 @@ type Service interface {
 	// running, or whose dependencies are not done. Issues outside every plan
 	// pass.
 	MayStart(ctx context.Context, issueID int64) error
+	// MayStartAfterReview is MayStart for a Lead that integrated reviewed
+	// work: a dependency that is not done passes when reviewed reports that
+	// its independent review approved it and only the Director's acceptance
+	// is missing. It returns the keys of the dependencies it relied on.
+	MayStartAfterReview(ctx context.Context, issueID int64, reviewed api.Reviewed) ([]string, error)
 	Templates() []api.Template
 	ConversationDocuments(ctx context.Context, conversationID int64) ([]api.Shown, error)
 	IssuePlans(ctx context.Context, projectID int64) ([]api.IssuePlan, error)
+	// SetFollowUps turns a plan's Lead follow-ups on or off (Owner only).
+	SetFollowUps(ctx context.Context, id int64, state models.FollowUps) (api.Document, error)
+	// FollowUp reads where a plan's follow-ups stand.
+	FollowUp(ctx context.Context, id int64) (api.FollowUp, error)
+	// DueFollowUps lists the running plans whose Lead has a follow-up due.
+	DueFollowUps(ctx context.Context) ([]api.FollowUp, error)
 	// IssueChanged is the issue change notification. It never blocks; the
 	// plan of the issue is looked at by the orchestration worker.
 	IssueChanged(issueID int64)
@@ -60,6 +71,9 @@ type Store interface {
 	ReviseDocument(ctx context.Context, update api.Update, revisionUID string) (int64, error)
 	ApproveDocumentRevision(ctx context.Context, id, number int64, by string) error
 	SetOrchestration(ctx context.Context, id int64, state models.Orchestration) error
+	SetFollowUps(ctx context.Context, id int64, state models.FollowUps) error
+	RecordPlanEvent(ctx context.Context, conversationID int64, note models.Message) (bool, error)
+	PlanMessages(ctx context.Context, conversationID int64, limit int) ([]models.Message, error)
 	LinkIssue(ctx context.Context, link api.IssueLink) error
 	IssuePlan(ctx context.Context, issueID int64) (models.Document, models.DocumentLink, bool, error)
 	PlanIssueLinks(ctx context.Context, id int64) ([]models.DocumentLink, error)
@@ -96,10 +110,14 @@ type service struct {
 
 	mu      sync.Mutex
 	pending map[int64]struct{}
-	wake    chan struct{}
-	done    chan struct{}
-	closed  bool
-	stopped sync.WaitGroup
+	// dispatching serialises a look at a plan with the Owner's Pause and
+	// Stop: a Stop waits for a running dispatch, then stops what it started,
+	// and a dispatch that follows reads the stopped state.
+	dispatching sync.Mutex
+	wake        chan struct{}
+	done        chan struct{}
+	closed      bool
+	stopped     sync.WaitGroup
 }
 
 // New starts the orchestration worker. It reconciles the running plans once,
@@ -206,14 +224,17 @@ func (s *service) Orchestrate(ctx context.Context, id int64, state models.Orches
 	if !slices.Contains([]models.Orchestration{models.OrchestrationRunning, models.OrchestrationPaused, models.OrchestrationStopped}, state) {
 		return api.Document{}, erp.Invalidf("orchestration is RUNNING, PAUSED or STOPPED")
 	}
-	if err := s.cfg.Store.SetOrchestration(ctx, id, state); err != nil {
+	s.dispatching.Lock()
+	err := s.cfg.Store.SetOrchestration(ctx, id, state)
+	if err == nil && state == models.OrchestrationStopped {
+		s.stopExecutions(ctx, id)
+	}
+	s.dispatching.Unlock()
+	if err != nil {
 		if errors.Is(err, store.ErrStale) {
 			return api.Document{}, erp.Conflictf("approve a revision of the plan before running it")
 		}
 		return api.Document{}, s.storeError(err, "Store.SetOrchestration")
-	}
-	if state == models.OrchestrationStopped {
-		s.stopExecutions(ctx, id)
 	}
 	s.changed(id)
 	if state == models.OrchestrationRunning {
@@ -309,32 +330,82 @@ func cyclic(edges map[int64][]int64) bool {
 }
 
 func (s *service) MayStart(ctx context.Context, issueID int64) error {
+	_, err := s.mayStart(ctx, issueID, nil)
+	return err
+}
+
+func (s *service) MayStartAfterReview(ctx context.Context, issueID int64, reviewed api.Reviewed) ([]string, error) {
+	if reviewed == nil {
+		return nil, erp.Invalidf("a start after review needs the review state")
+	}
+	return s.mayStart(ctx, issueID, reviewed)
+}
+
+// mayStart checks the plan of an issue before a start. With reviewed, a
+// dependency that is not done but reviewed does not block; its key is
+// returned so the start can say what it relied on.
+func (s *service) mayStart(ctx context.Context, issueID int64, reviewed api.Reviewed) ([]string, error) {
 	plan, link, found, err := s.cfg.Store.IssuePlan(ctx, issueID)
 	if err != nil {
-		return s.storeError(err, "Store.IssuePlan")
+		return nil, s.storeError(err, "Store.IssuePlan")
 	}
 	if !found {
-		return nil
+		if reviewed != nil {
+			return nil, erp.Conflictf("the issue belongs to no plan; a start after review is for plan issues with dependencies")
+		}
+		return nil, nil
 	}
 	switch {
 	case plan.ApprovedRevision == 0:
-		return erp.Conflictf("%s has no approved revision; the Owner approves the plan before its work starts", plan.Key)
+		return nil, erp.Conflictf("%s has no approved revision; the Owner approves the plan before its work starts", plan.Key)
 	case plan.Orchestration == models.OrchestrationPaused || plan.Orchestration == models.OrchestrationStopped:
-		return erp.Conflictf("the orchestration of %s is %s; the Owner resumes it", plan.Key, strings.ToLower(string(plan.Orchestration)))
+		return nil, erp.Conflictf("the orchestration of %s is %s; the Owner resumes it", plan.Key, strings.ToLower(string(plan.Orchestration)))
 	}
-	waiting, err := s.waitingFor(ctx, link)
+	waiting, err := s.notDone(ctx, link)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if len(waiting) > 0 {
-		return erp.Conflictf("the issue waits for %s to be done", strings.Join(waiting, ", "))
+	if reviewed == nil {
+		if len(waiting) > 0 {
+			return nil, erp.Conflictf("the issue waits for %s to be done", strings.Join(keys(waiting), ", "))
+		}
+		return nil, nil
 	}
-	return nil
+	var relied, blocking []string
+	for _, dependency := range waiting {
+		ok, err := reviewed(ctx, dependency.ID)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			relied = append(relied, dependency.Key)
+			continue
+		}
+		blocking = append(blocking, dependency.Key)
+	}
+	if len(blocking) > 0 {
+		return nil, erp.Conflictf("the issue waits for %s: not done and not approved by an independent review", strings.Join(blocking, ", "))
+	}
+	return relied, nil
+}
+
+func keys(issues []workapi.Issue) []string {
+	out := make([]string, len(issues))
+	for i, issue := range issues {
+		out[i] = issue.Key
+	}
+	return out
 }
 
 // waitingFor returns the keys of the dependencies that are not done.
 func (s *service) waitingFor(ctx context.Context, link models.DocumentLink) ([]string, error) {
-	var waiting []string
+	waiting, err := s.notDone(ctx, link)
+	return keys(waiting), err
+}
+
+// notDone returns the dependencies of a plan issue that are not done.
+func (s *service) notDone(ctx context.Context, link models.DocumentLink) ([]workapi.Issue, error) {
+	var waiting []workapi.Issue
 	for _, dependency := range link.DependsOn {
 		issue, err := s.cfg.Store.Issue(ctx, dependency)
 		if errors.Is(err, store.ErrMissing) {
@@ -344,7 +415,7 @@ func (s *service) waitingFor(ctx context.Context, link models.DocumentLink) ([]s
 			return nil, s.storeError(err, "Store.Issue")
 		}
 		if issue.Status != models.IssueStatusDone {
-			waiting = append(waiting, issue.Key)
+			waiting = append(waiting, issue)
 		}
 	}
 	return waiting, nil

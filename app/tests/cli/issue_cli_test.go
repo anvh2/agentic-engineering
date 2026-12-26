@@ -7,16 +7,22 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/go-logr/logr/testr"
+	"github.com/google/uuid"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/cli"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -151,6 +157,60 @@ func TestTheCLIDrivesTheRealIssueServices(t *testing.T) {
 	if err != nil || desktop.Activities[0].Actor != models.ActorHuman {
 		t.Fatalf("a desktop issue = %+v, %v", desktop.Activities, err)
 	}
+
+	t.Run("agent records verification after acceptance", func(t *testing.T) {
+		f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/verification.txt": "verified\n"}))
+		f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, execfixture.Passed("", "go test ./..."), agentmock.CommandEvents(agent.Kind(f.Harnesses.ReviewerHarness), 1, "go test ./...", true)))
+		f.Start(t)
+		f.Wait(t, models.ExecutionPhaseInReview)
+		f.WaitIdle(t)
+		if _, err := f.Service.Accept(ctx, f.IssueID, "verified"); err != nil {
+			t.Fatal(err)
+		}
+		before := f.View(t)
+		issueBefore, err := f.DB.Issue(ctx, f.IssueID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		messages := f.Conversation(t, f.IssueID, 0)
+		key := uuid.NewString()
+		req := cli.CommentRequest{Body: "@dev Integration verified", Key: key}
+		first, err := client.CommentIssue(ctx, issueBefore.Key, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		again, err := client.CommentIssue(ctx, issueBefore.Key, req)
+		if err != nil || !reflect.DeepEqual(first, again) || first.Status != "DONE" || first.Disposition != "recorded" {
+			t.Fatalf("replay: %+v %+v %v", first, again, err)
+		}
+		req.Body = "different"
+		if _, err := client.CommentIssue(ctx, issueBefore.Key, req); code(err) != cli.CodeConflict {
+			t.Fatalf("changed body: %v", err)
+		}
+		if _, err := f.Service.Comment(ctx, f.IssueID, uuid.NewString(), "Director comment"); !errors.Is(err, erp.CommentNeedsReopen) {
+			t.Fatalf("Director comment: %v", err)
+		}
+		if _, err := f.Service.LeadMessage(ctx, f.IssueID, "lead", "", uuid.NewString(), "message"); !errors.Is(err, erp.CommentNeedsReopen) {
+			t.Fatalf("Lead message: %v", err)
+		}
+		stored, err := f.DB.Issue(ctx, f.IssueID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(stored.Issue, issueBefore.Issue) || len(stored.Comments) != len(issueBefore.Comments)+1 || len(stored.Activities) != len(issueBefore.Activities)+1 {
+			t.Fatalf("issue changed unexpectedly: %+v", stored)
+		}
+		if !reflect.DeepEqual(before, f.View(t)) || !reflect.DeepEqual(messages, f.Conversation(t, f.IssueID, 0)) {
+			t.Fatal("execution or conversation changed")
+		}
+		stdout.Reset()
+		stderr.Reset()
+		exit := cli.Main(ctx, []string{"issue", "comment", issueBefore.Key, "--body", "@dev Integration verified", "--key", key}, cli.IO{Stdout: &stdout, Stderr: &stderr, Getenv: func(k string) string { return env[k] }})
+		if exit != cli.ExitOK || !strings.Contains(stdout.String(), "issue stays Done") {
+			t.Fatalf("plain output: %d %q %q", exit, stdout.String(), stderr.String())
+		}
+	})
+
 }
 
 func code(err error) string {

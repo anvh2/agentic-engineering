@@ -1,8 +1,10 @@
-import type {ChatMessage} from "./chat-conversation";
+import {automaticFollowUp,type ChatMessage} from "./chat-conversation";
 import type {AppState,Agent} from "../types";
 import type {NativeResult} from "./native-result";
 import {contextLabel,costLabel,turnCacheLabel,turnInputOutputLabel} from "./acp-usage";
-import {runPrompt,consoles,stopPrompt,steerChat,askSide} from "./harness-console";
+import {runPrompt,chatState,chatLiveId,stopChat,steerChat,askSide,whenCapacity,atCapacity,runningCount,type FollowUpInput} from "./harness-console";
+import {dbId} from "./views";
+import {agentProduct} from "./agent-connection";
 import {asPayload,asView,pendingAttachments,restoreAttachments,takeAttachments,type PendingAttachment} from "./chat-attachments";
 import {agentKey,archiveConversation,deleteConversation,listConversations,readConversation,recordNote,renameConversation,restoreConversation,startConversation,type ConversationSummary} from "./chat-history";
 export const profiles=(state:AppState)=>Object.entries(state.agentProfiles??{}).map(([id,profile])=>({...profile,id,name:profile.name||profile.username||id}));
@@ -17,6 +19,10 @@ export interface Thread {list:ConversationSummary[];selected:string;loaded:boole
 export const threads:Record<string,Thread>={};
 /** The direct conversations of one agent in one project scope, and the one on screen. */
 export function thread(id:string,projectId="all"){return threads[JSON.stringify([projectId,id])]??={list:[],selected:"",loaded:false};}
+/** The live output id of one conversation: what the runtime's events carry. */
+export const liveIdOf=(id:string,projectId:string,conversationId:string)=>chatLiveId(dbId(id),dbId(agentKey(id,projectId).projectId),dbId(conversationId));
+/** The live output of one conversation's running turn. */
+export const liveOf=(id:string,projectId:string,conversationId:string)=>chatState(liveIdOf(id,projectId,conversationId));
 export const conversationOf=(id:string,projectId:string,conversationId:string)=>{const key=JSON.stringify([projectId,id,conversationId]);return conversations[key]??=({messages:[],running:false,error:""});};
 /** What the Owner has typed in a conversation's composer and not yet sent. */
 export const agentChatDrafts=new Map<string,string>();
@@ -128,12 +134,18 @@ const failure=(error:unknown)=>String(error).replace(/^Error:\s*/,"");
 /** Sends what the Owner typed. While the agent works, the message goes into
  * the running turn; the native harness queues it or steers the turn with it.
  * carried are files of held messages sent together once a turn ended. */
-export async function sendAgentChat(state:AppState,id:string,prompt:string,update:()=>void,projectId="all",carried?:PendingAttachment[]){
+/** NoteProvider returns the plan-event notes the agent has not been given
+ * in a conversation, to send with the next prompt (ADR-024). */
+export type NoteProvider=(agentId:string,projectId:string,conversationId:string)=>Promise<{text:string;followUp:FollowUpInput}|undefined>;
+let pendingNotes:NoteProvider|undefined;
+export function provideNotes(provider:NoteProvider){pendingNotes=provider;}
+
+export async function sendAgentChat(state:AppState,id:string,prompt:string,update:()=>void,projectId="all",carried?:PendingAttachment[],followUp?:FollowUpInput){
  const waiting=carried??pendingAttachments.get(agentDraftKey(id,projectId))??[];
  if(!prompt.trim()&&waiting.length)prompt="Please look at the attached "+(waiting.length===1?"file.":"files.");
  if(!prompt.trim())return;
  const command=prompt.trim().split(/\s+/)[0];
- if(conversation(id,projectId).running&&!localCommands.has(command))return steerAgentChat(state,id,projectId,prompt,update);
+ if(conversation(id,projectId).running&&!localCommands.has(command))return steerAgentChat(state,id,projectId,prompt,update,followUp);
  await loadThreads(id,projectId,update);
  const t=thread(id,projectId);
  // A draft typed before the first conversation exists is kept under no
@@ -161,17 +173,30 @@ export async function sendAgentChat(state:AppState,id:string,prompt:string,updat
  if(command==="/help")return local([...antraCommands.map(x=>"/"+x.name+(x.hint?" <"+x.hint+">":"")+" — "+x.description),...known.filter(x=>!antraCommands.some(o=>o.name===x.name)).map(x=>"/"+x.name+(x.hint?" <"+x.hint+">":"")+" — "+x.description)].join("\n")+(known.length?"":"\n\nThe agent lists its own commands once its session starts."));
  if(command==="/status")return local("Last session: "+(c.lastResult?.sessionId??"Not initialized")+"\nRepository: "+(repositoryDir||"Default workspace")+"\nSession may expire while idle.");
  if(command==="/usage"||command==="/cost"){const u=c.lastResult?.acpUsage,w=c.lastResult?.acpContext;return local(["Last turn input / output: "+turnInputOutputLabel(u),"Last turn cache read / write: "+turnCacheLabel(u),"Context: "+contextLabel(w),"Session cost (API estimate): "+costLabel(w?.cost)].join("\n"));}
- if(c.running)return steerAgentChat(state,id,projectId,prompt,update);
+ if(c.running)return steerAgentChat(state,id,projectId,prompt,update,followUp);
  // A session lists its commands once it starts; before that the agent decides.
  if(command.startsWith("/")&&known.length&&!known.some(x=>"/"+x.name===command))return local("Command unavailable. Use /help.");
  const pack=state.knowledgePack;if(!pack){c.error="Connect knowledge first.";update();return;}
  const a=profiles(state).find(a=>a.id===id);
  if(!a){c.error="No matching agent.";update();return;}
- if(consoles[a.harness].running){c.error=a.name+": harness busy";update();return;}
  const files=carried??takeAttachments(draft);
- agentChatDrafts.delete(draft);c.running=true;c.cancelled=false;c.error="";c.messages.push({author:"You",body:prompt,attachments:files.map(asView),at:new Date().toISOString()});c.active={harness:a.harness,name:a.name,command:command.startsWith("/")?command:undefined};update();
+ // The runtime runs as many chat turns as its cap allows: a message over the
+ // cap waits and is sent as soon as a turn ends, instead of failing.
+ if(atCapacity()){
+  agentChatDrafts.delete(draft);
+  const waiting:ChatMessage={author:followUp?.automatic?"Antra · follow-up":"You",body:prompt,attachments:files.map(asView),at:new Date().toISOString(),waiting:runningCount()+" chats are running; sent when one ends"};
+  c.messages.push(waiting);c.error="";update();
+  whenCapacity(()=>{c.messages=c.messages.filter(m=>m!==waiting);void sendAgentChat(state,id,prompt,update,projectId,files,followUp)});
+  return;
+ }
+ // Plan events the Lead was not given yet go with the Owner's message.
+ if(!followUp&&pendingNotes&&!command.startsWith("/")){
+  const notes=await pendingNotes(id,key.projectId,conversationId).catch(()=>undefined);
+  if(notes){prompt=prompt+"\n\n"+notes.text;followUp=notes.followUp;}
+ }
+ agentChatDrafts.delete(draft);c.running=true;c.cancelled=false;c.error="";c.messages.push(followUp?.automatic?{...automaticFollowUp(prompt,new Date().toISOString())}:{author:"You",body:prompt,attachments:files.map(asView),at:new Date().toISOString()});c.active={harness:a.harness,name:a.name,command:command.startsWith("/")?command:undefined};update();
  try{
-  const pending=runPrompt(a.harness,prompt,{request:{repositoryDir,agentId:a.id,root:pack.root,role:a.role,languages:state.agentLanguages?.[a.id]??[],assigned:state.agentKnowledge?.[a.id]??[],task:prompt},model:a.model,author:a.name,projectId:key.projectId,conversationId,attachments:files.map(asPayload)});
+  const pending=runPrompt(a.harness,prompt,{request:{repositoryDir,agentId:a.id,root:pack.root,role:a.role,languages:state.agentLanguages?.[a.id]??[],assigned:state.agentKnowledge?.[a.id]??[],task:prompt},model:a.model,author:a.name,projectId:key.projectId,conversationId,attachments:files.map(asPayload),followUp});
   update();const r=await pending;c.active=undefined;
   await refresh(id,projectId,conversationId);
   // The stored history keeps the session, its context size and commands.
@@ -184,7 +209,7 @@ export async function sendAgentChat(state:AppState,id:string,prompt:string,updat
  finally{
   c.active=undefined;c.running=false;
   // A prompt the backend refused before storing it goes back to the composer.
-  if(!c.messages.some(m=>m.author==="You"&&m.body===prompt&&!m.queued)){
+  if(!followUp?.automatic&&!c.messages.some(m=>m.author==="You"&&m.body===prompt&&!m.queued)){
    if(!agentChatDrafts.get(draft))agentChatDrafts.set(draft,prompt);
    restoreAttachments(draft,files);
   }
@@ -206,7 +231,7 @@ async function askSideQuestion(state:AppState,id:string,projectId:string,convers
  (c.side??=[]).push(entry);agentChatDrafts.delete(draft);c.error="";update();
  const project=state.projects.find(p=>p.id===projectId);
  const repositoryDir=c.repositoryDir??state.repos.find(r=>project?.repos.includes(r.id))?.path??"";
- const inProgress=c.running&&c.active?consoles[c.active.harness].output:"";
+ const inProgress=c.running&&c.active?liveOf(id,projectId,conversationId).output:"";
  try{
   const r=await askSide(a.harness,{request:{repositoryDir,agentId:a.id,root:state.knowledgePack?.root??"",role:a.role,languages:state.agentLanguages?.[a.id]??[],assigned:state.agentKnowledge?.[a.id]??[],task:question},model:a.model,author:a.name,projectId:agentKey(id,projectId).projectId,conversationId},question,inProgress);
   entry.answer=r.output;entry.error=r.error||(r.output?undefined:"No answer was returned.");
@@ -221,18 +246,18 @@ export function dismissSide(id:string,projectId:string,sideId:string){
 /** Sends a message into the running turn. A message the agent cannot take
  * now is held and sent as the next turn; a refused one goes back to the
  * composer. */
-async function steerAgentChat(state:AppState,id:string,projectId:string,prompt:string,update:()=>void){
+async function steerAgentChat(state:AppState,id:string,projectId:string,prompt:string,update:()=>void,followUp?:FollowUpInput){
  const conversationId=thread(id,projectId).selected,c=conversationOf(id,projectId,conversationId);
  const draft=agentDraftKey(id,projectId),files=takeAttachments(draft);
  agentChatDrafts.delete(draft);
  const message:ChatMessage={author:"You",body:prompt,attachments:files.map(asView),at:new Date().toISOString(),steered:true};
  c.messages.push(message);c.error="";update();
- try{await steerChat(id,agentKey(id,projectId).projectId,conversationId,prompt,files.map(asPayload))}
+ try{await steerChat(id,agentKey(id,projectId).projectId,conversationId,prompt,files.map(asPayload),followUp)}
  catch(error){
   if(mustWait(error)&&c.running){message.steered=false;message.queued=true;(c.held??=[]).push({prompt,files});}
   else{
    c.messages=c.messages.filter(m=>m!==message);
-   if(mustWait(error)){update();return sendAgentChat(state,id,prompt,update,projectId,files)}
+   if(mustWait(error)){update();return sendAgentChat(state,id,prompt,update,projectId,files,followUp)}
    agentChatDrafts.set(draft,[prompt,agentChatDrafts.get(draft)??""].filter(Boolean).join("\n\n"));restoreAttachments(draft,files);c.error=failure(error);
   }
  }
@@ -253,4 +278,4 @@ function releaseHeld(state:AppState,id:string,projectId:string,conversationId:st
  void sendAgentChat(state,id,prompt,update,projectId,files);
 }
 
-export async function stopAgentChat(id:string,projectId="all"){const c=conversation(id,projectId);c.cancelled=true;if(c.active)await stopPrompt(c.active.harness);}
+export async function stopAgentChat(id:string,projectId="all"){const c=conversation(id,projectId);c.cancelled=true;if(c.active)await stopChat(id,agentKey(id,projectId).projectId,thread(id,projectId).selected);}

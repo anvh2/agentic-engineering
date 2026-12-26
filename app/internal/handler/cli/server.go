@@ -58,6 +58,7 @@ type Comments interface {
 type Executions interface {
 	Start(context.Context, executionapi.StartRequest) (executionapi.Execution, error)
 	Stop(context.Context, int64) (executionapi.Execution, error)
+	LeadMessage(ctx context.Context, issueID int64, lead, to, key, body string) (executionapi.CommentResult, error)
 	Get(context.Context, int64) (executionapi.Execution, error)
 }
 
@@ -211,6 +212,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /v1/issues/{ref}/comments", s.handle("issue.comment", s.commentIssue))
 	mux.Handle("POST /v1/issues/{ref}/start", s.handle("issue.start", s.startIssue))
 	mux.Handle("POST /v1/issues/{ref}/stop", s.handle("issue.stop", s.stopIssue))
+	mux.Handle("POST /v1/issues/{ref}/message", s.handle("issue.message", s.messageIssue))
 	mux.Handle("GET /v1/issues/{ref}/execution", s.handle("issue.execution", s.issueExecution))
 	mux.Handle("GET /v1/issues/{ref}/conversation", s.handle("issue.conversation", s.issueConversation))
 	mux.Handle("GET /v1/projects", s.handle("project.list", s.listProjects))
@@ -225,6 +227,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /v1/documents/{ref}/revisions", s.handle("documents.update", s.updateDocument))
 	mux.Handle("PUT /v1/documents/{ref}/issues/{issue}", s.handle("documents.link", s.linkDocumentIssue))
 	mux.Handle("POST /v1/documents/{ref}/pause", s.handle("documents.pause", s.pausePlan))
+	mux.Handle("GET /v1/documents/{ref}/status", s.handle("documents.status", s.planStatus))
 	mux.Handle("GET /v1/document-templates", s.handle("documents.templates", s.documentTemplates))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, failure(CodeNotFound, "unknown CLI operation"))

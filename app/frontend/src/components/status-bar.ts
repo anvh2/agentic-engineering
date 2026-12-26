@@ -5,7 +5,7 @@ import {allExecutions,nativeRuntime} from "../services/issue-runtime";
 import {issues} from "../services/work-board";
 import {totals,money,tokens} from "../services/usage-totals";
 import {chatUsageSummary} from "../services/chat-usage";
-import {consoles} from "../services/harness-console";
+import {runningTurns,pendingBlocks} from "../services/harness-console";
 import {workspaceContext} from "../services/workspace-context";
 
 // The global status bar. Every value comes from state the application already
@@ -34,7 +34,7 @@ function runtimeItem():string{
 }
 
 function pendingCards():number{
- return agentNames.reduce((n,name)=>n+(consoles[name].running?consoles[name].blocks.filter(b=>(b.kind==="permission"||b.kind==="decision")&&b.status==="pending").length:0),0);
+ return runningTurns().reduce((n,c)=>n+pendingBlocks(c).length,0);
 }
 
 function activityItems(ctx:ViewContext):string{

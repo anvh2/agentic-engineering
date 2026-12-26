@@ -28,10 +28,14 @@ Every command accepts `--json` (structured result or error on stdout) and
 | `antra issue update <id\|key>` | `--title`, `--description`, `--status`, `--priority`, `--repository <name\|id>` (repeatable, replaces the scope), `--all-repositories`, `--base-branch <branch>` (empty returns to the current branch), `--version <n>` | `work.Service.Save` |
 | `antra issue assign <id\|key>` | `--assignee <agent id\|username\|name\|none>`, `--reviewer <agent id\|username\|name\|none>` (at least one; an empty one is unchanged), `--version <n>` | `work.Service.Save` |
 | `antra issue comment <id\|key>` | `--body` (required, at most 16 KiB), `--key <uuid>` | `workflow.Service.Comment` |
-| `antra issue start <id\|key>` | `--continue`, `--key <uuid>`; active Lead agents only; `--fresh` and continuing work whose attempts are used up stay Director decisions (ADR-021) | `workflow.Service.Start` + attribution comment |
+| `antra issue message <id\|key>` | `--body` (required, at most 16 KiB), `--to <username>` (default: the assignee), `--key <uuid>`; active Lead agents only; labelled, no Director authority (ADR-025) | `workflow.Service.LeadMessage` |
+| `antra issue start <id\|key>` | `--continue`, `--key <uuid>`; active Lead agents only; `--fresh` and continuing work whose attempts are used up stay Director decisions (ADR-021). `--after-review` starts a plan issue whose unfinished dependencies passed independent review and wait only for the Director's acceptance; the comment names them (ADR-023) | `workflow.Service.Start` + attribution comment |
 | `antra issue stop <id\|key>` | active Lead agents only (ADR-021) | `workflow.Service.Stop` + attribution comment |
 | `antra issue execution <id\|key>` | read-only: phase, attempts, turns with native session ids, worktrees, reported usage | `workflow.Service.Get` |
 | `antra issue conversation <id\|key>` | `--attempt <n>` (0 = every attempt), `--limit <n>` (1 to 200, default 20), `--before <message id>`; read-only, active Lead agents only (ADR-021) | `collaboration.Service.Conversation` |
+| `antra documents list\|search\|get\|history\|create\|update\|templates` | see `antra documents --help`; every agent of the grant project | `document.Service` (ADR-022) |
+| `antra documents link\|pause` | active Lead agents only (ADR-022) | `document.Service.LinkIssue`, `Orchestrate` |
+| `antra documents status <id\|key>` | read-only, every agent of the grant project: plan approval and orchestration, then per issue its status, agents, unmet dependencies, execution phase/attempt/review and the next step (ADR-023) | `document.Service.Get`, `Records`, `workflow.Service.Get` |
 | `antra project list` | | `Records.Projects` (only the grant's project for a project grant) |
 | `antra project get <id\|key>` | | `Records.Projects` |
 | `antra agent list` | `--all` (include inactive) | `Records.Agents` |
@@ -39,6 +43,7 @@ Every command accepts `--json` (structured result or error on stdout) and
 | `antra role list` | `--all` (include inactive) | `Records.Roles` (id, name, status) |
 | `antra role get <id\|name>` | | `Records.Roles` (adds the role instructions) |
 | `antra knowledge list` | | none (reads `$ANTRA_KNOWLEDGE_DIR/index.json`; works without the socket) |
+| `antra guide [topic]` | without a topic lists the guides; `lead-planning`, `lead-orchestration`, `lead-integration`: Antra's own playbooks, embedded in the binary, read on demand | none (works without the socket) |
 | `antra knowledge show <id>...` | `--required` (every document required before engineering work, in place of ids) | none (reads the documents the index lists) |
 
 Values match the domain model: statuses `BACKLOG, TODO, IN_PROGRESS, IN_REVIEW,
@@ -223,10 +228,11 @@ issue executions (they keep using the embedded MCP with turn-bound tokens).
 | Issues | `SaveWorkingIssue` (new) / `work.Service.Save` | `antra issue create` | new issue, CREATED activity (RUNTIME), desktop notify | implemented |
 | Issues | `SaveWorkingIssue` (edit) / `work.Service.Save` | `antra issue update` | issue version bump, STATUS_CHANGED activity (RUNTIME), notify | implemented |
 | Issues | `SaveWorkingIssue` (assignee, reviewer) / `work.Service.Save` | `antra issue assign` | assignee and reviewer change, notify; no execution start | implemented |
-| Issues | `CommentOnIssue` / `workflow.Service.Comment` | `antra issue comment` | comment + COMMENTED activity (RUNTIME), notify | implemented |
+| Issues | `CommentOnIssue` / `workflow.Service.Comment` | `antra issue comment` | comment + COMMENTED activity (RUNTIME), notify; on Done issues the comment is recorded without delivery, reopening or execution changes, and the issue stays Done. | implemented |
 | Issues | `CompleteIssueManually` / `work.Service.CompleteManually` | `antra issue complete` | forces DONE with a Director reason | not exposed: a Director override |
 | Executions | `StartIssue` / `workflow.Service.Start` | `antra issue start` | launches native turns, spends budget; attribution comment (RUNTIME) | implemented for active Lead agents only (ADR-021) |
 | Executions | `StopIssue` / `workflow.Service.Stop` | `antra issue stop` | cancels running turns; attribution comment (RUNTIME) | implemented for active Lead agents only (ADR-021) |
+| Executions | none (no desktop binding) / `workflow.Service.LeadMessage` | `antra issue message` | stores an AGENT message from the Lead and delivers it like a Director comment; starts one revision turn on IN_REVIEW; never resets review rounds | implemented for active Lead agents only (ADR-025) |
 | Executions | `AcceptIssue`, `AcceptIssueWithDelivery` / `workflow.Service.Accept*` | none | human acceptance | not exposed: human acceptance boundary |
 | Executions | `GetIssueExecution`, `ListIssueExecutions` / `workflow.Service.Get/List` | `antra issue execution` (get only) | none | implemented (get); list not yet |
 | Executions | `ListAttemptSummaries`, `GetExecutionTrace` / tracer | `antra execution trace` | none | not yet |

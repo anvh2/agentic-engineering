@@ -37,6 +37,7 @@
 .ws-scope>svg{flex-shrink:0;color:var(--subtle)}
 .ws-scope select{min-width:0;max-width:200px;height:24px;padding:0 var(--space-6);font-size:var(--type-control);background:transparent;border-color:transparent}
 .ws-scope select:hover,.ws-scope select:focus{background:var(--antra-shell-hover,#29292d)}
+/* direction:rtl clips a path from its start; the <bdi> inside keeps its slashes in order. */
 .ws-root-path{margin-left:var(--space-8);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#77777f;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--type-xs);direction:rtl;text-align:left}
 .ws-scope-actions{flex-shrink:0;gap:2px}
 
