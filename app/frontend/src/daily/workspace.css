@@ -215,24 +215,28 @@
 .ws-repo-toggle>svg{flex-shrink:0}
 .ws-repo-toggle>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-meta);font-weight:var(--weight-strong)}
 .ws-explorer[data-selected=true] .ws-repo-toggle{color:var(--ink)}
+/* The shared Chat components provide the compact controls. Keep the
+ * Workspace host narrow, let the transcript scroll, and never wrap its
+ * two header actions onto a separate row. */
 .ws-chat{overflow:hidden}
 .ws-chat-host{display:flex;flex:1;min-height:0;min-width:0;overflow:hidden}
-.ws-chat-host>.direct-chat{flex:1;min-height:0;min-width:0;height:auto;max-height:none;gap:0;padding:0}
+.ws-chat-host>.direct-chat{flex:1 1 0;min-height:0;min-width:0;height:auto;max-height:none;gap:0;padding:0}
 .ws-chat-host .chat-timeline{flex:1;min-height:0;overflow:hidden}
-.ws-chat-host .chat-transcript{min-height:0;max-height:none;padding:8px;gap:10px}
-.ws-chat-host .chat-bottom{padding:8px;min-width:0;flex-shrink:0}
-.ws-chat-host .group-message{gap:6px}
-.ws-chat-host .group-avatar{width:24px;height:24px;flex:0 0 24px}
+.ws-chat-host .chat-transcript{min-height:0;max-height:none;padding:8px;gap:6px}
+.antra-shell .ws-chat-host .direct-chat>.chat-header{box-sizing:border-box;flex-wrap:nowrap;flex-shrink:0;min-width:0;padding:6px 8px;gap:6px}
+.antra-shell .ws-chat-host .chat-header>.chat-header-title{flex:1 1 0}
+.antra-shell .ws-chat-host .chat-header-title strong{font-size:var(--type-body)}
+.antra-shell .ws-chat-host .chat-header>.chat-header-actions{flex:0 0 auto;gap:2px;margin-left:auto}
+.antra-shell .ws-chat-host .chat-header-actions button{width:28px;height:28px;padding:0;border-color:transparent;background:transparent;color:var(--subtle)}
+.antra-shell .ws-chat-host .chat-header-actions button:hover{background:var(--antra-shell-hover);color:var(--ink)}
+.antra-shell .ws-chat-host .chat-header-actions [data-ws-close]{font-size:18px}
+.ws-chat-host .group-chat .group-message{gap:6px;padding:4px 0}
+.ws-chat-host .group-chat .group-avatar{width:22px;height:22px;flex:0 0 22px}
 .ws-chat-host .group-message-content{min-width:0;overflow-wrap:anywhere}
-.ws-chat-host .chat-composer{padding:7px}
-.ws-chat-host .chat-input-row{flex-wrap:wrap}
-.ws-chat-host .chat-input-row textarea{min-width:60px}
-
-.ws-chat-host>.direct-chat{flex:1 1 0}
-.ws-chat-host .chat-header{padding:10px 12px;flex-shrink:0;min-width:0}
-.ws-chat-host .chat-header-title{min-width:0}
-.ws-chat-host .chat-header-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ws-chat-host .chat-toolbar{gap:4px}
-.ws-chat-host .chat-toolbar select{width:auto;min-width:0;max-width:100%;font-size:var(--type-control)}
-.ws-chat-host .chat-bottom{width:100%;box-sizing:border-box;max-height:55%;overflow:auto}
-.ws-chat-host .chat-input-row textarea{max-height:100px}
+.ws-chat-host .group-chat .group-body{font-size:var(--type-body);line-height:1.5}
+.ws-chat-host .group-body.markdown ul,.ws-chat-host .group-body.markdown ol{padding-left:16px}
+.ws-chat-host .chat-bottom{padding:6px 8px 8px;min-width:0;flex-shrink:0;width:100%;box-sizing:border-box;max-height:55%;overflow:auto}
+.ws-chat-host .chat-toolbar{gap:4px;margin-bottom:4px}
+.ws-chat-host .chat-toolbar select{width:auto;min-width:0;max-width:100%;height:24px;min-height:24px;padding:2px 6px;appearance:auto;color-scheme:dark;font-size:var(--type-control)}
+.ws-chat-host .chat-input-row{flex-wrap:wrap;gap:4px}
+.ws-chat-host .chat-input-row textarea{min-width:60px;max-height:100px}

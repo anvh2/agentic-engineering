@@ -83,13 +83,18 @@ test("Workspace panels keep navigation and composer inside the viewport",{timeou
    const clickable=el=>{const r=box(el);return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
    const controls=[q(".ws-side-tabs"),q("[aria-label='Select current checkout']"),q("[aria-label='Select worktree ANT-41']")];
    const composer=q(".ws-chat-host .chat-bottom"),prompt=q("#workspace-chat-prompt"),agent=q("[aria-label='Chat agent']");
-   return {left:within(left,body),right:within(right,body),controls:controls.map(e=>within(e,left)&&clickable(e)),treeScroll:q(".ws-repositories")?q(".ws-repositories").scrollHeight>q(".ws-repositories").clientHeight:true,transcriptScroll:transcript.scrollHeight>transcript.clientHeight,composer:within(composer,right)&&within(prompt,composer)&&within(agent,composer)&&clickable(prompt)&&clickable(agent),title:within(q(".ws-chat-host .chat-header"),right)};
+   const header=q(".ws-chat-host .chat-header"),avatar=header.querySelector(".group-header-avatar"),title=header.querySelector(".chat-header-title"),actions=header.querySelector(".chat-header-actions");
+   const centered=(a,b)=>Math.abs(box(a).y+box(a).height/2-box(b).y-box(b).height/2)<=2;
+   const headerCompact=box(header).height<=44&&box(avatar).height<=24&&box(title).width>0&&centered(avatar,title)&&centered(title,actions)&&box(title).right<=box(actions).x+1&&[...actions.children].every(clickable);
+   const inputRow=prompt.parentElement;
+   const composerCompact=box(composer).height<=90&&box(agent).height<=26&&box(inputRow).height<=34&&[...inputRow.querySelectorAll("button")].every(clickable);
+   return {left:within(left,body),right:within(right,body),controls:controls.map(e=>within(e,left)&&clickable(e)),treeScroll:q(".ws-repositories")?q(".ws-repositories").scrollHeight>q(".ws-repositories").clientHeight:true,transcriptScroll:transcript.scrollHeight>transcript.clientHeight,composer:within(composer,right)&&within(prompt,composer)&&within(agent,composer)&&clickable(prompt)&&clickable(agent),title:within(header,right),headerCompact,composerCompact};
   })()`;
   for(const [width,height] of [[1440,900],[1280,720],[1024,600]]){
    await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
    await evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
    const m=await evaluate(measure);
-   assert.ok(m.left&&m.right&&m.controls.every(Boolean)&&m.treeScroll&&m.transcriptScroll&&m.composer&&m.title,JSON.stringify({width,height,...m}));
+   assert.ok(m.left&&m.right&&m.controls.every(Boolean)&&m.treeScroll&&m.transcriptScroll&&m.composer&&m.title&&m.headerCompact&&m.composerCompact,JSON.stringify({width,height,...m}));
    console.log("Workspace",width+"x"+height,JSON.stringify(m));
   }
   await evaluate(`document.querySelector('[aria-label="Review diff: agentic-engineering"]').click()`);
