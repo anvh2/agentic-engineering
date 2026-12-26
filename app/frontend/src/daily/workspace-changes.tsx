@@ -28,7 +28,7 @@ export function ChangesView({status,loading,error,available,activePath,captured,
       const name=file.path.slice(file.path.lastIndexOf("/")+1),dir=file.path.slice(0,file.path.lastIndexOf("/")+1);
       return <li key={file.path}><button className={"ws-change-row"+(file.path===activePath?" active":"")} title={(file.original?file.original+" → ":"")+file.path+" · "+statusLabel(file.status)+(file.staged&&file.unstaged?" (staged and unstaged)":file.staged?" (staged)":"")}
        onClick={()=>onOpenDiff(file)} aria-label={"Show changes in "+file.path}>
-       <FileIcon path={file.path}/><span className="ws-change-name">{name}</span><small className="ws-change-dir">{dir}</small>
+       <FileIcon path={file.path}/><span className="ws-change-name">{name}</span><small className="ws-change-dir"><bdi>{dir}</bdi></small>
        <span className={"ws-git-mark s-"+statusLetter(file.status)} aria-label={statusLabel(file.status)}>{statusLetter(file.status)}</span>
       </button>{file.status!=="DELETED"&&<button className="ws-icon-button ws-row-action" title="Open file" aria-label={"Open "+file.path} onClick={()=>onOpenFile(file.path)}><FileCode2 size={13}/></button>}</li>;
      })}</ul>}

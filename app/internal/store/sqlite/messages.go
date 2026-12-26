@@ -139,7 +139,8 @@ func (s *Store) ConversationUsage(ctx context.Context, conversationID int64) ([]
 }
 
 // ChatTraceRows lists the direct conversations that have at least one reply,
-// in one project (nil for every project), most recently active first.
+// in one project (nil for every project), most recently active first. Agent
+// and harness are those of the latest reply, as the trace detail reports them.
 func (s *Store) ChatTraceRows(ctx context.Context, projectID *int64, limit int) ([]api.ChatTraceRow, error) {
 	query := `SELECT c.id AS conversation_id, c.project_id, CAST(c.ref_id AS INTEGER) AS agent_id, c.metadata,
 		f.created_at AS started_at, l.created_at AS ended_at,
@@ -147,7 +148,12 @@ func (s *Store) ChatTraceRows(ctx context.Context, projectID *int64, limit int) 
 		(SELECT count(*) FROM messages m WHERE m.conversation_id = c.id AND m.sender_type = 'AGENT') AS replies,
 		count(u.id) AS recorded, sum(u.uncached_input) AS input, sum(u.cache_read) AS cache_read,
 		sum(u.cache_write) AS cache_write, sum(u.output) AS output, sum(u.reasoning) AS reasoning,
-		count(u.cost_micro_usd) AS cost_replies, sum(u.cost_micro_usd) AS cost_micro_usd
+		count(u.cost_micro_usd) AS cost_replies, sum(u.cost_micro_usd) AS cost_micro_usd,
+		(SELECT m.sender FROM messages m WHERE m.conversation_id = c.id AND m.sender_type = 'AGENT'
+			ORDER BY m.id DESC LIMIT 1) AS agent,
+		coalesce((SELECT json_extract(m.metadata, '$.run.harness') FROM messages m
+			WHERE m.conversation_id = c.id AND m.sender_type = 'AGENT' AND json_valid(m.metadata)
+			AND json_extract(m.metadata, '$.run.harness') IS NOT NULL ORDER BY m.id DESC LIMIT 1), '') AS harness
 		FROM conversations c
 		JOIN messages f ON f.id = (SELECT min(m.id) FROM messages m WHERE m.conversation_id = c.id)
 		JOIN messages l ON l.id = (SELECT max(m.id) FROM messages m WHERE m.conversation_id = c.id)

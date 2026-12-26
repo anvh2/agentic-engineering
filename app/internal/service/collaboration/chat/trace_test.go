@@ -168,3 +168,13 @@ func TestTraceTextRedactsSecretsAndClips(t *testing.T) {
 		t.Fatalf("clipped = %q", long)
 	}
 }
+
+func TestAChatTraceSummaryNamesTheAgentAndHarnessOfItsLatestReply(t *testing.T) {
+	project := int64(3)
+	row := api.ChatTraceRow{ConversationID: 9, ProjectID: &project, AgentID: 2, Metadata: models.ConversationMetadata{Title: "Hi"},
+		StartedAt: traceStart, EndedAt: traceStart.Add(time.Second), Replies: 1, Agent: "Alex\n(Claude)", Harness: string(models.HarnessClaude)}
+	got := chatSummary(row, false).Chat
+	if got.Agent != "Alex (Claude)" || got.Harness != string(models.HarnessClaude) || got.ProjectID != 3 || got.AgentID != 2 {
+		t.Fatalf("chat = %+v", got)
+	}
+}

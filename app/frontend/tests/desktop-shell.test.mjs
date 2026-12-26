@@ -91,6 +91,15 @@ try {
  assert.ok(app.doc.querySelector("#trace-root"));
  assert.equal(app.doc.querySelector(".section-sidebar"),null);
 
+ // The breadcrumb follows the navigation sections and never repeats a name.
+ const crumbs=()=>[...app.doc.querySelector(".app-breadcrumb").childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent);
+ for(const [name,trail] of [["Overview",["Workspace","Overview"]],["Workspace",["Workspace"]],["Pull Requests",["Workspace","Pull Requests"]],["Team",["People","Agents"]],["Sessions",["Operations","Executions"]],["Usage & Cost",["Operations","Usage & Cost"]],["Settings",["Manage","Settings"]],["Projects",["Manage","Projects"]]]){
+  await page(name);
+  assert.deepEqual(crumbs(),trail,name+" breadcrumb");
+ }
+ await page("Engineering DNA");
+ assert.deepEqual(crumbs(),["Context","Knowledge","Overview"]);
+
  await settle(10);
  assert.equal(backend.calls["IssueRuntime.StartIssue"]??0,0,"navigation must not start paid inference");
 } finally {

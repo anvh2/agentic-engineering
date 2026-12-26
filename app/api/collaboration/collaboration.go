@@ -117,4 +117,6 @@ type ChatTraceRow struct {
 	Reasoning      *int64                      `json:"reasoning"`
 	CostReplies    int64                       `json:"cost_replies"`
 	CostMicroUSD   *int64                      `json:"cost_micro_usd"`
+	Agent          string                      `json:"agent"`
+	Harness        string                      `json:"harness"`
 }

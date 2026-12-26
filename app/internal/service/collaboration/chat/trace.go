@@ -125,7 +125,8 @@ func (h *service) Traces(ctx context.Context, projectID int64) ([]tracerapi.Chat
 }
 
 func chatSummary(row api.ChatTraceRow, busy bool) tracerapi.ChatTraceSummary {
-	info := tracerapi.ChatInfo{ConversationID: row.ConversationID, AgentID: row.AgentID, Title: traceText(row.Metadata.Title, maxTraceLabel)}
+	info := tracerapi.ChatInfo{ConversationID: row.ConversationID, AgentID: row.AgentID, Title: traceText(row.Metadata.Title, maxTraceLabel),
+		Agent: traceText(row.Agent, maxTraceLabel), Harness: row.Harness}
 	if row.ProjectID != nil {
 		info.ProjectID = *row.ProjectID
 	}

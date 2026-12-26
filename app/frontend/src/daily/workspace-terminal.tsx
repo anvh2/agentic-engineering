@@ -149,7 +149,7 @@ export function TerminalDock({project,height,onResize,onNew}:{project:string;hei
     </div>)}
    </div>
    <button className="ws-icon-button" title="New terminal in the selected checkout" aria-label="New terminal" onClick={onNew}><Plus size={14}/></button>
-   {current&&<small className="ws-terminal-path" title={current.target.path}>{current.target.path}</small>}
+   {current&&<small className="ws-terminal-path" title={current.target.path}><bdi>{current.target.path}</bdi></small>}
    {current&&<small role="status">{current.status}</small>}
    {current?.ended&&<button className="ws-icon-button" title="Start a new shell" aria-label="Start a new shell" onClick={()=>void restart(current)}><RotateCw size={14}/></button>}
    {current&&<button className="ws-icon-button" title="Clear terminal" aria-label="Clear terminal" onClick={()=>{current.term.clear?.();current.term.focus()}}><Eraser size={14}/></button>}
