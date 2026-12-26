@@ -236,7 +236,7 @@ func TestReportsStoreTheirPlanAndSubjectAndRefuseAForeignPlan(t *testing.T) {
 	foreign := seedProject(t, f.db, "WEB")
 	sha := strings.Repeat("a", 40)
 	report := &api.Report{PlanID: f.plan, Verdict: models.VerdictReady, Commits: []api.Commit{{Repository: "api", RepositoryID: f.repositories["api"], SHA: sha}}}
-	id, err := f.db.CreateDocument(ctx, api.Create{ProjectID: f.project, Type: models.DocumentTypeReport, Title: "Report", Content: "# R", Author: lead, Report: report}, uuid.NewString(), uuid.NewString())
+	id, err := f.db.CreateDocument(ctx, api.Create{ProjectID: f.project, Type: models.DocumentTypeReport, Title: "Report", Content: "# R", Author: lead, Report: report}, uuid.NewString(), uuid.NewString(), uuid.NewString())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +275,7 @@ func TestReportsStoreTheirPlanAndSubjectAndRefuseAForeignPlan(t *testing.T) {
 		"a plan on a plan":             {ProjectID: f.project, Type: models.DocumentTypePlan, Title: "P", Content: "x", Author: lead, Report: &api.Report{PlanID: f.plan}},
 		"a report of a non-plan (own)": {ProjectID: f.project, Type: models.DocumentTypeReport, Title: "R", Content: "x", Author: lead, Report: &api.Report{PlanID: id}},
 	} {
-		if _, err := f.db.CreateDocument(ctx, create, uuid.NewString(), uuid.NewString()); err == nil {
+		if _, err := f.db.CreateDocument(ctx, create, uuid.NewString(), uuid.NewString(), uuid.NewString()); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}

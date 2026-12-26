@@ -48,9 +48,16 @@ type Issue struct {
 	WorkspacePolicy WorkspacePolicy `json:"workspace_policy" gorm:"column:workspace_policy"`
 	CommitPolicy    CommitPolicy    `json:"commit_policy" gorm:"column:commit_policy"`
 	Scope           IssueScope      `json:"scope" gorm:"column:scope;serializer:json"`
-	Version         int64           `json:"version" gorm:"column:version"`
-	CreatedAt       time.Time       `json:"created_at" gorm:"column:created_at"`
-	UpdatedAt       time.Time       `json:"updated_at" gorm:"column:updated_at"`
+	// ObjectiveID groups the issue under an objective; nil for a standalone
+	// issue. ApprovalID is the approval it was planned under: without one
+	// Antra never starts it on its own.
+	ObjectiveID *int64 `json:"objective_id" gorm:"column:objective_id"`
+	ApprovalID  *int64 `json:"approval_id" gorm:"column:approval_id"`
+	// DependsOn are the issues that must be done or integrated first.
+	DependsOn []int64   `json:"depends_on" gorm:"column:depends_on;serializer:json"`
+	Version   int64     `json:"version" gorm:"column:version"`
+	CreatedAt time.Time `json:"created_at" gorm:"column:created_at"`
+	UpdatedAt time.Time `json:"updated_at" gorm:"column:updated_at"`
 }
 
 func (Issue) TableName() string { return "issues" }

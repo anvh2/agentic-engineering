@@ -125,3 +125,20 @@ func TestAnApplicationRestartDoesNotUseUpAnAttempt(t *testing.T) {
 	f.Start(t)
 	f.Wait(t, models.ExecutionPhaseInReview)
 }
+
+func TestAnInterruptedReviewLoopKeepsItsRounds(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
+	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "one\n"}))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictChangesRequested, `[]`, nil))
+	f.AssigneeAdapter().Queue(partialTurn(map[string]string{"0/hello.txt": "two\n"}, limitError))
+	f.Start(t)
+	if limited := f.Wait(t, models.ExecutionPhaseFailed); limited.Metadata.Cause != models.ExecutionCauseProviderLimit || limited.Metadata.ReviewRounds != 1 {
+		t.Fatalf("cause %q, rounds %d", limited.Metadata.Cause, limited.Metadata.ReviewRounds)
+	}
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Codex)))
+	f.Start(t)
+	if view := f.Wait(t, models.ExecutionPhaseInReview); view.Metadata.ReviewRounds != 2 {
+		t.Fatalf("rounds after the interruption = %d, want 2: one before it and one after", view.Metadata.ReviewRounds)
+	}
+}

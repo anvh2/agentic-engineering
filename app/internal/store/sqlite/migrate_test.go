@@ -11,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	objectiveapi "github.com/anvh2/agentic-engineering/app/api/objective"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 func upgradeFrom(t *testing.T, version int, seeds ...string) *sql.DB {
@@ -378,7 +381,7 @@ var businessTables = []string{
 
 // laterTables were added after the last legacy version, so an upgrade that
 // stops there does not have them.
-var laterTables = []string{"documents", "document_revisions", "document_links", "evidence"}
+var laterTables = []string{"documents", "document_revisions", "document_links", "evidence", "objectives", "objective_events"}
 
 func tablesIn(t *testing.T, db *sql.DB) []string {
 	t.Helper()
@@ -631,7 +634,7 @@ func TestUpgradeEndsDeliveryAtTheDraftPullRequest(t *testing.T) {
 }
 
 // upgradeFrom061 builds a v061 database holding a plan with two revisions, an
-// issue link and a conversation link, then applies the later migrations.
+// issue link and a conversation link, then applies migration 062.
 func upgradeFrom061(t *testing.T) *sql.DB {
 	t.Helper()
 	ctx := context.Background()
@@ -660,7 +663,7 @@ func upgradeFrom061(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := applyMigrations(ctx, db, migrations, nil); err != nil {
+	if err := applyMigrations(ctx, db, migrations[:62], nil); err != nil {
 		t.Fatalf("upgrade from 61: %v", err)
 	}
 	t.Cleanup(func() {
@@ -733,5 +736,121 @@ func TestMigration062RefusesWhatItGuards(t *testing.T) {
 		if _, err := db.Exec(statement); err == nil {
 			t.Errorf("the database accepted: %s", statement)
 		}
+	}
+}
+
+// seedPlansV62 holds what the objective migration must carry over: two plans
+// in one conversation, one running with a pending revision and one stopped; a
+// draft plan in another; a report and a standalone document; a running
+// execution; a dependency across the plans; and a plan issue that is in
+// another project now.
+const seedPlansV62 = `
+INSERT INTO projects(id, name, description, key, delivery_policy, metadata, created_at, updated_at) VALUES
+	(1, 'Antra', '', 'AEP', 'KEEP_ISOLATED', '{}', '2026-12-25T08:00:00Z', '2026-12-25T08:00:00Z'),
+	(2, 'Web', '', 'WEB', 'KEEP_ISOLATED', '{}', '2026-12-25T08:00:00Z', '2026-12-25T08:00:00Z');
+INSERT INTO roles(id, name, created_at, updated_at) VALUES (1, 'Lead', '2026-12-25T08:00:00Z', '2026-12-25T08:00:00Z');
+INSERT INTO agents(id, username, name, role_id, harness, created_at, updated_at)
+	VALUES (1, 'lead', 'Lead', 1, 'CLAUDE', '2026-12-25T08:00:00Z', '2026-12-25T08:00:00Z');
+INSERT INTO conversations(id, project_id, ref_id, type, created_at, updated_at) VALUES
+	(6, 1, '1', 'AGENT', '2026-12-25T08:00:00Z', '2026-12-25T08:00:00Z'), (7, 1, '1', 'AGENT', '2026-12-25T08:00:00Z', '2026-12-25T08:00:00Z');
+INSERT INTO messages(id, conversation_id, type, sender_type, sender, content, metadata, created_at, updated_at)
+	VALUES (1, 6, 'TEXT', 'SYSTEM', 'system', 'AEP-1 was reviewed', '{"plan_event":{"key":"u1:1:reviewed"}}', '2026-12-25T09:00:00Z', '2026-12-25T09:00:00Z');
+INSERT INTO issues(id, key, project_id, title, status, version, created_at, updated_at) VALUES
+	(1, 'AEP-1', 1, 'First', 'IN_PROGRESS', 4, '2026-12-25T08:00:00Z', '2026-12-25T09:00:00Z'),
+	(2, 'AEP-2', 1, 'Second', 'TODO', 1, '2026-12-25T08:00:00Z', '2026-12-25T08:00:00Z'),
+	(3, 'AEP-3', 1, 'Third', 'TODO', 1, '2026-12-25T08:00:00Z', '2026-12-25T08:00:00Z'),
+	(4, 'WEB-1', 2, 'Moved', 'TODO', 1, '2026-12-25T08:00:00Z', '2026-12-25T08:00:00Z'),
+	(5, 'AEP-5', 1, 'Standalone', 'TODO', 1, '2026-12-25T08:00:00Z', '2026-12-25T08:00:00Z');
+INSERT INTO executions(id, issue_id, phase, version, metadata, created_at, updated_at)
+	VALUES (1, 1, 'RUNNING', 3, '{"request":{},"review_rounds":2}', '2026-12-25T08:30:00Z', '2026-12-25T09:00:00Z');
+INSERT INTO documents(id, uid, key, project_id, type, title, revision, approved_revision, orchestration, follow_ups, conversation_id, plan_id, author, version, created_at, updated_at) VALUES
+	(1, 'u1', 'AEP-PLAN-1', 1, 'PLAN', 'Retry', 2, 1, 'RUNNING', 'ON', 6, NULL, 'lead', 3, '2026-12-25T08:00:00Z', '2026-12-25T10:00:00Z'),
+	(2, 'u2', 'AEP-DOC-1', 1, 'GENERAL', 'Notes', 1, 0, 'IDLE', 'OFF', 6, NULL, 'Owner', 1, '2026-12-25T08:00:00Z', '2026-12-25T08:00:00Z'),
+	(3, 'u3', 'AEP-PLAN-2', 1, 'PLAN', 'Usage', 1, 1, 'STOPPED', 'OFF', 6, NULL, 'lead', 2, '2026-12-25T08:00:00Z', '2026-12-25T08:00:00Z'),
+	(4, 'u4', 'AEP-PLAN-3', 1, 'PLAN', 'Draft', 1, 0, 'IDLE', 'OFF', 7, NULL, 'lead', 1, '2026-12-25T08:00:00Z', '2026-12-25T08:00:00Z'),
+	(5, 'u5', 'AEP-REPORT-1', 1, 'REPORT', 'Delivery', 1, 0, 'IDLE', 'OFF', NULL, 1, 'lead', 1, '2026-12-25T08:00:00Z', '2026-12-25T08:00:00Z');
+INSERT INTO document_revisions(id, uid, document_id, number, base, title, content, content_sha256, author, actor, note, approved_at, approved_by, created_at) VALUES
+	(1, 'r1', 1, 1, 0, 'Retry v1', '# One', 'a1', 'lead', 'RUNTIME', '', '2026-12-25T08:10:00Z', 'Owner', '2026-12-25T08:00:00Z'),
+	(2, 'r2', 1, 2, 1, 'Retry', '# Two', 'a2', 'lead', 'RUNTIME', '', NULL, '', '2026-12-25T10:00:00Z'),
+	(3, 'r3', 2, 1, 0, 'Notes', 'n', 'a3', 'Owner', 'HUMAN', '', NULL, '', '2026-12-25T08:00:00Z'),
+	(4, 'r4', 3, 1, 0, 'Usage', '# Usage', 'a4', 'lead', 'RUNTIME', '', '2026-12-25T08:20:00Z', 'Owner', '2026-12-25T08:00:00Z'),
+	(5, 'r5', 4, 1, 0, 'Draft', '# Draft', 'a5', 'lead', 'RUNTIME', '', NULL, '', '2026-12-25T08:00:00Z'),
+	(6, 'r6', 5, 1, 0, 'Delivery', '# R', 'a6', 'lead', 'RUNTIME', '', NULL, '', '2026-12-25T08:00:00Z');
+INSERT INTO document_links(id, document_id, revision, kind, target_id, depends_on, created_at) VALUES
+	(1, 1, 1, 'ISSUE', 1, '[]', '2026-12-25T08:15:00Z'), (2, 1, 1, 'ISSUE', 2, '[1]', '2026-12-25T08:15:00Z'),
+	(3, 3, 1, 'ISSUE', 3, '[1,2]', '2026-12-25T08:25:00Z'), (4, 1, 1, 'ISSUE', 4, '[]', '2026-12-25T08:15:00Z'),
+	(5, 1, 2, 'CONVERSATION', 6, '[]', '2026-12-25T10:00:00Z');
+INSERT INTO evidence(uid, project_id, document_id, number, kind, provenance, recorded_by, role, summary, created_at)
+	VALUES ('e1', 1, 1, 1, 'NOTE', 'AGENT', 'dev', 'Developer', 'fine', '2026-12-25T09:00:00Z');`
+
+func TestUpgradeFrom062GivesEachPlanItsObjectiveAndKeepsEveryRow(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v062.sqlite")
+	old, err := openThrough(ctx, path, 62)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.ExecContext(ctx, seedPlansV62); err != nil {
+		t.Fatal(err)
+	}
+	// Every column of schema 62 keeps its value, except the ones that moved.
+	columns := targetColumns(t, old)
+	delete(columns, "schema_migrations")
+	columns["documents"] = slices.DeleteFunc(columns["documents"], func(name string) bool { return name == "orchestration" || name == "follow_ups" })
+	columns["document_links"] = slices.DeleteFunc(columns["document_links"], func(name string) bool { return name == "depends_on" })
+	before := tableDigests(t, old, columns)
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	upgraded, err := OpenStore(ctx, path, DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after := tableDigests(t, upgraded.db, columns); !maps.Equal(after, before) {
+		t.Fatalf("rows changed across the upgrade:\n%v\nwant\n%v", after, before)
+	}
+	for query, want := range map[string]string{
+		`SELECT group_concat(row, ' ') FROM (SELECT key || '|' || uid || '|' || title || '|' || orchestration || '|' || follow_ups || '|' || conversation_id AS row
+			FROM objectives ORDER BY id)`: "AEP-OBJ-1|u1|Retry|RUNNING|ON|6 AEP-OBJ-2|u3|Usage|STOPPED|OFF|6 AEP-OBJ-3|u4|Draft|IDLE|OFF|7",
+		`SELECT group_concat(row, ' ') FROM (SELECT d.key || '>' || coalesce(o.key, 'none') AS row FROM documents d LEFT JOIN objectives o ON o.id = d.objective_id
+			ORDER BY d.id)`: "AEP-PLAN-1>AEP-OBJ-1 AEP-DOC-1>none AEP-PLAN-2>AEP-OBJ-2 AEP-PLAN-3>AEP-OBJ-3 AEP-REPORT-1>AEP-OBJ-1",
+		`SELECT group_concat(row, ' ') FROM (SELECT i.key || '>' || coalesce(o.key, 'none') || i.depends_on || (i.approval_id IS NOT NULL) AS row
+			FROM issues i LEFT JOIN objectives o ON o.id = i.objective_id ORDER BY i.id)`: "AEP-1>AEP-OBJ-1[]1 AEP-2>AEP-OBJ-1[1]1 AEP-3>AEP-OBJ-2[1,2]1 WEB-1>none[]0 AEP-5>none[]0",
+		`SELECT group_concat(row, ' ') FROM (SELECT objective_id || '|' || actor || '|' || author || '|' || created_at || '|' ||
+				json_extract(metadata, '$.documents[0].revision') || '|' || json_extract(metadata, '$.documents[0].content_sha256') AS row
+			FROM objective_events WHERE kind = 'APPROVED' ORDER BY id)`: "1|HUMAN|Owner|2026-12-25T08:10:00Z|1|a1 2|HUMAN|Owner|2026-12-25T08:20:00Z|1|a4",
+		`SELECT json_extract(metadata, '$.import.plan_key') || json_extract(metadata, '$.import.shares_conversation_with') || json_extract(metadata, '$.import.excluded_issues')
+			FROM objective_events WHERE objective_id = 1 AND kind = 'IMPORTED'`: `AEP-PLAN-1["AEP-OBJ-2"]["WEB-1"]`,
+		`SELECT count(*) FROM objective_events WHERE kind = 'ACCEPTED'`: "0",
+		`SELECT count(*) FROM pragma_foreign_key_check`:                 "0",
+		`SELECT integrity_check FROM pragma_integrity_check`:            "ok",
+	} {
+		var got string
+		if err := upgraded.db.QueryRow(query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, want %q (%v)", query, got, want, err)
+		}
+	}
+	running, draft := storedObjective(t, upgraded, 1), storedObjective(t, upgraded, 3)
+	if running.Stage != objectiveapi.StageInProgress || !running.ChangePending || !slices.Equal(running.SharedWith, []string{"AEP-OBJ-2"}) ||
+		running.Issues[0].ExecutionID != 1 || draft.Stage != objectiveapi.StageDraft {
+		t.Fatalf("running = %+v, draft = %+v", running.Summary, draft.Summary)
+	}
+	// A note of the plan is still known by its key, so it is not repeated.
+	note := models.Message{Content: "again", Metadata: models.MessageMetadata{ObjectiveEvent: &models.MessageObjectiveEvent{Key: "u1:1:reviewed"}}}
+	if written, err := upgraded.RecordNote(ctx, 1, note); err != nil || written {
+		t.Fatalf("a note from before the upgrade was repeated: %v, %v", written, err)
+	}
+	if err := upgraded.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Opening again migrates nothing and leaves the one backup.
+	again := openUpgraded(t, path)
+	if after := tableDigests(t, again, columns); !maps.Equal(after, before) || count(t, again, `SELECT count(*) FROM objectives`) != 3 {
+		t.Fatalf("a second start changed rows:\n%v\nwant\n%v", after, before)
+	}
+	if backups := filesMatching(t, path+".v62-*.bak"); len(backups) != 1 {
+		t.Fatalf("backups = %v, want one of version 62", backups)
 	}
 }

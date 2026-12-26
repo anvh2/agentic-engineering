@@ -184,6 +184,7 @@ type harness struct {
 	runs    *runs
 	pages   *pages
 	docs    *docs
+	goals   *goals
 	ci      CI
 	grants  *Grants
 	server  *Server
@@ -203,7 +204,15 @@ func shortDir(t *testing.T) string {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{backend: newBackend(), runs: newRuns(), pages: &pages{}, docs: newDocs(), socket: filepath.Join(shortDir(t), "data", SocketName)}
+	goals := &goals{}
+	h := &harness{
+		backend: newBackend(),
+		runs:    newRuns(),
+		pages:   &pages{},
+		docs:    newDocs(goals),
+		goals:   goals,
+		socket:  filepath.Join(shortDir(t), "data", SocketName),
+	}
 	h.ready.Store(true)
 	h.grants = NewGrants(h.socket)
 	server, err := Listen(h.socket, h.grants, h.sources(), logr.Discard())
@@ -238,6 +247,9 @@ func (h *harness) sources() Sources {
 		},
 		Documents: func() (Documents, error) {
 			return h.docs, ready()
+		},
+		Objectives: func() (Objectives, error) {
+			return h.goals, ready()
 		},
 		CI: func() (CI, error) {
 			if h.ci == nil {

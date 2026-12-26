@@ -10,48 +10,20 @@ export function ConversationDocuments(arg1) {
   return window['go']['cmd']['ProjectDocuments']['ConversationDocuments'](arg1);
 }
 
-export function CreateDocument(arg1, arg2, arg3, arg4) {
-  return window['go']['cmd']['ProjectDocuments']['CreateDocument'](arg1, arg2, arg3, arg4);
+export function CreateDocument(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['cmd']['ProjectDocuments']['CreateDocument'](arg1, arg2, arg3, arg4, arg5);
 }
 
 export function DocumentTemplates() {
   return window['go']['cmd']['ProjectDocuments']['DocumentTemplates']();
 }
 
-export function DueFollowUps() {
-  return window['go']['cmd']['ProjectDocuments']['DueFollowUps']();
-}
-
 export function GetDocument(arg1, arg2) {
   return window['go']['cmd']['ProjectDocuments']['GetDocument'](arg1, arg2);
 }
 
-export function IssuePlans(arg1) {
-  return window['go']['cmd']['ProjectDocuments']['IssuePlans'](arg1);
-}
-
 export function ListDocuments(arg1, arg2, arg3) {
   return window['go']['cmd']['ProjectDocuments']['ListDocuments'](arg1, arg2, arg3);
-}
-
-export function OrchestratePlan(arg1, arg2) {
-  return window['go']['cmd']['ProjectDocuments']['OrchestratePlan'](arg1, arg2);
-}
-
-export function PlanFollowUp(arg1) {
-  return window['go']['cmd']['ProjectDocuments']['PlanFollowUp'](arg1);
-}
-
-export function PlanHomeOptions(arg1) {
-  return window['go']['cmd']['ProjectDocuments']['PlanHomeOptions'](arg1);
-}
-
-export function SetPlanFollowUps(arg1, arg2) {
-  return window['go']['cmd']['ProjectDocuments']['SetPlanFollowUps'](arg1, arg2);
-}
-
-export function SetPlanHome(arg1, arg2, arg3, arg4) {
-  return window['go']['cmd']['ProjectDocuments']['SetPlanHome'](arg1, arg2, arg3, arg4);
 }
 
 export function UpdateDocument(arg1, arg2, arg3, arg4, arg5) {

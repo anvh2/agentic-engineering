@@ -60,6 +60,7 @@ type Executions interface {
 	Stop(context.Context, int64) (executionapi.Execution, error)
 	LeadMessage(ctx context.Context, issueID int64, lead, to, key, body string) (executionapi.CommentResult, error)
 	Get(context.Context, int64) (executionapi.Execution, error)
+	Integrate(ctx context.Context, issueID int64, at string) ([]executionapi.IntegrationCheck, error)
 }
 
 // Conversations reads an issue's execution conversation through the
@@ -82,6 +83,8 @@ type Sources struct {
 	Conversations func() (Conversations, error)
 	// Documents is optional like Executions.
 	Documents func() (Documents, error)
+	// Objectives is optional like Executions.
+	Objectives func() (Objectives, error)
 	// CI is optional like Executions; without it 'evidence ci' answers
 	// "not ready".
 	CI     func() (CI, error)
@@ -214,6 +217,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("PUT /v1/issues/{ref}/assignee", s.handle("issue.assign", s.assignIssue))
 	mux.Handle("POST /v1/issues/{ref}/comments", s.handle("issue.comment", s.commentIssue))
 	mux.Handle("POST /v1/issues/{ref}/start", s.handle("issue.start", s.startIssue))
+	mux.Handle("POST /v1/issues/{ref}/integrate", s.handle("issue.integrate", s.integrateIssue))
 	mux.Handle("POST /v1/issues/{ref}/stop", s.handle("issue.stop", s.stopIssue))
 	mux.Handle("POST /v1/issues/{ref}/message", s.handle("issue.message", s.messageIssue))
 	mux.Handle("GET /v1/issues/{ref}/execution", s.handle("issue.execution", s.issueExecution))
@@ -224,11 +228,19 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET /v1/agents/{ref}", s.handle("agent.get", s.getAgent))
 	mux.Handle("GET /v1/roles", s.handle("role.list", s.listRoles))
 	mux.Handle("GET /v1/roles/{ref}", s.handle("role.get", s.getRole))
+	mux.Handle("GET /v1/objectives", s.handle("objective.list", s.listObjectives))
+	mux.Handle("POST /v1/objectives", s.handle("objective.create", s.createObjective))
+	mux.Handle("GET /v1/objectives/{ref}", s.handle("objective.get", s.getObjective))
+	mux.Handle("PATCH /v1/objectives/{ref}", s.handle("objective.update", s.updateObjective))
+	mux.Handle("GET /v1/objectives/{ref}/status", s.handle("objective.status", s.getObjectiveStatus))
+	mux.Handle("POST /v1/objectives/{ref}/orchestration", s.handle("objective.control", s.controlObjective))
+	mux.Handle("PUT /v1/objectives/{ref}/issues/{issue}", s.handle("objective.link", s.linkObjectiveIssue))
+	mux.Handle("PUT /v1/objectives/{ref}/documents/{document}", s.handle("objective.attach", s.attachDocument))
 	mux.Handle("GET /v1/documents", s.handle("documents.list", s.listDocuments))
 	mux.Handle("POST /v1/documents", s.handle("documents.create", s.createDocument))
 	mux.Handle("GET /v1/documents/{ref}", s.handle("documents.get", s.getDocument))
 	mux.Handle("POST /v1/documents/{ref}/revisions", s.handle("documents.update", s.updateDocument))
-	mux.Handle("PUT /v1/documents/{ref}/issues/{issue}", s.handle("documents.link", s.linkDocumentIssue))
+	mux.Handle("PUT /v1/documents/{ref}/issues/{issue}", s.handle("documents.link", s.linkPlanIssue))
 	mux.Handle("POST /v1/documents/{ref}/pause", s.handle("documents.pause", s.pausePlan))
 	mux.Handle("GET /v1/documents/{ref}/status", s.handle("documents.status", s.planStatus))
 	mux.Handle("GET /v1/documents/{ref}/evidence", s.handle("evidence.list", s.listEvidence))

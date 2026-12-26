@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,7 +25,7 @@ func CommitExists(ctx context.Context, dir, sha string) (bool, error) {
 	if !ValidCommitHash(sha) {
 		return false, fmt.Errorf("%q is not a full commit hash", sha)
 	}
-	_, err := run(ctx, inspectEnv, "-C", dir, "cat-file", "-e", sha+"^{commit}")
+	_, err := run(ctx, nil, "-C", dir, "cat-file", "-e", sha+"^{commit}")
 	if err == nil {
 		return true, nil
 	}
@@ -39,11 +38,6 @@ func CommitExists(ctx context.Context, dir, sha string) (bool, error) {
 	}
 	return false, err
 }
-
-// Inspection is read-only. GIT_OPTIONAL_LOCKS=0 stops `git status` from
-// refreshing the index, so looking at a checkout an agent is using never
-// writes to it or competes for its index lock.
-var inspectEnv = map[string]string{"GIT_OPTIONAL_LOCKS": "0"}
 
 var (
 	// ErrBlobTooLarge reports a HEAD blob above the caller's limit.
@@ -61,12 +55,12 @@ type CheckoutState struct {
 	Dirty  bool
 }
 
-// callerEnv is the inspection environment with the caller's own git settings.
+// callerEnv holds the caller's own git settings.
 // The runner's filtered environment drops the variables that move git's
 // configuration and global excludes; without them a dirty state or a file list
 // would not follow what the caller's git says.
 func callerEnv() map[string]string {
-	env := maps.Clone(inspectEnv)
+	env := map[string]string{}
 	for _, name := range []string{"GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM", "XDG_CONFIG_HOME"} {
 		if value, ok := os.LookupEnv(name); ok {
 			env[name] = value
@@ -130,7 +124,7 @@ type StatusReport struct {
 // InspectStatus reads the branch and changed paths of the checkout at dir,
 // excluding runtime worktrees kept below it. At most limit entries are kept.
 func InspectStatus(ctx context.Context, dir string, limit int) (StatusReport, error) {
-	out, err := run(ctx, inspectEnv, "-C", dir, "status", "--porcelain=v2", "-z", "--branch",
+	out, err := run(ctx, nil, "-C", dir, "status", "--porcelain=v2", "-z", "--branch",
 		"--untracked-files=all", "--ignore-submodules=dirty", "--", ".", ":(exclude,top,glob).worktrees/**")
 	if err != nil {
 		return StatusReport{}, fmt.Errorf("inspect checkout status: %w", err)
@@ -245,7 +239,7 @@ func parseStatusEntry(record string) (entry StatusEntry, renamed, ok bool) {
 // committed at HEAD. found is false when HEAD or the path does not exist.
 func HeadBlob(ctx context.Context, dir, relative string, limit int64) (content []byte, found bool, err error) {
 	object := "HEAD:" + relative
-	size, err := run(ctx, inspectEnv, "-C", dir, "cat-file", "-s", object)
+	size, err := run(ctx, nil, "-C", dir, "cat-file", "-s", object)
 	if err != nil {
 		// cat-file reports a missing path, an unborn HEAD and a bad revision
 		// the same way; none of them is a failure of the inspection.
@@ -258,11 +252,11 @@ func HeadBlob(ctx context.Context, dir, relative string, limit int64) (content [
 	if n > limit {
 		return nil, true, ErrBlobTooLarge
 	}
-	kind, err := run(ctx, inspectEnv, "-C", dir, "cat-file", "-t", object)
+	kind, err := run(ctx, nil, "-C", dir, "cat-file", "-t", object)
 	if err != nil || strings.TrimSpace(kind) != "blob" {
 		return nil, false, nil
 	}
-	blob, err := run(ctx, inspectEnv, "-C", dir, "cat-file", "blob", object)
+	blob, err := run(ctx, nil, "-C", dir, "cat-file", "blob", object)
 	if err != nil {
 		return nil, true, fmt.Errorf("read blob: %w", err)
 	}

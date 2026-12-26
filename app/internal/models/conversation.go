@@ -131,28 +131,28 @@ type MessageMetadata struct {
 	// execution. It is delivered like a Director comment and never carries
 	// the Director's authority.
 	Lead bool `json:"lead,omitempty"`
-	// PlanEvent marks a note Antra wrote in a plan's conversation about one
-	// of the plan's issues (ADR-024).
-	PlanEvent *MessagePlanEvent `json:"plan_event,omitempty"`
-	// FollowUp marks a prompt that carried plan-event notes to the agent:
+	// ObjectiveEvent marks a note Antra wrote in an objective's primary
+	// conversation about its work (ADR-024). Its JSON name is that of the
+	// notes stored before objectives existed.
+	ObjectiveEvent *MessageObjectiveEvent `json:"plan_event,omitempty"`
+	// FollowUp marks a prompt that carried objective notes to the agent:
 	// an automatic follow-up turn, or the Owner's message they were added to.
 	FollowUp *MessageFollowUp `json:"follow_up,omitempty"`
 }
 
-// MessagePlanEvent identifies a plan-event note. Key is unique per
-// conversation, so a repeated notification never writes the note twice.
-type MessagePlanEvent struct {
-	Key        string `json:"key"`
-	DocumentID int64  `json:"document_id"`
-	Plan       string `json:"plan"`
-	Issue      string `json:"issue,omitempty"`
-	Kind       string `json:"kind"`
+// MessageObjectiveEvent identifies an objective note. Key starts with the
+// objective's UID and is unique, so a repeated notification never writes the
+// note twice.
+type MessageObjectiveEvent struct {
+	Key   string `json:"key"`
+	Issue string `json:"issue,omitempty"`
+	Kind  string `json:"kind"`
 }
 
-// MessageFollowUp names the plan-event notes a prompt carried. Automatic is
-// set when Antra sent the prompt, not the Owner.
+// MessageFollowUp names the notes a prompt carried. Automatic is set when
+// Antra sent the prompt, not the Owner.
 type MessageFollowUp struct {
-	Plan      string   `json:"plan,omitempty"`
+	Objective string   `json:"objective,omitempty"`
 	Automatic bool     `json:"automatic,omitempty"`
 	Carries   []string `json:"carries,omitempty"`
 }

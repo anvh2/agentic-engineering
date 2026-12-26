@@ -17,29 +17,36 @@ var (
 	// ErrScopeRepository reports an issue scope that names a repository the
 	// issue's project does not link.
 	ErrScopeRepository = errors.New("the issue scope names a repository the project does not link")
-	// ErrRevisionPending reports a plan whose latest revision awaits the
-	// Owner's approval, so no new issue may be created from it yet.
-	ErrRevisionPending = errors.New("the latest revision of the plan awaits approval")
+	// ErrRevisionPending reports an objective with a material change that
+	// awaits the Owner's approval, so no new issue may be planned yet.
+	ErrRevisionPending = errors.New("a material change of the objective awaits approval")
+	// ErrPlanMissing reports the approval of an objective without a plan.
+	ErrPlanMissing = errors.New("the objective has no plan")
+	// ErrPlanExists reports a second plan for one objective.
+	ErrPlanExists = errors.New("the objective already has a plan")
+	// ErrObjectiveOwned reports a change that a document or issue cannot make
+	// on its own while it belongs to an objective.
+	ErrObjectiveOwned = errors.New("the record belongs to an objective")
 )
 
-// PlanHomeError reports that removing a conversation would leave unfinished
-// plans without their home conversation. Plans names them by key.
-type PlanHomeError struct {
-	Plans []string
+// PrimaryConversationError reports that removing a conversation would leave
+// unfinished objectives without theirs. Objectives names them by key.
+type PrimaryConversationError struct {
+	Objectives []string
 }
 
-func (e PlanHomeError) Error() string {
-	return fmt.Sprintf("the conversation is the home of the unfinished %s", strings.Join(e.Plans, ", "))
+func (e PrimaryConversationError) Error() string {
+	return fmt.Sprintf("the conversation is the primary one of the unfinished %s", strings.Join(e.Objectives, ", "))
 }
 
-// HomeRefusedError reports why a conversation or agent cannot be a plan's
-// home. Reason is safe to show the Owner.
-type HomeRefusedError struct {
+// ConversationRefusedError reports why a conversation or agent cannot be an
+// objective's primary conversation. Reason is safe to show the Owner.
+type ConversationRefusedError struct {
 	Reason string
 }
 
-func (e HomeRefusedError) Error() string {
-	return "the plan cannot move there: " + e.Reason
+func (e ConversationRefusedError) Error() string {
+	return "the objective cannot move there: " + e.Reason
 }
 
 // RepositoryInUseError reports that a project save would unlink a repository

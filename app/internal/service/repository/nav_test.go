@@ -61,7 +61,13 @@ func TestNavigationListsAtMostTheLimitAndCountsTheRest(t *testing.T) {
 	if len(result.Locations) != MaxLocations || result.Omitted != 150 || result.Outside != 1 || result.Stopped {
 		t.Fatalf("listed %d, omitted %d, outside %d, stopped %t", len(result.Locations), result.Omitted, result.Outside, result.Stopped)
 	}
-	want := Location{Path: "mod/pkg/a.fake", Line: 1, Column: 1, EndLine: 1, EndColumn: 2}
+	want := Location{
+		Path:      "mod/pkg/a.fake",
+		Line:      1,
+		Column:    1,
+		EndLine:   1,
+		EndColumn: 2,
+	}
 	if result.Locations[0] != want {
 		t.Fatalf("first location = %+v", result.Locations[0])
 	}
@@ -228,7 +234,13 @@ func TestLocationsThroughLinksOutOfTheWorktreeAreOnlyCounted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Location{{Path: "mod/pkg/b.fake", Line: 2, Column: 3, EndLine: 4, EndColumn: 5}}
+	want := []Location{{
+		Path:      "mod/pkg/b.fake",
+		Line:      2,
+		Column:    3,
+		EndLine:   4,
+		EndColumn: 5,
+	}}
 	if !slices.Equal(result.Locations, want) || result.Outside != 2 {
 		t.Fatalf("locations = %+v, outside = %d", result.Locations, result.Outside)
 	}
@@ -344,7 +356,13 @@ func goplsRepository(t *testing.T) string {
 func TestGoplsNavigatesAFixtureModule(t *testing.T) {
 	root := goplsRepository(t)
 	navigator := Navigator{Providers: Providers()}
-	use := Location{Path: "svc/a.go", Line: 12, Column: 6, EndLine: 12, EndColumn: 9}
+	use := Location{
+		Path:      "svc/a.go",
+		Line:      12,
+		Column:    6,
+		EndLine:   12,
+		EndColumn: 9,
+	}
 	cases := map[string]struct {
 		request NavRequest
 		want    []Location
@@ -355,20 +373,72 @@ func TestGoplsNavigatesAFixtureModule(t *testing.T) {
 		},
 		"references": {
 			NavRequest{Operation: References, Target: "a.go:12:6"},
-			[]Location{{Path: "svc/b.go", Line: 3, Column: 30, EndLine: 3, EndColumn: 33}},
+			[]Location{{
+				Path:      "svc/b.go",
+				Line:      3,
+				Column:    30,
+				EndLine:   3,
+				EndColumn: 33,
+			}},
 		},
 		"implementations": {
 			NavRequest{Operation: Implementations, Target: "a.go:4:6"},
-			[]Location{{Path: "svc/a.go", Line: 8, Column: 6, EndLine: 8, EndColumn: 13}},
+			[]Location{{
+				Path:      "svc/a.go",
+				Line:      8,
+				Column:    6,
+				EndLine:   8,
+				EndColumn: 13,
+			}},
 		},
 		"symbols": {
 			NavRequest{Operation: Symbols, Target: "a.go"},
 			[]Location{
-				{Path: "svc/a.go", Line: 4, Column: 6, EndLine: 4, EndColumn: 13, Name: "Greeter", Kind: "Interface"},
-				{Path: "svc/a.go", Line: 5, Column: 2, EndLine: 5, EndColumn: 7, Name: "Greeter.Greet", Kind: "Method"},
-				{Path: "svc/a.go", Line: 8, Column: 6, EndLine: 8, EndColumn: 13, Name: "English", Kind: "Struct"},
-				{Path: "svc/a.go", Line: 10, Column: 16, EndLine: 10, EndColumn: 21, Name: "(English).Greet", Kind: "Method"},
-				{Path: "svc/a.go", Line: 12, Column: 6, EndLine: 12, EndColumn: 9, Name: "Use", Kind: "Function"},
+				{
+					Path:      "svc/a.go",
+					Line:      4,
+					Column:    6,
+					EndLine:   4,
+					EndColumn: 13,
+					Name:      "Greeter",
+					Kind:      "Interface",
+				},
+				{
+					Path:      "svc/a.go",
+					Line:      5,
+					Column:    2,
+					EndLine:   5,
+					EndColumn: 7,
+					Name:      "Greeter.Greet",
+					Kind:      "Method",
+				},
+				{
+					Path:      "svc/a.go",
+					Line:      8,
+					Column:    6,
+					EndLine:   8,
+					EndColumn: 13,
+					Name:      "English",
+					Kind:      "Struct",
+				},
+				{
+					Path:      "svc/a.go",
+					Line:      10,
+					Column:    16,
+					EndLine:   10,
+					EndColumn: 21,
+					Name:      "(English).Greet",
+					Kind:      "Method",
+				},
+				{
+					Path:      "svc/a.go",
+					Line:      12,
+					Column:    6,
+					EndLine:   12,
+					EndColumn: 9,
+					Name:      "Use",
+					Kind:      "Function",
+				},
 			},
 		},
 	}
@@ -389,7 +459,15 @@ func TestGoplsNavigatesAFixtureModule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Location{Path: "svc/a.go", Line: 4, Column: 6, EndLine: 4, EndColumn: 13, Name: "Greeter", Kind: "Interface"}
+	want := Location{
+		Path:      "svc/a.go",
+		Line:      4,
+		Column:    6,
+		EndLine:   4,
+		EndColumn: 13,
+		Name:      "Greeter",
+		Kind:      "Interface",
+	}
 	if !slices.Contains(result.Locations, want) {
 		t.Errorf("symbol search = %+v", result.Locations)
 	}

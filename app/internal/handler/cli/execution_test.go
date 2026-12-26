@@ -370,7 +370,7 @@ func TestALeadStartsAfterReviewOnlyWhenEveryUnfinishedDependencyPassedReview(t *
 	h := newHarness(t)
 	withLeads(h)
 	dependent := h.backend.seed(1, "Dependent", models.IssueStatusTodo)
-	h.docs.pending = map[int64]string{1: "AEP-1"}
+	h.goals.pending = "AEP-1"
 	if code, _, stderr := h.run(t, leadAgent, "issue", "start", "AEP-1"); code != 0 {
 		t.Fatalf("start the dependency = %d, %q", code, stderr)
 	}
@@ -381,11 +381,9 @@ func TestALeadStartsAfterReviewOnlyWhenEveryUnfinishedDependencyPassedReview(t *
 	if code, _, _ := h.run(t, projectAgent, "issue", "start", dependent.Key, "--after-review"); code != ExitUnauthorized {
 		t.Fatalf("a non-Lead start after review = %d", code)
 	}
-	h.runs.mu.Lock()
-	e := h.runs.byIssue[1]
-	e.Active, e.Phase, e.Metadata.Verdict = false, models.ExecutionPhaseInReview, models.ReviewVerdictApproved
-	h.runs.byIssue[1] = e
-	h.runs.mu.Unlock()
+	h.goals.mu.Lock()
+	h.goals.reviewed = true
+	h.goals.mu.Unlock()
 
 	key := uuid.NewString()
 	for range 2 {
@@ -397,7 +395,36 @@ func TestALeadStartsAfterReviewOnlyWhenEveryUnfinishedDependencyPassedReview(t *
 		t.Fatalf("starts = %d, want the dependency and the dependent once each", starts)
 	}
 	got := commentBodies(h, dependent.ID)
-	if len(got) != 1 || !strings.Contains(got[0], "after the independent review of AEP-1, not yet accepted by the Director") {
+	if len(got) != 1 || !strings.Contains(got[0], "after the independent review of AEP-1; the Lead answers for its integration") {
 		t.Fatalf("attributions = %q", got)
+	}
+}
+
+func (r *runs) Integrate(_ context.Context, issueID int64, at string) ([]executionapi.IntegrationCheck, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.byIssue[issueID].Metadata.Verdict != models.ReviewVerdictApproved {
+		return nil, erp.Conflictf("the issue has no independently reviewed change")
+	}
+	if at == "" {
+		return []executionapi.IntegrationCheck{{Repository: "antra", Branch: "main"}}, nil
+	}
+	return []executionapi.IntegrationCheck{{Repository: "antra", Branch: "main", Commit: at, Integrated: true}}, nil
+}
+
+func TestALeadStartOfPlannedWorkWaitsForItsObjective(t *testing.T) {
+	h := newHarness(t)
+	withLeads(h)
+	h.goals.gate = erp.Conflictf("AEP-1 waits for AEP-3 to be done, or reviewed and integrated")
+	code, _, stderr := h.run(t, leadAgent, "issue", "start", "AEP-1")
+	if code != ExitConflict || !strings.Contains(stderr, "waits for AEP-3") {
+		t.Fatalf("start = %d %q", code, stderr)
+	}
+	if starts, _ := h.runs.counts(); starts != 0 {
+		t.Fatalf("starts = %d", starts)
+	}
+	h.goals.gate = nil
+	if code, _, stderr := h.run(t, leadAgent, "issue", "start", "AEP-1"); code != 0 {
+		t.Fatalf("start after the gate opens = %d %q", code, stderr)
 	}
 }

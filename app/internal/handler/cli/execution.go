@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 
-	documentapi "github.com/anvh2/agentic-engineering/app/api/document"
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
 	workapi "github.com/anvh2/agentic-engineering/app/api/work"
@@ -32,9 +31,8 @@ type StartRequest struct {
 	Key      string `json:"key,omitempty"`
 	Fresh    bool   `json:"fresh,omitempty"`
 	Continue bool   `json:"continue,omitempty"`
-	// AfterReview lets a plan issue start while dependencies that are not
-	// done have passed their independent review and wait only for the
-	// Director's acceptance (ADR-023).
+	// AfterReview lets a planned issue start while dependencies passed their
+	// independent review but Antra did not find them integrated (ADR-023).
 	AfterReview bool `json:"after_review,omitempty"`
 }
 
@@ -118,7 +116,7 @@ var (
 			fs.BoolVar(&req.Fresh, "fresh", false, "replace the stopped execution with new worktrees (the server refuses it for a Lead: Director only)")
 			fs.BoolVar(&req.Continue, "continue", false, "continue in the worktrees of the stopped execution while it has attempts left")
 			fs.StringVar(&req.Key, "key", "", "idempotency key (UUID) to make a retry safe; generated when empty")
-			fs.BoolVar(&req.AfterReview, "after-review", false, "start a plan issue whose unfinished dependencies passed independent review and wait only for the Director's acceptance; integrate them first")
+			fs.BoolVar(&req.AfterReview, "after-review", false, "start although Antra did not find a reviewed dependency in the base branch, on your word that it is integrated")
 			return func(ctx context.Context, client *Client, args []string) (any, func(io.Writer), error) {
 				if req.Fresh && req.Continue {
 					return nil, nil, failure(CodeUsage, "--fresh and --continue cannot be combined")
@@ -208,7 +206,7 @@ func (s *Server) startIssue(ctx context.Context, c *call) (any, *Error) {
 	if failed := leadMayStart(ctx, executions, issue.ID, req); failed != nil {
 		return nil, failed
 	}
-	relied, failed := s.planAllowsStart(ctx, issue.ID, req.AfterReview, executions)
+	relied, failed := s.objectiveAllowsStart(ctx, issue.ID, req.AfterReview)
 	if failed != nil {
 		return nil, failed
 	}
@@ -218,7 +216,7 @@ func (s *Server) startIssue(ctx context.Context, c *call) (any, *Error) {
 	}
 	note := fmt.Sprintf("Started by lead %s through the antra CLI (execution %d).", lead.Username, started.ID)
 	if len(relied) > 0 {
-		note += fmt.Sprintf(" Started after the independent review of %s, not yet accepted by the Director.", strings.Join(relied, ", "))
+		note += fmt.Sprintf(" Started after the independent review of %s; the Lead answers for its integration, which Antra did not find.", strings.Join(relied, ", "))
 	}
 	s.attribute(ctx, c, issue, "start:"+req.Key, note)
 	s.notify(issue.ID)
@@ -413,46 +411,31 @@ func dash(value string) string {
 	return value
 }
 
-// planAllowsStart refuses a Lead start of a plan issue before the plan is
-// approved, while it is paused or stopped, or before its dependencies are
-// done. afterReview also lets through a dependency whose execution passed
-// its independent review and waits only for the Director; the keys of those
-// dependencies are returned. Without the documents service no issue belongs
-// to a plan.
-func (s *Server) planAllowsStart(ctx context.Context, issueID int64, afterReview bool, executions Executions) ([]string, *Error) {
-	if s.sources.Documents == nil {
+// objectiveAllowsStart refuses a Lead start of a planned issue while its
+// objective is halted or a dependency is neither done nor integrated.
+// afterReview also lets through dependencies that passed their independent
+// review but were not found integrated; their keys are returned. Without the
+// objective service no issue is planned.
+func (s *Server) objectiveAllowsStart(ctx context.Context, issueID int64, afterReview bool) ([]string, *Error) {
+	if s.sources.Objectives == nil {
 		if afterReview {
-			return nil, failure(CodeConflict, "no plan is available; a start after review is for plan issues")
+			return nil, failure(CodeConflict, "no objective is available; a start after review is for issues of an objective")
 		}
 		return nil, nil
 	}
-	documents, failed := s.documents()
+	objectives, failed := s.objectives()
 	if failed != nil {
 		return nil, failed
 	}
 	if !afterReview {
-		if err := documents.MayStart(ctx, issueID); err != nil {
-			return nil, documentError(err)
+		if err := objectives.MayStart(ctx, issueID); err != nil {
+			return nil, reasonError(err, "issue")
 		}
 		return nil, nil
 	}
-	relied, err := documents.MayStartAfterReview(ctx, issueID, reviewedBy(executions))
+	relied, err := objectives.MayStartAfterReview(ctx, issueID)
 	if err != nil {
-		return nil, documentError(err)
+		return nil, reasonError(err, "issue")
 	}
 	return relied, nil
-}
-
-// reviewedBy reports whether an issue's current execution is waiting for the
-// Director with an approved independent review: the state in which the
-// Director can accept it.
-func reviewedBy(executions Executions) documentapi.Reviewed {
-	return func(ctx context.Context, issueID int64) (bool, error) {
-		current, err := executions.Get(ctx, issueID)
-		if err != nil {
-			return false, err
-		}
-		return current.ID != 0 && !current.Active && current.Phase == models.ExecutionPhaseInReview &&
-			current.Metadata.Verdict == models.ReviewVerdictApproved, nil
-	}
 }

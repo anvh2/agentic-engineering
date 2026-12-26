@@ -21,6 +21,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/anvh2/agentic-engineering/app/internal/service/objective"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/service/work"
@@ -39,6 +40,7 @@ type issueRuntime struct {
 	launcher      *runtime.Launcher
 	collaboration *collaborationRuntime
 	documents     document.Service
+	objectives    *objective.Service
 	notify        func(int64)
 	stopEvents    func()
 }
@@ -56,13 +58,13 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 	} else {
 		notify = notification[0]
 	}
-	// A second consumer of issue changes: the plan orchestration, created
+	// A second consumer of issue changes: the objective orchestration, created
 	// once the workflow it starts executions with exists.
-	var planConsumer atomic.Pointer[func(int64)]
+	var objectiveConsumer atomic.Pointer[func(int64)]
 	notifyDesktop := notify
 	notify = func(issueID int64) {
 		notifyDesktop(issueID)
-		if consume := planConsumer.Load(); consume != nil {
+		if consume := objectiveConsumer.Load(); consume != nil {
 			(*consume)(issueID)
 		}
 	}
@@ -122,23 +124,32 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 	}
 	engine.runner.OnMessage(service.ExecutionChanged)
 	documentChanged, stopDocumentEvents := func(int64) {}, func() {}
+	objectiveChanged, stopObjectiveEvents := func(int64) {}, func() {}
 	if len(notification) == 0 {
 		events, stop := desktop.StartDocumentEvents(ctx)
 		documentChanged, stopDocumentEvents = events.Notify, stop
+		events, stop = desktop.StartObjectiveEvents(ctx)
+		objectiveChanged, stopObjectiveEvents = events.Notify, stop
 	}
 	documents := document.New(document.Config{
 		Store:       engine.store,
-		Executions:  func() document.Executions { return service },
 		TemplateDir: filepath.Join(cfg.DataDir, "document-templates"),
 		// git, with the workspace command timeout, verifies the commits of reports and evidence.
 		CommitExists: workspace.CommitExists,
 		Changed:      documentChanged,
 		Log:          log,
 	})
-	consume := documents.IssueChanged
-	planConsumer.Store(&consume)
+	objectives := objective.New(ctx, objective.Config{
+		Store:      engine.store,
+		Executions: service,
+		Changed:    objectiveChanged,
+		Log:        log,
+	})
+	consume := objectives.IssueChanged
+	objectiveConsumer.Store(&consume)
 	stopAll := stopEvents
 	stopEvents = func() {
+		stopObjectiveEvents()
 		stopDocumentEvents()
 		stopAll()
 	}
@@ -163,6 +174,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		settings:      configuration.New(engine.store, log),
 		library:       knowledge.NewLibrary(engine.store, log),
 		documents:     documents,
+		objectives:    objectives,
 		preferences:   preferences,
 		collaboration: engine,
 		previews:      runtime.NewPreviews(engine.store, builder, log),
@@ -190,8 +202,8 @@ func rolePreferences(roles func(context.Context) ([]models.Role, error)) exemode
 func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log logr.Logger) {
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
-	if r.documents != nil {
-		r.documents.Close()
+	if r.objectives != nil {
+		r.objectives.Close()
 	}
 	if r.collaboration != nil {
 		r.collaboration.runner.Drain()

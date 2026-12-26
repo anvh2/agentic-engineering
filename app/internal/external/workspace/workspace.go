@@ -646,11 +646,13 @@ func runTo(ctx context.Context, env map[string]string, stdout io.Writer, args ..
 }
 
 // gitCommand builds a git process with hooks and fsmonitor off and only the
-// filtered environment.
+// filtered environment. GIT_OPTIONAL_LOCKS=0 stops `git status` from refreshing
+// the index, so looking at a checkout a person or an agent is using never
+// writes to it or makes their own git command fail on its index lock.
 func gitCommand(ctx context.Context, env map[string]string, args []string) *exec.Cmd {
 	safe := []string{"--no-pager", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}
 	cmd := exec.CommandContext(ctx, "git", append(safe, args...)...)
-	extra := map[string]string{"GIT_TERMINAL_PROMPT": "0"}
+	extra := map[string]string{"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
 	for key, value := range env {
 		extra[key] = value
 	}

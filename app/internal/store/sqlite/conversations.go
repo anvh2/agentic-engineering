@@ -139,10 +139,11 @@ func requireConversationTargets(ctx context.Context, db *gorm.DB, conversation m
 
 // DeleteAgentConversation deletes only direct agent conversations. Foreign
 // keys cascade to their messages and associated chat usage in the same statement.
-// The home of an unfinished plan is refused with a store.PlanHomeError.
+// The primary one of an unfinished objective is refused with a
+// store.PrimaryConversationError.
 func (s *Store) DeleteAgentConversation(ctx context.Context, id int64) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		if err := refuseUnfinishedHome(ctx, tx, id); err != nil {
+		if err := refuseUnfinishedObjective(ctx, tx, id); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE id = ? AND type = 'AGENT'`, id)
@@ -161,10 +162,11 @@ func (s *Store) DeleteAgentConversation(ctx context.Context, id int64) error {
 }
 
 // ArchiveConversation saves the metadata of a conversation being archived,
-// unless it is the home of an unfinished plan (a store.PlanHomeError).
+// unless it is the primary one of an unfinished objective (a
+// store.PrimaryConversationError).
 func (s *Store) ArchiveConversation(ctx context.Context, id int64, metadata models.ConversationMetadata) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		if err := refuseUnfinishedHome(ctx, tx, id); err != nil {
+		if err := refuseUnfinishedObjective(ctx, tx, id); err != nil {
 			return err
 		}
 		return saveConversationMetadata(ctx, bind(tx), id, metadata)

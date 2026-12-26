@@ -117,7 +117,7 @@ func question(prompt string, attachments ...models.MessageAttachment) api.ChatEn
 }
 
 // questionWith is the Owner's message with its metadata: attachments and the
-// plan-event notes it carried (ADR-024).
+// objective notes it carried (ADR-024).
 func questionWith(prompt string, meta models.MessageMetadata) api.ChatEntry {
 	return api.ChatEntry{Message: models.Message{
 		Type:       models.MessageTypeText,

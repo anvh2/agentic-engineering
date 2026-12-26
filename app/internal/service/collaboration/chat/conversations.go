@@ -94,7 +94,7 @@ func (h *service) RenameConversation(ctx context.Context, key api.ChatKey, title
 
 // ArchiveConversation makes a conversation read-only and takes it out of the
 // active list. A conversation with a turn in flight cannot be archived, nor can
-// the home of an unfinished plan.
+// the primary one of an unfinished objective.
 func (h *service) ArchiveConversation(ctx context.Context, key api.ChatKey) error {
 	return h.changeLifecycle(ctx, key, func(metadata *models.ConversationMetadata) error {
 		if metadata.ArchivedAt == nil {
@@ -137,9 +137,9 @@ func (h *service) DeleteConversation(ctx context.Context, key api.ChatKey) error
 	defer h.releaseBusy(conversation.ID)
 	logger := h.log.WithName("Chat.DeleteConversation")
 	err = history.DeleteAgentConversation(ctx, conversation.ID)
-	var home store.PlanHomeError
-	if errors.As(err, &home) {
-		return errPlanHome(home)
+	var primary store.PrimaryConversationError
+	if errors.As(err, &primary) {
+		return errPrimary(primary)
 	}
 	if err != nil {
 		logger.Error(err, "Store.DeleteAgentConversation", "conversation_id", conversation.ID)
@@ -148,9 +148,10 @@ func (h *service) DeleteConversation(ctx context.Context, key api.ChatKey) error
 	return nil
 }
 
-// errPlanHome names the plans that keep a conversation and what to do first.
-func errPlanHome(home store.PlanHomeError) error {
-	return erp.Conflictf("this is the conversation of %s, which is not finished; move it to another conversation first (open it in Documents)", strings.Join(home.Plans, ", "))
+// errPrimary names the objectives that keep a conversation and what to do
+// first.
+func errPrimary(primary store.PrimaryConversationError) error {
+	return erp.Conflictf("this is the primary conversation of %s, which is not finished; give it another conversation first, in its Overview", strings.Join(primary.Objectives, ", "))
 }
 
 func (h *service) changeLifecycle(ctx context.Context, key api.ChatKey, change func(*models.ConversationMetadata) error,
@@ -176,9 +177,9 @@ func (h *service) changeLifecycle(ctx context.Context, key api.ChatKey, change f
 		return err
 	}
 	err = save(history, ctx, conversation.ID, conversation.Metadata)
-	var home store.PlanHomeError
-	if errors.As(err, &home) {
-		return errPlanHome(home)
+	var primary store.PrimaryConversationError
+	if errors.As(err, &primary) {
+		return errPrimary(primary)
 	}
 	if err != nil {
 		logger.Error(err, "Store.SaveConversationMetadata", "conversation_id", conversation.ID)
@@ -249,9 +250,14 @@ func summarize(key api.ChatKey, row api.ConversationRow) api.ConversationSummary
 		title = titleOf(row.FirstPrompt)
 	}
 	return api.ConversationSummary{
-		ID: row.ID, AgentID: key.AgentID, ProjectID: key.ProjectID, Title: title,
-		Archived: row.Metadata.ArchivedAt != nil, Messages: row.Messages,
-		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		ID:        row.ID,
+		AgentID:   key.AgentID,
+		ProjectID: key.ProjectID,
+		Title:     title,
+		Archived:  row.Metadata.ArchivedAt != nil,
+		Messages:  row.Messages,
+		CreatedAt: row.CreatedAt,
+		UpdatedAt: row.UpdatedAt,
 	}
 }
 

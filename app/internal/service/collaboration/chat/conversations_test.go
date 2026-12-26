@@ -14,19 +14,19 @@ import (
 	"github.com/go-logr/logr"
 )
 
-// homeHistory is the history of a conversation that is a plan's home.
-type homeHistory struct{ *memoryHistory }
+// primaryHistory is the history of an objective's primary conversation.
+type primaryHistory struct{ *memoryHistory }
 
-func (homeHistory) ArchiveConversation(context.Context, int64, models.ConversationMetadata) error {
-	return store.PlanHomeError{Plans: []string{"AEP-PLAN-2"}}
+func (primaryHistory) ArchiveConversation(context.Context, int64, models.ConversationMetadata) error {
+	return store.PrimaryConversationError{Objectives: []string{"AEP-OBJ-2"}}
 }
 
-func (homeHistory) DeleteAgentConversation(context.Context, int64) error {
-	return store.PlanHomeError{Plans: []string{"AEP-PLAN-2"}}
+func (primaryHistory) DeleteAgentConversation(context.Context, int64) error {
+	return store.PrimaryConversationError{Objectives: []string{"AEP-OBJ-2"}}
 }
 
-func TestTheHomeOfAnUnfinishedPlanIsRefusedWithThePlanNamed(t *testing.T) {
-	history := homeHistory{&memoryHistory{created: models.Conversation{Type: models.ConversationTypeAgent, RefID: "1"}}}
+func TestThePrimaryConversationOfUnfinishedWorkIsRefusedWithTheObjectiveNamed(t *testing.T) {
+	history := primaryHistory{&memoryHistory{created: models.Conversation{Type: models.ConversationTypeAgent, RefID: "1"}}}
 	s := New(Config{}, logr.Discard(), nil, knowledge.BuildKnowledgeContext).(*service)
 	s.UseHistory(history)
 	key := api.ChatKey{AgentID: 1, ConversationID: 1}
@@ -36,7 +36,7 @@ func TestTheHomeOfAnUnfinishedPlanIsRefusedWithThePlanNamed(t *testing.T) {
 		"delete":  s.DeleteConversation,
 	} {
 		err := operation(t.Context(), key)
-		if !errors.Is(err, erp.Conflict) || !strings.Contains(err.Error(), "AEP-PLAN-2") || !strings.Contains(err.Error(), "move it to another conversation first") {
+		if !errors.Is(err, erp.Conflict) || !strings.Contains(err.Error(), "AEP-OBJ-2") || !strings.Contains(err.Error(), "give it another conversation first") {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}

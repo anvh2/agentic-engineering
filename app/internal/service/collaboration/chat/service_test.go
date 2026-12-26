@@ -139,7 +139,7 @@ func (s *scriptedACP) Close() error { return nil }
 
 func TestOnlyALeadIsToldToPlanBeforeItCodes(t *testing.T) {
 	lead := opening("Lead", true, "/knowledge")
-	for _, want := range []string{"antra --help", "project documents", "antra documents create --type plan", "only then create its issues", "--plan <key>",
+	for _, want := range []string{"antra --help", "project documents", "antra documents create --type plan", "only then create its issues", "antra objective create", "--objective <key>",
 		"needs a new revision", "antra guide lead-planning", "antra guide lead-orchestration"} {
 		if !strings.Contains(lead, want) {
 			t.Errorf("the Lead opening has no %q:\n%s", want, lead)

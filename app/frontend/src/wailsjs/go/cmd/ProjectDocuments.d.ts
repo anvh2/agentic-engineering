@@ -6,26 +6,12 @@ export function ApproveDocument(arg1:number,arg2:number):Promise<document.Docume
 
 export function ConversationDocuments(arg1:number):Promise<Array<document.Shown>>;
 
-export function CreateDocument(arg1:number,arg2:string,arg3:string,arg4:string):Promise<document.Document>;
+export function CreateDocument(arg1:number,arg2:number,arg3:string,arg4:string,arg5:string):Promise<document.Document>;
 
 export function DocumentTemplates():Promise<Array<document.Template>>;
 
-export function DueFollowUps():Promise<Array<document.FollowUp>>;
-
 export function GetDocument(arg1:number,arg2:number):Promise<document.Document>;
 
-export function IssuePlans(arg1:number):Promise<Array<document.IssuePlan>>;
-
 export function ListDocuments(arg1:number,arg2:string,arg3:string):Promise<Array<document.Summary>>;
-
-export function OrchestratePlan(arg1:number,arg2:string):Promise<document.Document>;
-
-export function PlanFollowUp(arg1:number):Promise<document.FollowUp>;
-
-export function PlanHomeOptions(arg1:number):Promise<document.HomeOptions>;
-
-export function SetPlanFollowUps(arg1:number,arg2:string):Promise<document.Document>;
-
-export function SetPlanHome(arg1:number,arg2:number,arg3:number,arg4:number):Promise<document.Document>;
 
 export function UpdateDocument(arg1:number,arg2:number,arg3:string,arg4:string,arg5:string):Promise<document.Document>;

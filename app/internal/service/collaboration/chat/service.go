@@ -65,11 +65,12 @@ var (
 const (
 	antraWithCLI = "You are operating inside Antra as the %s. Use the antra CLI to discover authorized projects, team, issues, project documents and engineering knowledge; run antra --help.\n" +
 		"Before engineering work (design, code, review or tests), run `antra knowledge show --required` and follow those documents; list the others with `antra knowledge list`. Draft documents are provisional guidance, not approval.\n"
-	// leadPlanning is added for a Lead: plans are project documents, and
-	// the Owner's approval of a revision opens the work.
-	leadPlanning = "As Lead, plan a feature or initiative before any code: write it with `antra documents create --type plan` after searching the existing documents, and summarise it here; " +
-		"the Owner approves a revision in Antra, and only then create its issues with `antra issue create --plan <key>`. A change of scope, architecture or acceptance criteria " +
-		"needs a new revision and the Owner's approval. Questions and analysis need no plan. Read `antra guide lead-planning` before planning and " +
+	// leadPlanning is added for a Lead: an objective holds an initiative, and
+	// the Owner's approval of it opens the work.
+	leadPlanning = "As Lead, plan a feature or initiative before any code: create its objective with `antra objective create`, write the plan with " +
+		"`antra documents create --type plan --objective <key>` after searching the existing documents, and summarise it here; " +
+		"the Owner approves the objective in Antra, and only then create its issues with `antra issue create --objective <key>`. A change of scope, architecture or acceptance criteria " +
+		"needs a new revision and the Owner's approval. Questions and analysis need no objective. Read `antra guide lead-planning` before planning and " +
 		"`antra guide lead-orchestration` before creating issues.\n"
 	antraWithoutCLI = "You are operating inside Antra as the %s. Engineering knowledge for this role is in %s.\n" +
 		"Before engineering work (design, code, review or tests), read the documents its index.json marks required and follow them; read the others only when relevant. Draft documents are provisional guidance, not approval.\n"
@@ -151,8 +152,8 @@ type Store interface {
 	AgentConversations(ctx context.Context, agentID int64, projectID *int64) ([]api.ConversationRow, error)
 	EnsureConversation(ctx context.Context, conversation models.Conversation) (models.Conversation, error)
 	SaveConversationMetadata(ctx context.Context, id int64, metadata models.ConversationMetadata) error
-	// ArchiveConversation and DeleteAgentConversation refuse the home of an
-	// unfinished plan with a store.PlanHomeError.
+	// ArchiveConversation and DeleteAgentConversation refuse the primary one of
+	// an unfinished objective with a store.PrimaryConversationError.
 	ArchiveConversation(ctx context.Context, id int64, metadata models.ConversationMetadata) error
 	DeleteAgentConversation(ctx context.Context, id int64) error
 	ChatMessages(ctx context.Context, conversationID int64, limit int) ([]models.Message, error)
@@ -707,12 +708,14 @@ func (h *service) SteerAgentPrompt(ctx context.Context, key api.ChatKey, text st
 		logger.Error(err, "save attachments")
 		return erp.Internal
 	}
-	switch err := steerer.Steer(approvalScope(key), text, files); {
-	case errors.Is(err, acpclient.ErrNoLiveTurn):
+	err = steerer.Steer(approvalScope(key), text, files)
+	if errors.Is(err, acpclient.ErrNoLiveTurn) {
 		return errNoLiveTurn
-	case errors.Is(err, acpclient.ErrSteeringUnsupported):
+	}
+	if errors.Is(err, acpclient.ErrSteeringUnsupported) {
 		return errSteeringUnsupported
-	case err != nil:
+	}
+	if err != nil {
 		logger.Error(err, "send the message into the running turn")
 		return erp.Internal
 	}

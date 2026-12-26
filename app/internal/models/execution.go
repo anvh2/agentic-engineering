@@ -181,6 +181,23 @@ type ExecutionRepository struct {
 	PatchChecksum  string          `json:"patch_checksum,omitempty"`
 	PatchTruncated bool            `json:"patch_truncated,omitempty"`
 	Files          []ExecutionFile `json:"files,omitempty"`
+	// Integration is set once the whole reviewed change was found in a branch.
+	Integration *RepositoryIntegration `json:"integration,omitempty"`
+}
+
+// RepositoryIntegration records where a reviewed change was found. It holds
+// only for the snapshot it names, so changed work needs a new check.
+type RepositoryIntegration struct {
+	SnapshotCommit string    `json:"snapshot_commit"`
+	Branch         string    `json:"branch"`
+	Commit         string    `json:"commit"`
+	CheckedAt      time.Time `json:"checked_at"`
+}
+
+// Integrated reports whether the repository's current snapshot was found in a
+// branch. A repository the work did not change has nothing to integrate.
+func (r ExecutionRepository) Integrated() bool {
+	return len(r.Files) == 0 || r.Integration != nil && r.Integration.SnapshotCommit == r.SnapshotCommit
 }
 
 type ExecutionFile struct {

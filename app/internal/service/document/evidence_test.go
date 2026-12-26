@@ -68,7 +68,6 @@ func newEvidenceFixture(t *testing.T) *evidenceFixture {
 	t.Cleanup(func() { _ = db.Close() })
 	git := &gitFake{commits: map[string][]string{"/work/api": {apiSHA}, "/work/web": {webSHA}, "/work/solo": {apiSHA}}}
 	service := New(Config{Store: db, CommitExists: git.exists, Log: logr.Discard()})
-	t.Cleanup(service.Close)
 	f := &evidenceFixture{service: service, git: git}
 	if f.project, err = db.SaveProject(ctx, projectapi.Project{
 		Project:      models.Project{Name: "Antra", Key: "AEP", DeliveryPolicy: models.DeliveryPolicyKeepIsolated},

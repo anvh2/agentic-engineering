@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	documentapi "github.com/anvh2/agentic-engineering/app/api/document"
+	objectiveapi "github.com/anvh2/agentic-engineering/app/api/objective"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
@@ -31,21 +33,14 @@ type Documents interface {
 	Get(ctx context.Context, id, revision int64) (documentapi.Document, error)
 	Create(ctx context.Context, create documentapi.Create) (documentapi.Document, error)
 	Update(ctx context.Context, update documentapi.Update) (documentapi.Document, error)
-	Orchestrate(ctx context.Context, id int64, state models.Orchestration) (documentapi.Document, error)
-	LinkIssue(ctx context.Context, link documentapi.IssueLink) error
-	MayStart(ctx context.Context, issueID int64) error
-	MayStartAfterReview(ctx context.Context, issueID int64, reviewed documentapi.Reviewed) ([]string, error)
 	Templates() []documentapi.Template
 	AddEvidence(ctx context.Context, add documentapi.AddEvidence) (documentapi.Evidence, error)
 	Evidence(ctx context.Context, plan int64, filter documentapi.EvidenceFilter) ([]documentapi.Evidence, error)
 	EvidenceItem(ctx context.Context, plan int64, key string) (documentapi.Evidence, error)
-	// FollowUp reads a plan's home conversation and follow-ups; the CLI has no
-	// way to change either.
-	FollowUp(ctx context.Context, id int64) (documentapi.FollowUp, error)
 }
 
 // DocumentView is the CLI representation of a document. Content is the
-// Markdown of revision Shown.
+// Markdown of revision Shown. Orchestration is that of a plan's objective.
 type DocumentView struct {
 	ID               int64     `json:"id"`
 	UID              string    `json:"uid"`
@@ -55,6 +50,7 @@ type DocumentView struct {
 	Title            string    `json:"title"`
 	Revision         int64     `json:"revision"`
 	ApprovedRevision int64     `json:"approved_revision"`
+	Objective        string    `json:"objective,omitempty"`
 	Orchestration    string    `json:"orchestration"`
 	Author           string    `json:"author"`
 	UpdatedAt        time.Time `json:"updated_at"`
@@ -94,6 +90,11 @@ type DocumentWrite struct {
 	Content string `json:"content"`
 	Note    string `json:"note,omitempty"`
 	Base    int64  `json:"base,omitempty"`
+	// Objective is the objective a new document joins. A plan without one
+	// starts its own. Impact is MATERIAL (the default) or MINOR and says whether
+	// a new revision changes what the Owner approved.
+	Objective string `json:"objective,omitempty"`
+	Impact    string `json:"impact,omitempty"`
 	// Plan, Verdict and Commits are those of a report; the service refuses
 	// them for any other type.
 	Plan    string               `json:"plan,omitempty"`
@@ -175,11 +176,6 @@ func (s *Server) report(ctx context.Context, documents Documents, c *call, req D
 	return report, nil
 }
 
-// LinkRequest ties an issue to a plan with the issues it waits for.
-type LinkRequest struct {
-	DependsOn []string `json:"depends_on,omitempty"`
-}
-
 var documentTypes = func() []string {
 	names := make([]string, len(models.DocumentTypes))
 	for i, kind := range models.DocumentTypes {
@@ -241,7 +237,21 @@ var documentCommands = []command{
 			}
 		},
 	},
-	planStatusCommand,
+	{
+		name:    "status",
+		summary: "Older form of 'antra objective status', on the objective of a plan",
+		usage:   "antra documents status <plan> [--json]",
+		args:    1,
+		setup: func(*flag.FlagSet) action {
+			return func(ctx context.Context, client *Client, args []string) (any, func(io.Writer), error) {
+				var result PlanStatusResult
+				if err := client.do(ctx, http.MethodGet, documentPath(args[0])+"/status", nil, nil, &result); err != nil {
+					return nil, nil, err
+				}
+				return result, func(w io.Writer) { printObjectiveStatus(w, result.Plan.ObjectiveStatusView) }, nil
+			}
+		},
+	},
 	{
 		name:    "history",
 		summary: "List a document's revisions with their authors and approvals",
@@ -261,19 +271,26 @@ var documentCommands = []command{
 	{
 		name:    "create",
 		summary: "Create a document from a Markdown file, or from the type's template without one",
-		usage:   "antra documents create --title <title> [--type <type>] [--file <path|->] [--project <id|key>] [--note <text>] [--plan <key> --verdict <verdict> --commit [<repository>=]<sha>]... [--json]",
+		usage:   "antra documents create --title <title> [--type <type>] [--file <path|->] [--objective <key>] [--project <id|key>] [--note <text>] [--plan <key> --verdict <verdict> --commit [<repository>=]<sha>]... [--json]",
 		setup: func(fs *flag.FlagSet) action {
 			title := fs.String("title", "", "document title (required)")
 			kind := fs.String("type", "general", "document type: "+strings.Join(documentTypes, ", "))
 			file := fs.String("file", "", "Markdown file, - for standard input (default: the type's template)")
 			project := fs.String("project", "", "project id or key; defaults to the project of the agent's grant")
 			note := fs.String("note", "", "what this revision is")
+			objective := fs.String("objective", "", "objective the document belongs to, such as AEP-OBJ-1 (Lead only); a plan without one starts its own")
 			report := reportFlags(fs)
 			return func(ctx context.Context, client *Client, _ []string) (any, func(io.Writer), error) {
 				if strings.TrimSpace(*title) == "" {
 					return nil, nil, failure(CodeUsage, "--title is required")
 				}
-				write := DocumentWrite{Project: *project, Type: *kind, Title: *title, Note: *note}
+				write := DocumentWrite{
+					Project:   *project,
+					Type:      *kind,
+					Title:     *title,
+					Note:      *note,
+					Objective: *objective,
+				}
 				if failed := report(&write); failed != nil {
 					return nil, nil, failed
 				}
@@ -293,19 +310,20 @@ var documentCommands = []command{
 	{
 		name:    "update",
 		summary: "Store a new revision from a Markdown file; approved revisions never change",
-		usage:   "antra documents update <id|key> --file <path|-> [--base <n>] [--title <title>] [--note <text>] [--plan <key>] [--verdict <verdict>] [--commit [<repository>=]<sha>]... [--json]",
+		usage:   "antra documents update <id|key> --file <path|-> [--base <n>] [--title <title>] [--note <text>] [--impact material|minor] [--plan <key>] [--verdict <verdict>] [--commit [<repository>=]<sha>]... [--json]",
 		args:    1,
 		setup: func(fs *flag.FlagSet) action {
 			file := fs.String("file", "", "Markdown file, - for standard input (required)")
 			base := fs.Int64("base", 0, "revision you edited; refused when another revision came after it (default: the latest)")
 			title := fs.String("title", "", "new title (default: unchanged)")
 			note := fs.String("note", "", "what changed")
+			impact := fs.String("impact", "", "minor when the revision changes nothing the Owner approved (default: material, which needs a new approval)")
 			report := reportFlags(fs)
 			return func(ctx context.Context, client *Client, args []string) (any, func(io.Writer), error) {
 				if strings.TrimSpace(*file) == "" {
 					return nil, nil, failure(CodeUsage, "--file is required")
 				}
-				write := DocumentWrite{Title: *title, Note: *note, Base: *base}
+				write := DocumentWrite{Title: *title, Note: *note, Base: *base, Impact: *impact}
 				if failed := report(&write); failed != nil {
 					return nil, nil, failed
 				}
@@ -324,15 +342,16 @@ var documentCommands = []command{
 	},
 	{
 		name:    "link",
-		summary: "Tie an issue to a plan's approved revision, with the issues it waits for (Lead only)",
+		summary: "Older form of 'antra objective link', on the objective of a plan",
 		usage:   "antra documents link <plan> <issue> [--depends-on <issue>[,<issue>]] [--json]",
 		args:    2,
 		setup: func(fs *flag.FlagSet) action {
 			var dependsOn names
-			fs.Var(&dependsOn, "depends-on", "issues that must be done before this one starts; repeat or comma separate")
+			fs.Var(&dependsOn, "depends-on", "issues this one waits for; repeat or comma separate")
 			return func(ctx context.Context, client *Client, args []string) (any, func(io.Writer), error) {
-				result, err := client.LinkIssue(ctx, args[0], args[1], dependsOn)
-				if err != nil {
+				var result DocumentResult
+				path := documentPath(args[0]) + "/issues/" + url.PathEscape(strings.TrimSpace(args[1]))
+				if err := client.do(ctx, http.MethodPut, path, nil, LinkRequest{DependsOn: dependsOn}, &result); err != nil {
 					return nil, nil, err
 				}
 				return result, func(w io.Writer) { printWritten(w, "Linked "+args[1]+" to", result.Document) }, nil
@@ -341,13 +360,13 @@ var documentCommands = []command{
 	},
 	{
 		name:    "pause",
-		summary: "Pause a plan: Antra starts none of its issues until the Owner resumes it (Lead only)",
+		summary: "Older form of 'antra objective pause', on the objective of a plan",
 		usage:   "antra documents pause <plan> [--json]",
 		args:    1,
 		setup: func(*flag.FlagSet) action {
 			return func(ctx context.Context, client *Client, args []string) (any, func(io.Writer), error) {
-				result, err := client.PausePlan(ctx, args[0])
-				if err != nil {
+				var result DocumentResult
+				if err := client.do(ctx, http.MethodPost, documentPath(args[0])+"/pause", nil, struct{}{}, &result); err != nil {
 					return nil, nil, err
 				}
 				return result, func(w io.Writer) { printWritten(w, "Paused", result.Document) }, nil
@@ -440,20 +459,6 @@ func (c *Client) UpdateDocument(ctx context.Context, ref string, req DocumentWri
 	return result, err
 }
 
-// LinkIssue ties an issue to a plan.
-func (c *Client) LinkIssue(ctx context.Context, plan, issue string, dependsOn []string) (DocumentResult, error) {
-	var result DocumentResult
-	err := c.do(ctx, http.MethodPut, documentPath(plan)+"/issues/"+url.PathEscape(strings.TrimSpace(issue)), nil, LinkRequest{DependsOn: dependsOn}, &result)
-	return result, err
-}
-
-// PausePlan pauses a plan's orchestration.
-func (c *Client) PausePlan(ctx context.Context, plan string) (DocumentResult, error) {
-	var result DocumentResult
-	err := c.do(ctx, http.MethodPost, documentPath(plan)+"/pause", nil, struct{}{}, &result)
-	return result, err
-}
-
 func (s *Server) documents() (Documents, *Error) {
 	if s.sources.Documents == nil {
 		return nil, notReady()
@@ -465,16 +470,17 @@ func (s *Server) documents() (Documents, *Error) {
 	return documents, nil
 }
 
-// documentError keeps the reason of a refused document write, which the
-// agent needs to correct its request.
-func documentError(err error) *Error {
-	switch {
-	case errors.Is(err, erp.InvalidArgument):
+// reasonError keeps the reason of a refused write, which the agent needs to
+// correct its request. what names the record that may be missing.
+func reasonError(err error, what string) *Error {
+	if errors.Is(err, erp.InvalidArgument) {
 		return failure(CodeInvalid, err.Error())
-	case errors.Is(err, erp.Conflict):
+	}
+	if errors.Is(err, erp.Conflict) {
 		return failure(CodeConflict, err.Error())
-	case errors.Is(err, erp.NotFound):
-		return failure(CodeNotFound, "document not found")
+	}
+	if errors.Is(err, erp.NotFound) {
+		return failure(CodeNotFound, what+" not found")
 	}
 	return serviceError(err)
 }
@@ -512,11 +518,18 @@ func (s *Server) listDocuments(ctx context.Context, c *call) (any, *Error) {
 	}
 	found, err := documents.List(ctx, documentapi.Query{ProjectID: project, Type: kind, Text: query.Get("q")})
 	if err != nil {
-		return nil, documentError(err)
+		return nil, reasonError(err, "document")
 	}
 	result := DocumentListResult{Documents: make([]DocumentView, 0, len(found))}
 	for _, summary := range found {
 		result.Documents = append(result.Documents, summaryView(summary))
+	}
+	views := make([]*DocumentView, len(result.Documents))
+	for i := range result.Documents {
+		views[i] = &result.Documents[i]
+	}
+	if failed := s.orchestrated(ctx, project, views...); failed != nil {
+		return nil, failed
 	}
 	return result, nil
 }
@@ -525,18 +538,21 @@ func (s *Server) listDocuments(ctx context.Context, c *call) (any, *Error) {
 // grant covers its project; another project's document is reported missing,
 // so a grant never learns what other projects hold.
 func (s *Server) loadDocument(ctx context.Context, c *call, revision int64) (Documents, documentapi.Document, *Error) {
+	return s.document(ctx, c, c.request.PathValue("ref"), revision)
+}
+
+func (s *Server) document(ctx context.Context, c *call, ref string, revision int64) (Documents, documentapi.Document, *Error) {
 	documents, failed := s.documents()
 	if failed != nil {
 		return nil, documentapi.Document{}, failed
 	}
-	ref := c.request.PathValue("ref")
 	id, err := documents.Resolve(ctx, ref)
 	if err != nil {
 		return nil, documentapi.Document{}, failure(CodeNotFound, fmt.Sprintf("document %s was not found", ref))
 	}
 	document, err := documents.Get(ctx, id, revision)
 	if err != nil {
-		return nil, documentapi.Document{}, documentError(err)
+		return nil, documentapi.Document{}, reasonError(err, "document")
 	}
 	if !c.scope.allows(document.ProjectID) {
 		return nil, documentapi.Document{}, failure(CodeNotFound, fmt.Sprintf("document %s was not found", ref))
@@ -557,7 +573,7 @@ func (s *Server) getDocument(ctx context.Context, c *call) (any, *Error) {
 	if failed != nil {
 		return nil, failed
 	}
-	return DocumentResult{Document: documentView(document)}, nil
+	return s.documentResult(ctx, document)
 }
 
 // author names the agent of the grant; the name comes from the team records.
@@ -619,16 +635,41 @@ func (s *Server) createDocument(ctx context.Context, c *call) (any, *Error) {
 			}
 		}
 	}
+	var objectiveID int64
+	if strings.TrimSpace(req.Objective) != "" {
+		_, objective, failed := s.objective(ctx, c, req.Objective)
+		if failed != nil {
+			return nil, failed
+		}
+		if _, _, failed := s.leadBy(ctx, c, "write documents of an objective", ""); failed != nil {
+			return nil, failed
+		}
+		objectiveID = objective.ID
+		// A report of an objective verifies the objective's plan.
+		if kind == models.DocumentTypeReport && req.Plan == "" {
+			req.Plan = objective.Plan
+		}
+	}
 	report, failed := s.report(ctx, documents, c, req)
 	if failed != nil {
 		return nil, failed
 	}
-	created, err := documents.Create(ctx, documentapi.Create{ProjectID: project, Type: kind, Title: req.Title, Content: content, Note: req.Note,
-		Author: author, ConversationID: c.scope.ConversationID, Report: report})
-	if err != nil {
-		return nil, documentError(err)
+	create := documentapi.Create{
+		ProjectID:      project,
+		Type:           kind,
+		Title:          req.Title,
+		Content:        content,
+		Note:           req.Note,
+		Author:         author,
+		ConversationID: c.scope.ConversationID,
+		Report:         report,
+		ObjectiveID:    objectiveID,
 	}
-	return DocumentResult{Document: documentView(created)}, nil
+	created, err := documents.Create(ctx, create)
+	if err != nil {
+		return nil, reasonError(err, "document")
+	}
+	return s.documentResult(ctx, created)
 }
 
 func (s *Server) updateDocument(ctx context.Context, c *call) (any, *Error) {
@@ -652,74 +693,101 @@ func (s *Server) updateDocument(ctx context.Context, c *call) (any, *Error) {
 	if failed != nil {
 		return nil, failed
 	}
-	updated, err := documents.Update(ctx, documentapi.Update{DocumentID: current.ID, Base: base, Title: req.Title, Content: req.Content, Note: req.Note,
-		Author: author, ConversationID: c.scope.ConversationID, Report: report})
-	if err != nil {
-		return nil, documentError(err)
+	update := documentapi.Update{
+		DocumentID:     current.ID,
+		Base:           base,
+		Title:          req.Title,
+		Content:        req.Content,
+		Note:           req.Note,
+		Author:         author,
+		ConversationID: c.scope.ConversationID,
+		Report:         report,
+		Impact:         models.RevisionImpact(strings.ToUpper(strings.TrimSpace(req.Impact))),
 	}
-	return DocumentResult{Document: documentView(updated)}, nil
+	updated, err := documents.Update(ctx, update)
+	if err != nil {
+		return nil, reasonError(err, "document")
+	}
+	return s.documentResult(ctx, updated)
 }
 
-func (s *Server) linkDocumentIssue(ctx context.Context, c *call) (any, *Error) {
-	var req LinkRequest
-	if failed := decode(c.request, &req); failed != nil {
-		return nil, failed
+// planObjective reads the plan in the request path. The older plan commands
+// act on its objective, so there is one orchestration (ADR-027).
+func (s *Server) planObjective(ctx context.Context, c *call) (documentapi.Document, *Error) {
+	_, plan, failed := s.loadDocument(ctx, c, 0)
+	if failed != nil {
+		return documentapi.Document{}, failed
 	}
-	documents, plan, failed := s.loadDocument(ctx, c, 0)
+	if plan.Type != models.DocumentTypePlan {
+		return documentapi.Document{}, failure(CodeInvalid, plan.Key+" is not a plan")
+	}
+	return plan, nil
+}
+
+func (s *Server) linkPlanIssue(ctx context.Context, c *call) (any, *Error) {
+	plan, failed := s.planObjective(ctx, c)
 	if failed != nil {
 		return nil, failed
 	}
-	records, failed := s.records()
-	if failed != nil {
+	if _, failed := s.linkIssue(ctx, c, plan.ObjectiveKey); failed != nil {
 		return nil, failed
 	}
-	if _, failed := requireLead(ctx, records, c.scope, "tie issues to a plan"); failed != nil {
-		return nil, failed
-	}
-	issues, err := records.Issues(ctx)
-	if err != nil {
-		return nil, serviceError(err)
-	}
-	issue, failed := findIssue(issues, c.request.PathValue("issue"), c.scope)
-	if failed != nil {
-		return nil, failed
-	}
-	link := documentapi.IssueLink{DocumentID: plan.ID, IssueID: issue.ID}
-	for _, ref := range req.DependsOn {
-		dependency, failed := findIssue(issues, ref, c.scope)
-		if failed != nil {
-			return nil, failed
-		}
-		link.DependsOn = append(link.DependsOn, dependency.ID)
-	}
-	if err := documents.LinkIssue(ctx, link); err != nil {
-		return nil, documentError(err)
-	}
-	s.notify(issue.ID)
-	updated, err := documents.Get(ctx, plan.ID, 0)
-	if err != nil {
-		return nil, documentError(err)
-	}
-	return DocumentResult{Document: documentView(updated)}, nil
+	return s.getDocument(ctx, c)
 }
 
 func (s *Server) pausePlan(ctx context.Context, c *call) (any, *Error) {
-	documents, plan, failed := s.loadDocument(ctx, c, 0)
+	plan, failed := s.planObjective(ctx, c)
 	if failed != nil {
 		return nil, failed
 	}
-	records, failed := s.records()
+	if _, failed := s.orchestrate(ctx, c, plan.ObjectiveKey, ObjectiveControl{State: string(models.OrchestrationPaused)}); failed != nil {
+		return nil, failed
+	}
+	return s.getDocument(ctx, c)
+}
+
+func (s *Server) planStatus(ctx context.Context, c *call) (any, *Error) {
+	plan, failed := s.planObjective(ctx, c)
 	if failed != nil {
 		return nil, failed
 	}
-	if _, failed := requireLead(ctx, records, c.scope, "pause a plan"); failed != nil {
+	status, failed := s.objectiveStatus(ctx, c, plan.ObjectiveKey)
+	if failed != nil {
 		return nil, failed
 	}
-	paused, err := documents.Orchestrate(ctx, plan.ID, models.OrchestrationPaused)
-	if err != nil {
-		return nil, documentError(err)
+	view := PlanStatusView{
+		ObjectiveStatusView: status,
+		Key:                 plan.Key,
+		Title:               plan.Title,
+		Objective:           status.Key,
+		Revision:            plan.Revision,
+		ApprovedRevision:    plan.ApprovedRevision,
+		Done:                status.Progress.Done,
+		Home:                status.Conversation,
 	}
-	return DocumentResult{Document: documentView(paused)}, nil
+	return PlanStatusResult{Plan: view}, nil
+}
+
+// orchestrated fills the orchestration of plans, which their objectives hold.
+func (s *Server) orchestrated(ctx context.Context, project int64, views ...*DocumentView) *Error {
+	states := map[string]models.Orchestration{}
+	if s.sources.Objectives != nil {
+		objectives, failed := s.objectives()
+		if failed != nil {
+			return failed
+		}
+		found, err := objectives.List(ctx, objectiveapi.Query{ProjectID: project})
+		if err != nil {
+			return reasonError(err, "objective")
+		}
+		for _, objective := range found {
+			states[objective.Plan] = objective.Orchestration
+		}
+	}
+	for _, view := range views {
+		view.Orchestration = string(cmp.Or(states[view.Key], models.OrchestrationIdle))
+	}
+	return nil
 }
 
 func (s *Server) documentTemplates(_ context.Context, _ *call) (any, *Error) {
@@ -732,10 +800,28 @@ func (s *Server) documentTemplates(_ context.Context, _ *call) (any, *Error) {
 
 func summaryView(summary documentapi.Summary) DocumentView {
 	return DocumentView{
-		ID: summary.ID, UID: summary.UID, Key: summary.Key, Project: summary.ProjectKey, Type: strings.ToLower(string(summary.Type)), Title: summary.Title,
-		Revision: summary.Revision, ApprovedRevision: summary.ApprovedRevision, Orchestration: string(summary.Orchestration), Author: summary.Author,
-		UpdatedAt: summary.UpdatedAt, Snippet: summary.Snippet, Plan: summary.PlanKey,
+		ID:               summary.ID,
+		UID:              summary.UID,
+		Key:              summary.Key,
+		Project:          summary.ProjectKey,
+		Type:             strings.ToLower(string(summary.Type)),
+		Title:            summary.Title,
+		Revision:         summary.Revision,
+		ApprovedRevision: summary.ApprovedRevision,
+		Objective:        summary.ObjectiveKey,
+		Author:           summary.Author,
+		UpdatedAt:        summary.UpdatedAt,
+		Snippet:          summary.Snippet,
+		Plan:             summary.PlanKey,
 	}
+}
+
+func (s *Server) documentResult(ctx context.Context, document documentapi.Document) (any, *Error) {
+	view := documentView(document)
+	if failed := s.orchestrated(ctx, document.ProjectID, &view); failed != nil {
+		return nil, failed
+	}
+	return DocumentResult{Document: view}, nil
 }
 
 func documentView(document documentapi.Document) DocumentView {

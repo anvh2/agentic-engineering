@@ -25,30 +25,6 @@ var DocumentTypes = []DocumentType{
 	DocumentTypeGuideline, DocumentTypeRetrospective, DocumentTypeGeneral, DocumentTypeReport,
 }
 
-// Orchestration says whether Antra starts a plan's ready issues. RUNNING
-// starts an issue once it is assigned, in To Do and its dependencies are
-// done; PAUSED and STOPPED start nothing, and STOPPED also stopped the
-// executions that were running.
-type Orchestration string
-
-const (
-	OrchestrationIdle    Orchestration = "IDLE"
-	OrchestrationRunning Orchestration = "RUNNING"
-	OrchestrationPaused  Orchestration = "PAUSED"
-	OrchestrationStopped Orchestration = "STOPPED"
-)
-
-// FollowUps is whether Antra gives a plan's Lead a turn when something it
-// must act on happens to the plan's issues (ADR-024). HELD is OFF set by
-// Antra after a provider limit, until the Owner turns it on again.
-type FollowUps string
-
-const (
-	FollowUpsOff  FollowUps = "OFF"
-	FollowUpsOn   FollowUps = "ON"
-	FollowUpsHeld FollowUps = "HELD"
-)
-
 // ReportVerdict is the conclusion of a REPORT.
 type ReportVerdict string
 
@@ -75,6 +51,15 @@ type ReportSubject struct {
 	Commits []ReportCommit `json:"commits,omitempty"`
 }
 
+// RevisionImpact is what the author said a revision changes: MATERIAL work
+// waits for a new approval of the objective, MINOR work does not.
+type RevisionImpact string
+
+const (
+	ImpactMaterial RevisionImpact = "MATERIAL"
+	ImpactMinor    RevisionImpact = "MINOR"
+)
+
 // DocumentLinkKind names what a document link points to.
 type DocumentLinkKind string
 
@@ -87,17 +72,19 @@ const (
 
 // gen:qs
 type Document struct {
-	ID               int64         `json:"id" gorm:"column:id;primaryKey"`
-	UID              string        `json:"uid" gorm:"column:uid"`
-	Key              string        `json:"key" gorm:"column:key"`
-	ProjectID        int64         `json:"project_id" gorm:"column:project_id"`
-	Type             DocumentType  `json:"type" gorm:"column:type"`
-	Title            string        `json:"title" gorm:"column:title"`
-	Revision         int64         `json:"revision" gorm:"column:revision"`
-	ApprovedRevision int64         `json:"approved_revision" gorm:"column:approved_revision"`
-	Orchestration    Orchestration `json:"orchestration" gorm:"column:orchestration"`
-	FollowUps        FollowUps     `json:"follow_ups" gorm:"column:follow_ups;default:OFF"`
-	ConversationID   *int64        `json:"conversation_id" gorm:"column:conversation_id"`
+	ID               int64        `json:"id" gorm:"column:id;primaryKey"`
+	UID              string       `json:"uid" gorm:"column:uid"`
+	Key              string       `json:"key" gorm:"column:key"`
+	ProjectID        int64        `json:"project_id" gorm:"column:project_id"`
+	Type             DocumentType `json:"type" gorm:"column:type"`
+	Title            string       `json:"title" gorm:"column:title"`
+	Revision         int64        `json:"revision" gorm:"column:revision"`
+	ApprovedRevision int64        `json:"approved_revision" gorm:"column:approved_revision"`
+	// ConversationID is the conversation the document was written in.
+	ConversationID *int64 `json:"conversation_id" gorm:"column:conversation_id"`
+	// ObjectiveID is the objective the document belongs to; nil for a
+	// standalone document. A PLAN always has one.
+	ObjectiveID *int64 `json:"objective_id" gorm:"column:objective_id"`
 	// PlanID is the plan a REPORT verifies; nil for every other type.
 	PlanID    *int64    `json:"plan_id" gorm:"column:plan_id"`
 	Author    string    `json:"author" gorm:"column:author"`
@@ -119,13 +106,14 @@ type DocumentRevision struct {
 	Content       string `json:"content" gorm:"column:content"`
 	ContentSHA256 string `json:"content_sha256" gorm:"column:content_sha256"`
 	// Subject is what a REPORT revision verifies; empty for other types.
-	Subject    ReportSubject `json:"subject" gorm:"column:subject;serializer:json"`
-	Author     string        `json:"author" gorm:"column:author"`
-	Actor      Actor         `json:"actor" gorm:"column:actor"`
-	Note       string        `json:"note" gorm:"column:note"`
-	ApprovedAt *time.Time    `json:"approved_at" gorm:"column:approved_at"`
-	ApprovedBy string        `json:"approved_by" gorm:"column:approved_by"`
-	CreatedAt  time.Time     `json:"created_at" gorm:"column:created_at"`
+	Subject    ReportSubject  `json:"subject" gorm:"column:subject;serializer:json"`
+	Impact     RevisionImpact `json:"impact" gorm:"column:impact;default:MATERIAL"`
+	Author     string         `json:"author" gorm:"column:author"`
+	Actor      Actor          `json:"actor" gorm:"column:actor"`
+	Note       string         `json:"note" gorm:"column:note"`
+	ApprovedAt *time.Time     `json:"approved_at" gorm:"column:approved_at"`
+	ApprovedBy string         `json:"approved_by" gorm:"column:approved_by"`
+	CreatedAt  time.Time      `json:"created_at" gorm:"column:created_at"`
 }
 
 func (DocumentRevision) TableName() string { return "document_revisions" }
@@ -137,7 +125,6 @@ type DocumentLink struct {
 	Revision   int64            `json:"revision" gorm:"column:revision"`
 	Kind       DocumentLinkKind `json:"kind" gorm:"column:kind"`
 	TargetID   int64            `json:"target_id" gorm:"column:target_id"`
-	DependsOn  []int64          `json:"depends_on" gorm:"column:depends_on;serializer:json"`
 	CreatedAt  time.Time        `json:"created_at" gorm:"column:created_at"`
 }
 

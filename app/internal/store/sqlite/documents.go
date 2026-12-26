@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -18,6 +17,7 @@ import (
 	"gorm.io/gorm"
 
 	api "github.com/anvh2/agentic-engineering/app/api/document"
+	objectiveapi "github.com/anvh2/agentic-engineering/app/api/objective"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -140,9 +140,17 @@ func (s *Store) documentSummaries(ctx context.Context, query models.DocumentQuer
 			planKeys[plan.ID] = plan.Key
 		}
 	}
+	var objectives []models.Objective
+	if err := s.orm.WithContext(ctx).Select("id", "key").Find(&objectives).Error; err != nil {
+		return nil, err
+	}
+	objectiveKeys := make(map[int64]string, len(objectives))
+	for _, objective := range objectives {
+		objectiveKeys[objective.ID] = objective.Key
+	}
 	result := make([]api.Summary, len(documents))
 	for i, document := range documents {
-		result[i] = api.Summary{Document: document, ProjectKey: keys[document.ProjectID]}
+		result[i] = api.Summary{Document: document, ProjectKey: keys[document.ProjectID], ObjectiveKey: objectiveKeys[pointed(document.ObjectiveID)]}
 		if document.PlanID != nil {
 			result[i].PlanKey = planKeys[*document.PlanID]
 		}
@@ -194,7 +202,13 @@ func (s *Store) Document(ctx context.Context, id, number int64) (api.Document, e
 	if len(summaries) == 0 {
 		return api.Document{}, store.ErrMissing
 	}
-	result := api.Document{Summary: summaries[0], Revisions: []api.Revision{}, Issues: []api.Issue{}, Conversations: []api.Conversation{}, Sync: api.SyncLocal}
+	result := api.Document{
+		Summary:       summaries[0],
+		Revisions:     []api.Revision{},
+		Issues:        []api.Issue{},
+		Conversations: []api.Conversation{},
+		Sync:          api.SyncLocal,
+	}
 	if number == 0 {
 		number = result.Revision
 	}
@@ -236,8 +250,19 @@ func (s *Store) Document(ctx context.Context, id, number int64) (api.Document, e
 
 func revisionView(revision models.DocumentRevision) api.Revision {
 	return api.Revision{
-		UID: revision.UID, Number: revision.Number, Base: revision.Base, Title: revision.Title, ContentSHA256: revision.ContentSHA256,
-		Author: revision.Author, Actor: revision.Actor, Note: revision.Note, ApprovedAt: revision.ApprovedAt, ApprovedBy: revision.ApprovedBy, CreatedAt: revision.CreatedAt, Subject: revision.Subject,
+		UID:           revision.UID,
+		Number:        revision.Number,
+		Base:          revision.Base,
+		Title:         revision.Title,
+		ContentSHA256: revision.ContentSHA256,
+		Author:        revision.Author,
+		Actor:         revision.Actor,
+		Note:          revision.Note,
+		ApprovedAt:    revision.ApprovedAt,
+		ApprovedBy:    revision.ApprovedBy,
+		CreatedAt:     revision.CreatedAt,
+		Subject:       revision.Subject,
+		Impact:        revision.Impact,
 	}
 }
 
@@ -317,16 +342,8 @@ func conversationTitle(prompt string) string {
 	return strings.TrimSpace(cut) + "…"
 }
 
-// IssuePlans lists the plan of every issue of a project that has one.
-func (s *Store) IssuePlans(ctx context.Context, projectID int64) ([]api.IssuePlan, error) {
-	result := []api.IssuePlan{}
-	err := s.orm.WithContext(ctx).Raw(`SELECT l.target_id AS issue_id, d.id AS document_id, d.project_id, d.key, d.title, l.revision, d.approved_revision
-		FROM document_links l JOIN documents d ON d.id = l.document_id
-		WHERE l.kind = 'ISSUE' AND d.project_id = ? ORDER BY l.target_id`, projectID).Scan(&result).Error
-	return result, err
-}
-
-// documentIssues reads a plan's issues with their status and dependency keys.
+// documentIssues reads the issues created from a plan, with their status and
+// dependency keys.
 func (s *Store) documentIssues(ctx context.Context, id int64) ([]api.Issue, error) {
 	var links []models.DocumentLink
 	if err := models.NewDocumentLinkQuerySet(ctx, s.orm).DocumentIDEq(id).KindEq(models.DocumentLinkIssue).OrderAscByID().All(&links); err != nil {
@@ -335,7 +352,6 @@ func (s *Store) documentIssues(ctx context.Context, id int64) ([]api.Issue, erro
 	ids := []int64{}
 	for _, link := range links {
 		ids = append(ids, link.TargetID)
-		ids = append(ids, link.DependsOn...)
 	}
 	result := []api.Issue{}
 	if len(links) == 0 {
@@ -345,29 +361,32 @@ func (s *Store) documentIssues(ctx context.Context, id int64) ([]api.Issue, erro
 	if err := models.NewIssueQuerySet(ctx, s.orm).IDIn(ids...).All(&issues); err != nil {
 		return nil, err
 	}
-	byID := make(map[int64]models.Issue, len(issues))
-	for _, issue := range issues {
-		byID[issue.ID] = issue
+	states, err := s.issueStates(ctx, issues)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int64]objectiveapi.Issue, len(states))
+	for _, state := range states {
+		byID[state.ID] = state
 	}
 	for _, link := range links {
-		issue, ok := byID[link.TargetID]
-		if !ok {
-			continue
+		if issue, ok := byID[link.TargetID]; ok {
+			result = append(result, api.Issue{
+				ID:        issue.ID,
+				Key:       issue.Key,
+				Title:     issue.Title,
+				Status:    issue.Status,
+				Revision:  link.Revision,
+				DependsOn: issue.DependsOn,
+			})
 		}
-		view := api.Issue{ID: issue.ID, Key: issue.Key, Title: issue.Title, Status: issue.Status, Revision: link.Revision, DependsOn: []string{}}
-		for _, dependency := range link.DependsOn {
-			if blocking, ok := byID[dependency]; ok {
-				view.DependsOn = append(view.DependsOn, blocking.Key)
-			}
-		}
-		result = append(result, view)
 	}
 	return result, nil
 }
 
 // CreateDocument stores a document and its first revision. The key takes the
 // next number of the project and type.
-func (s *Store) CreateDocument(ctx context.Context, create api.Create, uid, revisionUID string) (int64, error) {
+func (s *Store) CreateDocument(ctx context.Context, create api.Create, uid, revisionUID, objectiveUID string) (int64, error) {
 	prefix, ok := documentPrefixes[create.Type]
 	if !ok {
 		return 0, fmt.Errorf("unknown document type %q", create.Type)
@@ -388,31 +407,38 @@ func (s *Store) CreateDocument(ctx context.Context, create api.Create, uid, revi
 		}
 		now := time.Now().UTC()
 		document := models.Document{
-			UID: uid, Key: fmt.Sprintf("%s%d", keyPrefix, number), ProjectID: create.ProjectID, Type: create.Type, Title: create.Title,
-			Revision: 1, Orchestration: models.OrchestrationIdle, FollowUps: models.FollowUpsOff, Author: create.Author.Name, Version: 1, CreatedAt: now, UpdatedAt: now,
+			UID:       uid,
+			Key:       fmt.Sprintf("%s%d", keyPrefix, number),
+			ProjectID: create.ProjectID,
+			Type:      create.Type,
+			Title:     create.Title,
+			Revision:  1,
+			Author:    create.Author.Name,
+			Version:   1,
+			CreatedAt: now,
+			UpdatedAt: now,
 		}
 		if create.ConversationID > 0 {
 			conversation := create.ConversationID
 			document.ConversationID = &conversation
 		}
-		// A home belongs to one plan: a plan written in another plan's home
-		// gets a new conversation of the same Lead.
-		var home *models.Conversation
-		if create.Type == models.DocumentTypePlan && create.ConversationID > 0 {
-			ownHome, err := newHomeIfTaken(ctx, db, document, create.ConversationID, now)
-			if err != nil {
-				return err
-			}
-			home = ownHome
-		}
-		if home != nil {
-			document.ConversationID = &home.ID
+		if create.ObjectiveID > 0 {
+			document.ObjectiveID = &create.ObjectiveID
 		}
 		subject := models.ReportSubject{}
 		if create.Report != nil {
 			plan := create.Report.PlanID
 			document.PlanID = &plan
 			subject = reportSubject(*create.Report)
+			// A report belongs to the objective of the plan it verifies.
+			var verified models.Document
+			if err := models.NewDocumentQuerySet(ctx, db).IDEq(plan).One(&verified); err != nil {
+				return missing(err)
+			}
+			document.ObjectiveID = verified.ObjectiveID
+		}
+		if err := joinObjective(ctx, tx, create, &document, objectiveUID); err != nil {
+			return err
 		}
 		if err := document.Create(db.WithContext(ctx)); err != nil {
 			return err
@@ -423,18 +449,41 @@ func (s *Store) CreateDocument(ctx context.Context, create api.Create, uid, revi
 		if err := revision.Create(db.WithContext(ctx)); err != nil {
 			return err
 		}
-		if err := linkConversation(ctx, db, created, 1, create.ConversationID, now); err != nil {
-			return err
+		if document.ObjectiveID != nil {
+			by := objectiveapi.By{Name: create.Author.Name, Actor: create.Author.Actor, ConversationID: create.ConversationID}
+			member := models.ObjectiveMember{DocumentID: document.ID, Key: document.Key}
+			if err := moveMember(ctx, db, document.ProjectID, 0, *document.ObjectiveID, by, member, now); err != nil {
+				return err
+			}
 		}
-		if home == nil {
-			return nil
-		}
-		if err := linkConversation(ctx, db, created, 1, home.ID, now); err != nil {
-			return err
-		}
-		return homeNote(ctx, db, home.ID, "This is the conversation of "+document.Key+" ("+document.Title+"). It was written in another plan's conversation, so it has its own: its plan notes and follow-ups arrive here.", now)
+		return linkConversation(ctx, db, created, 1, create.ConversationID, now)
 	})
 	return created, err
+}
+
+// joinObjective gives a plan its objective: the one named, which must not
+// have a plan yet, or a new one with the plan's title.
+func joinObjective(ctx context.Context, tx *sql.Tx, create api.Create, document *models.Document, uid string) error {
+	if document.Type != models.DocumentTypePlan {
+		return nil
+	}
+	if document.ObjectiveID == nil {
+		objective, err := newObjective(ctx, tx, objectiveapi.Create{ProjectID: create.ProjectID, Title: create.Title,
+			By: objectiveapi.By{Name: create.Author.Name, Actor: create.Author.Actor, ConversationID: create.ConversationID}}, uid)
+		if err != nil {
+			return err
+		}
+		document.ObjectiveID = &objective.ID
+		return nil
+	}
+	count, err := models.NewDocumentQuerySet(ctx, bind(tx)).ObjectiveIDEq(*document.ObjectiveID).TypeEq(models.DocumentTypePlan).Count()
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		return store.ErrPlanExists
+	}
+	return nil
 }
 
 // reportSubject is what a REPORT revision stores: the verdict and each commit
@@ -450,8 +499,18 @@ func reportSubject(report api.Report) models.ReportSubject {
 func newRevision(uid string, document, number, base int64, title, content, note string, author api.Author, now time.Time) models.DocumentRevision {
 	digest := sha256.Sum256([]byte(content))
 	return models.DocumentRevision{
-		UID: uid, DocumentID: document, Number: number, Base: base, Title: title, Content: content, ContentSHA256: hex.EncodeToString(digest[:]),
-		Author: author.Name, Actor: author.Actor, Note: note, CreatedAt: now,
+		UID:           uid,
+		DocumentID:    document,
+		Number:        number,
+		Base:          base,
+		Title:         title,
+		Content:       content,
+		ContentSHA256: hex.EncodeToString(digest[:]),
+		Author:        author.Name,
+		Actor:         author.Actor,
+		Note:          note,
+		Impact:        models.ImpactMaterial,
+		CreatedAt:     now,
 	}
 }
 
@@ -463,7 +522,13 @@ func linkConversation(ctx context.Context, db *gorm.DB, document, revision, conv
 	if err != nil || count > 0 {
 		return err
 	}
-	link := models.DocumentLink{DocumentID: document, Revision: revision, Kind: models.DocumentLinkConversation, TargetID: conversation, DependsOn: []int64{}, CreatedAt: now}
+	link := models.DocumentLink{
+		DocumentID: document,
+		Revision:   revision,
+		Kind:       models.DocumentLinkConversation,
+		TargetID:   conversation,
+		CreatedAt:  now,
+	}
 	return link.Create(db.WithContext(ctx))
 }
 
@@ -498,7 +563,7 @@ func (s *Store) ReviseDocument(ctx context.Context, update api.Update, revisionU
 		}
 		number = document.Revision + 1
 		revision := newRevision(revisionUID, document.ID, number, update.Base, update.Title, update.Content, update.Note, update.Author, now)
-		revision.Subject = subject
+		revision.Subject, revision.Impact = subject, cmp.Or(update.Impact, models.ImpactMaterial)
 		if err := revision.Create(db.WithContext(ctx)); err != nil {
 			return err
 		}
@@ -513,8 +578,9 @@ func (s *Store) ReviseDocument(ctx context.Context, update api.Update, revisionU
 }
 
 // ApproveDocumentRevision records the Owner's approval of the latest revision
-// and lets Antra start the plan's ready issues. Approving a revision again
-// changes nothing; approving one that is no longer the latest is stale.
+// of a document that no objective approves: a standalone one, a report or a
+// retrospective. Approving a revision again changes nothing; approving one
+// that is no longer the latest is stale.
 func (s *Store) ApproveDocumentRevision(ctx context.Context, id, number int64, by string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		db := bind(tx)
@@ -522,203 +588,20 @@ func (s *Store) ApproveDocumentRevision(ctx context.Context, id, number int64, b
 		if err := models.NewDocumentQuerySet(ctx, db).IDEq(id).One(&document); err != nil {
 			return missing(err)
 		}
-		var revision models.DocumentRevision
-		if err := models.NewDocumentRevisionQuerySet(ctx, db).DocumentIDEq(id).NumberEq(number).One(&revision); err != nil {
-			return missing(err)
+		if document.ObjectiveID != nil && objectiveapi.Approvable(document.Type) {
+			return store.ErrObjectiveOwned
 		}
-		if revision.ApprovedAt != nil && document.ApprovedRevision >= number {
+		if document.ApprovedRevision >= number && number > 0 {
 			return nil
+		}
+		if number < 1 || number > document.Revision {
+			return store.ErrMissing
 		}
 		if number != document.Revision {
 			return store.ErrStale
 		}
-		now := time.Now().UTC()
-		if revision.ApprovedAt == nil {
-			approval := models.NewDocumentRevisionQuerySet(ctx, db).IDEq(revision.ID).GetUpdater().SetApprovedAt(&now).SetApprovedBy(by)
-			if err := singleUpdate(approval.UpdateNum()); err != nil {
-				return err
-			}
-		}
-		// Approval starts the plan or resumes one paused for the change; a
-		// plan the Owner stopped stays stopped until the Owner resumes it.
-		orchestration := models.OrchestrationRunning
-		if document.Orchestration == models.OrchestrationStopped {
-			orchestration = models.OrchestrationStopped
-		}
-		updated := models.NewDocumentQuerySet(ctx, db).IDEq(id).VersionEq(document.Version).GetUpdater().
-			SetApprovedRevision(number).SetOrchestration(orchestration).SetVersion(document.Version + 1).SetUpdatedAt(now)
-		return singleUpdate(updated.UpdateNum())
-	})
-}
-
-// SetOrchestration changes whether Antra starts the plan's ready issues.
-// Only a plan with an approved revision may run.
-func (s *Store) SetOrchestration(ctx context.Context, id int64, state models.Orchestration) error {
-	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		db := bind(tx)
-		var document models.Document
-		if err := models.NewDocumentQuerySet(ctx, db).IDEq(id).One(&document); err != nil {
-			return missing(err)
-		}
-		if document.Orchestration == state {
-			return nil
-		}
-		if state == models.OrchestrationRunning && document.ApprovedRevision == 0 {
-			return store.ErrStale
-		}
-		updated := models.NewDocumentQuerySet(ctx, db).IDEq(id).VersionEq(document.Version).GetUpdater().
-			SetOrchestration(state).SetVersion(document.Version + 1).SetUpdatedAt(time.Now().UTC())
-		return singleUpdate(updated.UpdateNum())
-	})
-}
-
-// SetFollowUps records whether Antra gives the plan's Lead follow-up turns.
-func (s *Store) SetFollowUps(ctx context.Context, id int64, state models.FollowUps) error {
-	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		db := bind(tx)
-		var document models.Document
-		if err := models.NewDocumentQuerySet(ctx, db).IDEq(id).One(&document); err != nil {
-			return missing(err)
-		}
-		if document.FollowUps == state {
-			return nil
-		}
-		updated := models.NewDocumentQuerySet(ctx, db).IDEq(id).VersionEq(document.Version).GetUpdater().
-			SetFollowUps(state).SetVersion(document.Version + 1).SetUpdatedAt(time.Now().UTC())
-		return singleUpdate(updated.UpdateNum())
-	})
-}
-
-// agentMessages narrows a message query to direct agent conversations, the
-// only ones plan notes and their carriers are written in.
-const agentMessages = `conversation_id IN (SELECT id FROM conversations WHERE type = 'AGENT') AND json_valid(metadata)`
-
-// RecordPlanEvent appends a plan-event note to the home conversation of its
-// plan, unless a note with the same key is already stored in any conversation.
-// It reports whether it wrote one; a plan without a home gets none. The home
-// is read, checked and written in one transaction, so a repeated notification,
-// a restart or a move never writes a note twice.
-func (s *Store) RecordPlanEvent(ctx context.Context, note models.Message) (bool, error) {
-	if note.Metadata.PlanEvent == nil || note.Metadata.PlanEvent.Key == "" {
-		return false, store.ErrStale
-	}
-	written := false
-	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		db := bind(tx)
-		var document models.Document
-		if err := models.NewDocumentQuerySet(ctx, db).IDEq(note.Metadata.PlanEvent.DocumentID).One(&document); err != nil {
-			return missing(err)
-		}
-		if document.ConversationID == nil {
-			return nil
-		}
-		var n int
-		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM messages WHERE `+agentMessages+`
-			AND json_extract(metadata, '$.plan_event.key') = ?`, note.Metadata.PlanEvent.Key).Scan(&n)
-		if err != nil || n > 0 {
-			return err
-		}
-		now := time.Now().UTC()
-		note.ID, note.ConversationID, note.CreatedAt, note.UpdatedAt = 0, *document.ConversationID, now, now
-		if err := note.Create(db.WithContext(ctx)); err != nil {
-			return err
-		}
-		written = true
-		return nil
-	})
-	return written, err
-}
-
-// PlanNotes lists, oldest first, the latest plan-event notes written for a
-// plan, in whichever conversation each is stored.
-func (s *Store) PlanNotes(ctx context.Context, documentID int64, limit int) ([]models.Message, error) {
-	var messages []models.Message
-	err := s.orm.WithContext(ctx).Raw(`SELECT * FROM messages WHERE `+agentMessages+`
-		AND json_extract(metadata, '$.plan_event.document_id') = ? ORDER BY id DESC LIMIT ?`, documentID, limit).Scan(&messages).Error
-	if err != nil {
-		return nil, err
-	}
-	slices.Reverse(messages)
-	return messages, nil
-}
-
-// PlanCarriers lists, oldest first, the latest prompts that carried notes of
-// the plan with UID uid and key key, in whichever conversation each is stored,
-// with the error of the agent reply that followed each one there.
-func (s *Store) PlanCarriers(ctx context.Context, uid, key string, limit int) ([]api.Carrier, error) {
-	var replies []struct {
-		ID         int64
-		ReplyError string
-	}
-	err := s.orm.WithContext(ctx).Raw(`SELECT m.id, coalesce((SELECT CASE WHEN json_valid(r.metadata) THEN json_extract(r.metadata, '$.error') END
-			FROM messages r WHERE r.conversation_id = m.conversation_id AND r.id > m.id AND r.sender_type = 'AGENT' ORDER BY r.id LIMIT 1), '') AS reply_error
-		FROM messages m WHERE `+agentMessages+` AND json_extract(metadata, '$.follow_up') IS NOT NULL
-			AND (json_extract(metadata, '$.follow_up.plan') = ?
-				OR EXISTS (SELECT 1 FROM json_each(m.metadata, '$.follow_up.carries') c WHERE instr(c.value, ?) = 1))
-		ORDER BY m.id DESC LIMIT ?`, key, uid+":", limit).Scan(&replies).Error
-	if err != nil || len(replies) == 0 {
-		return nil, err
-	}
-	ids := make([]int64, len(replies))
-	failed := make(map[int64]string, len(replies))
-	for i, reply := range replies {
-		ids[i], failed[reply.ID] = reply.ID, reply.ReplyError
-	}
-	var messages []models.Message
-	if err := models.NewMessageQuerySet(ctx, s.orm).IDIn(ids...).OrderAscByID().All(&messages); err != nil {
-		return nil, err
-	}
-	carriers := make([]api.Carrier, 0, len(messages))
-	for _, message := range messages {
-		if f := message.Metadata.FollowUp; f != nil {
-			carriers = append(carriers, api.Carrier{FollowUp: *f, At: message.CreatedAt, ReplyError: failed[message.ID]})
-		}
-	}
-	return carriers, nil
-}
-
-// LinkIssue ties an issue to the plan's approved revision, or updates the
-// dependencies of an issue already tied to it. An issue belongs to one plan,
-// of its own project, and a plan without an approved revision takes none.
-func (s *Store) LinkIssue(ctx context.Context, link api.IssueLink) error {
-	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		db := bind(tx)
-		var document models.Document
-		if err := models.NewDocumentQuerySet(ctx, db).IDEq(link.DocumentID).One(&document); err != nil {
-			return missing(err)
-		}
-		if document.ApprovedRevision == 0 {
-			return store.ErrStale
-		}
-		ids := append([]int64{link.IssueID}, link.DependsOn...)
-		count, err := models.NewIssueQuerySet(ctx, db).IDIn(ids...).ProjectIDEq(document.ProjectID).Count()
-		if err != nil {
-			return err
-		}
-		if int(count) != len(unique(ids)) {
-			return store.ErrMissing
-		}
-		var existing models.DocumentLink
-		err = models.NewDocumentLinkQuerySet(ctx, db).KindEq(models.DocumentLinkIssue).TargetIDEq(link.IssueID).One(&existing)
-		dependsOn := unique(link.DependsOn)
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			// A newer revision is a change the Owner has not approved yet:
-			// issues already created go on, new ones wait for approval.
-			if document.Revision > document.ApprovedRevision {
-				return store.ErrRevisionPending
-			}
-			created := models.DocumentLink{DocumentID: document.ID, Revision: document.ApprovedRevision, Kind: models.DocumentLinkIssue,
-				TargetID: link.IssueID, DependsOn: dependsOn, CreatedAt: time.Now().UTC()}
-			return created.Create(db.WithContext(ctx))
-		}
-		if err != nil {
-			return err
-		}
-		if existing.DocumentID != document.ID {
-			return store.ErrStale
-		}
-		existing.DependsOn = dependsOn
-		return db.WithContext(ctx).Model(&existing).Select("depends_on").Updates(&existing).Error
+		_, err := approveRevision(ctx, db, document, by, time.Now().UTC())
+		return err
 	})
 }
 
@@ -734,38 +617,6 @@ func unique(ids []int64) []int64 {
 	return result
 }
 
-// IssuePlan returns the plan an issue belongs to and its link; found is
-// false for an issue outside every plan.
-func (s *Store) IssuePlan(ctx context.Context, issueID int64) (models.Document, models.DocumentLink, bool, error) {
-	var link models.DocumentLink
-	err := models.NewDocumentLinkQuerySet(ctx, s.orm).KindEq(models.DocumentLinkIssue).TargetIDEq(issueID).One(&link)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return models.Document{}, models.DocumentLink{}, false, nil
-	}
-	if err != nil {
-		return models.Document{}, models.DocumentLink{}, false, err
-	}
-	var document models.Document
-	if err := models.NewDocumentQuerySet(ctx, s.orm).IDEq(link.DocumentID).One(&document); err != nil {
-		return models.Document{}, models.DocumentLink{}, false, missing(err)
-	}
-	return document, link, true, nil
-}
-
-// PlanIssueLinks lists the issue links of a plan.
-func (s *Store) PlanIssueLinks(ctx context.Context, id int64) ([]models.DocumentLink, error) {
-	var links []models.DocumentLink
-	err := models.NewDocumentLinkQuerySet(ctx, s.orm).DocumentIDEq(id).KindEq(models.DocumentLinkIssue).OrderAscByID().All(&links)
-	return links, err
-}
-
-// RunningPlans lists the plans whose orchestration runs.
-func (s *Store) RunningPlans(ctx context.Context) ([]models.Document, error) {
-	var documents []models.Document
-	err := models.NewDocumentQuerySet(ctx, s.orm).OrchestrationEq(models.OrchestrationRunning).OrderAscByID().All(&documents)
-	return documents, err
-}
-
 // ConversationDocuments lists the revisions shown in a conversation, oldest
 // first, each with its document and the Markdown of that revision.
 func (s *Store) ConversationDocuments(ctx context.Context, conversationID int64) ([]api.Shown, error) {
@@ -773,9 +624,11 @@ func (s *Store) ConversationDocuments(ctx context.Context, conversationID int64)
 	if err := models.NewDocumentLinkQuerySet(ctx, s.orm).KindEq(models.DocumentLinkConversation).TargetIDEq(conversationID).OrderAscByID().All(&links); err != nil {
 		return nil, err
 	}
-	// A plan's home shows it, even when no link was written there.
+	// An objective's primary conversation shows its plan, even when no link
+	// was written there.
 	var homed []models.Document
-	if err := models.NewDocumentQuerySet(ctx, s.orm).ConversationIDEq(conversationID).TypeEq(models.DocumentTypePlan).OrderAscByID().All(&homed); err != nil {
+	err := s.orm.WithContext(ctx).Where("type = 'PLAN' AND objective_id IN (SELECT id FROM objectives WHERE conversation_id = ?)", conversationID).Order("id").Find(&homed).Error
+	if err != nil {
 		return nil, err
 	}
 	for _, plan := range homed {

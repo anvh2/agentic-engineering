@@ -146,11 +146,11 @@ func (a *application) cliSources() cli.Sources {
 			return issues, nil
 		},
 		Executions: func() (cli.Executions, error) {
-			issues, err := a.readyIssues()
+			started, err := a.current()
 			if err != nil {
 				return nil, err
 			}
-			return issues, nil
+			return started.service, nil
 		},
 		Conversations: func() (cli.Conversations, error) {
 			conversations, err := a.readyConversations()
@@ -165,6 +165,13 @@ func (a *application) cliSources() cli.Sources {
 				return nil, err
 			}
 			return started.documents, nil
+		},
+		Objectives: func() (cli.Objectives, error) {
+			started, err := a.current()
+			if err != nil {
+				return nil, err
+			}
+			return started.objectives, nil
 		},
 		CI:     func() (cli.CI, error) { return ciReader(), nil },
 		Notify: a.notifyIssue,

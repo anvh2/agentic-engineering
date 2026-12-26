@@ -199,7 +199,9 @@ func (s *service) retryLocked(ctx context.Context, e *execution, req executionap
 		s.log.WithName("Workflow.retry").Error(err, "Store.NextAttemptNumber")
 		return nil, erp.IssueExecutionFailed
 	}
-	resumed := e.row.Metadata.Cause == models.ExecutionCauseEscalation
+	// Work that was only interrupted goes on in the same review loop: a stop,
+	// a restart or a provider limit must not buy more review rounds.
+	resumed := e.row.Metadata.Cause == models.ExecutionCauseEscalation || interrupts(e.row.Metadata.Cause) || e.row.Phase == models.ExecutionPhaseInterrupted
 	e.row.Metadata.Error, e.row.Metadata.Rejection = "", nil
 	if !resumed {
 		e.row.Metadata.ReviewRounds = 0

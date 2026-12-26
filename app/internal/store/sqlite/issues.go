@@ -11,6 +11,8 @@ import (
 
 	"gorm.io/gorm"
 
+	documentapi "github.com/anvh2/agentic-engineering/app/api/document"
+	objectiveapi "github.com/anvh2/agentic-engineering/app/api/objective"
 	api "github.com/anvh2/agentic-engineering/app/api/work"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -98,10 +100,19 @@ func (s *Store) CreateIssue(ctx context.Context, issue models.Issue) (int64, err
 		now := time.Now().UTC()
 		issue.ID, issue.Key, issue.Version = 0, fmt.Sprintf("%s%d", prefix, number), 1
 		issue.CreatedAt, issue.UpdatedAt = now, now
+		// Only PlanIssue authorizes an issue and gives it dependencies.
+		issue.ApprovalID, issue.DependsOn = nil, []int64{}
 		if err := issue.Create(db.WithContext(ctx)); err != nil {
 			return err
 		}
 		created = issue.ID
+		if issue.ObjectiveID != nil {
+			by := objectiveapi.By{Name: documentapi.OwnerAuthor, Actor: models.ActorFrom(ctx)}
+			member := models.ObjectiveMember{IssueID: issue.ID, Key: issue.Key}
+			if err := moveMember(ctx, db, issue.ProjectID, 0, *issue.ObjectiveID, by, member, now); err != nil {
+				return err
+			}
+		}
 		return insertActivity(ctx, db, created, models.ActorFrom(ctx), models.IssueActivityKindCreated, models.IssueActivityMetadata{})
 	})
 	return created, err
@@ -134,6 +145,10 @@ func (s *Store) UpdateIssue(ctx context.Context, issue models.Issue) error {
 			return err
 		}
 		if issue.ProjectID != current.ProjectID {
+			// An objective belongs to one project; the issue leaves it first.
+			if current.ObjectiveID != nil {
+				return store.ErrObjectiveOwned
+			}
 			count, err := models.NewProjectQuerySet(ctx, db).IDEq(issue.ProjectID).Count()
 			if err != nil {
 				return err
@@ -244,7 +259,13 @@ func writeIssue(ctx context.Context, db *gorm.DB, issue models.Issue, version in
 }
 
 func insertActivity(ctx context.Context, db *gorm.DB, issueID int64, actor models.Actor, kind models.IssueActivityKind, metadata models.IssueActivityMetadata) error {
-	activity := models.IssueActivity{IssueID: issueID, Kind: kind, Actor: actor, Metadata: metadata, CreatedAt: time.Now().UTC()}
+	activity := models.IssueActivity{
+		IssueID:   issueID,
+		Kind:      kind,
+		Actor:     actor,
+		Metadata:  metadata,
+		CreatedAt: time.Now().UTC(),
+	}
 	return activity.Create(db.WithContext(ctx))
 }
 

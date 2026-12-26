@@ -35,6 +35,10 @@ type Service interface {
 	Start(ctx context.Context, req executionapi.StartRequest) (executionapi.Execution, error)
 	Stop(ctx context.Context, issueID int64) (executionapi.Execution, error)
 	Accept(ctx context.Context, issueID int64, note string) (executionapi.Execution, error)
+	// Integrate records in which branch the reviewed change of an issue is
+	// found. It reads the repositories and never writes to them. at names a
+	// commit of the branch; empty is its tip.
+	Integrate(ctx context.Context, issueID int64, at string) ([]executionapi.IntegrationCheck, error)
 	PreviewDelivery(ctx context.Context, issueID int64, policy models.DeliveryPolicy) (deliveryapi.PlanView, error)
 	AcceptWithDelivery(ctx context.Context, issueID int64, note string, choice executionapi.DeliveryChoice) (executionapi.Execution, error)
 	Comment(ctx context.Context, issueID int64, key, body string) (executionapi.CommentResult, error)

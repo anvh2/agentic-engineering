@@ -158,3 +158,12 @@ type DeliveryChoice struct {
 	PlanRevision     string                `json:"plan_revision"`
 	RemoteAuthorized bool                  `json:"remote_authorized"`
 }
+
+// IntegrationCheck is what Antra found when it compared an issue's reviewed
+// change with a branch of one repository.
+type IntegrationCheck struct {
+	Repository string `json:"repository"`
+	Branch     string `json:"branch"`
+	Commit     string `json:"commit,omitempty"`
+	Integrated bool   `json:"integrated"`
+}

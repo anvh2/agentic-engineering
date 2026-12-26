@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestChangedSinceNamesWhatDiffersFromARetainedSnapshot(t *testing.T) {
@@ -360,9 +362,23 @@ func TestUncommittedListsTrackedChangesOnly(t *testing.T) {
 	writeFile(t, repo.Path, "a.txt", "edited\n")
 	writeFile(t, repo.Path, "untracked.txt", "new\n")
 	git("mv", "b.txt", "renamed.txt")
+	// A changed time makes git status want to refresh the index, which would
+	// take the lock a person's own git command needs.
+	touched := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(repo.Path, "c.txt"), touched, touched); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(repo.Path, ".git", "index")
+	before, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
 	files, err := Uncommitted(ctx, repo.Path)
 	if err != nil || !slices.Equal(files, []string{"a.txt", "renamed.txt"}) {
 		t.Fatalf("Uncommitted = %q, %v", files, err)
+	}
+	if after, err := os.ReadFile(index); err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("looking at the checkout rewrote its index (%v)", err)
 	}
 }
 

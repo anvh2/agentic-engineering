@@ -26,6 +26,7 @@ const maxCIChecks = 500
 // appends it to the plan. The service never runs the command of a check: the
 // agent ran it, and the record says so through its provenance.
 func (s *service) AddEvidence(ctx context.Context, add api.AddEvidence) (api.Evidence, error) {
+	logger := s.log.WithName("Service.AddEvidence").WithValues("document_id", add.PlanID)
 	plan, err := s.Get(ctx, add.PlanID, 0)
 	if err != nil {
 		return api.Evidence{}, err
@@ -53,7 +54,8 @@ func (s *service) AddEvidence(ctx context.Context, add api.AddEvidence) (api.Evi
 	}
 	item, err := s.cfg.Store.AddEvidence(ctx, record, uuid.NewString())
 	if err != nil {
-		return api.Evidence{}, s.storeError(err, "Store.AddEvidence")
+		logger.Error(err, "Store.AddEvidence")
+		return api.Evidence{}, erp.Internal
 	}
 	s.changed(plan.ID)
 	return item, nil
@@ -184,9 +186,14 @@ func tail(text string, limit int) string {
 // repository finds a repository the project links, by name and ignoring case.
 // An empty name is the project's only repository.
 func (s *service) repository(ctx context.Context, projectID int64, name string) (models.Repository, error) {
+	logger := s.log.WithName("Service.repository").WithValues("project_id", projectID)
 	project, err := s.cfg.Store.Project(ctx, projectID)
+	if errors.Is(err, store.ErrMissing) {
+		return models.Repository{}, erp.NotFound
+	}
 	if err != nil {
-		return models.Repository{}, s.storeError(err, "Store.Project")
+		logger.Error(err, "Store.Project")
+		return models.Repository{}, erp.Internal
 	}
 	name = strings.TrimSpace(name)
 	names := make([]string, len(project.Repositories))
@@ -210,23 +217,26 @@ func (s *service) repository(ctx context.Context, projectID int64, name string) 
 // commitExists checks, with git in the repository's own directory, that the
 // commit is one of that repository.
 func (s *service) commitExists(ctx context.Context, repository models.Repository, sha string) error {
+	logger := s.log.WithName("Service.commitExists").WithValues("repository", repository.Name)
 	if s.cfg.CommitExists == nil {
 		return erp.Invalidf("commits cannot be verified yet")
 	}
 	found, err := s.cfg.CommitExists(ctx, repository.LocalPath, sha)
-	switch {
-	case err == nil && found:
-		return nil
-	case err == nil:
-		return erp.Invalidf("commit %s is not in repository %s", sha, repository.Name)
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
-	s.log.Error(err, "CommitExists", "repository", repository.Name)
-	return erp.Invalidf("commit %s could not be verified in repository %s", sha, repository.Name)
+	if err != nil {
+		logger.Error(err, "CommitExists")
+		return erp.Invalidf("commit %s could not be verified in repository %s", sha, repository.Name)
+	}
+	if !found {
+		return erp.Invalidf("commit %s is not in repository %s", sha, repository.Name)
+	}
+	return nil
 }
 
 func (s *service) Evidence(ctx context.Context, plan int64, filter api.EvidenceFilter) ([]api.Evidence, error) {
+	logger := s.log.WithName("Service.Evidence").WithValues("document_id", plan)
 	if filter.Kind != "" && !slices.Contains(models.EvidenceKinds, filter.Kind) {
 		return nil, erp.Invalidf("evidence kind is one of %s", kindNames())
 	}
@@ -234,10 +244,15 @@ func (s *service) Evidence(ctx context.Context, plan int64, filter api.EvidenceF
 		return nil, err
 	}
 	found, err := s.cfg.Store.Evidence(ctx, plan, filter)
-	return found, s.storeError(err, "Store.Evidence")
+	if err != nil {
+		logger.Error(err, "Store.Evidence")
+		return nil, erp.Internal
+	}
+	return found, nil
 }
 
 func (s *service) EvidenceItem(ctx context.Context, plan int64, key string) (api.Evidence, error) {
+	logger := s.log.WithName("Service.EvidenceItem").WithValues("document_id", plan)
 	text := strings.TrimSpace(key)
 	if len(text) > 3 && strings.EqualFold(text[:3], "EV-") {
 		text = text[3:]
@@ -250,5 +265,9 @@ func (s *service) EvidenceItem(ctx context.Context, plan int64, key string) (api
 	if errors.Is(err, store.ErrMissing) {
 		return api.Evidence{}, erp.NotFound
 	}
-	return item, s.storeError(err, "Store.EvidenceItem")
+	if err != nil {
+		logger.Error(err, "Store.EvidenceItem")
+		return api.Evidence{}, erp.Internal
+	}
+	return item, nil
 }

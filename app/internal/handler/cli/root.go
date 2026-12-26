@@ -19,7 +19,7 @@ const DefaultTimeout = 15 * time.Second
 
 // Commands are the top-level words that make the Antra binary act as the
 // CLI instead of starting the desktop application.
-var Commands = []string{"issue", "project", "agent", "role", "documents", "evidence", "knowledge", "repo", "guide", "version"}
+var Commands = []string{"issue", "project", "agent", "role", "objective", "documents", "evidence", "knowledge", "repo", "guide", "version"}
 
 // IO is the process environment of one CLI invocation.
 type IO struct {
@@ -44,7 +44,7 @@ type group struct {
 }
 
 var (
-	issueCommands = []command{listCommand, getCommand, createCommand, updateCommand, assignCommand, commentCommand, messageCommand, startCommand, stopCommand, executionCommand, conversationCommand}
+	issueCommands = []command{listCommand, getCommand, createCommand, updateCommand, assignCommand, commentCommand, messageCommand, startCommand, stopCommand, integrateCommand, executionCommand, conversationCommand}
 	groups        = []group{
 		{name: "issue", summary: "List, read, create, update, assign, comment on, start and stop issues", commands: issueCommands,
 			note: "Issues are named by their numeric id or their key, such as AEP-12."},
@@ -54,8 +54,10 @@ var (
 			note: "Agents are named by their numeric id or their username."},
 		{name: "role", summary: "List and read team roles (read-only)", commands: roleCommands,
 			note: "Roles are named by their numeric id or their name."},
+		{name: "objective", summary: "List, read, create and steer objectives: the initiatives that own issues and documents", commands: objectiveCommands,
+			note: "Objectives are named by their numeric id or their key, such as AEP-OBJ-1. The Owner approves an objective with its plan,\nand accepts it once every issue is reviewed and integrated; issues start only after the approval."},
 		{name: "documents", summary: "Search, read and write the project's Markdown documents: plans, designs, decisions, reports", commands: documentCommands,
-			note: "Documents are named by their numeric id or their key, such as AEP-PLAN-1. A revision, once stored, never changes;\nthe Owner approves plans in Antra, and a plan's issues start only after its approval.\nA report (--type report) names the plan it verifies, a verdict and the verified commits."},
+			note: "Documents are named by their numeric id or their key, such as AEP-PLAN-1. A revision, once stored, never changes;\na plan belongs to an objective, which the Owner approves in Antra.\nA report (--type report) names the plan it verifies, a verdict and the verified commits."},
 		{name: "evidence", summary: "Record and read verification evidence of a plan: checks, screenshots, notes, CI", commands: evidenceCommands,
 			note: "Evidence belongs to a plan (AEP-PLAN-3) and to one repository and commit; each record is EV-<n> and is never changed.\nAn agent records the checks it ran itself; Antra never runs them, and reads CI from GitHub on its own."},
 	}
@@ -71,6 +73,7 @@ Commands:
   project   List and read projects (read-only)
   agent     List and read team agents (read-only)
   role      List and read team roles (read-only)
+  objective List, read, create and steer objectives: the initiatives that own issues and documents
   documents Search, read and write the project's Markdown documents: plans, designs, decisions, reports
   evidence  Record and read verification evidence of a plan: checks, screenshots, notes, CI
   knowledge List and read the engineering knowledge for your role
@@ -78,7 +81,7 @@ Commands:
   guide     Read Antra's playbooks: lead-planning, lead-orchestration, lead-integration
   version   Print the Antra build
 
-Issue, project, agent, role, documents and evidence commands talk to the running Antra desktop
+Issue, project, agent, role, objective, documents and evidence commands talk to the running Antra desktop
 application through ANTRA_CLI_SOCKET with the token in ANTRA_CLI_TOKEN.
 Knowledge commands read ANTRA_KNOWLEDGE_DIR. Antra sets these for the agent
 sessions it starts. Repo commands need neither the application nor a token.

@@ -16,38 +16,22 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
 
-// docs is an in-memory document service: revisions append, a stale base is
-// a conflict, and only an approved plan takes issues.
+// docs is an in-memory document service: revisions append, and a stale base
+// is a conflict. A plan written without an objective gets its own in goals.
 type docs struct {
 	mu        sync.Mutex
 	documents []documentapi.Document
 	contents  map[int64][]string
-	links     []documentapi.IssueLink
-	gate      error
-	states    []models.Orchestration
-	// pending are the unfinished dependencies, by issue id, a start after
-	// review checks.
-	pending map[int64]string
+	goals     *goals
 	// creates and updates are the requests the service received, for tests
 	// of what the CLI sent; added and evidence belong to evidence_test.go.
 	creates  []documentapi.Create
 	updates  []documentapi.Update
 	added    []documentapi.AddEvidence
 	evidence []documentapi.Evidence
-	// followUps are the homes and follow-ups of plans, by document id.
-	followUps map[int64]documentapi.FollowUp
 }
 
-func newDocs() *docs { return &docs{contents: map[int64][]string{}} }
-
-func (d *docs) FollowUp(_ context.Context, id int64) (documentapi.FollowUp, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if followUp, ok := d.followUps[id]; ok {
-		return followUp, nil
-	}
-	return documentapi.FollowUp{DocumentID: id, State: models.FollowUpsOff, Cap: 12}, nil
-}
+func newDocs(goals *goals) *docs { return &docs{contents: map[int64][]string{}, goals: goals} }
 
 func (d *docs) List(_ context.Context, query documentapi.Query) ([]documentapi.Summary, error) {
 	d.mu.Lock()
@@ -82,11 +66,6 @@ func (d *docs) Get(_ context.Context, id, revision int64) (documentapi.Document,
 				revision = document.Revision
 			}
 			document.Shown = documentapi.Revision{Number: revision, Content: d.contents[id][revision-1]}
-			for _, link := range d.links {
-				if link.DocumentID == id {
-					document.Issues = append(document.Issues, documentapi.Issue{ID: link.IssueID, Key: fmt.Sprintf("AEP-%d", link.IssueID)})
-				}
-			}
 			return document, nil
 		}
 	}
@@ -97,10 +76,17 @@ func (d *docs) Create(ctx context.Context, create documentapi.Create) (documenta
 	d.mu.Lock()
 	id := int64(len(d.documents) + 1)
 	d.creates = append(d.creates, create)
-	document := documentapi.Document{Summary: documentapi.Summary{Document: models.Document{
-		ID: id, Key: fmt.Sprintf("AEP-%s-%d", create.Type, id), ProjectID: create.ProjectID, Type: create.Type, Title: create.Title,
-		Revision: 1, Author: create.Author.Name, Orchestration: models.OrchestrationIdle,
-	}, ProjectKey: map[int64]string{1: "AEP", 2: "OTH"}[create.ProjectID]}}
+	row := models.Document{
+		ID:        id,
+		Key:       fmt.Sprintf("AEP-%s-%d", create.Type, id),
+		ProjectID: create.ProjectID,
+		Type:      create.Type,
+		Title:     create.Title,
+		Revision:  1,
+		Author:    create.Author.Name,
+	}
+	document := documentapi.Document{Summary: documentapi.Summary{Document: row, ProjectKey: map[int64]string{1: "AEP", 2: "OTH"}[create.ProjectID]}}
+	document.ObjectiveKey = d.goals.join(create, id, row.Key)
 	if create.Report != nil {
 		plan := create.Report.PlanID
 		document.PlanID = &plan
@@ -132,57 +118,8 @@ func (d *docs) Update(ctx context.Context, update documentapi.Update) (documenta
 	return d.Get(ctx, update.DocumentID, 0)
 }
 
-func (d *docs) Orchestrate(ctx context.Context, id int64, state models.Orchestration) (documentapi.Document, error) {
-	d.mu.Lock()
-	d.states = append(d.states, state)
-	for i := range d.documents {
-		if d.documents[i].ID == id {
-			d.documents[i].Orchestration = state
-		}
-	}
-	d.mu.Unlock()
-	return d.Get(ctx, id, 0)
-}
-
-func (d *docs) LinkIssue(_ context.Context, link documentapi.IssueLink) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.links = append(d.links, link)
-	return nil
-}
-
-func (d *docs) MayStart(context.Context, int64) error { return d.gate }
-
-func (d *docs) MayStartAfterReview(ctx context.Context, _ int64, reviewed documentapi.Reviewed) ([]string, error) {
-	if d.gate != nil {
-		return nil, d.gate
-	}
-	var relied []string
-	for id, key := range d.pending {
-		ok, err := reviewed(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			return nil, erp.Conflictf("the issue waits for %s", key)
-		}
-		relied = append(relied, key)
-	}
-	return relied, nil
-}
-
 func (d *docs) Templates() []documentapi.Template {
 	return []documentapi.Template{{Type: models.DocumentTypePlan, Name: "Plan", Content: "# Title\n\n## Objective\n"}}
-}
-
-func (d *docs) approve(id int64) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	for i := range d.documents {
-		if d.documents[i].ID == id {
-			d.documents[i].ApprovedRevision = d.documents[i].Revision
-		}
-	}
 }
 
 var leadChat = Scope{AgentID: 11, ProjectID: 1, Label: "chat", ConversationID: 42}
@@ -278,88 +215,67 @@ func TestDocumentsStayInsideTheGrantsProject(t *testing.T) {
 	}
 }
 
-func TestOnlyALeadCreatesIssuesFromAnApprovedPlan(t *testing.T) {
+func TestADocumentOfAnObjectiveIsTheLeads(t *testing.T) {
 	h := newHarness(t)
 	withLeads(h)
-	if code, _, stderr := h.run(t, leadChat, "documents", "create", "--type", "plan", "--title", "Retry"); code != 0 {
+	h.goals.add(1, "Retry")
+	args := []string{"documents", "create", "--type", "design", "--title", "Retry design", "--objective", "AEP-OBJ-1"}
+	if code, _, stderr := h.run(t, projectAgent, args...); code != ExitUnauthorized {
+		t.Fatalf("a Developer writing under an objective = %d %q", code, stderr)
+	}
+	if code, _, stderr := h.run(t, leadChat, args...); code != 0 {
 		t.Fatalf("create = %d %q", code, stderr)
 	}
-	code, _, stderr := h.run(t, projectAgent, "issue", "create", "--title", "Schema", "--plan", "AEP-PLAN-1")
-	if code != ExitUnauthorized {
-		t.Fatalf("a Developer creating plan issues = %d %q", code, stderr)
+	if got := h.docs.creates[len(h.docs.creates)-1]; got.ObjectiveID != 1 || got.Type != models.DocumentTypeDesign {
+		t.Fatalf("the service received %+v", got)
 	}
-	code, _, stderr = h.run(t, leadChat, "issue", "create", "--title", "Schema", "--plan", "AEP-PLAN-1")
-	if code != ExitConflict || !strings.Contains(stderr, "no approved revision") {
-		t.Fatalf("creating issues before approval = %d %q", code, stderr)
-	}
-	h.docs.approve(1)
-	code, stdout, stderr := h.run(t, leadChat, "issue", "create", "--title", "Schema", "--plan", "AEP-PLAN-1", "--depends-on", "AEP-1", "--json")
-	if code != 0 {
-		t.Fatalf("create = %d %q", code, stderr)
-	}
-	var result IssueResult
-	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasSuffix(result.Issue.Description, "Plan: AEP-PLAN-1, approved revision 1.") {
-		t.Fatalf("description = %q", result.Issue.Description)
-	}
-	h.docs.mu.Lock()
-	links := slices.Clone(h.docs.links)
-	h.docs.mu.Unlock()
-	if len(links) != 1 || links[0].IssueID != result.Issue.ID || !slices.Equal(links[0].DependsOn, []int64{1}) {
-		t.Fatalf("links = %+v", links)
-	}
-	if code, _, _ := h.run(t, leadChat, "issue", "create", "--title", "x", "--depends-on", "AEP-1"); code != ExitUsage {
-		t.Fatalf("--depends-on without --plan = %d", code)
-	}
-	if code, _, stderr := h.run(t, leadChat, "documents", "update", "AEP-PLAN-1", "--file", writeFile(t, "# Retry\n\nNew scope")); code != 0 {
+	if code, _, stderr := h.run(t, leadChat, "documents", "update", "AEP-DESIGN-1", "--file", writeFile(t, "# typo"), "--impact", "minor"); code != 0 {
 		t.Fatalf("update = %d %q", code, stderr)
 	}
-	code, _, stderr = h.run(t, leadChat, "issue", "create", "--title", "New scope", "--plan", "AEP-PLAN-1")
-	if code != ExitConflict || !strings.Contains(stderr, "revision 2 of AEP-PLAN-1 awaits the Owner's approval") {
-		t.Fatalf("creating issues while a material change awaits approval = %d %q", code, stderr)
+	if got := h.docs.updates[len(h.docs.updates)-1]; got.Impact != models.ImpactMinor {
+		t.Fatalf("impact = %q", got.Impact)
 	}
 }
 
-func TestALeadStartOfAPlanIssueWaitsForThePlan(t *testing.T) {
-	h := newHarness(t)
-	withLeads(h)
-	h.docs.gate = erp.Conflictf("the issue waits for AEP-3 to be done")
-	code, _, stderr := h.run(t, leadAgent, "issue", "start", "AEP-1")
-	if code != ExitConflict || !strings.Contains(stderr, "waits for AEP-3") {
-		t.Fatalf("start = %d %q", code, stderr)
-	}
-	if starts, _ := h.runs.counts(); starts != 0 {
-		t.Fatalf("starts = %d", starts)
-	}
-	h.docs.gate = nil
-	if code, _, stderr := h.run(t, leadAgent, "issue", "start", "AEP-1"); code != 0 {
-		t.Fatalf("start after the gate opens = %d %q", code, stderr)
-	}
-}
-
-func TestLinkAndPauseAreForTheLead(t *testing.T) {
+// The commands and JSON fields plans had before objectives still work, on the
+// plan's objective.
+func TestTheOlderPlanCommandsActOnTheObjective(t *testing.T) {
 	h := newHarness(t)
 	withLeads(h)
 	if code, _, stderr := h.run(t, leadChat, "documents", "create", "--type", "plan", "--title", "Retry"); code != 0 {
 		t.Fatalf("create = %d %q", code, stderr)
 	}
-	if code, _, _ := h.run(t, projectAgent, "documents", "link", "AEP-PLAN-1", "AEP-1"); code != ExitUnauthorized {
-		t.Fatalf("a Developer linking = %d", code)
+	for _, verb := range [][]string{{"link", "AEP-PLAN-1", "AEP-1"}, {"pause", "AEP-PLAN-1"}} {
+		if code, _, _ := h.run(t, projectAgent, append([]string{"documents"}, verb...)...); code != ExitUnauthorized {
+			t.Errorf("a Developer running documents %v = %d", verb, code)
+		}
 	}
-	if code, _, _ := h.run(t, projectAgent, "documents", "pause", "AEP-PLAN-1"); code != ExitUnauthorized {
-		t.Fatalf("a Developer pausing = %d", code)
+	h.goals.approve(1)
+	code, stdout, stderr := h.run(t, leadChat, "issue", "create", "--title", "Schema", "--plan", "AEP-PLAN-1", "--depends-on", "AEP-1", "--json")
+	var issue IssueResult
+	if err := json.Unmarshal([]byte(stdout), &issue); code != 0 || err != nil {
+		t.Fatalf("issue create --plan = %d, %v, %q", code, err, stderr)
+	}
+	if !strings.HasSuffix(issue.Issue.Description, "Plan: AEP-PLAN-1, approved revision 1.") {
+		t.Fatalf("description = %q", issue.Issue.Description)
 	}
 	if code, _, stderr := h.run(t, leadChat, "documents", "link", "AEP-PLAN-1", "AEP-1"); code != 0 {
 		t.Fatalf("link = %d %q", code, stderr)
 	}
-	if code, stdout, stderr := h.run(t, leadChat, "documents", "pause", "AEP-PLAN-1"); code != 0 || !strings.Contains(stdout, "Paused AEP-PLAN-1") {
-		t.Fatalf("pause = %d %q %q", code, stdout, stderr)
+	code, stdout, stderr = h.run(t, leadChat, "documents", "pause", "AEP-PLAN-1", "--json")
+	var paused struct {
+		Document struct {
+			Key           string `json:"key"`
+			Orchestration string `json:"orchestration"`
+		} `json:"document"`
 	}
-	h.docs.mu.Lock()
-	defer h.docs.mu.Unlock()
-	if !slices.Equal(h.docs.states, []models.Orchestration{models.OrchestrationPaused}) {
-		t.Fatalf("states = %v; a Lead only pauses", h.docs.states)
+	if err := json.Unmarshal([]byte(stdout), &paused); code != 0 || err != nil || paused.Document.Key != "AEP-PLAN-1" || paused.Document.Orchestration != "PAUSED" {
+		t.Fatalf("pause = %d, %v, %q %q", code, err, stdout, stderr)
+	}
+	h.goals.mu.Lock()
+	planned := slices.Clone(h.goals.planned)
+	h.goals.mu.Unlock()
+	if len(planned) != 2 || planned[0].IssueID != issue.Issue.ID || !slices.Equal(planned[0].DependsOn, []int64{1}) || planned[1].IssueID != 1 || planned[0].ObjectiveID != 1 {
+		t.Fatalf("planned = %+v", planned)
 	}
 }

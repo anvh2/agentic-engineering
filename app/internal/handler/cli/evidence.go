@@ -526,7 +526,7 @@ func evidenceError(err error) *Error {
 	if errors.Is(err, erp.NotFound) {
 		return failure(CodeNotFound, "evidence was not found")
 	}
-	return documentError(err)
+	return reasonError(err, "document")
 }
 
 // loadPlan resolves the plan of the request path: the grant covers its

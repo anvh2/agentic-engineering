@@ -13,6 +13,7 @@ import (
 const (
 	issueEvent         = "issue-execution"
 	documentEvent      = "project-documents"
+	objectiveEvent     = "project-objectives"
 	issueEventInterval = 200 * time.Millisecond
 )
 
@@ -34,6 +35,11 @@ func StartIssueEvents(ctx context.Context, observers ...Emitter) (*IssueEvents, 
 // event carries the document id.
 func StartDocumentEvents(ctx context.Context, observers ...Emitter) (*IssueEvents, func()) {
 	return startEvents(ctx, documentEvent, observers...)
+}
+
+// StartObjectiveEvents coalesces objective changes the same way.
+func StartObjectiveEvents(ctx context.Context, observers ...Emitter) (*IssueEvents, func()) {
+	return startEvents(ctx, objectiveEvent, observers...)
 }
 
 func startEvents(ctx context.Context, name string, observers ...Emitter) (*IssueEvents, func()) {

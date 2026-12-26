@@ -567,7 +567,7 @@ func seedEveryTargetTable(t *testing.T, db *sql.DB) {
 	put(&link, &dev, &rev, &doc, &settings)
 	issue := models.Issue{Key: "AEP-1", ProjectID: project.ID, AssigneeID: &dev.ID, ReviewerID: &rev.ID, Title: "Retry",
 		Priority: models.IssuePriorityHigh, Status: models.IssueStatusTodo, WorkspacePolicy: models.WorkspacePolicyIsolated,
-		CommitPolicy: models.CommitPolicyAllowCommits, Version: 1, CreatedAt: at, UpdatedAt: at}
+		CommitPolicy: models.CommitPolicyAllowCommits, DependsOn: []int64{}, Version: 1, CreatedAt: at, UpdatedAt: at}
 	put(&issue)
 	commentKey := "req-1"
 	comment := models.IssueComment{IssueID: issue.ID, Key: &commentKey, Actor: models.ActorHuman, Content: "Verify retry safety", CreatedAt: at}
@@ -611,12 +611,60 @@ func seedEveryTargetTable(t *testing.T, db *sql.DB) {
 	put(&deliveryRepo)
 	put(&models.DeliveryEvent{DeliveryID: delivery.ID, DeliveryRepositoryID: &deliveryRepo.ID, Kind: models.DeliveryEventKindPROpened,
 		Actor: models.ActorRuntime, Summary: "Opened draft pull request #1.", CreatedAt: at})
-	plan := models.Document{UID: "0b5e7d1c-3f4a-4c2b-9e8d-7a6f5e4d3c2b", Key: "AEP-PLAN-1", ProjectID: project.ID, Type: models.DocumentTypePlan,
-		Title: "Retry", Revision: 1, ApprovedRevision: 1, Orchestration: models.OrchestrationRunning, Author: "lead", Version: 1, CreatedAt: at, UpdatedAt: at}
+	objective := models.Objective{
+		UID:           "0b5e7d1c-3f4a-4c2b-9e8d-7a6f5e4d3c2b",
+		Key:           "AEP-OBJ-1",
+		ProjectID:     project.ID,
+		Title:         "Retry",
+		Orchestration: models.OrchestrationRunning,
+		FollowUps:     models.FollowUpsOff,
+		Author:        "lead",
+		Version:       1,
+		CreatedAt:     at,
+		UpdatedAt:     at,
+	}
+	put(&objective)
+	put(&models.ObjectiveEvent{
+		ObjectiveID: objective.ID,
+		Kind:        models.ObjectiveEventKindCreated,
+		Actor:       models.ActorRuntime,
+		Author:      "lead",
+		CreatedAt:   at,
+	})
+	plan := models.Document{
+		UID:              "3e8b0a4f-6c7d-4f5e-8b1a-0d9c8b7a6f5e",
+		Key:              "AEP-PLAN-1",
+		ProjectID:        project.ID,
+		ObjectiveID:      &objective.ID,
+		Type:             models.DocumentTypePlan,
+		Title:            "Retry",
+		Revision:         1,
+		ApprovedRevision: 1,
+		Author:           "lead",
+		Version:          1,
+		CreatedAt:        at,
+		UpdatedAt:        at,
+	}
 	put(&plan)
-	put(&models.DocumentRevision{UID: "1c6f8e2d-4a5b-4d3c-8f9e-8b7a6f5e4d3c", DocumentID: plan.ID, Number: 1, Title: "Retry", Content: "# Retry",
-		ContentSHA256: "ab", Author: "lead", Actor: models.ActorRuntime, ApprovedAt: &at, ApprovedBy: "Owner", CreatedAt: at},
-		&models.DocumentLink{DocumentID: plan.ID, Revision: 1, Kind: models.DocumentLinkIssue, TargetID: issue.ID, DependsOn: []int64{}, CreatedAt: at})
+	put(&models.DocumentRevision{
+		UID:           "1c6f8e2d-4a5b-4d3c-8f9e-8b7a6f5e4d3c",
+		DocumentID:    plan.ID,
+		Number:        1,
+		Title:         "Retry",
+		Content:       "# Retry",
+		ContentSHA256: "ab",
+		Author:        "lead",
+		Actor:         models.ActorRuntime,
+		ApprovedAt:    &at,
+		ApprovedBy:    "Owner",
+		CreatedAt:     at,
+	}, &models.DocumentLink{
+		DocumentID: plan.ID,
+		Revision:   1,
+		Kind:       models.DocumentLinkIssue,
+		TargetID:   issue.ID,
+		CreatedAt:  at,
+	})
 	put(&models.Evidence{UID: "2d7a9f3e-5b6c-4e4d-9a0f-9c8b7a6f5e4d", ProjectID: project.ID, DocumentID: plan.ID, Number: 1, Kind: models.EvidenceCheck,
 		Provenance: models.ProvenanceAgent, RecordedBy: "emma", Role: "Developer", RepositoryID: &repository.ID, CommitSHA: strings.Repeat("a", 40),
 		Summary: "go test ./...", Detail: models.EvidenceDetail{ExitCode: &exit}, Output: "ok", CreatedAt: at})
