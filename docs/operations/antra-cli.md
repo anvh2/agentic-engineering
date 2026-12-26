@@ -36,6 +36,10 @@ Every command accepts `--json` (structured result or error on stdout) and
 | `antra documents list\|search\|get\|history\|create\|update\|templates` | see `antra documents --help`; every agent of the grant project | `document.Service` (ADR-022) |
 | `antra documents link\|pause` | active Lead agents only (ADR-022) | `document.Service.LinkIssue`, `Orchestrate` |
 | `antra documents status <id\|key>` | read-only, every agent of the grant project: plan approval and orchestration, then per issue its status, agents, unmet dependencies, execution phase/attempt/review and the next step (ADR-023) | `document.Service.Get`, `Records`, `workflow.Service.Get` |
+| `antra documents create\|update ... --plan <key> --verdict <READY\|LIMITATIONS\|NOT_READY> --commit [<repository>=]<sha>` | a `report` document names the plan it verifies, a verdict and one full commit per repository; the commits must exist in the repository's `local_path`; the fields are refused for other types | `document.Service.Create`, `Update` |
+| `antra evidence add --plan <key> --kind check\|screenshot\|note` | active agents; the agent records what it ran itself (Antra never runs the command); repository, commit and dirty come from the working directory (a worktree maps to its repository) or `--repository`; recorder and role come from the grant. Bounds: command 2 KB, caption 500 bytes, note 4 KB, output last 16 KB, image 2 MB PNG/JPEG by magic bytes (screenshot route body limit 4 MiB) | `document.Service.AddEvidence` |
+| `antra evidence ci --plan <key> --pr <n> [--repository <name>]` | active agents; Antra reads the pull request's checks with `gh` on the server (provenance `ANTRA`) and counts success, failure, cancelled, skipped and pending separately | `remote.GitHub.Checks` |
+| `antra evidence list\|show --plan <key> [<EV-n>]` | read-only, every agent of the grant project; `show --save <file>` writes a screenshot | `document.Service.Evidence`, `EvidenceItem` |
 | `antra project list` | | `Records.Projects` (only the grant's project for a project grant) |
 | `antra project get <id\|key>` | | `Records.Projects` |
 | `antra agent list` | `--all` (include inactive) | `Records.Agents` |

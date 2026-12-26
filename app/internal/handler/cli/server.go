@@ -128,7 +128,7 @@ func Listen(socket string, grants *Grants, sources Sources, log logr.Logger) (*S
 	if err := removeStale(socket); err != nil {
 		return nil, err
 	}
-	listener, err := listenUnix(socket) // TEMP-PIPE
+	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		return nil, fmt.Errorf("listen on CLI socket: %w", err)
 	}

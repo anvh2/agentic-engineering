@@ -31,7 +31,7 @@ func NewClient(socket, token string) *Client {
 	dialer := &net.Dialer{}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return dialUnix(ctx, dialer, socket) // TEMP-PIPE
+			return dialer.DialContext(ctx, "unix", socket)
 		},
 		DisableCompression: true,
 		MaxIdleConns:       4,

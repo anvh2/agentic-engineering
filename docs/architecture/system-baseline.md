@@ -87,7 +87,7 @@ Boundaries that stay enforced:
 
 ## 5. Storage
 
-- **SQLite** is the authority for all domain state: 25 business tables (`TestCleanInstallHasExactlyTheBusinessTables`), migrations 001 to 061. Migration 060 adds the project documents: `documents`, append-only `document_revisions` and `document_links` (ADR-022); 061 adds a plan's `follow_ups` (ADR-024).
+- **SQLite** is the authority for all domain state: 26 business tables (`TestCleanInstallHasExactlyTheBusinessTables`), migrations 001 to 062. Migration 060 adds the project documents: `documents`, append-only `document_revisions` and `document_links` (ADR-022); 061 adds a plan's `follow_ups` (ADR-024); 062 adds the append-only `evidence` table, the `REPORT` document type with `documents.plan_id`, and `document_revisions.subject` (AEP-PLAN-3).
   - WAL with full synchronization, eight open connections, 10 s lock wait.
   - `journal_size_limit` keeps the WAL at 4 MiB after a checkpoint.
   - Migrations are forward-only, checksummed, preceded by a backup, and a build refuses a newer schema.

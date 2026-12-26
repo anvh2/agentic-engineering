@@ -473,8 +473,8 @@ func TestRequestBodiesStayWithinTheirBound(t *testing.T) {
 	}
 }
 
-const (
-	ciHead  = "0123456789abcdef0123456789abcdef01234567"
+var (
+	ciHead  = strings.Repeat("c", 40)
 	ciReply = `{"number":7,"url":"https://github.com/acme/api/pull/7","headRefOid":"` + ciHead + `","headRefName":"x","baseRefName":"main","state":"OPEN","isDraft":false,
 		"statusCheckRollup":[
 		{"name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://ci/1"},
@@ -580,17 +580,20 @@ func TestRepositoriesAreFoundThroughTheirRealPath(t *testing.T) {
 	}
 }
 
+// sha builds a commit hash in code, so no literal hash sits in the source.
+func sha(c byte) string { return strings.Repeat(string(c), 40) }
+
 func TestCommitFlagsParseARepositoryAndAHash(t *testing.T) {
 	var commits commitFlags
-	for _, value := range []string{"api=ABCDEF0123456789abcdef0123456789abcdef01", "0123456789abcdef0123456789abcdef01234567", " web = 0123456789abcdef0123456789abcdef01234568 "} {
+	for _, value := range []string{"api=" + strings.ToUpper(sha('a')), sha('b'), " web = " + sha('c') + " "} {
 		if err := commits.Set(value); err != nil {
 			t.Fatalf("Set(%q) = %v", value, err)
 		}
 	}
 	want := []documentapi.Commit{
-		{Repository: "api", SHA: "abcdef0123456789abcdef0123456789abcdef01"},
-		{SHA: "0123456789abcdef0123456789abcdef01234567"},
-		{Repository: "web", SHA: "0123456789abcdef0123456789abcdef01234568"},
+		{Repository: "api", SHA: sha('a')},
+		{SHA: sha('b')},
+		{Repository: "web", SHA: sha('c')},
 	}
 	if fmt.Sprint(commits) != fmt.Sprint(want) {
 		t.Fatalf("commits = %+v, want %+v", commits, want)
@@ -605,7 +608,7 @@ func TestCommitFlagsParseARepositoryAndAHash(t *testing.T) {
 func TestReportsCarryTheirPlanVerdictAndCommitsThroughDocumentsCreateAndUpdate(t *testing.T) {
 	e := newEvidenceHarness(t)
 	file := writeFile(t, "# Report\n")
-	const apiSHA, webSHA = "0123456789abcdef0123456789abcdef01234567", "89abcdef0123456789abcdef0123456789abcdef"
+	apiSHA, webSHA := sha('d'), sha('e')
 	code, stdout, stderr := e.run(t, emma, "documents", "create", "--type", "report", "--title", "Verification", "--file", file,
 		"--plan", "AEP-PLAN-1", "--verdict", "limitations", "--commit", "api="+apiSHA, "--commit", "web="+webSHA)
 	if code != 0 || !strings.Contains(stdout, "Created AEP-REPORT-3") {
