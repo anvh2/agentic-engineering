@@ -40,12 +40,25 @@ async function refresh(id:string,projectId:string,conversationId:string){
 async function reload(id:string,projectId:string){
  const t=thread(id,projectId);
  t.list=await listConversations(agentKey(id,projectId));
- if(!t.list.some(c=>c.id===t.selected))t.selected=t.list.find(c=>!c.archived)?.id??"";
+ // Only an empty selection is filled. One that is missing from the list stays
+ // selected and says so: another conversation never takes its place.
+ if(!t.selected)t.selected=t.list.find(c=>!c.archived)?.id??"";
 }
-export function loadConversation(id:string,projectId:string,update:()=>void):Promise<void>{
- const c=conversation(id,projectId),selected=thread(id,projectId).selected;
+export const cannotOpen="This conversation cannot be opened here. It may have been deleted, or it belongs to another project.";
+/** Says whether a conversation can be opened, reading the list again when it
+ * lacks it: it may have been made after the list was read. */
+async function listed(id:string,projectId:string,conversationId:string){
+ const t=thread(id,projectId);
+ if(!t.list.some(c=>c.id===conversationId))await reload(id,projectId);
+ const found=t.list.some(c=>c.id===conversationId),c=conversationOf(id,projectId,conversationId);
+ if(!found){c.error=cannotOpen;c.loaded=true;}
+ else if(c.error===cannotOpen){c.error="";c.loaded=false;}
+ return found;
+}
+export function loadConversation(id:string,projectId:string,update:()=>void,conversationId=thread(id,projectId).selected):Promise<void>{
+ const c=conversationOf(id,projectId,conversationId);
  if(c.loaded||c.running)return Promise.resolve();
- return c.loading??=refresh(id,projectId,selected)
+ return c.loading??=refresh(id,projectId,conversationId)
   .catch(error=>{c.error="Could not load the conversation. "+String(error)})
   .finally(()=>{c.loaded=true;c.loading=undefined;update()});
 }
@@ -68,7 +81,11 @@ async function change(id:string,projectId:string,update:()=>void,action:()=>Prom
 export function selectConversation(id:string,projectId:string,conversationId:string,update:()=>void){
  const t=thread(id,projectId);t.selected=conversationId;t.renaming=undefined;
  const c=conversation(id,projectId);if(!c.running)c.loaded=false;
- update();void loadConversation(id,projectId,update);
+ update();
+ if(!t.loaded||!conversationId||t.list.some(x=>x.id===conversationId)){void loadConversation(id,projectId,update);return}
+ void listed(id,projectId,conversationId)
+  .then(found=>found?loadConversation(id,projectId,update,conversationId):update())
+  .catch(error=>{c.error="Could not load the conversations. "+String(error);update()});
 }
 /** Starts a conversation, or opens the empty one the agent already has. */
 export function newConversation(id:string,projectId:string,update:()=>void){
@@ -140,24 +157,38 @@ export type NoteProvider=(agentId:string,projectId:string,conversationId:string)
 let pendingNotes:NoteProvider|undefined;
 export function provideNotes(provider:NoteProvider){pendingNotes=provider;}
 
-export async function sendAgentChat(state:AppState,id:string,prompt:string,update:()=>void,projectId="all",carried?:PendingAttachment[],followUp?:FollowUpInput){
- const waiting=carried??pendingAttachments.get(agentDraftKey(id,projectId))??[];
+/** An automatic follow-up that could not go now: every chat slot is in use
+ * ("full"), or the running turn did not take it ("busy"). Its notes stay
+ * stored, and the caller launches it again. */
+export type Deferred="full"|"busy";
+
+/** to names the conversation the prompt goes to, whatever is on screen; the
+ * screen, the draft and the files the Owner has there are left alone. Without
+ * it the prompt goes to the conversation the Owner is in. */
+export async function sendAgentChat(state:AppState,id:string,prompt:string,update:()=>void,projectId="all",carried?:PendingAttachment[],followUp?:FollowUpInput,to?:string):Promise<Deferred|void>{
+ const waiting=carried??(to?[]:pendingAttachments.get(agentDraftKey(id,projectId))??[]);
  if(!prompt.trim()&&waiting.length)prompt="Please look at the attached "+(waiting.length===1?"file.":"files.");
  if(!prompt.trim())return;
  const command=prompt.trim().split(/\s+/)[0];
- if(conversation(id,projectId).running&&!localCommands.has(command))return steerAgentChat(state,id,projectId,prompt,update,followUp);
- await loadThreads(id,projectId,update);
- const t=thread(id,projectId);
- // A draft typed before the first conversation exists is kept under no
- // conversation. It is sent now, so it must not come back later.
- const unsaved=agentDraftKey(id,projectId);
- try{await ensureConversation(id,projectId)}
- catch(error){failed(id,projectId,error);update();return}
- await loadConversation(id,projectId,update);
- const conversationId=t.selected,c=conversationOf(id,projectId,conversationId);
- if(selectedSummary(id,projectId)?.archived){c.error="This conversation is archived. Restore it to continue.";update();return}
- const key=agentKey(id,projectId,conversationId),draft=agentDraftKey(id,projectId);
- if(unsaved!==draft){agentChatDrafts.delete(unsaved);restoreAttachments(draft,takeAttachments(unsaved));}
+ if(conversationOf(id,projectId,to??thread(id,projectId).selected).running&&!localCommands.has(command))return steerAgentChat(state,id,projectId,prompt,update,followUp,to,carried);
+ let conversationId=to??"",unsaved="";
+ if(to){
+  await loadThreadList(id,projectId,update);
+  try{if(!await listed(id,projectId,to)){update();return}}
+  catch(error){conversationOf(id,projectId,to).error="Could not load the conversations. "+String(error);update();return}
+ }else{
+  await loadThreads(id,projectId,update);
+  // A draft typed before the first conversation exists is kept under no
+  // conversation. It is sent now, so it must not come back later.
+  unsaved=agentDraftKey(id,projectId);
+  try{conversationId=await ensureConversation(id,projectId)}
+  catch(error){failed(id,projectId,error);update();return}
+ }
+ await loadConversation(id,projectId,update,conversationId);
+ const c=conversationOf(id,projectId,conversationId);
+ if(thread(id,projectId).list.find(x=>x.id===conversationId)?.archived){c.error="This conversation is archived. Restore it to continue.";update();return}
+ const key=agentKey(id,projectId,conversationId),draft=JSON.stringify([projectId,id,conversationId]);
+ if(unsaved&&unsaved!==draft){agentChatDrafts.delete(unsaved);restoreAttachments(draft,takeAttachments(unsaved));}
  const project=state.projects.find(p=>p.id===projectId);
  const linked=state.repos.filter(r=>project?.repos.includes(r.id));
  const projectRepositoryDir=linked[0]?.path??"";
@@ -173,20 +204,22 @@ export async function sendAgentChat(state:AppState,id:string,prompt:string,updat
  if(command==="/help")return local([...antraCommands.map(x=>"/"+x.name+(x.hint?" <"+x.hint+">":"")+" — "+x.description),...known.filter(x=>!antraCommands.some(o=>o.name===x.name)).map(x=>"/"+x.name+(x.hint?" <"+x.hint+">":"")+" — "+x.description)].join("\n")+(known.length?"":"\n\nThe agent lists its own commands once its session starts."));
  if(command==="/status")return local("Last session: "+(c.lastResult?.sessionId??"Not initialized")+"\nRepository: "+(repositoryDir||"Default workspace")+"\nSession may expire while idle.");
  if(command==="/usage"||command==="/cost"){const u=c.lastResult?.acpUsage,w=c.lastResult?.acpContext;return local(["Last turn input / output: "+turnInputOutputLabel(u),"Last turn cache read / write: "+turnCacheLabel(u),"Context: "+contextLabel(w),"Session cost (API estimate): "+costLabel(w?.cost)].join("\n"));}
- if(c.running)return steerAgentChat(state,id,projectId,prompt,update,followUp);
+ if(c.running)return steerAgentChat(state,id,projectId,prompt,update,followUp,to,carried);
  // A session lists its commands once it starts; before that the agent decides.
  if(command.startsWith("/")&&known.length&&!known.some(x=>"/"+x.name===command))return local("Command unavailable. Use /help.");
  const pack=state.knowledgePack;if(!pack){c.error="Connect knowledge first.";update();return;}
  const a=profiles(state).find(a=>a.id===id);
  if(!a){c.error="No matching agent.";update();return;}
- const files=carried??takeAttachments(draft);
+ // A follow-up is not queued here: its launcher tries again.
+ if(followUp?.automatic&&atCapacity())return "full";
+ const files=carried??(to?[]:takeAttachments(draft));
  // The runtime runs as many chat turns as its cap allows: a message over the
  // cap waits and is sent as soon as a turn ends, instead of failing.
  if(atCapacity()){
-  agentChatDrafts.delete(draft);
-  const waiting:ChatMessage={author:followUp?.automatic?"Antra · follow-up":"You",body:prompt,attachments:files.map(asView),at:new Date().toISOString(),waiting:runningCount()+" chats are running; sent when one ends"};
+  if(!to)agentChatDrafts.delete(draft);
+  const waiting:ChatMessage={author:"You",body:prompt,attachments:files.map(asView),at:new Date().toISOString(),waiting:runningCount()+" chats are running; sent when one ends"};
   c.messages.push(waiting);c.error="";update();
-  whenCapacity(()=>{c.messages=c.messages.filter(m=>m!==waiting);void sendAgentChat(state,id,prompt,update,projectId,files,followUp)});
+  whenCapacity(()=>{c.messages=c.messages.filter(m=>m!==waiting);void sendAgentChat(state,id,prompt,update,projectId,files,followUp,conversationId)});
   return;
  }
  // Plan events the Lead was not given yet go with the Owner's message.
@@ -194,7 +227,8 @@ export async function sendAgentChat(state:AppState,id:string,prompt:string,updat
   const notes=await pendingNotes(id,key.projectId,conversationId).catch(()=>undefined);
   if(notes){prompt=prompt+"\n\n"+notes.text;followUp=notes.followUp;}
  }
- agentChatDrafts.delete(draft);c.running=true;c.cancelled=false;c.error="";c.messages.push(followUp?.automatic?{...automaticFollowUp(prompt,new Date().toISOString())}:{author:"You",body:prompt,attachments:files.map(asView),at:new Date().toISOString()});c.active={harness:a.harness,name:a.name,command:command.startsWith("/")?command:undefined};update();
+ if(!to)agentChatDrafts.delete(draft);
+ c.running=true;c.cancelled=false;c.error="";c.messages.push(followUp?.automatic?{...automaticFollowUp(prompt,new Date().toISOString())}:{author:"You",body:prompt,attachments:files.map(asView),at:new Date().toISOString()});c.active={harness:a.harness,name:a.name,command:command.startsWith("/")?command:undefined};update();
  try{
   const pending=runPrompt(a.harness,prompt,{request:{repositoryDir,agentId:a.id,root:pack.root,role:a.role,languages:state.agentLanguages?.[a.id]??[],assigned:state.agentKnowledge?.[a.id]??[],task:prompt},model:a.model,author:a.name,projectId:key.projectId,conversationId,attachments:files.map(asPayload),followUp});
   update();const r=await pending;c.active=undefined;
@@ -246,18 +280,26 @@ export function dismissSide(id:string,projectId:string,sideId:string){
 /** Sends a message into the running turn. A message the agent cannot take
  * now is held and sent as the next turn; a refused one goes back to the
  * composer. */
-async function steerAgentChat(state:AppState,id:string,projectId:string,prompt:string,update:()=>void,followUp?:FollowUpInput){
- const conversationId=thread(id,projectId).selected,c=conversationOf(id,projectId,conversationId);
- const draft=agentDraftKey(id,projectId),files=takeAttachments(draft);
- agentChatDrafts.delete(draft);
- const message:ChatMessage={author:"You",body:prompt,attachments:files.map(asView),at:new Date().toISOString(),steered:true};
+async function steerAgentChat(state:AppState,id:string,projectId:string,prompt:string,update:()=>void,followUp?:FollowUpInput,to?:string,carried?:PendingAttachment[]):Promise<Deferred|void>{
+ const conversationId=to??thread(id,projectId).selected,c=conversationOf(id,projectId,conversationId);
+ const draft=JSON.stringify([projectId,id,conversationId]),files=carried??(to?[]:takeAttachments(draft));
+ if(!to)agentChatDrafts.delete(draft);
+ const at=new Date().toISOString();
+ const message:ChatMessage=followUp?.automatic?{...automaticFollowUp(prompt,at),steered:true}:{author:"You",body:prompt,attachments:files.map(asView),at,steered:true};
  c.messages.push(message);c.error="";update();
  try{await steerChat(id,agentKey(id,projectId).projectId,conversationId,prompt,files.map(asPayload),followUp)}
  catch(error){
+  // A follow-up is never held as the Owner's next message or put in the
+  // composer: nobody typed it.
+  if(followUp?.automatic){
+   c.messages=c.messages.filter(m=>m!==message);
+   if(!mustWait(error))c.error=failure(error);
+   update();return "busy";
+  }
   if(mustWait(error)&&c.running){message.steered=false;message.queued=true;(c.held??=[]).push({prompt,files});}
   else{
    c.messages=c.messages.filter(m=>m!==message);
-   if(mustWait(error)){update();return sendAgentChat(state,id,prompt,update,projectId,files,followUp)}
+   if(mustWait(error)){update();return sendAgentChat(state,id,prompt,update,projectId,files,followUp,conversationId)}
    agentChatDrafts.set(draft,[prompt,agentChatDrafts.get(draft)??""].filter(Boolean).join("\n\n"));restoreAttachments(draft,files);c.error=failure(error);
   }
  }

@@ -97,17 +97,20 @@ type fixture struct {
 	project    int64
 	dev, rev   int64
 	changed    chan int64
+	// path is the database file, for states no operation produces any more.
+	path string
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	ctx := context.Background()
-	db, err := sqlite.OpenStore(ctx, filepath.Join(t.TempDir(), "documents.sqlite"), sqlite.DefaultConfig())
+	path := filepath.Join(t.TempDir(), "documents.sqlite")
+	db, err := sqlite.OpenStore(ctx, path, sqlite.DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	f := &fixture{t: t, store: db, executions: newFakeExecutions(), changed: make(chan int64, 64)}
+	f := &fixture{t: t, store: db, executions: newFakeExecutions(), changed: make(chan int64, 64), path: path}
 	if f.project, err = db.SaveProject(ctx, projectapi.Project{Project: models.Project{Name: "Antra", Key: "AEP", DeliveryPolicy: models.DeliveryPolicyKeepIsolated}}); err != nil {
 		t.Fatal(err)
 	}

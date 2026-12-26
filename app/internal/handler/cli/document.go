@@ -39,6 +39,9 @@ type Documents interface {
 	AddEvidence(ctx context.Context, add documentapi.AddEvidence) (documentapi.Evidence, error)
 	Evidence(ctx context.Context, plan int64, filter documentapi.EvidenceFilter) ([]documentapi.Evidence, error)
 	EvidenceItem(ctx context.Context, plan int64, key string) (documentapi.Evidence, error)
+	// FollowUp reads a plan's home conversation and follow-ups; the CLI has no
+	// way to change either.
+	FollowUp(ctx context.Context, id int64) (documentapi.FollowUp, error)
 }
 
 // DocumentView is the CLI representation of a document. Content is the

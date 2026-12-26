@@ -150,6 +150,9 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 /* Orchestration of an approved plan, under its latest card in Chat and in
    Session Monitor. Neutral surfaces; status colours are the Working Board's. */
 .orchestration-card{margin:-6px 0 14px 40px;border:1px solid var(--edge);border-radius:var(--radius-panel);background:var(--surface);padding:10px 12px;display:grid;gap:8px;min-width:0}
+/* In a plan's Activity tab the card stands on its own, beside its home. */
+.docs-activity .orchestration-card{margin:0}
+.docs-home-actions{display:flex;gap:6px;flex-wrap:wrap}
 .orchestration-header{display:flex;gap:6px 8px;align-items:center;min-width:0;flex-wrap:wrap}
 .orchestration-header small{white-space:nowrap}
 .orchestration-header small{color:var(--subtle)}

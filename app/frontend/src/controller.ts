@@ -186,23 +186,30 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   const value=(id: string)=>document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("#"+id)?.value?.trim()||"";
   installChatActions(root);
   // Project documents: the Documents view in Context and the plan cards in
-  // Chat. A card's approval asks the Lead, in the card's conversation, to
+  // Chat. A card's approval asks the Lead, in the plan's home conversation, to
   // start; nothing else sends a message on the Owner's behalf.
   const chatUpdate=(agent:string)=>()=>{if(page==="Workspace")window.dispatchEvent(new Event("ae:daily-chat"));if(page==="Chat"&&detail==="agent:"+agent&&!modal)render()};
   installDocumentActions(root,ctx,()=>{if(page==="Documents"&&!modal)render()});
-  installPlanCardActions(root,()=>{if(page==="Workspace")window.dispatchEvent(new Event("ae:daily-chat"));if(page==="Chat"&&!modal)render()},(agent,project,text)=>void sendAgentChat(state,agent,text,chatUpdate(agent),project));
+  const cardsUpdate=()=>{
+    if(page==="Workspace")window.dispatchEvent(new Event("ae:daily-chat"));
+    if(modal)return;
+    if(page==="Chat"&&detail.startsWith("agent:"))render();
+    // The Documents Activity tab shows a plan's home and orchestration card.
+    if(page==="Documents"&&documentsView.mode==="view"&&documentsView.tab==="activity")render();
+  };
+  installPlanCardActions(root,cardsUpdate,(agent,project,text)=>void sendAgentChat(state,agent,text,chatUpdate(agent),project));
   watchDocuments();watchIssuePlans();
   // Lead follow-ups (ADR-024): a due follow-up is a Lead turn in the plan's
-  // conversation; the Owner's screen is never moved to it.
-  installFollowUps(state,{viewing:agent=>page==="Chat"&&detail==="agent:"+agent,update:chatUpdate});
-  subscribeFollowUps(()=>{if(page==="Chat"&&detail.startsWith("agent:")&&!modal)render()});
+  // home conversation; the Owner's screen is never moved to it.
+  installFollowUps(state,{update:chatUpdate});
+  subscribeFollowUps(cardsUpdate);
   subscribeDocuments(change=>{
     // The list and the open document are marked stale on every change, also
     // while another page is shown, so the next visit never shows an old list.
     if(change!=="cards")reloadDocuments();
     if(modal)return;
     if(page==="Chat"&&detail.startsWith("agent:")&&change==="cards")render();
-    else if(page==="Documents"&&change!=="cards"&&documentsView.mode==="view")render();
+    else if(page==="Documents"&&documentsView.mode==="view"&&(change!=="cards"||documentsView.tab==="activity"))render();
   });
   window.addEventListener("ae:documents-navigate",event=>{
     const target=(event as CustomEvent<DocumentsTarget>).detail;
@@ -213,13 +220,16 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       showDocument(target);render();return;
     }
     if(!profiles(state).some(a=>a.id===target.agent))return;
+    // A conversation outside every project is listed under "all".
     if(getProject(target.project))projectFilter=target.project;
+    else if(!target.project||target.project==="0")projectFilter="all";
     page="Chat";detail="agent:"+target.agent;tab="";render();
     const project=projectFilter,update=chatUpdate(target.agent);
     void loadThreadList(target.agent,project,update).then(()=>{
       if(page!=="Chat"||detail!=="agent:"+target.agent||projectFilter!==project)return;
       selectConversation(target.agent,project,target.conversation,update);
-      if(target.send)void sendAgentChat(state,target.agent,target.send,update,project);
+      // Sent by id: a conversation that cannot be opened takes no message.
+      if(target.send)void sendAgentChat(state,target.agent,target.send,update,project,undefined,undefined,target.conversation);
     });
   });
   root.addEventListener("click",async (event)=>{

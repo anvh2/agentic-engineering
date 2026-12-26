@@ -80,6 +80,7 @@ type Conversation struct {
 	AgentHarness string    `json:"agent_harness"`
 	Revision     int64     `json:"revision"`
 	CreatedAt    time.Time `json:"created_at"`
+	Archived     bool      `json:"archived,omitempty"`
 }
 
 // Summary is a document in a list or search result.
@@ -201,10 +202,47 @@ type Shown struct {
 	At    time.Time `json:"at"`
 }
 
-// FollowUp is where a plan's Lead follow-ups stand (ADR-024). Notes are the
-// plan-event notes the Lead has not been given; Today counts the automatic
-// turns of the last day against Cap; Due says a follow-up turn may start now.
+// SetHome is the Owner giving a plan its home conversation (ADR-024).
+// ConversationID names an existing one; zero starts a new one with AgentID,
+// or with the Lead of the current home when AgentID is zero too. Version is
+// the document version the Owner saw.
+type SetHome struct {
+	DocumentID     int64
+	Version        int64
+	ConversationID int64
+	AgentID        int64
+}
+
+// Lead is an active Lead agent a plan's home conversation can be with.
+type Lead struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Harness string `json:"harness"`
+}
+
+// HomeOptions is where a plan's home can be: a new conversation with one of
+// Leads, or one of Conversations.
+type HomeOptions struct {
+	Leads         []Lead         `json:"leads"`
+	Conversations []Conversation `json:"conversations"`
+}
+
+// Carrier is a prompt that carried plan-event notes to a Lead. ReplyError is
+// the error of the reply that followed it in its conversation, if any.
+type Carrier struct {
+	FollowUp   models.MessageFollowUp
+	At         time.Time
+	ReplyError string
+}
+
+// FollowUp is where a plan's Lead follow-ups stand (ADR-024). Home is the
+// plan's home conversation, whose ID is zero when it has none; ConversationID,
+// AgentID and ProjectID are those of Home, ProjectID zero for a conversation
+// outside every project. Notes are the plan-event notes the Lead has not been
+// given; Today counts the automatic turns of the last day against Cap; Due
+// says a follow-up turn may start now.
 type FollowUp struct {
+	Home           Conversation         `json:"home"`
 	DocumentID     int64                `json:"document_id"`
 	Plan           string               `json:"plan"`
 	State          models.FollowUps     `json:"state"`

@@ -6,12 +6,14 @@ import {planDocument,type ShownRevision} from "./documents";
 import {issues} from "./work-board";
 import {execution} from "./issue-runtime";
 import {profiles} from "./agent-chat";
-import {planFollowUp} from "./follow-ups";
+import {followUpUnread,planFollowUp} from "./follow-ups";
 import type {OrchestrationAgent,OrchestrationIssue,OrchestrationPlan} from "../components/orchestration-card";
 
-/** latestPlan is the plan most recently shown in a conversation. */
-export function latestPlan(shown:ShownRevision[]):ShownRevision|undefined{
- return [...shown].reverse().find(s=>s.type==="PLAN");
+/** homedPlans are the plans whose home is this conversation, each once. Their
+ * notes, follow-ups and orchestration belong here; a plan only shown here
+ * belongs to its own home. */
+export function homedPlans(shown:ShownRevision[],conversationId:string):ShownRevision[]{
+ return [...new Map(shown.filter(s=>s.type==="PLAN"&&String(s.conversation_id)===conversationId).map(s=>[s.id,s])).values()];
 }
 
 export function orchestrationOf(state:AppState,planId:number):{plan:OrchestrationPlan;issues:OrchestrationIssue[]}|undefined{
@@ -22,7 +24,7 @@ export function orchestrationOf(state:AppState,planId:number):{plan:Orchestratio
  const board=issues();
  const f=planFollowUp(planId);
  const plan:OrchestrationPlan={id:doc.id,key:doc.key,title:doc.title,project:String(doc.project_id),revision:doc.revision,approvedRevision:doc.approved_revision,orchestration:doc.orchestration,
-  followUps:f?{state:f.state,today:f.today,cap:f.cap,pending:f.notes?.length??0}:undefined};
+  followUps:followUpUnread(planId)?{unread:true,state:"",today:0,cap:0,pending:0}:f?{state:f.state,today:f.today,cap:f.cap,pending:f.notes?.length??0}:undefined};
  return {plan,issues:(doc.issues??[]).map(linked=>{
   const id=String(linked.id),record=board.find(i=>i.id===id),run=execution(id);
   return {

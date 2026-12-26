@@ -18,7 +18,8 @@ Pick by role and by what the harness does well; check `antra agent list`. Do not
 - Antra starts an assigned issue when its dependencies are done. Nothing starts for an unapproved or paused plan.
 - **Do not start everything at once.** Let the first issues land when later ones depend on their interfaces.
 - One call recovers the whole state: `antra documents status <plan>` (status, agents, unmet dependencies, execution phase, review, next step).
-- Antra writes a note in the plan's conversation when an issue is reviewed, accepted, fails or stops, and, when the Owner enabled follow-ups, gives you a turn with those notes. Act on the note's next step; if nothing is yours, say so and stop. Do not poll.
+- Each plan has its own **home conversation**. Antra writes a note there when an issue is reviewed, accepted, fails or stops, and, when the Owner enabled follow-ups, gives you a turn with those notes. Act on the note's next step; if nothing is yours, say so and stop. Do not poll.
+- A conversation the Owner gave a plan mid-run has no earlier history: read the plan and `antra documents status <plan>`, which names the home, the follow-up state and the notes not yet delivered. Only the Owner moves a plan.
 
 ## Reacting
 

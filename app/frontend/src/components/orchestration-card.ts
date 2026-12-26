@@ -14,7 +14,7 @@ export interface OrchestrationIssue {
  phase?:string;active?:boolean;verdict?:string;cause?:string;attemptsLeft?:number;reviewRounds?:number;
 }
 /** PlanFollowUps is where the plan's Lead follow-ups stand (ADR-024). */
-export interface PlanFollowUps {state:string;today:number;cap:number;pending:number}
+export interface PlanFollowUps {state:string;today:number;cap:number;pending:number;unread?:boolean}
 export interface OrchestrationPlan {id:number;key:string;title:string;project:string;revision:number;approvedRevision:number;orchestration:string;followUps?:PlanFollowUps}
 
 export type PlanState="AWAITING"|"REVISION"|"BREAKDOWN"|"RUNNING"|"ACCEPTANCE"|"BLOCKED"|"PAUSED"|"STOPPED"|"COMPLETED";
@@ -93,7 +93,9 @@ function controlButtons(plan:OrchestrationPlan,state:PlanState):string{
  * with how many ran today and how many notes wait. */
 export function followUpControl(plan:OrchestrationPlan):string{
  const f=plan.followUps;
- if(!f)return "";
+ // The switch never just disappears: it says when its state is not known.
+ if(!f)return '<button type="button" class="orchestration-follow-ups" disabled>Follow-ups: reading…</button>';
+ if(f.unread)return '<small class="orchestration-pending" role="alert">The follow-up state could not be read.</small><button type="button" class="orchestration-follow-ups" data-plan-follow-ups-retry="'+plan.id+'">Retry</button>';
  const on=f.state==="ON",held=f.state==="HELD";
  const label=on?"Follow-ups on · "+f.today+" of "+f.cap+" today":held?"Follow-ups held after a provider limit":"Follow-ups off";
  const title=on?"Antra gives the Lead a turn when an issue is reviewed, accepted, fails or stops. Click to turn off.":"Turn on: Antra gives the Lead a turn when an issue is reviewed, accepted, fails or stops, at most "+f.cap+" a day.";
@@ -125,7 +127,7 @@ export function renderOrchestrationCard(plan:OrchestrationPlan,issues:Orchestrat
   '<button type="button" class="orchestration-link" data-plan-working="'+esc(plan.project)+'">Working</button></header>'+
   '<div class="orchestration-progress" role="progressbar" aria-label="'+esc(plan.key)+' issues done" aria-valuemin="0" aria-valuemax="'+p.total+'" aria-valuenow="'+p.done+'"><span style="width:'+p.percent+'%"></span></div>'+
   body+'<footer class="orchestration-footer"><small>'+esc(footer)+'</small><span class="plan-card-grow"></span>'+controlButtons(plan,state)+'</footer>'+
-  (state==="COMPLETED"||state==="STOPPED"?"":'<div class="orchestration-follow-up-row">'+followUpControl(plan)+'</div>')+'</section>';
+  (p.total&&p.done===p.total?"":'<div class="orchestration-follow-up-row">'+followUpControl(plan)+'</div>')+'</section>';
 }
 
 /** renderPlanMonitor is the plan section of Session Monitor. */

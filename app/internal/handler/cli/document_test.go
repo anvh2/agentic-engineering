@@ -34,9 +34,20 @@ type docs struct {
 	updates  []documentapi.Update
 	added    []documentapi.AddEvidence
 	evidence []documentapi.Evidence
+	// followUps are the homes and follow-ups of plans, by document id.
+	followUps map[int64]documentapi.FollowUp
 }
 
 func newDocs() *docs { return &docs{contents: map[int64][]string{}} }
+
+func (d *docs) FollowUp(_ context.Context, id int64) (documentapi.FollowUp, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if followUp, ok := d.followUps[id]; ok {
+		return followUp, nil
+	}
+	return documentapi.FollowUp{DocumentID: id, State: models.FollowUpsOff, Cap: 12}, nil
+}
 
 func (d *docs) List(_ context.Context, query documentapi.Query) ([]documentapi.Summary, error) {
 	d.mu.Lock()

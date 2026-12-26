@@ -22,6 +22,10 @@ export function OrchestratePlan(arg1:number,arg2:string):Promise<document.Docume
 
 export function PlanFollowUp(arg1:number):Promise<document.FollowUp>;
 
+export function PlanHomeOptions(arg1:number):Promise<document.HomeOptions>;
+
 export function SetPlanFollowUps(arg1:number,arg2:string):Promise<document.Document>;
+
+export function SetPlanHome(arg1:number,arg2:number,arg3:number,arg4:number):Promise<document.Document>;
 
 export function UpdateDocument(arg1:number,arg2:number,arg3:string,arg4:string,arg5:string):Promise<document.Document>;

@@ -17,6 +17,12 @@ type recordedDocuments struct {
 	actor   models.Actor
 	state   models.Orchestration
 	query   documentapi.Query
+	home    documentapi.SetHome
+}
+
+func (r *recordedDocuments) SetHome(ctx context.Context, in documentapi.SetHome) (documentapi.Document, error) {
+	r.home, r.actor = in, models.ActorFrom(ctx)
+	return documentapi.Document{}, nil
 }
 
 func (r *recordedDocuments) Create(ctx context.Context, create documentapi.Create) (documentapi.Document, error) {
@@ -64,6 +70,9 @@ func TestTheDesktopWritesDocumentsAsTheOwner(t *testing.T) {
 	}
 	if _, err := documents.ListDocuments(1, "decision", "sqlite"); err != nil || service.query.Type != models.DocumentTypeDecision || service.query.Text != "sqlite" {
 		t.Fatalf("list query = %+v, %v", service.query, err)
+	}
+	if _, err := documents.SetPlanHome(1, 4, 9, 0); err != nil || service.actor != models.ActorHuman || service.home != (documentapi.SetHome{DocumentID: 1, Version: 4, ConversationID: 9}) {
+		t.Fatalf("home = %+v as %s, %v", service.home, service.actor, err)
 	}
 	notReady := NewProjectDocuments(session, func() (DocumentService, error) { return nil, erp.NotReady })
 	if _, err := notReady.GetDocument(1, 0); !errors.Is(err, erp.NotReady) {

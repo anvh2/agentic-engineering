@@ -139,24 +139,45 @@ func requireConversationTargets(ctx context.Context, db *gorm.DB, conversation m
 
 // DeleteAgentConversation deletes only direct agent conversations. Foreign
 // keys cascade to their messages and associated chat usage in the same statement.
+// The home of an unfinished plan is refused with a store.PlanHomeError.
 func (s *Store) DeleteAgentConversation(ctx context.Context, id int64) error {
-	result, err := s.db.ExecContext(ctx, `DELETE FROM conversations WHERE id = ? AND type = 'AGENT'`, id)
-	if err != nil {
-		return err
-	}
-	rows, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rows != 1 {
-		return store.ErrMissing
-	}
-	return nil
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		if err := refuseUnfinishedHome(ctx, tx, id); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE id = ? AND type = 'AGENT'`, id)
+		if err != nil {
+			return err
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if rows != 1 {
+			return store.ErrMissing
+		}
+		return nil
+	})
+}
+
+// ArchiveConversation saves the metadata of a conversation being archived,
+// unless it is the home of an unfinished plan (a store.PlanHomeError).
+func (s *Store) ArchiveConversation(ctx context.Context, id int64, metadata models.ConversationMetadata) error {
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		if err := refuseUnfinishedHome(ctx, tx, id); err != nil {
+			return err
+		}
+		return saveConversationMetadata(ctx, bind(tx), id, metadata)
+	})
 }
 
 func (s *Store) SaveConversationMetadata(ctx context.Context, id int64, metadata models.ConversationMetadata) error {
+	return saveConversationMetadata(ctx, s.orm, id, metadata)
+}
+
+func saveConversationMetadata(ctx context.Context, db *gorm.DB, id int64, metadata models.ConversationMetadata) error {
 	conversation := models.Conversation{ID: id, Metadata: metadata, UpdatedAt: time.Now().UTC()}
-	result := s.orm.WithContext(ctx).Model(&conversation).Select([]string{"metadata", "updated_at"}).Updates(&conversation)
+	result := db.WithContext(ctx).Model(&conversation).Select([]string{"metadata", "updated_at"}).Updates(&conversation)
 	return singleUpdate(result.RowsAffected, result.Error)
 }
 

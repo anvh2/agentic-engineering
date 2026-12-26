@@ -23,6 +23,8 @@ type DocumentService interface {
 	SetFollowUps(ctx context.Context, id int64, state models.FollowUps) (documentapi.Document, error)
 	FollowUp(ctx context.Context, id int64) (documentapi.FollowUp, error)
 	DueFollowUps(ctx context.Context) ([]documentapi.FollowUp, error)
+	SetHome(ctx context.Context, home documentapi.SetHome) (documentapi.Document, error)
+	HomeOptions(ctx context.Context, id int64) (documentapi.HomeOptions, error)
 }
 
 // ProjectDocuments serves the Owner's document operations. Every write is
@@ -127,6 +129,26 @@ func (d *ProjectDocuments) ConversationDocuments(conversationID int64) ([]docume
 		return nil, err
 	}
 	return service.ConversationDocuments(ctx, conversationID)
+}
+
+// SetPlanHome gives a plan its home conversation (ADR-024): the existing one
+// conversationID names, or a new one with agentID when it is zero. version is
+// the document version the Owner saw. Only the desktop offers it.
+func (d *ProjectDocuments) SetPlanHome(id, version, conversationID, agentID int64) (documentapi.Document, error) {
+	service, ctx, err := d.current()
+	if err != nil {
+		return documentapi.Document{}, err
+	}
+	return service.SetHome(ctx, documentapi.SetHome{DocumentID: id, Version: version, ConversationID: conversationID, AgentID: agentID})
+}
+
+// PlanHomeOptions lists the Leads and conversations a plan's home can be.
+func (d *ProjectDocuments) PlanHomeOptions(id int64) (documentapi.HomeOptions, error) {
+	service, ctx, err := d.current()
+	if err != nil {
+		return documentapi.HomeOptions{}, err
+	}
+	return service.HomeOptions(ctx, id)
 }
 
 // SetPlanFollowUps turns a plan's Lead follow-ups on or off (ADR-024). Only

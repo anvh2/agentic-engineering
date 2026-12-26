@@ -42,8 +42,16 @@ export function PlanFollowUp(arg1) {
   return window['go']['cmd']['ProjectDocuments']['PlanFollowUp'](arg1);
 }
 
+export function PlanHomeOptions(arg1) {
+  return window['go']['cmd']['ProjectDocuments']['PlanHomeOptions'](arg1);
+}
+
 export function SetPlanFollowUps(arg1, arg2) {
   return window['go']['cmd']['ProjectDocuments']['SetPlanFollowUps'](arg1, arg2);
+}
+
+export function SetPlanHome(arg1, arg2, arg3, arg4) {
+  return window['go']['cmd']['ProjectDocuments']['SetPlanHome'](arg1, arg2, arg3, arg4);
 }
 
 export function UpdateDocument(arg1, arg2, arg3, arg4, arg5) {

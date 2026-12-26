@@ -256,7 +256,7 @@ func (s *Store) linkedConversations(ctx context.Context, links []models.Document
 	}
 	var agentIDs []int64
 	for _, conversation := range conversations {
-		view := api.Conversation{ID: conversation.ID, Title: conversation.Metadata.Title}
+		view := api.Conversation{ID: conversation.ID, Title: conversation.Metadata.Title, Archived: conversation.Metadata.ArchivedAt != nil}
 		if conversation.ProjectID != nil {
 			view.ProjectID = *conversation.ProjectID
 		}
@@ -395,6 +395,19 @@ func (s *Store) CreateDocument(ctx context.Context, create api.Create, uid, revi
 			conversation := create.ConversationID
 			document.ConversationID = &conversation
 		}
+		// A home belongs to one plan: a plan written in another plan's home
+		// gets a new conversation of the same Lead.
+		var home *models.Conversation
+		if create.Type == models.DocumentTypePlan && create.ConversationID > 0 {
+			ownHome, err := newHomeIfTaken(ctx, db, document, create.ConversationID, now)
+			if err != nil {
+				return err
+			}
+			home = ownHome
+		}
+		if home != nil {
+			document.ConversationID = &home.ID
+		}
 		subject := models.ReportSubject{}
 		if create.Report != nil {
 			plan := create.Report.PlanID
@@ -410,7 +423,16 @@ func (s *Store) CreateDocument(ctx context.Context, create api.Create, uid, revi
 		if err := revision.Create(db.WithContext(ctx)); err != nil {
 			return err
 		}
-		return linkConversation(ctx, db, created, 1, create.ConversationID, now)
+		if err := linkConversation(ctx, db, created, 1, create.ConversationID, now); err != nil {
+			return err
+		}
+		if home == nil {
+			return nil
+		}
+		if err := linkConversation(ctx, db, created, 1, home.ID, now); err != nil {
+			return err
+		}
+		return homeNote(ctx, db, home.ID, "This is the conversation of "+document.Key+" ("+document.Title+"). It was written in another plan's conversation, so it has its own: its plan notes and follow-ups arrive here.", now)
 	})
 	return created, err
 }
@@ -567,25 +589,38 @@ func (s *Store) SetFollowUps(ctx context.Context, id int64, state models.FollowU
 	})
 }
 
-// RecordPlanEvent appends a plan-event note to a conversation unless a note
-// with the same key is already there. It reports whether it wrote one; the
-// check and the write are one transaction, so a repeated notification or a
-// restart never writes a note twice.
-func (s *Store) RecordPlanEvent(ctx context.Context, conversationID int64, note models.Message) (bool, error) {
+// agentMessages narrows a message query to direct agent conversations, the
+// only ones plan notes and their carriers are written in.
+const agentMessages = `conversation_id IN (SELECT id FROM conversations WHERE type = 'AGENT') AND json_valid(metadata)`
+
+// RecordPlanEvent appends a plan-event note to the home conversation of its
+// plan, unless a note with the same key is already stored in any conversation.
+// It reports whether it wrote one; a plan without a home gets none. The home
+// is read, checked and written in one transaction, so a repeated notification,
+// a restart or a move never writes a note twice.
+func (s *Store) RecordPlanEvent(ctx context.Context, note models.Message) (bool, error) {
 	if note.Metadata.PlanEvent == nil || note.Metadata.PlanEvent.Key == "" {
 		return false, store.ErrStale
 	}
 	written := false
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
+		var document models.Document
+		if err := models.NewDocumentQuerySet(ctx, db).IDEq(note.Metadata.PlanEvent.DocumentID).One(&document); err != nil {
+			return missing(err)
+		}
+		if document.ConversationID == nil {
+			return nil
+		}
 		var n int
-		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM messages WHERE conversation_id = ? AND json_valid(metadata)
-			AND json_extract(metadata, '$.plan_event.key') = ?`, conversationID, note.Metadata.PlanEvent.Key).Scan(&n)
+		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM messages WHERE `+agentMessages+`
+			AND json_extract(metadata, '$.plan_event.key') = ?`, note.Metadata.PlanEvent.Key).Scan(&n)
 		if err != nil || n > 0 {
 			return err
 		}
 		now := time.Now().UTC()
-		note.ID, note.ConversationID, note.CreatedAt, note.UpdatedAt = 0, conversationID, now, now
-		if err := note.Create(bind(tx).WithContext(ctx)); err != nil {
+		note.ID, note.ConversationID, note.CreatedAt, note.UpdatedAt = 0, *document.ConversationID, now, now
+		if err := note.Create(db.WithContext(ctx)); err != nil {
 			return err
 		}
 		written = true
@@ -594,20 +629,52 @@ func (s *Store) RecordPlanEvent(ctx context.Context, conversationID int64, note 
 	return written, err
 }
 
-// PlanMessages lists, oldest first, the latest messages of a conversation
-// that are plan-event notes, carried them, or are replies that ended in an
-// error (so a carrier whose turn failed can be told apart).
-func (s *Store) PlanMessages(ctx context.Context, conversationID int64, limit int) ([]models.Message, error) {
+// PlanNotes lists, oldest first, the latest plan-event notes written for a
+// plan, in whichever conversation each is stored.
+func (s *Store) PlanNotes(ctx context.Context, documentID int64, limit int) ([]models.Message, error) {
 	var messages []models.Message
-	err := s.orm.WithContext(ctx).Raw(`SELECT * FROM messages WHERE conversation_id = ? AND json_valid(metadata)
-		AND (json_extract(metadata, '$.plan_event.key') IS NOT NULL OR json_extract(metadata, '$.follow_up') IS NOT NULL
-			OR (sender_type = 'AGENT' AND coalesce(json_extract(metadata, '$.error'), '') <> ''))
-		ORDER BY id DESC LIMIT ?`, conversationID, limit).Scan(&messages).Error
+	err := s.orm.WithContext(ctx).Raw(`SELECT * FROM messages WHERE `+agentMessages+`
+		AND json_extract(metadata, '$.plan_event.document_id') = ? ORDER BY id DESC LIMIT ?`, documentID, limit).Scan(&messages).Error
 	if err != nil {
 		return nil, err
 	}
 	slices.Reverse(messages)
 	return messages, nil
+}
+
+// PlanCarriers lists, oldest first, the latest prompts that carried notes of
+// the plan with UID uid and key key, in whichever conversation each is stored,
+// with the error of the agent reply that followed each one there.
+func (s *Store) PlanCarriers(ctx context.Context, uid, key string, limit int) ([]api.Carrier, error) {
+	var replies []struct {
+		ID         int64
+		ReplyError string
+	}
+	err := s.orm.WithContext(ctx).Raw(`SELECT m.id, coalesce((SELECT CASE WHEN json_valid(r.metadata) THEN json_extract(r.metadata, '$.error') END
+			FROM messages r WHERE r.conversation_id = m.conversation_id AND r.id > m.id AND r.sender_type = 'AGENT' ORDER BY r.id LIMIT 1), '') AS reply_error
+		FROM messages m WHERE `+agentMessages+` AND json_extract(metadata, '$.follow_up') IS NOT NULL
+			AND (json_extract(metadata, '$.follow_up.plan') = ?
+				OR EXISTS (SELECT 1 FROM json_each(m.metadata, '$.follow_up.carries') c WHERE instr(c.value, ?) = 1))
+		ORDER BY m.id DESC LIMIT ?`, key, uid+":", limit).Scan(&replies).Error
+	if err != nil || len(replies) == 0 {
+		return nil, err
+	}
+	ids := make([]int64, len(replies))
+	failed := make(map[int64]string, len(replies))
+	for i, reply := range replies {
+		ids[i], failed[reply.ID] = reply.ID, reply.ReplyError
+	}
+	var messages []models.Message
+	if err := models.NewMessageQuerySet(ctx, s.orm).IDIn(ids...).OrderAscByID().All(&messages); err != nil {
+		return nil, err
+	}
+	carriers := make([]api.Carrier, 0, len(messages))
+	for _, message := range messages {
+		if f := message.Metadata.FollowUp; f != nil {
+			carriers = append(carriers, api.Carrier{FollowUp: *f, At: message.CreatedAt, ReplyError: failed[message.ID]})
+		}
+	}
+	return carriers, nil
 }
 
 // LinkIssue ties an issue to the plan's approved revision, or updates the
@@ -705,6 +772,16 @@ func (s *Store) ConversationDocuments(ctx context.Context, conversationID int64)
 	var links []models.DocumentLink
 	if err := models.NewDocumentLinkQuerySet(ctx, s.orm).KindEq(models.DocumentLinkConversation).TargetIDEq(conversationID).OrderAscByID().All(&links); err != nil {
 		return nil, err
+	}
+	// A plan's home shows it, even when no link was written there.
+	var homed []models.Document
+	if err := models.NewDocumentQuerySet(ctx, s.orm).ConversationIDEq(conversationID).TypeEq(models.DocumentTypePlan).OrderAscByID().All(&homed); err != nil {
+		return nil, err
+	}
+	for _, plan := range homed {
+		if !slices.ContainsFunc(links, func(link models.DocumentLink) bool { return link.DocumentID == plan.ID }) {
+			links = append(links, models.DocumentLink{DocumentID: plan.ID, Revision: plan.Revision, CreatedAt: plan.UpdatedAt})
+		}
 	}
 	result := []api.Shown{}
 	if len(links) == 0 {

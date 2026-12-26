@@ -10,6 +10,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	documentapi "github.com/anvh2/agentic-engineering/app/api/document"
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
 	workapi "github.com/anvh2/agentic-engineering/app/api/work"
@@ -27,7 +28,28 @@ type PlanStatusView struct {
 	Orchestration    string            `json:"orchestration"`
 	Issues           []PlanIssueStatus `json:"issues"`
 	Done             int               `json:"done"`
+	// Home is the plan's home conversation, where its notes and follow-ups
+	// arrive; absent when it has none.
+	Home *PlanHomeView `json:"home,omitempty"`
+	// FollowUps is OFF, ON or HELD. FollowUpsToday counts the automatic Lead
+	// turns of the last day against FollowUpCap.
+	FollowUps      string `json:"follow_ups"`
+	FollowUpsToday int    `json:"follow_ups_today"`
+	FollowUpCap    int    `json:"follow_up_cap"`
+	// Undelivered are the plan-event notes the Lead has not been given.
+	Undelivered []documentapi.Note `json:"undelivered_notes,omitempty"`
 }
+
+// PlanHomeView is a plan's home conversation.
+type PlanHomeView struct {
+	ConversationID int64  `json:"conversation_id"`
+	Title          string `json:"title"`
+	Agent          string `json:"agent"`
+	Archived       bool   `json:"archived,omitempty"`
+}
+
+// shownNotes is how many undelivered notes the plain output lists, the latest.
+const shownNotes = 5
 
 // PlanIssueStatus is one issue of a plan. Waiting lists the dependencies
 // that are not done; Reviewed ones passed independent review and wait only
@@ -82,7 +104,7 @@ func (c *Client) PlanStatus(ctx context.Context, ref string) (PlanStatusResult, 
 }
 
 func (s *Server) planStatus(ctx context.Context, c *call) (any, *Error) {
-	_, document, failed := s.loadDocument(ctx, c, 0)
+	documents, document, failed := s.loadDocument(ctx, c, 0)
 	if failed != nil {
 		return nil, failed
 	}
@@ -139,6 +161,15 @@ func (s *Server) planStatus(ctx context.Context, c *call) (any, *Error) {
 			}
 		}
 		row.Next = nextStep(*row, document.Orchestration, reviewed)
+	}
+	followUp, err := documents.FollowUp(ctx, document.ID)
+	if err != nil {
+		return nil, documentError(err)
+	}
+	view.FollowUps, view.FollowUpsToday, view.FollowUpCap = string(followUp.State), followUp.Today, followUp.Cap
+	view.Undelivered = followUp.Notes
+	if followUp.Home.ID != 0 {
+		view.Home = &PlanHomeView{ConversationID: followUp.Home.ID, Title: followUp.Home.Title, Agent: followUp.Home.AgentName, Archived: followUp.Home.Archived}
 	}
 	return PlanStatusResult{Plan: view}, nil
 }
@@ -202,6 +233,7 @@ func printPlanStatus(w io.Writer, plan PlanStatusView) {
 		approved = fmt.Sprintf("revision %d approved, revision %d awaits approval", plan.ApprovedRevision, plan.Revision)
 	}
 	fmt.Fprintf(w, "%s  %s\n  %s · orchestration %s · %d of %d issues done\n", plan.Key, plan.Title, approved, strings.ToLower(plan.Orchestration), plan.Done, len(plan.Issues))
+	printPlanFollowUps(w, plan)
 	if len(plan.Issues) == 0 {
 		fmt.Fprintln(w, "  No issues yet.")
 		return
@@ -212,6 +244,21 @@ func printPlanStatus(w io.Writer, plan PlanStatusView) {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", row.Key, row.Status, dash(row.Assignee)+" -> "+dash(row.Reviewer), executionLabel(row), dash(strings.Join(row.Waiting, ",")), dash(row.Next))
 	}
 	_ = tw.Flush()
+}
+
+func printPlanFollowUps(w io.Writer, plan PlanStatusView) {
+	home := "no conversation: the Owner gives it one in Documents"
+	if plan.Home != nil {
+		home = fmt.Sprintf("conversation %d %q with %s", plan.Home.ConversationID, plan.Home.Title, dash(plan.Home.Agent))
+		if plan.Home.Archived {
+			home += " (archived)"
+		}
+	}
+	fmt.Fprintf(w, "  %s\n  follow-ups %s · %d of %d automatic turns today · %d notes not delivered\n",
+		home, strings.ToLower(plan.FollowUps), plan.FollowUpsToday, plan.FollowUpCap, len(plan.Undelivered))
+	for _, note := range plan.Undelivered[max(0, len(plan.Undelivered)-shownNotes):] {
+		fmt.Fprintf(w, "    - %s\n", note.Text)
+	}
 }
 
 func executionLabel(row PlanIssueStatus) string {

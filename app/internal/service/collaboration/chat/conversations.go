@@ -89,11 +89,12 @@ func (h *service) RenameConversation(ctx context.Context, key api.ChatKey, title
 	return h.changeLifecycle(ctx, key, func(metadata *models.ConversationMetadata) error {
 		metadata.Title, metadata.TitleSource = title, models.TitleSourceManual
 		return nil
-	})
+	}, Store.SaveConversationMetadata)
 }
 
 // ArchiveConversation makes a conversation read-only and takes it out of the
-// active list. A conversation with a turn in flight cannot be archived.
+// active list. A conversation with a turn in flight cannot be archived, nor can
+// the home of an unfinished plan.
 func (h *service) ArchiveConversation(ctx context.Context, key api.ChatKey) error {
 	return h.changeLifecycle(ctx, key, func(metadata *models.ConversationMetadata) error {
 		if metadata.ArchivedAt == nil {
@@ -101,7 +102,7 @@ func (h *service) ArchiveConversation(ctx context.Context, key api.ChatKey) erro
 			metadata.ArchivedAt = &now
 		}
 		return nil
-	})
+	}, Store.ArchiveConversation)
 }
 
 // RestoreConversation makes an archived conversation active again.
@@ -109,7 +110,7 @@ func (h *service) RestoreConversation(ctx context.Context, key api.ChatKey) erro
 	return h.changeLifecycle(ctx, key, func(metadata *models.ConversationMetadata) error {
 		metadata.ArchivedAt = nil
 		return nil
-	})
+	}, Store.SaveConversationMetadata)
 }
 
 // DeleteConversation permanently removes an idle direct conversation and its
@@ -134,14 +135,26 @@ func (h *service) DeleteConversation(ctx context.Context, key api.ChatKey) error
 		return erp.Conflictf("a turn is running in this conversation; stop it first")
 	}
 	defer h.releaseBusy(conversation.ID)
-	if err := history.DeleteAgentConversation(ctx, conversation.ID); err != nil {
-		h.log.WithName("Chat.DeleteConversation").Error(err, "Store.DeleteAgentConversation", "conversation_id", conversation.ID)
+	logger := h.log.WithName("Chat.DeleteConversation")
+	err = history.DeleteAgentConversation(ctx, conversation.ID)
+	var home store.PlanHomeError
+	if errors.As(err, &home) {
+		return errPlanHome(home)
+	}
+	if err != nil {
+		logger.Error(err, "Store.DeleteAgentConversation", "conversation_id", conversation.ID)
 		return erp.Internal
 	}
 	return nil
 }
 
-func (h *service) changeLifecycle(ctx context.Context, key api.ChatKey, change func(*models.ConversationMetadata) error) error {
+// errPlanHome names the plans that keep a conversation and what to do first.
+func errPlanHome(home store.PlanHomeError) error {
+	return erp.Conflictf("this is the conversation of %s, which is not finished; move it to another conversation first (open it in Documents)", strings.Join(home.Plans, ", "))
+}
+
+func (h *service) changeLifecycle(ctx context.Context, key api.ChatKey, change func(*models.ConversationMetadata) error,
+	save func(Store, context.Context, int64, models.ConversationMetadata) error) error {
 	logger := h.log.WithName("Chat.changeLifecycle")
 	if key.ConversationID <= 0 {
 		return erp.Invalidf("choose a conversation")
@@ -162,7 +175,12 @@ func (h *service) changeLifecycle(ctx context.Context, key api.ChatKey, change f
 	if err := change(&conversation.Metadata); err != nil {
 		return err
 	}
-	if err := history.SaveConversationMetadata(ctx, conversation.ID, conversation.Metadata); err != nil {
+	err = save(history, ctx, conversation.ID, conversation.Metadata)
+	var home store.PlanHomeError
+	if errors.As(err, &home) {
+		return errPlanHome(home)
+	}
+	if err != nil {
 		logger.Error(err, "Store.SaveConversationMetadata", "conversation_id", conversation.ID)
 		return erp.Internal
 	}

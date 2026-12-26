@@ -151,6 +151,9 @@ type Store interface {
 	AgentConversations(ctx context.Context, agentID int64, projectID *int64) ([]api.ConversationRow, error)
 	EnsureConversation(ctx context.Context, conversation models.Conversation) (models.Conversation, error)
 	SaveConversationMetadata(ctx context.Context, id int64, metadata models.ConversationMetadata) error
+	// ArchiveConversation and DeleteAgentConversation refuse the home of an
+	// unfinished plan with a store.PlanHomeError.
+	ArchiveConversation(ctx context.Context, id int64, metadata models.ConversationMetadata) error
 	DeleteAgentConversation(ctx context.Context, id int64) error
 	ChatMessages(ctx context.Context, conversationID int64, limit int) ([]models.Message, error)
 	AppendChatMessages(ctx context.Context, conversationID int64, entries []api.ChatEntry) error

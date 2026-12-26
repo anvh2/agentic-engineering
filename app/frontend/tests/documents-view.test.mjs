@@ -18,7 +18,14 @@ const reset=()=>{plan={id:9,uid:"u9",key:"AEP-PLAN-1",project_id:7,type:"PLAN",t
 reset();
 const view=n=>({...plan,shown:plan.revisions.find(r=>r.number===(n||plan.revision))});
 let conflict=false;
+// The plan's home, as PlanFollowUp answers it, and why a move is refused.
+const linked=(id,title,agent_name)=>({id,agent_id:id===41?3:4,project_id:7,title,agent_name,agent_harness:"CLAUDE",revision:1,created_at:"2026-12-25T10:00:00Z"});
+let home=linked(41,"# Plan the documents feature","Alex"),refusal="";
 w.go={cmd:{ProjectDocuments:{
+ DueFollowUps:async()=>[],
+ PlanFollowUp:async id=>({document_id:id,plan:plan.key,state:"OFF",home:home??{id:0},notes:[],today:0,cap:12}),
+ PlanHomeOptions:async()=>({leads:[{id:3,name:"Alex",harness:"CLAUDE"}],conversations:[linked(41,"# Plan the documents feature","Alex"),linked(52,"","Rin")]}),
+ SetPlanHome:async(...args)=>{calls.push(["home",...args]);if(refusal)throw refusal;return view();},
  ListDocuments:async(project,type,text)=>{calls.push(["list",project,type,text]);if(!exists)return [];return text&&!"ship documents".includes(text.toLowerCase())?[]:[{...plan,snippet:text?"…Ship documents…":""}];},
  GetDocument:async(id,n)=>{calls.push(["get",id,n]);return view(n);},
  UpdateDocument:async(id,base,title,content,note)=>{calls.push(["update",id,base,title,content,note]);if(conflict)throw "conflict";plan.revisions.push(revision(3,{base,content,note}));plan.revision=3;return view(3);},
@@ -55,7 +62,7 @@ test("the reader shows the document under one title, with Document, Activity and
  assert.equal($(".docs-prose h1"),null,"the leading # title is not repeated in the body");
  assert.equal($(".docs-prose h2")?.textContent,"Goal","headings keep their hierarchy");
  assert.match($(".docs-meta").textContent,/AEP-PLAN-1.*Plan.*Awaiting approval/);
- assert.match($(".docs-byline").textContent,/Revision 2 of 2 · lead \(agent\).*from Plan the documents feature/);
+ assert.match($(".docs-byline").textContent,/Revision 2 of 2 · lead \(agent\).* in Plan the documents feature/);
  assert.deepEqual([...root.querySelectorAll("[data-doc-tab]")].map(b=>b.dataset.docTab),["document","activity","history"]);
  assert.equal($(".docs-properties"),null,"properties start closed");
  await click($("[data-doc-properties]"));
@@ -69,7 +76,7 @@ test("Activity names conversations by title and agent, origin first, and derives
  const conversations=[...root.querySelectorAll(".docs-conversation")];
  assert.equal(conversations.length,2,"a conversation that showed two revisions is listed once");
  assert.equal(conversations[0].querySelector(".docs-conversation-text strong").textContent,"Plan the documents feature","the title drops its Markdown mark");
- assert.match(conversations[0].textContent,/Alex.*revisions 1, 2.*Origin/s);
+ assert.match(conversations[0].textContent,/Alex.*revisions 1, 2.*Home/s,"a plan's conversation is its home");
  assert.equal($('[data-doc-tab="activity"] small').textContent,"5","three issues and two conversations");
  assert.match(conversations[1].textContent,/Conversation with Rin/,"an untitled conversation is named by its agent");
  assert.ok(conversations[0].querySelector(".chat-avatar"),"each conversation shows its agent's avatar");
@@ -310,4 +317,40 @@ test("Copy writes exact older revision through Wails and reports refusal",async(
  showDocument({id:9,edit:true});await open();
  assert.equal($("[data-doc-copy]"),null);
  documentsView.mode="view";
+});
+
+const moves=()=>calls.filter(c=>c[0]==="home").map(c=>c.slice(1));
+
+test("a plan's header opens its home, and its Activity tab moves it and chooses a conversation",async()=>{
+ reset();showDocument({id:9,tab:"activity"});await open();await open();
+ const targets=[];const seen=e=>targets.push(e.detail);
+ w.addEventListener("ae:documents-navigate",seen);
+ await click($("[data-doc-home]"));
+ w.removeEventListener("ae:documents-navigate",seen);
+ assert.deepEqual(targets,[{kind:"chat",agent:"3",project:"7",conversation:"41"}]);
+ assert.match($(".docs-activity").textContent,/go to “Plan the documents feature” with Alex/);
+
+ await click($("[data-doc-move]"));await open();
+ assert.deepEqual(moves().at(-1),[9,2,0,0],"a new conversation with the Lead it has, against the version shown");
+
+ await click($("[data-doc-choose]"));
+ assert.equal($('[data-doc-move-to="41"]'),null,"its own home is not offered");
+ await click($('[data-doc-move-to="52"]'));await open();
+ assert.deepEqual(moves().at(-1),[9,2,52,0]);
+
+ refusal="invalid argument: this conversation is the home of AEP-PLAN-4";
+ await click($("[data-doc-move]"));await open();
+ assert.match($(".docs-notice").textContent,/Could not move the plan\. invalid argument: this conversation is the home of AEP-PLAN-4/);
+});
+
+test("a plan without a home offers to start one with the only Lead",async()=>{
+ // A refused move reads the home again; by now it is gone.
+ home=undefined;
+ await click($("[data-doc-move]"));await open();
+ refusal="";
+ assert.match($(".docs-activity").textContent,/no conversation, so it gets no notes and no follow-ups/);
+ await click($("[data-doc-home]"));
+ assert.match($(".docs-notice").textContent,/no conversation yet/);
+ await click($("[data-doc-start]"));
+ assert.deepEqual(moves().at(-1),[9,2,0,3]);
 });

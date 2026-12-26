@@ -2,8 +2,8 @@ package document
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -12,6 +12,7 @@ import (
 	workapi "github.com/anvh2/agentic-engineering/app/api/work"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 const (
@@ -20,7 +21,7 @@ const (
 	FollowUpCap = 12
 	// followUpWindow is the rolling window of FollowUpCap.
 	followUpWindow = 24 * time.Hour
-	// planMessageLimit bounds the notes and carriers read per plan.
+	// planMessageLimit bounds the notes, and the carriers, read per plan.
 	planMessageLimit = 400
 )
 
@@ -76,9 +77,9 @@ func eventOf(plan models.Document, issue workapi.Issue, current executionapi.Exe
 	return planEvent{}, false
 }
 
-// observe writes a note in the plan's conversation for each plan issue that
-// is in an event the Lead must act on, and one when every issue is done.
-// A note already written is not written again.
+// observe writes a note in the plan's home conversation for each plan issue
+// that is in an event the Lead must act on, and one when every issue is done.
+// A note already written, in any conversation, is not written again.
 func (s *service) observe(ctx context.Context, plan models.Document, links []models.DocumentLink, executions Executions) {
 	if plan.ConversationID == nil || executions == nil {
 		return
@@ -117,7 +118,7 @@ func (s *service) note(ctx context.Context, plan models.Document, event planEven
 		Content:  plan.Key + ": " + event.text,
 		Metadata: models.MessageMetadata{PlanEvent: &models.MessagePlanEvent{Key: event.key, DocumentID: plan.ID, Plan: plan.Key, Issue: event.issue, Kind: event.kind}},
 	}
-	written, err := s.cfg.Store.RecordPlanEvent(ctx, *plan.ConversationID, message)
+	written, err := s.cfg.Store.RecordPlanEvent(ctx, message)
 	if err != nil {
 		s.log.Error(err, "Store.RecordPlanEvent", "document_id", plan.ID, "key", event.key)
 		return false
@@ -148,57 +149,87 @@ func (s *service) SetFollowUps(ctx context.Context, id int64, state models.Follo
 	return s.Get(ctx, id, 0)
 }
 
-// FollowUp is where a plan's follow-ups stand: the notes its Lead has not
-// been given yet, how many automatic turns ran in the last day, and whether
-// one is due now.
+// FollowUp is where a plan's follow-ups stand: its home conversation, the
+// notes its Lead has not been given yet, how many automatic turns ran in the
+// last day, and whether one is due now. Notes, carried notes and the cap are
+// the plan's, in whichever conversation they were stored.
 func (s *service) FollowUp(ctx context.Context, id int64) (api.FollowUp, error) {
 	document, err := s.cfg.Store.Document(ctx, id, 0)
 	if err != nil {
 		return api.FollowUp{}, s.storeError(err, "Store.Document")
 	}
-	out := api.FollowUp{DocumentID: id, Plan: document.Key, State: document.FollowUps, Orchestration: document.Orchestration, ProjectID: document.ProjectID, Cap: FollowUpCap}
-	if document.ConversationID == nil {
-		return out, nil
+	out := api.FollowUp{DocumentID: id, Plan: document.Key, State: document.FollowUps, Orchestration: document.Orchestration, Cap: FollowUpCap}
+	// The home conversation itself says who the Lead is: a CONVERSATION link
+	// only says where the plan was shown.
+	if document.ConversationID != nil {
+		home, err := s.cfg.Store.PlanHome(ctx, *document.ConversationID)
+		if err != nil {
+			return api.FollowUp{}, s.storeError(err, "Store.PlanHome")
+		}
+		out.Home, out.ConversationID, out.AgentID, out.ProjectID = home, home.ID, home.AgentID, home.ProjectID
 	}
-	out.ConversationID = *document.ConversationID
-	if i := slices.IndexFunc(document.Conversations, func(c api.Conversation) bool { return c.ID == out.ConversationID }); i >= 0 {
-		out.AgentID = document.Conversations[i].AgentID
-	}
-	messages, err := s.cfg.Store.PlanMessages(ctx, out.ConversationID, planMessageLimit)
+	carriers, err := s.cfg.Store.PlanCarriers(ctx, document.UID, document.Key, planMessageLimit)
 	if err != nil {
-		return api.FollowUp{}, s.storeError(err, "Store.PlanMessages")
+		return api.FollowUp{}, s.storeError(err, "Store.PlanCarriers")
 	}
 	carried := map[string]bool{}
 	since := time.Now().Add(-followUpWindow)
-	for i, message := range messages {
-		f := message.Metadata.FollowUp
-		if f == nil || f.Plan != document.Key {
-			continue
-		}
-		if f.Automatic && message.CreatedAt.After(since) {
+	for _, carrier := range carriers {
+		if carrier.FollowUp.Automatic && carrier.FollowUp.Plan == document.Key && carrier.At.After(since) {
 			out.Today++
 		}
 		// A turn that ended in an error (a provider limit, a stop) did not
 		// act on its notes: they are given again.
-		if i+1 < len(messages) && failedReply(messages[i+1]) {
+		if carrier.ReplyError != "" {
 			continue
 		}
-		for _, key := range f.Carries {
+		for _, key := range carrier.FollowUp.Carries {
 			carried[key] = true
 		}
 	}
+	messages, err := s.cfg.Store.PlanNotes(ctx, id, planMessageLimit)
+	if err != nil {
+		return api.FollowUp{}, s.storeError(err, "Store.PlanNotes")
+	}
 	for _, message := range messages {
-		if e := message.Metadata.PlanEvent; e != nil && e.DocumentID == id && !carried[e.Key] {
+		if e := message.Metadata.PlanEvent; e != nil && !carried[e.Key] {
 			out.Notes = append(out.Notes, api.Note{Key: e.Key, Issue: e.Issue, Kind: e.Kind, Text: message.Content, At: message.CreatedAt})
 		}
 	}
-	out.Due = out.State == models.FollowUpsOn && out.Orchestration == models.OrchestrationRunning && out.AgentID != 0 &&
+	out.Due = out.State == models.FollowUpsOn && out.Orchestration == models.OrchestrationRunning && out.AgentID != 0 && !out.Home.Archived &&
 		len(out.Notes) > 0 && out.Today < out.Cap
 	return out, nil
 }
 
-func failedReply(message models.Message) bool {
-	return message.SenderType == models.SenderTypeAgent && message.Metadata.Error != ""
+// SetHome gives a plan its home conversation. Only the Owner's desktop calls
+// it: a caller that acts for an agent is refused.
+func (s *service) SetHome(ctx context.Context, home api.SetHome) (api.Document, error) {
+	if models.ActorFrom(ctx) != models.ActorHuman {
+		return api.Document{}, erp.Forbidden
+	}
+	s.dispatching.Lock()
+	err := s.cfg.Store.SetPlanHome(ctx, home)
+	s.dispatching.Unlock()
+	var refused store.HomeRefusedError
+	if errors.As(err, &refused) {
+		return api.Document{}, erp.Invalidf("%s", refused.Reason)
+	}
+	if errors.Is(err, store.ErrStale) {
+		return api.Document{}, erp.Conflictf("the plan changed since you read it; try again")
+	}
+	if err != nil {
+		return api.Document{}, s.storeError(err, "Store.SetPlanHome")
+	}
+	s.changed(home.DocumentID)
+	// A plan that lost its home gets the notes of its current state there.
+	s.enqueue(home.DocumentID)
+	return s.Get(ctx, home.DocumentID, 0)
+}
+
+// HomeOptions lists where a plan's home can be.
+func (s *service) HomeOptions(ctx context.Context, id int64) (api.HomeOptions, error) {
+	options, err := s.cfg.Store.PlanHomeOptions(ctx, id)
+	return options, s.storeError(err, "Store.PlanHomeOptions")
 }
 
 // DueFollowUps lists the running plans whose Lead has a follow-up due.

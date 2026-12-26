@@ -74,6 +74,40 @@ func TestPlanStatusReadsEveryIssueAndNamesTheNextStep(t *testing.T) {
 	}
 }
 
+func TestPlanStatusShowsTheHomeConversationAndItsUndeliveredNotes(t *testing.T) {
+	h := newHarness(t)
+	withPlan(h)
+	code, stdout, stderr := h.run(t, projectAgent, "documents", "status", "AEP-PLAN-1")
+	if code != 0 || !strings.Contains(stdout, "no conversation: the Owner gives it one in Documents") || !strings.Contains(stdout, "follow-ups off · 0 of 12") {
+		t.Fatalf("status without a home = %d, %q, %q", code, stdout, stderr)
+	}
+	var notes []documentapi.Note
+	for _, issue := range []string{"AEP-1", "AEP-2", "AEP-3", "AEP-4", "AEP-5", "AEP-6"} {
+		notes = append(notes, documentapi.Note{Key: issue, Issue: issue, Kind: "failed", Text: "AEP-PLAN-1: " + issue + " failed."})
+	}
+	h.docs.mu.Lock()
+	h.docs.followUps = map[int64]documentapi.FollowUp{40: {DocumentID: 40, State: models.FollowUpsOn, Today: 3, Cap: 12, Notes: notes,
+		Home: documentapi.Conversation{ID: 9, AgentID: 7, AgentName: "Alex", Title: "Retry work"}}}
+	h.docs.mu.Unlock()
+	code, stdout, stderr = h.run(t, projectAgent, "documents", "status", "AEP-PLAN-1")
+	if code != 0 || !strings.Contains(stdout, `conversation 9 "Retry work" with Alex`) || !strings.Contains(stdout, "follow-ups on · 3 of 12 automatic turns today · 6 notes not delivered") {
+		t.Fatalf("status = %d, %q, %q", code, stdout, stderr)
+	}
+	// The plain output lists the latest notes only.
+	if strings.Contains(stdout, "AEP-1 failed.") || !strings.Contains(stdout, "AEP-6 failed.") {
+		t.Fatalf("listed notes = %q", stdout)
+	}
+	code, stdout, stderr = h.run(t, projectAgent, "documents", "status", "AEP-PLAN-1", "--json")
+	var result PlanStatusResult
+	if err := json.Unmarshal([]byte(stdout), &result); code != 0 || err != nil {
+		t.Fatalf("status = %d, %v, %q", code, err, stderr)
+	}
+	plan := result.Plan
+	if plan.Home == nil || plan.Home.ConversationID != 9 || plan.Home.Agent != "Alex" || plan.FollowUps != "ON" || plan.FollowUpsToday != 3 || plan.FollowUpCap != 12 || len(plan.Undelivered) != 6 {
+		t.Fatalf("plan = %+v", plan)
+	}
+}
+
 func TestPlanStatusIsForPlansOfTheGrantProjectOnly(t *testing.T) {
 	h := newHarness(t)
 	withPlan(h)

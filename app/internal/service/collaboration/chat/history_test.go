@@ -55,6 +55,10 @@ func (m *memoryHistory) SaveConversationMetadata(_ context.Context, _ int64, met
 	return nil
 }
 
+func (m *memoryHistory) ArchiveConversation(ctx context.Context, id int64, metadata models.ConversationMetadata) error {
+	return m.SaveConversationMetadata(ctx, id, metadata)
+}
+
 func (m *memoryHistory) DeleteAgentConversation(context.Context, int64) error {
 	m.messages = nil
 	m.usage = nil

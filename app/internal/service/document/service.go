@@ -65,6 +65,10 @@ type Service interface {
 	FollowUp(ctx context.Context, id int64) (api.FollowUp, error)
 	// DueFollowUps lists the running plans whose Lead has a follow-up due.
 	DueFollowUps(ctx context.Context) ([]api.FollowUp, error)
+	// SetHome gives a plan its home conversation (Owner only).
+	SetHome(ctx context.Context, home api.SetHome) (api.Document, error)
+	// HomeOptions lists where a plan's home can be.
+	HomeOptions(ctx context.Context, id int64) (api.HomeOptions, error)
 	// IssueChanged is the issue change notification. It never blocks; the
 	// plan of the issue is looked at by the orchestration worker.
 	IssueChanged(issueID int64)
@@ -80,8 +84,12 @@ type Store interface {
 	ApproveDocumentRevision(ctx context.Context, id, number int64, by string) error
 	SetOrchestration(ctx context.Context, id int64, state models.Orchestration) error
 	SetFollowUps(ctx context.Context, id int64, state models.FollowUps) error
-	RecordPlanEvent(ctx context.Context, conversationID int64, note models.Message) (bool, error)
-	PlanMessages(ctx context.Context, conversationID int64, limit int) ([]models.Message, error)
+	RecordPlanEvent(ctx context.Context, note models.Message) (bool, error)
+	PlanNotes(ctx context.Context, documentID int64, limit int) ([]models.Message, error)
+	PlanCarriers(ctx context.Context, uid, key string, limit int) ([]api.Carrier, error)
+	SetPlanHome(ctx context.Context, home api.SetHome) error
+	PlanHome(ctx context.Context, conversationID int64) (api.Conversation, error)
+	PlanHomeOptions(ctx context.Context, documentID int64) (api.HomeOptions, error)
 	LinkIssue(ctx context.Context, link api.IssueLink) error
 	IssuePlan(ctx context.Context, issueID int64) (models.Document, models.DocumentLink, bool, error)
 	PlanIssueLinks(ctx context.Context, id int64) ([]models.DocumentLink, error)

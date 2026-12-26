@@ -1362,6 +1362,7 @@ export namespace document {
 	    revision: number;
 	    // Go type: time
 	    created_at: any;
+	    archived?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Conversation(source);
@@ -1377,6 +1378,7 @@ export namespace document {
 	        this.agent_harness = source["agent_harness"];
 	        this.revision = source["revision"];
 	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.archived = source["archived"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1593,6 +1595,7 @@ export namespace document {
 		}
 	}
 	export class FollowUp {
+	    home: Conversation;
 	    document_id: number;
 	    plan: string;
 	    state: string;
@@ -1611,6 +1614,7 @@ export namespace document {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.home = this.convertValues(source["home"], Conversation);
 	        this.document_id = source["document_id"];
 	        this.plan = source["plan"];
 	        this.state = source["state"];
@@ -1622,6 +1626,54 @@ export namespace document {
 	        this.today = source["today"];
 	        this.cap = source["cap"];
 	        this.due = source["due"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Lead {
+	    id: number;
+	    name: string;
+	    harness: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Lead(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.harness = source["harness"];
+	    }
+	}
+	export class HomeOptions {
+	    leads: Lead[];
+	    conversations: Conversation[];
+	
+	    static createFrom(source: any = {}) {
+	        return new HomeOptions(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.leads = this.convertValues(source["leads"], Lead);
+	        this.conversations = this.convertValues(source["conversations"], Conversation);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1667,6 +1719,7 @@ export namespace document {
 	        this.approved_revision = source["approved_revision"];
 	    }
 	}
+	
 	
 	
 	export class Shown {

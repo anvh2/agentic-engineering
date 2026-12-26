@@ -9,7 +9,7 @@ import {monitoringCommands,type CommandResult} from "../services/issue-commands"
 import {renderChatView,renderMessage} from "../components/chat-view";
 import {interleave,planCardKey,renderPlanCard} from "../components/plan-card";
 import {renderOrchestrationCard,renderPlanMonitor} from "../components/orchestration-card";
-import {latestPlan,orchestrationOf} from "../services/orchestration";
+import {homedPlans,orchestrationOf} from "../services/orchestration";
 import {conversationCards} from "../services/documents";
 import {agentChatAvatar,systemChatMessage,type ChatAvatar} from "../services/chat-conversation";
 import {renderChatComposer} from "../components/chat-composer";
@@ -38,9 +38,10 @@ export function renderSessionMonitor(ctx:ViewContext):string {
  const traceButton=trace?'<button type="button" data-view-trace="'+escapeHTML(trace)+'" title="Open this conversation in the Execution Tracer">View trace</button>':"";
  const line=(label:string,value:string)=>'<div style="display:flex;justify-content:space-between;gap:12px"><span>'+escapeHTML(label)+'</span><span>'+escapeHTML(value)+'</span></div>';
  const conversationId=thread(id,ctx.nav.projectFilter).selected;
- const plan=conversationId?latestPlan(conversationCards(conversationId).shown):undefined;
- const o=plan?orchestrationOf(ctx.state,plan.id):undefined;
- const planSection=o&&o.plan.approvedRevision?renderPlanMonitor(o.plan,o.issues):"";
+ const planSection=(conversationId?homedPlans(conversationCards(conversationId).shown,conversationId):[]).map(plan=>{
+  const o=orchestrationOf(ctx.state,plan.id);
+  return o&&o.plan.approvedRevision?renderPlanMonitor(o.plan,o.issues):"";
+ }).join("");
  return '<details open id="agent-session-monitor" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12px"><summary style="cursor:pointer">Session monitor · '+status+(pct===undefined?"":" · "+pct+"% context used")+'</summary><div style="display:grid;gap:6px;padding-top:8px">'+(pct===undefined?"":'<progress style="width:100%" max="100" value="'+pct+'"></progress>')+line("Provider",agentProduct(a.harness))+line("Model preference",a.model)+(!c.running&&!c.lastResult?'<small class="chat-session-hint">Session metrics will appear after the first message.</small>':line("Reported model",reportedModel(w))+line("Context",contextLabel(w))+line("Last turn input / output",turnInputOutputLabel(u))+line("Last turn cache read / write",turnCacheLabel(u))+line("Session cost (API estimate)",costLabel(w?.cost))+sessionIDLine("Last session ID",c.lastResult?.sessionId))+traceButton+'</div></details>'+planSection;
 }
 export function renderDeliveries(run:Execution,m:ConversationMessage,archived:boolean):string {
@@ -168,9 +169,10 @@ export function renderAgentConversation(ctx:ViewContext,id:string,project:string
  // the stored revision, placed after the reply of the turn that wrote them.
  const conversationId=thread(id,project).selected;
  const shown=conversationId?conversationCards(conversationId).shown:[];
- // The latest card of a plan carries its orchestration: issues, progress
- // and the Owner's controls, from the plan's real issues and executions.
- const lastCard=new Map(shown.filter(s=>s.type==="PLAN").map(s=>[s.id,planCardKey(s)]));
+ // In a plan's home, its latest card carries the orchestration: issues,
+ // progress and the Owner's controls, from the plan's real issues and
+ // executions. Elsewhere the card only links there.
+ const lastCard=new Map(homedPlans(shown,conversationId).map(s=>[s.id,planCardKey(shown.filter(c=>c.id===s.id).at(-1)!)]));
  const orchestration=(planId:number)=>{const o=orchestrationOf(ctx.state,planId);return o?renderOrchestrationCard(o.plan,o.issues):"";};
  const transcript=shown.length?interleave(messages,messages.map(m=>renderMessage(m)),shown,s=>renderPlanCard(s,{agent:id,project:project,conversation:conversationId})+(lastCard.get(s.id)===planCardKey(s)?orchestration(s.id):"")):undefined;
  const chat=renderChatView({title:compact?(summary?.title||"New conversation"):title,headerAvatar:a?agentChatAvatar(a.name,a.harness,undefined,a.id):undefined,headerActions:'<button type="button" data-new-conversation aria-label="New conversation" title="New conversation" style="display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;background:transparent;border-color:transparent"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="m16 3 5 5M10 14l1-5 8-8 4 4-8 8-5 1Z"/></svg></button>'+(compact?compact.closeAction:membersToggle),subtitle:compact?undefined:id==="group"?profiles(ctx.state).map(a=>a.name).join(" · "):a?.role+" · "+agentProduct(a?.harness??"")+(summary?" · "+summary.title:""),messages,transcript,live:c.active?[{agent:c.active.harness,id:liveIdOf(id,project,conversationId),author:c.active.name,command:c.active.command,avatar:agentChatAvatar(c.active.name,c.active.harness,undefined,a?.id),body:liveOf(id,project,conversationId).output,blocks:liveOf(id,project,conversationId).blocks,activity:liveOf(id,project,conversationId).activity||"Waiting for native CLI…"}]:[],aside:renderSideQuestions(c.side),error:c.error,welcome:compact?.loading?conversationNotice("loading","Loading conversation…"):c.loaded&&!c.running&&!c.error&&!c.side?.length?'<div class="conversation-state chat-welcome" data-state="empty" role="status"><svg class="chat-welcome-mark" width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><path fill="#d34c4e" d="M12 10.8Q5 6 12 1Q19 6 12 10.8Z"/><path fill="#b34144" transform="rotate(90 12 12)" d="M12 10.8Q5 6 12 1Q19 6 12 10.8Z"/><path fill="#742d30" transform="rotate(180 12 12)" d="M12 10.8Q5 6 12 1Q19 6 12 10.8Z"/><path fill="#a83b3e" transform="rotate(270 12 12)" d="M12 10.8Q5 6 12 1Q19 6 12 10.8Z"/></svg><strong>What are we working on today?</strong><p>Explore ideas, investigate problems, or plan your next task.</p></div>':undefined,composer:archived&&summary?'<div class="chat-bottom">'+(compact?.agentPicker??'')+'<button type="button" data-conversation-action="restore" data-conversation-id="'+escapeHTML(summary.id)+'">Restore conversation</button><small>Archived · Read-only</small></div>':renderChatComposer({id:compact?"workspace-chat-prompt":"agent-chat-prompt",placeholder:c.running?"Message "+title+" while it works…":"Message "+title+"…",draft:agentChatDrafts.get(agentDraftKey(id,project)),running:c.running,steer:true,disabled:compact?.disabled,send:compact?"data-ws-send":"data-agent-send",stop:compact?"data-ws-stop":"data-agent-stop",attachments:renderPendingAttachments(agentDraftKey(id,project)),toolbar:(compact?.agentPicker??'')+'<div id="direct-command-options" class="chat-command-menu" role="listbox" aria-label="Available commands"></div>',hint:compact?undefined:c.running?"Enter sends now · the agent takes it while it works · Stop ends the turn":"Enter to send · Shift+Enter for a new line · / for commands · paste or drop files to attach"})});

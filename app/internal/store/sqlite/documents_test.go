@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	api "github.com/anvh2/agentic-engineering/app/api/document"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -372,23 +373,72 @@ func TestAPlanEventNoteIsWrittenOnceAndFollowUpsAreThePlansOwn(t *testing.T) {
 			Metadata: models.MessageMetadata{PlanEvent: &models.MessagePlanEvent{Key: key, DocumentID: id, Plan: "AEP-PLAN-1", Kind: "reviewed"}}}
 	}
 	for i, want := range []bool{true, false} {
-		written, err := db.RecordPlanEvent(ctx, conversation, note("p:1:10:reviewed"))
+		written, err := db.RecordPlanEvent(ctx, note("p:1:10:reviewed"))
 		if err != nil || written != want {
 			t.Fatalf("write %d = %v, %v; want %v", i, written, err, want)
 		}
 	}
-	if _, err := db.RecordPlanEvent(ctx, conversation, models.Message{Content: "no key"}); err == nil {
+	if _, err := db.RecordPlanEvent(ctx, models.Message{Content: "no key"}); err == nil {
 		t.Fatal("a note without a key was written")
 	}
-	if _, err := db.RecordPlanEvent(ctx, conversation, note("p:2:20:failed")); err != nil {
-		t.Fatal(err)
+	// After a move a note already written is not written again, and the next
+	// one arrives in the new conversation.
+	moved := directConversation(t, db, project, seedRoleAgent(t, db, "alex", "Lead"))
+	movePlan(t, db, id, moved)
+	if written, err := db.RecordPlanEvent(ctx, note("p:1:10:reviewed")); err != nil || written {
+		t.Fatalf("a note was written twice: %v, %v", written, err)
 	}
-	messages, err := db.PlanMessages(ctx, conversation, 1)
+	if written, err := db.RecordPlanEvent(ctx, note("p:2:20:failed")); err != nil || !written {
+		t.Fatalf("the next note = %v, %v", written, err)
+	}
+	for _, tc := range []struct {
+		conversation int64
+		key          string
+	}{{conversation, "p:1:10:reviewed"}, {moved, "p:2:20:failed"}} {
+		var keys []string
+		messages, err := db.ChatMessages(ctx, tc.conversation, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, message := range messages {
+			if e := message.Metadata.PlanEvent; e != nil {
+				keys = append(keys, e.Key)
+			}
+		}
+		if !slices.Equal(keys, []string{tc.key}) {
+			t.Fatalf("notes in conversation %d = %v", tc.conversation, keys)
+		}
+	}
+	messages, err := db.PlanNotes(ctx, id, 1)
 	if err != nil || len(messages) != 1 || messages[0].Metadata.PlanEvent.Key != "p:2:20:failed" {
-		t.Fatalf("latest plan message = %+v, %v", messages, err)
+		t.Fatalf("latest plan note = %+v, %v", messages, err)
 	}
-	if messages, _ := db.PlanMessages(ctx, conversation, 10); len(messages) != 2 || messages[0].Metadata.PlanEvent.Key != "p:1:10:reviewed" {
-		t.Fatalf("plan messages oldest first = %+v", messages)
+	if messages, _ := db.PlanNotes(ctx, id, 10); len(messages) != 2 || messages[0].Metadata.PlanEvent.Key != "p:1:10:reviewed" {
+		t.Fatalf("plan notes oldest first = %+v", messages)
+	}
+
+	// Carriers are the plan's in either conversation, each with the error of
+	// the reply that followed it there.
+	carry := func(into int64, plan, key, replyError string) {
+		entries := []collaborationapi.ChatEntry{{Message: models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeHuman, Sender: models.UsernameHuman, Content: "go",
+			Metadata: models.MessageMetadata{FollowUp: &models.MessageFollowUp{Plan: plan, Automatic: true, Carries: []string{key}}}}},
+			{Message: models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeAgent, Sender: "alex", Metadata: models.MessageMetadata{Error: replyError}}}}
+		if err := db.AppendChatMessages(ctx, into, entries); err != nil {
+			t.Fatal(err)
+		}
+	}
+	uid := storedPlan(t, db, id).UID
+	carry(conversation, "AEP-PLAN-1", uid+":1:10:reviewed", "")
+	carry(moved, "AEP-PLAN-1", uid+":2:20:failed", "stopped")
+	carry(moved, "AEP-PLAN-9", "other:1:10:reviewed", "")
+	// An Owner message that carried the notes of two plans names one of them.
+	carry(moved, "AEP-PLAN-9", uid+":3:done", "")
+	carriers, err := db.PlanCarriers(ctx, uid, "AEP-PLAN-1", 10)
+	if err != nil || len(carriers) != 3 {
+		t.Fatalf("carriers = %+v, %v", carriers, err)
+	}
+	if carriers[0].ReplyError != "" || carriers[1].ReplyError != "stopped" || carriers[2].FollowUp.Carries[0] != uid+":3:done" || carriers[0].At.IsZero() {
+		t.Fatalf("carriers = %+v", carriers)
 	}
 
 	document, err := db.Document(ctx, id, 0)
@@ -401,7 +451,8 @@ func TestAPlanEventNoteIsWrittenOnceAndFollowUpsAreThePlansOwn(t *testing.T) {
 	if err := db.SetFollowUps(ctx, id, models.FollowUps("SOMETIMES")); err == nil {
 		t.Fatal("an unknown follow-up state was stored")
 	}
-	if document, _ := db.Document(ctx, id, 0); document.FollowUps != models.FollowUpsOn || document.Version != 2 {
+	// The move above was the plan's first write, so this one makes it version 3.
+	if document, _ := db.Document(ctx, id, 0); document.FollowUps != models.FollowUpsOn || document.Version != 3 {
 		t.Fatalf("after turning follow-ups on: %q version %d", document.FollowUps, document.Version)
 	}
 }

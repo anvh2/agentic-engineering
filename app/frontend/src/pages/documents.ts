@@ -9,7 +9,11 @@ import {renderMarkdown} from "../services/markdown";
 import {dbId} from "../services/views";
 import {agentChatAvatar} from "../services/chat-conversation";
 import {renderChatAvatar} from "../components/chat-view";
-import {setFollowUps} from "../services/follow-ups";
+import {followUpUnread,planFollowUp,retryFollowUp,setFollowUps} from "../services/follow-ups";
+import {orchestrationOf} from "../services/orchestration";
+import {renderOrchestrationCard} from "../components/orchestration-card";
+import {PlanFollowUp,PlanHomeOptions,SetPlanHome} from "../wailsjs/go/cmd/ProjectDocuments";
+import type {document as models} from "../wailsjs/go/models";
 import {approval,approveDocument,createDocument,documentError,documentTemplates,documentTypes,getDocument,kickoffText,listDocuments,orchestratePlan,orchestrationLabel,refreshCards,typeLabel,updateDocument,type DocumentSummary,type DocumentTemplate,type ProjectDocument} from "../services/documents";
 import {expandedPlanCards} from "../components/plan-card";
 import type {ViewContext} from "../view-context";
@@ -40,6 +44,8 @@ export const documentsView={
  templates:[] as DocumentTemplate[],templatesLoaded:false,
  navCollapsed:false,navWidth:savedNavigator.width,collapsedGroups:new Set(savedNavigator.collapsed),expandSelected:false,propertiesOpen:false,
  busy:false,notice:"",kickoff:undefined as {agent:string;project:string;conversation:string;key:string;revision:number}|undefined,
+ // The homes a plan can be given, while the Owner chooses one.
+ homeChoice:undefined as {id:number;options?:models.HomeOptions}|undefined,
  // The document a list reload was already asked for, so a document missing
  // from the list is looked for once, not on every render.
  recheck:"",
@@ -49,9 +55,18 @@ const navLimits={min:200,max:420};
 
 /** Where the Owner goes from a document: back to its chat, or into a plan. */
 export type DocumentsTarget=
- | {kind:"documents";project:string;id:number;revision?:number;edit?:boolean}
+ | {kind:"documents";project:string;id:number;revision?:number;edit?:boolean;tab?:"activity"}
  | {kind:"chat";agent:string;project:string;conversation:string;send?:string};
 export const navigateDocuments=(target:DocumentsTarget)=>window.dispatchEvent(new CustomEvent("ae:documents-navigate",{detail:target}));
+
+/** openPlanHome opens a plan's home conversation. It answers false when the
+ * plan has none, and rejects when that cannot be read. */
+export async function openPlanHome(id:number):Promise<boolean>{
+ const {home}=await PlanFollowUp(id);
+ if(!home?.id)return false;
+ navigateDocuments({kind:"chat",agent:String(home.agent_id),project:String(home.project_id||""),conversation:String(home.id)});
+ return true;
+}
 
 /** documentsProject is the project the view shows: the selected one, or the
  * Owner's choice while all projects are selected. */
@@ -230,11 +245,42 @@ function renderDocumentTab(doc:ProjectDocument):string{
  return banner+'<article class="docs-prose">'+renderMarkdown(withoutTitle(shown.content??"",shown.title||doc.title)||"*This document is empty.*",{document:true})+'</article>';
 }
 
+// The plan's home: the one conversation its notes and follow-ups go to.
+function renderPlanHome(doc:ProjectDocument,ctx:ViewContext):string{
+ const f=planFollowUp(doc.id),home=f?.home?.id?f.home:undefined;
+ const move=(attribute:string,label:string)=>'<button type="button" '+attribute+(view.busy?" disabled":"")+'>'+label+'</button>';
+ let state='<p class="docs-quiet">Reading…</p>',moves="";
+ if(followUpUnread(doc.id))state='<p class="docs-quiet" role="alert">The plan\'s conversation could not be read. <button type="button" class="docs-link-button" data-doc-home-retry>Retry</button></p>';
+ else if(home){
+  state='<p class="docs-quiet">Its notes and follow-ups go to “'+esc(plainTitle(home.title)||"a conversation")+'” with '+esc(conversationAvatar(home,ctx).name)+(home.archived?" (archived)":"")+'.</p>';
+  moves=move("data-doc-move","Move to its own conversation")+move("data-doc-choose","Choose conversation");
+ }else if(f){
+  state='<p class="docs-quiet">This plan has no conversation, so it gets no notes and no follow-ups.</p>';
+  moves=move("data-doc-start","Start a conversation")+move("data-doc-choose","Choose conversation");
+ }
+ return '<section class="docs-section"><h3>Plan conversation</h3>'+state+(moves?'<div class="docs-home-actions">'+moves+'</div>':"")+renderHomeChoice(doc.id,home?.id,ctx)+'</section>';
+}
+
+function renderHomeChoice(id:number,current:number|undefined,ctx:ViewContext):string{
+ if(view.homeChoice?.id!==id)return "";
+ const options=view.homeChoice.options;
+ if(!options)return '<p class="docs-quiet">Reading the conversations…</p>';
+ const leads=(options.leads??[]).map(l=>'<li><button type="button" class="docs-conversation" data-doc-move-lead="'+l.id+'">New conversation with '+esc(l.name)+'</button></li>').join("");
+ const existing=(options.conversations??[]).filter(c=>c.id!==current).map(c=>{
+  const who=conversationAvatar(c,ctx);
+  return '<li><button type="button" class="docs-conversation" data-doc-move-to="'+c.id+'">'+who.html+'<span class="docs-conversation-text"><strong>'+esc(plainTitle(c.title)||"Conversation with "+who.name)+'</strong><small>'+esc(who.name)+'</small></span></button></li>';
+ }).join("");
+ return (leads||existing?'<ul class="docs-conversations" aria-label="Conversations the plan can move to">'+leads+existing+'</ul>':'<p class="docs-quiet">No Lead is available. Add an active agent with the Lead role.</p>')+
+  '<button type="button" class="docs-link-button" data-doc-choose-cancel>Cancel</button>';
+}
+
 function renderActivityTab(doc:ProjectDocument,ctx:ViewContext):string{
  const plan=doc.type==="PLAN",progress=progressOf(doc.issues);
  const byKey=new Map(doc.issues.map(i=>[i.key,i]));
+ const card=plan?orchestrationOf(ctx.state,doc.id):undefined;
  const orchestration=plan?'<section class="docs-section"><h3>Orchestration</h3><p class="docs-quiet">'+esc(orchestrationLabel(doc.orchestration))+' · '+
-  (doc.approved_revision?"Antra starts each assigned issue of the approved revision when its dependencies are done.":"Nothing runs until you approve a revision.")+'</p></section>':"";
+  (doc.approved_revision?"Antra starts each assigned issue of the approved revision when its dependencies are done.":"Nothing runs until you approve a revision.")+'</p>'+
+  (card?renderOrchestrationCard(card.plan,card.issues):"")+'</section>'+renderPlanHome(doc,ctx):"";
  const issues=!plan&&!doc.issues.length?"":'<section class="docs-section"><h3>Issues'+(progress.total?'<small>'+progress.done+' of '+progress.total+' done</small>':"")+'</h3>'+
   (progress.total?'<div class="docs-progress" role="progressbar" aria-valuemin="0" aria-valuemax="'+progress.total+'" aria-valuenow="'+progress.done+'" aria-label="Issues done"><span style="width:'+progress.percent+'%"></span></div>'+
    '<p class="docs-quiet">'+[progress.done+" done",progress.active+" in progress or review",progress.waiting+" waiting"].join(" · ")+'</p>'+
@@ -247,7 +293,7 @@ function renderActivityTab(doc:ProjectDocument,ctx:ViewContext):string{
  const conversations='<section class="docs-section"><h3>Conversations</h3>'+(linked.length?'<ul class="docs-conversations">'+linked.map(c=>{
   const who=conversationAvatar(c,ctx);
   return '<li><button type="button" class="docs-conversation" data-doc-chat="'+c.id+'" data-doc-chat-agent="'+c.agent_id+'" data-doc-chat-project="'+c.project_id+'">'+who.html+
-   '<span class="docs-conversation-text"><strong>'+esc(plainTitle(c.title)||"Conversation with "+who.name)+'</strong><small>'+esc(who.name)+' · '+esc(ago(c.created_at))+' · '+(c.revisions.length>1?"revisions "+c.revisions.join(", "):"revision "+c.revision)+'</small></span>'+(c.id===doc.conversation_id?chip("Origin","ORIGIN"):"")+'</button></li>';
+   '<span class="docs-conversation-text"><strong>'+esc(plainTitle(c.title)||"Conversation with "+who.name)+'</strong><small>'+esc(who.name)+' · '+esc(ago(c.created_at))+' · '+(c.revisions.length>1?"revisions "+c.revisions.join(", "):"revision "+c.revision)+'</small></span>'+(c.id===doc.conversation_id?chip(plan?"Home":"Origin","ORIGIN"):"")+'</button></li>';
  }).join("")+'</ul>':'<p class="docs-quiet">Not discussed in a conversation.</p>')+'</section>';
  return '<div class="docs-activity">'+orchestration+issues+conversations+'</div>';
 }
@@ -273,8 +319,10 @@ function renderDocument(doc:ProjectDocument,ctx:ViewContext):string{
  const shown=doc.shown,latest=shown.number===doc.revision,plan=doc.type==="PLAN";
  const status=shown.approved_at?chip("Approved","APPROVED"):latest?chip("Awaiting approval","PENDING"):chip("Superseded","SUPERSEDED");
  const origin=doc.conversations.find(c=>c.id===doc.conversation_id);
- const originText=origin?' · from <button type="button" class="docs-link-button" data-doc-chat="'+origin.id+'" data-doc-chat-agent="'+origin.agent_id+'" data-doc-chat-project="'+origin.project_id+'">'+esc(plainTitle(origin.title)||"a conversation")+'</button>':"";
+ // A plan's conversation is its home now, which may not be where it was written.
+ const originText=origin?(plan?' · in ':' · from ')+'<button type="button" class="docs-link-button" data-doc-chat="'+origin.id+'" data-doc-chat-agent="'+origin.agent_id+'" data-doc-chat-project="'+origin.project_id+'">'+esc(plainTitle(origin.title)||"a conversation")+'</button>':"";
  const actions=[
+  plan?'<button type="button" data-doc-home>Open conversation</button>':"",
   '<button type="button" data-doc-copy'+(!documentReady()? " disabled":"")+'>Copy</button>',
   plan&&doc.approved_revision&&doc.orchestration==="RUNNING"?'<button type="button" data-doc-orchestrate="PAUSED">Pause</button><button type="button" data-doc-orchestrate="STOPPED">Stop</button>':"",
   plan&&doc.approved_revision&&(doc.orchestration==="PAUSED"||doc.orchestration==="STOPPED")?'<button type="button" data-doc-orchestrate="RUNNING">Resume</button>':"",
@@ -316,13 +364,37 @@ function applyTemplate(){
 
 const documentReady=()=>!view.docLoading&&view.doc?.id===view.selected&&view.docKey===view.selected+":"+view.revision&&!view.docError&&(view.revision===0?view.doc.shown.number===view.doc.revision:view.doc.shown.number===view.revision);
 
-function openDocument(id:number,revision=0){view.selected=id;view.revision=revision;view.mode="view";view.notice="";view.kickoff=undefined;}
+function openDocument(id:number,revision=0){view.selected=id;view.revision=revision;view.mode="view";view.notice="";view.kickoff=undefined;view.homeChoice=undefined;}
+
+const reason=(error:unknown)=>String(error instanceof Error?error.message:error).replace(/^Error:\s*/,"");
+
+/** movePlan gives a plan a home: an existing conversation, or a new one with
+ * agent, or with the Lead it has when both are zero. */
+function movePlan(doc:ProjectDocument,conversation:number,agent:number){
+ view.busy=true;view.homeChoice=undefined;view.notice="";rerender();
+ SetPlanHome(doc.id,doc.version,conversation,agent).then(()=>{view.notice="The plan's notes and follow-ups now go to that conversation."})
+  .catch(error=>{view.notice="Could not move the plan. "+reason(error)})
+  // Either way the plan is read again: a refusal may mean it changed.
+  .finally(()=>{view.busy=false;retryFollowUp(doc.id);reloadDocuments();rerender();});
+}
+
+/** chooseHome reads the homes a plan can be given. With start, the only Lead
+ * gets a new conversation at once. */
+function chooseHome(doc:ProjectDocument,start:boolean){
+ const choice:NonNullable<typeof view.homeChoice>={id:doc.id};
+ view.homeChoice=choice;view.notice="";rerender();
+ PlanHomeOptions(doc.id).then(options=>{
+  if(view.homeChoice!==choice)return;
+  if(start&&options.leads?.length===1){movePlan(doc,0,options.leads[0].id);return}
+  choice.options=options;rerender();
+ }).catch(error=>{if(view.homeChoice===choice){view.homeChoice=undefined;view.notice="Could not read the conversations. "+reason(error);rerender();}});
+}
 
 /** showDocument opens a document from elsewhere, such as a plan card. */
-export function showDocument(target:{id:number;revision?:number;edit?:boolean}){
+export function showDocument(target:{id:number;revision?:number;edit?:boolean;tab?:"activity"}){
  openDocument(target.id,target.edit?0:target.revision??0);
  view.expandSelected=true;
- view.tab="document";
+ view.tab=target.tab??"document";
  reloadDocuments();
  if(target.edit)void getDocument(target.id,0).then(doc=>{view.doc=doc;view.docKey=doc.id+":0";startEdit(doc);rerender();}).catch(error=>fail(error,"open the document"));
 }
@@ -438,6 +510,20 @@ export function installDocumentActions(root:HTMLElement,ctx:ViewContext,refresh:
    orchestratePlan(doc.id,state).then(()=>{view.busy=false;reloadDocuments();view.notice=state==="STOPPED"?"Stopped. Running executions of this plan were stopped; nothing restarts until you resume.":state==="PAUSED"?"Paused. Running executions finish; no new issue starts.":"Resumed. Ready issues start as their dependencies finish.";refresh();}).catch(error=>fail(error,"change the orchestration"));
    return;
   }
+  if("docHome" in data&&view.doc){
+   openPlanHome(view.doc.id).then(open=>{
+    if(open)return;
+    view.tab="activity";view.notice="This plan has no conversation yet. Start or choose one below.";refresh();
+   }).catch(error=>{view.notice="Could not open the conversation. "+reason(error);refresh();});
+   return;
+  }
+  if("docHomeRetry" in data&&view.doc){retryFollowUp(view.doc.id);return;}
+  if("docMove" in data&&view.doc){movePlan(view.doc,0,0);return;}
+  if("docStart" in data&&view.doc){chooseHome(view.doc,true);return;}
+  if("docChoose" in data&&view.doc){chooseHome(view.doc,false);return;}
+  if("docChooseCancel" in data){view.homeChoice=undefined;refresh();return;}
+  if(data.docMoveTo&&view.doc){movePlan(view.doc,Number(data.docMoveTo),0);return;}
+  if(data.docMoveLead&&view.doc){movePlan(view.doc,0,Number(data.docMoveLead));return;}
   if(data.docIssue){window.dispatchEvent(new CustomEvent("ae:productivity-navigate",{detail:{kind:"issue",id:data.docIssue,project:data.docIssueProject}}));return;}
   if(data.docChat){navigateDocuments({kind:"chat",agent:data.docChatAgent??"",project:data.docChatProject??"",conversation:data.docChat});return;}
  });
@@ -487,6 +573,12 @@ export function installPlanCardActions(root:HTMLElement,refresh:()=>void,send:(a
    el.textContent=open?"Show less":"Show full "+(card.querySelector(".plan-card-type")?.textContent==="Plan"?"plan":"document");
    return;
   }
+  if(data.planHome){
+   const id=Number(data.planHome),project=card.dataset.documentProject??"";
+   openPlanHome(id).then(open=>{if(!open)navigateDocuments({kind:"documents",project,id,tab:"activity"})})
+    .catch(error=>{card.querySelector(".plan-card-error")?.remove();card.insertAdjacentHTML("beforeend",'<div class="plan-card-error" role="alert">'+esc(documentError(error,"open the conversation"))+'</div>');});
+   return;
+  }
   if(data.openDocument){
    const project=card.dataset.documentProject??"";
    navigateDocuments({kind:"documents",project,id:Number(data.openDocument),revision:Number(data.documentRevision||0),edit:"documentEdit" in data});
@@ -495,9 +587,14 @@ export function installPlanCardActions(root:HTMLElement,refresh:()=>void,send:(a
   if(data.planApprove){
    const id=Number(data.planApprove),revision=Number(data.planRevision);
    el.setAttribute("disabled","");el.textContent="Approving…";
-   approveRevision(id,revision).then(()=>{
+   approveRevision(id,revision).then(approved=>{
     if(data.planConversation)refreshCards(data.planConversation);
-    if(data.planType==="PLAN"&&data.planAgent)send(data.planAgent,data.planProject??"all",kickoffText(data.planKey??"",revision));
+    if(data.planType==="PLAN"&&data.planAgent){
+     // The Lead is asked in the plan's home, where its notes will arrive.
+     const home=approved.conversations?.find(c=>c.id===approved.conversation_id),text=kickoffText(data.planKey??"",revision);
+     if(home&&String(home.id)!==data.planConversation)navigateDocuments({kind:"chat",agent:String(home.agent_id),project:String(home.project_id||""),conversation:String(home.id),send:text});
+     else send(data.planAgent,data.planProject??"all",text);
+    }
     refresh();
    }).catch(error=>{el.removeAttribute("disabled");el.textContent="Approve";card.querySelector(".plan-card-error")?.remove();card.insertAdjacentHTML("beforeend",'<div class="plan-card-error" role="alert">'+esc(documentError(error,"approve the revision"))+'</div>');});
   }
@@ -523,6 +620,7 @@ function orchestrationAction(el:HTMLElement,refresh:()=>void){
   });
   return;
  }
+ if(data.planFollowUpsRetry){retryFollowUp(Number(data.planFollowUpsRetry));return;}
  if(!data.planOrchestrate)return;
  const state=data.planOrchestrate as "RUNNING"|"PAUSED"|"STOPPED";
  if(state==="STOPPED"&&!stopArmed.has(el)){

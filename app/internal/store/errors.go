@@ -22,6 +22,26 @@ var (
 	ErrRevisionPending = errors.New("the latest revision of the plan awaits approval")
 )
 
+// PlanHomeError reports that removing a conversation would leave unfinished
+// plans without their home conversation. Plans names them by key.
+type PlanHomeError struct {
+	Plans []string
+}
+
+func (e PlanHomeError) Error() string {
+	return fmt.Sprintf("the conversation is the home of the unfinished %s", strings.Join(e.Plans, ", "))
+}
+
+// HomeRefusedError reports why a conversation or agent cannot be a plan's
+// home. Reason is safe to show the Owner.
+type HomeRefusedError struct {
+	Reason string
+}
+
+func (e HomeRefusedError) Error() string {
+	return "the plan cannot move there: " + e.Reason
+}
+
 // RepositoryInUseError reports that a project save would unlink a repository
 // that an unfinished execution still works in. Issues names those issues by
 // key, so the caller can say which work to finish or cancel first.

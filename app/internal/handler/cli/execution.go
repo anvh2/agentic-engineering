@@ -20,7 +20,7 @@ import (
 
 // leadRole is the team role allowed to start and stop executions from the
 // CLI. Acceptance and delivery stay Director actions in the desktop.
-const leadRole = "Lead"
+const leadRole = models.LeadRole
 
 // attributionNamespace derives the comment key of a start or stop from the
 // request key, so a replayed request records its attribution once.

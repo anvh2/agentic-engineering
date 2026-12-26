@@ -31,12 +31,14 @@ export function renderPlanCard(shown:ShownRevision,scope:PlanCardScope):string{
  const open='<button type="button" data-open-document="'+shown.id+'" data-document-revision="'+shown.shown.number+'">Open</button>';
  const edit=status.state==="APPROVED"&&shown.revision===shown.shown.number||status.state==="PENDING"?'<button type="button" data-open-document="'+shown.id+'" data-document-edit>Edit Markdown</button>':"";
  const toggle=long?'<button type="button" class="plan-card-toggle" data-plan-expand="'+esc(key)+'" aria-expanded="'+expanded+'">'+(expanded?"Show less":"Show full "+(plan?"plan":"document"))+'</button>':"";
+ // A plan shown outside its home links to it: its notes and orchestration are there.
+ const home=plan&&String(shown.conversation_id)!==scope.conversation?'<button type="button" data-plan-home="'+shown.id+'">'+(shown.conversation_id?"Open plan conversation":"Give it a conversation")+'</button>':"";
  return '<section class="plan-card" data-plan-card="'+esc(key)+'" data-state="'+status.state+'" data-document-project="'+shown.project_id+'" aria-label="'+esc(typeLabel(shown.type)+" "+shown.key)+'">'+
   '<header class="plan-card-header"><span class="plan-card-type">'+esc(typeLabel(shown.type))+'</span><strong class="plan-card-title">'+esc(shown.shown.title||shown.title)+'</strong>'+
   '<span class="plan-card-status" data-state="'+status.state+'">'+esc(status.label)+'</span></header>'+
   '<small class="plan-card-meta">'+meta+'</small>'+
   '<div class="plan-card-preview group-body markdown'+(long&&!expanded?" compact":"")+'">'+renderMarkdown(content||"*Empty document*")+'</div>'+
-  '<footer class="plan-card-actions">'+toggle+'<span class="plan-card-grow"></span>'+open+edit+approve+'</footer></section>';
+  '<footer class="plan-card-actions">'+toggle+'<span class="plan-card-grow"></span>'+home+open+edit+approve+'</footer></section>';
 }
 
 /** interleave places each card after the agent reply of the turn that showed
