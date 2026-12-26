@@ -53,6 +53,23 @@ Reported usage: Lead chat, five replies, $1.06 (Opus). Member executions: Claude
 | E-9 | One chat turn per harness: a message to another Claude agent failed with "harness busy" | `chat/service.go` `beginRun` | Interim `27a1a30a`: the message waits and is sent when the harness is free. Full per-conversation turns remain (plan r2 item 1) |
 | E-10 | Antra has no light theme | `style.css` (`color-scheme: dark`) | Recorded; the new UI uses tokens only |
 
+## Morning: approved plan, delegated work (2026-12-26)
+
+The Owner approved revision 2 in chat at about 07:25; the recorded approval in Antra was still pending, so the issues are not linked to the plan.
+
+| Issue | Developer → reviewer | Result | Reported cost | Integration |
+|---|---|---|---|---|
+| AEP-40 One chat turn per conversation with a global cap (R-1, ADR-026) | andrew (Claude) → matthew (Codex) | Changes requested in round 1, approved in round 2 | $2.34 | `d4441cfe`, after the Lead read the diff and checked that the ACP pool keys sessions per conversation (two same-harness sessions really run in parallel) |
+| AEP-41 Agents may record a comment on a Done issue | henry (Codex) → edward (Claude) | Approved in round 1 | $0.13 | `8189030c`; the Lead fixed the import grouping |
+
+Native check of AEP-40 on the integrated head, in the isolated instance with real Claude:
+- **Concurrency.** Alex's turn ran from 01:01:58.6 to 01:02:06.4 UTC. Andrew's prompt (01:02:02.5) and reply (01:02:05.6) happened inside it. PASS.
+- **Stop isolation.** Alex (1 to 4000) and Andrew (1 to 600) ran at once. StopChat on Alex's conversation at 01:03:06.9 ended Alex's turn at 243 with "Stopped. The turn was cancelled at your request.". Andrew finished all 600 at 01:03:11.1. PASS (`21-stop-isolation.png`).
+
+Other fixes:
+- The CI Secret scan flagged literal UUIDs assigned to `key` in two new tests (gitleaks generic-api-key). They are now generated (`924cc106`). Gitleaks ran locally with the CI command: no leaks.
+- `models.ts` had not been regenerated after the AEP-39 merge (missing `lead`); regenerated with `wails generate` (`9dccbf50`).
+
 ## Checks on the prototype
 
 See the handoff in the plan's conversation for the exact commands and final results of the integrated branch.
