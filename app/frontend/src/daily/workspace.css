@@ -1,5 +1,5 @@
 /* Workspace: a code-first, read-only inspection environment.
- * Layout: [sidebar | splitter | editor + terminal | details] / scope bar.
+ * Layout: [sidebar | splitter | editor + terminal | chat] / scope bar.
  * Colors come from the shell tokens; semantic colors only mark Git status. */
 .desktop-shell>main:has(.workspace-view){overflow:hidden}
 .desktop-shell>main:has(.workspace-view)>.page-content{display:flex;flex:1 1 0;min-height:0;flex-direction:column;padding:0;overflow:hidden}
@@ -167,10 +167,6 @@
 .ws-capture>.wk-changes{flex:1;min-height:0}
 
 /* Details */
-.ws-details{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 10px;margin:0;padding:var(--space-6) var(--space-12) var(--space-12);font-size:var(--type-control)}
-.ws-details dt{color:#85858f}
-.ws-details dd{margin:0;min-width:0;overflow-wrap:anywhere;color:var(--ink)}
-.ws-details .ws-details-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px;margin-top:var(--space-6)}
 
 /* Quick open */
 .ws-search-result{display:flex;flex-direction:column;align-items:flex-start;min-width:0;gap:2px;flex:1}
@@ -179,7 +175,7 @@
 .workspace-view .ws-file-search-backdrop .quick-results button{justify-content:flex-start;text-align:left}
 
 @media(max-width:980px){.ws-root-path{display:none}.ws-scope select{max-width:150px}}
-@media(max-width:820px){.ws-left{--ws-left:210px}.ws-right{display:none}.ws-right+.ws-splitter{display:none}}
+@media(max-width:820px){.ws-left{--ws-left:180px}.ws-right{width:min(280px,40vw);flex-basis:min(280px,40vw)}}
 
 /* Checkout navigator: one current checkout plus recorded issue worktrees.
  * Keep it compact and scroll only the worktree list, leaving space for files. */
@@ -200,8 +196,6 @@
 .ws-checkout-info small,.ws-checkout-empty{color:var(--subtle);font-size:var(--type-xs)}
 .ws-checkout-empty{display:block;padding:4px 10px}
 .ws-selected-checkout{color:var(--ink);font-size:var(--type-control);white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis}
-.workspace-view .ws-push-action{white-space:nowrap;border:1px solid var(--antra-shell-border,#303034);background:var(--antra-shell-sidebar,#19191c)}
-@media(max-width:900px){.ws-push-action>span{display:none}}
 
 /* A single replaceable preview tab, pinned by double-click. */
 .ws-editor-tabs{display:flex;align-items:center;min-width:0;flex-shrink:0;background:var(--antra-shell-sidebar,#19191c);border-bottom:1px solid var(--antra-shell-border,#303034)}
@@ -211,3 +205,28 @@
 .ws-image-preview{display:flex;flex:1;min-height:0;min-width:0;align-items:center;justify-content:center;padding:16px;overflow:auto;background:repeating-conic-gradient(#222225 0% 25%,#1a1a1d 0% 50%) 0 0/20px 20px}
 .ws-image-preview img{display:block;max-height:100%;max-width:100%;object-fit:contain}
 .ws-image-preview img[hidden],.ws-image-preview small[hidden]{display:none}
+
+/* Multiple linked repository roots share a single scroll region. */
+.ws-repositories{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
+.ws-repositories .ws-explorer{flex:none}
+.ws-repositories .ws-tree{overflow:visible;flex:none}
+.ws-repositories .ws-explorer+.ws-explorer{border-top:1px solid var(--antra-shell-border,#303034)}
+.workspace-view .ws-repo-toggle{flex:1;min-width:0;display:flex;align-items:center;justify-content:flex-start;gap:3px;padding:0;border:0;background:transparent;color:var(--subtle);height:26px}
+.ws-repo-toggle>svg{flex-shrink:0}
+.ws-repo-toggle>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-meta);font-weight:var(--weight-strong)}
+.ws-explorer[data-selected=true] .ws-repo-toggle{color:var(--ink)}
+.ws-chat{overflow:hidden}
+.ws-chat-scope{display:flex;flex-direction:column;gap:4px;padding:6px 10px;border-bottom:var(--border-default);min-width:0}
+.ws-chat-scope select{width:100%;min-width:0}
+.ws-chat-scope small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--subtle)}
+.ws-chat-host{display:flex;flex:1;min-height:0;min-width:0;overflow:hidden}
+.ws-chat-host>.direct-chat{flex:1;min-height:0;min-width:0;height:auto;max-height:none;gap:0;padding:0}
+.ws-chat-host .chat-timeline{flex:1;min-height:0;overflow:hidden}
+.ws-chat-host .chat-transcript{min-height:0;max-height:none;padding:8px;gap:10px}
+.ws-chat-host .chat-bottom{padding:8px;min-width:0;flex-shrink:0}
+.ws-chat-host .group-message{gap:6px}
+.ws-chat-host .group-avatar{width:24px;height:24px;flex:0 0 24px}
+.ws-chat-host .group-message-content{min-width:0;overflow-wrap:anywhere}
+.ws-chat-host .chat-composer{padding:7px}
+.ws-chat-host .chat-input-row{flex-wrap:wrap}
+.ws-chat-host .chat-input-row textarea{min-width:60px}

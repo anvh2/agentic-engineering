@@ -11,16 +11,15 @@ export function CheckoutList({repository,worktrees,selected,rootGit,rootBusy,can
  repository:Repository;worktrees:Capture[];selected:string;rootGit?:WorkspaceGitStatus;rootBusy:boolean;canBrowse:boolean;
  onSelect:(key:string)=>void;onReview:(capture?:Capture)=>void;
 }){
- const expanded=ui.worktreesExpanded,rootExpanded=ui.currentCheckoutExpanded;
+ const expanded=ui.worktreesExpanded;
  const rootBranch=rootGit?(rootGit.detached?"detached at "+rootGit.head.slice(0,8):rootGit.branch):"";
  return <section className="ws-checkouts" aria-label="Checkouts">
-  <button className="ws-checkout-group-label ws-checkout-disclosure" aria-expanded={rootExpanded} onClick={()=>{ui.currentCheckoutExpanded=!rootExpanded;changed()}}>{rootExpanded?<ChevronDown size={13}/>:<ChevronRight size={13}/>}<span>Current checkout</span>{!rootExpanded&&!selected&&<small>Selected</small>}</button>
-  {rootExpanded&&<div className={"ws-checkout-row"+(!selected?" active":"")}>
+  <div className={"ws-checkout-row"+(!selected?" active":"")}>
    <button className="ws-checkout-select" aria-label="Select current checkout" aria-current={!selected?"true":undefined} title={repository.path} onClick={()=>onSelect("")}>
-    <GitBranch size={15}/><span className="ws-checkout-info"><strong>{repository.name}</strong><small>{rootBranch||"Linked repository"}{rootBusy?" · agent active":""}</small></span>
+    <GitBranch size={15}/><span className="ws-checkout-info"><strong>Current checkout</strong><small>{repository.name} · {rootBranch||"Linked repository"}{rootBusy?" · agent active":""}</small></span>
    </button>
    <button className="ws-icon-button" title="Review current checkout changes" aria-label="Review current checkout changes" onClick={()=>onReview()}><GitCompare size={14}/></button>
-  </div>}
+  </div>
   <button className="ws-checkout-group-label ws-checkout-disclosure" aria-expanded={expanded} onClick={()=>{ui.worktreesExpanded=!expanded;changed()}}>
    {expanded?<ChevronDown size={13}/>:<ChevronRight size={13}/>}<span>Issue worktrees</span><small>{worktrees.length}</small>
   </button>

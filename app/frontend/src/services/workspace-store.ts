@@ -34,12 +34,13 @@ export interface WorkspaceUI {
  project:string;repo:string;
  /** "" for the repository root, else "issue:attempt" of an agent checkout. */
  checkout:string;
- side:SideView;details:boolean;
+ side:SideView;chatOpen:boolean;
+ collapsedRoots:Set<string>;expandedRoots:Set<string>;
  leftWidth:number;rightWidth:number;terminalHeight:number;
- wordWrap:boolean;diffInline:boolean;currentCheckoutExpanded:boolean;worktreesExpanded:boolean;
+ wordWrap:boolean;diffInline:boolean;worktreesExpanded:boolean;
 }
 
-export const ui:WorkspaceUI={project:"",repo:"",checkout:"",side:"Files",details:false,leftWidth:260,rightWidth:280,terminalHeight:240,wordWrap:false,diffInline:false,currentCheckoutExpanded:true,worktreesExpanded:true};
+export const ui:WorkspaceUI={project:"",repo:"",checkout:"",side:"Files",chatOpen:false,collapsedRoots:new Set(),expandedRoots:new Set(),leftWidth:260,rightWidth:320,terminalHeight:240,wordWrap:false,diffInline:false,worktreesExpanded:true};
 const checkouts=new Map<string,CheckoutState>();
 let version=0;
 const listeners=new Set<()=>void>();
@@ -99,6 +100,6 @@ export function reveal(state:CheckoutState,path:string){
 /** Test hook: forget all Workspace state. */
 export function resetWorkspaceStore(){
  checkouts.clear();
- Object.assign(ui,{project:"",repo:"",checkout:"",side:"Files",details:false,wordWrap:false,diffInline:false,currentCheckoutExpanded:true,worktreesExpanded:true});
+ Object.assign(ui,{project:"",repo:"",checkout:"",side:"Files",chatOpen:false,collapsedRoots:new Set(),expandedRoots:new Set(),wordWrap:false,diffInline:false,worktreesExpanded:true});
  changed();
 }

@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from "react";
-import {ChevronDown,ChevronRight,ChevronsDownUp,LocateFixed,RefreshCw} from "lucide-react";
+import {ChevronDown,ChevronRight,ChevronsDownUp,GitCompare,RefreshCw} from "lucide-react";
 import {listCheckoutFiles,targetKey,type WorkspaceTarget} from "../services/workspace-browser";
 import {changed,type CheckoutState} from "../services/workspace-store";
+import {ClipboardSetText} from "../wailsjs/runtime/runtime";
 import {FileIcon,sizeLabel,statusLetter} from "./workspace-files";
 
 const message=(e:unknown)=>e instanceof Error?e.message:String(e);
@@ -36,15 +37,15 @@ function visibleRows(state:CheckoutState):Row[]{
 }
 
 type Menu={x:number;y:number;row:Row};
-export function Explorer({target,state,rootLabel,rootPath,activePath,decorations,onOpen,onReveal}:{
+export function Explorer({target,state,rootLabel,rootPath,activePath,decorations,expanded,selected,onOpen,onToggle,onReview,onRefresh}:{
  target:WorkspaceTarget;state:CheckoutState;rootLabel:string;rootPath:string;activePath:string;
- decorations:Map<string,string>;onOpen:(path:string,pin?:boolean)=>void;onReveal:()=>void;
+ decorations:Map<string,string>;expanded:boolean;selected:boolean;onOpen:(path:string,pin?:boolean)=>void;onToggle:()=>void;onReview:()=>void;onRefresh:()=>void;
 }){
  const tree=useRef<HTMLDivElement>(null);
  const [menu,setMenu]=useState<Menu|null>(null),[copied,setCopied]=useState("");
- useEffect(()=>{for(const path of state.expanded)loadFolder(target,state,path)},[targetKey(target),state,state.expanded.size]);
+ useEffect(()=>{if(expanded)for(const path of state.expanded)loadFolder(target,state,path)},[targetKey(target),state,state.expanded.size,expanded]);
  useEffect(()=>{if(!copied)return;const t=setTimeout(()=>setCopied(""),1600);return()=>clearTimeout(t)},[copied]);
- useEffect(()=>{tree.current?.querySelector<HTMLElement>(byPath(state.focused))?.scrollIntoView?.({block:"nearest"})},[state.focused]);
+ useEffect(()=>{tree.current?.querySelector<HTMLElement>(byPath(state.focused))?.scrollIntoView?.({block:"nearest"})},[state.focused,rootPath,expanded,state.listings.size]);
  useEffect(()=>{
   if(!menu)return;
   const close=(e:Event)=>{if(!(e.target instanceof Element&&e.target.closest(".ws-context-menu")))setMenu(null)};
@@ -59,7 +60,7 @@ export function Explorer({target,state,rootLabel,rootPath,activePath,decorations
  };
  const activate=(row:Row,pin=false)=>row.directory?toggle(row):(state.focused=row.path,onOpen(row.path,pin));
  const focusRow=(path:string)=>{state.focused=path;changed();requestAnimationFrame(()=>tree.current?.querySelector<HTMLElement>(byPath(path))?.focus())};
- const copy=async(value:string,label:string)=>{setMenu(null);try{await navigator.clipboard.writeText(value);setCopied(label+" copied")}catch{setCopied("Copy failed")}};
+ const copy=async(value:string,label:string)=>{setMenu(null);try{if("runtime" in window&&typeof (window.runtime as {ClipboardSetText?:unknown})?.ClipboardSetText==="function"){if(!await ClipboardSetText(value))throw Error("Clipboard refused")}else await navigator.clipboard.writeText(value);setCopied(label+" copied")}catch{setCopied("Copy failed")}};
  const onKey=(e:React.KeyboardEvent)=>{
   const index=rows.findIndex(r=>r.path===state.focused),row=rows[index];
   if(!rows.length)return;
@@ -78,14 +79,14 @@ export function Explorer({target,state,rootLabel,rootPath,activePath,decorations
  const rootError=state.listingErrors.get("");
  const rootListing=state.listings.get("");
  const absolute=(path:string)=>rootPath?rootPath.replace(/\/$/,"")+"/"+path:"";
- return <section className="ws-explorer" aria-label="Explorer">
-  <div className="ws-pane-head"><strong title={rootPath||rootLabel}>{rootLabel}</strong>
-   <button className="ws-icon-button" title="Reveal active file" aria-label="Reveal active file in Explorer" disabled={!activePath} onClick={onReveal}><LocateFixed size={14}/></button>
-   <button className="ws-icon-button" title="Collapse folders" aria-label="Collapse all folders" onClick={()=>{state.expanded=new Set([""]);changed()}}><ChevronsDownUp size={14}/></button>
-   <button className="ws-icon-button" title="Refresh" aria-label="Refresh files" onClick={()=>refreshFolders(target,state)}><RefreshCw size={14}/></button>
+ return <section className="ws-explorer" aria-label={"Explorer: "+rootLabel} data-selected={selected}>
+  <div className="ws-pane-head"><button className="ws-repo-toggle" title={rootPath||rootLabel} aria-expanded={expanded} onClick={onToggle}>{expanded?<ChevronDown size={13}/>:<ChevronRight size={13}/>}<strong>{rootLabel}</strong></button>
+   <button className="ws-icon-button" title="Review diff" aria-label={"Review diff: "+rootLabel} onClick={onReview}><GitCompare size={14}/></button>
+   <button className="ws-icon-button" title="Collapse folders" aria-label="Collapse all folders" disabled={!expanded} onClick={()=>{state.expanded=new Set([""]);changed()}}><ChevronsDownUp size={14}/></button>
+   <button className="ws-icon-button" title="Refresh" aria-label="Refresh files" disabled={!expanded} onClick={()=>{refreshFolders(target,state);onRefresh()}}><RefreshCw size={14}/></button>
   </div>
   {copied&&<small className="ws-toast" role="status">{copied}</small>}
-  <div className="ws-tree" ref={tree} role="tree" aria-label={"Files in "+rootLabel} onKeyDown={onKey}>
+  {expanded&&<div className="ws-tree" ref={tree} role="tree" aria-label={"Files in "+rootLabel} onKeyDown={onKey}>
    {rootError?<div className="ws-inline"><p role="alert" className="daily-error">{rootError}</p><button onClick={()=>refreshFolders(target,state)}>Retry</button></div>
     :!rootListing?<small className="ws-inline" role="status">Reading folder…</small>
     :!rows.length?<small className="ws-inline">No browsable files in this checkout.</small>
@@ -107,8 +108,8 @@ export function Explorer({target,state,rootLabel,rootPath,activePath,decorations
      open&&state.listings.get(row.path)?.truncated?<small key={row.path+"#trunc"} className="ws-tree-note" style={{paddingLeft:30+row.depth*12}}>Showing the first 500 entries.</small>:null];
     })}
    {rootListing?.truncated&&<small className="ws-tree-note">Showing the first 500 entries.</small>}
-  </div>
-  {menu&&<div className="ws-context-menu" role="menu" style={{left:menu.x,top:menu.y}}>
+  </div>}
+  {expanded&&menu&&<div className="ws-context-menu" role="menu" style={{left:menu.x,top:menu.y}}>
    {!menu.row.directory&&<button role="menuitem" onClick={()=>{setMenu(null);onOpen(menu.row.path,true)}}>Open</button>}
    <button role="menuitem" onClick={()=>void copy(menu.row.path,"Relative path")}>Copy relative path</button>
    {rootPath&&<button role="menuitem" onClick={()=>void copy(absolute(menu.row.path),"Absolute path")}>Copy absolute path</button>}

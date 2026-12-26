@@ -18,7 +18,15 @@ const tree={
  "2:6:0:0":{"":[{name:"operations.md",path:"operations.md",directory:false,size:10}]},
 };
 const content={"1:5:0:0|src/import.ts":"export const fixed = true;","1:5:0:0|README.md":"# api\nline two","1:5:41:2|AGENT.md":"agent notes"};
-const backend=defaultBackend({IssueRuntime:{
+const chatRuns=[],chatStops=[],chatPermissions=[];
+let finishChat;
+const backend=defaultBackend({HarnessConsole:{
+ ChatConversations:async k=>[{id:k.agent_id+100,agent_id:k.agent_id,project_id:k.project_id,title:"Project conversation",archived:false,messages:1}],
+ ChatHistory:async k=>({conversation_id:k.conversation_id,repository_dir:"/private/dev/api",messages:[{sender_type:"AGENT",sender:k.agent_id===7?"Emma":"Rex",content:"History for "+k.agent_id,created_at:"2026-12-25T10:00:00Z"}]}),
+ RunAgentContextChat:async(...args)=>{chatRuns.push(args);return new Promise(resolve=>{finishChat=()=>resolve({output:"Done",error:"",commands:[]})})},
+ StopChat:async k=>{chatStops.push(k);finishChat()},
+ RespondPermission:async(k,id,option)=>{chatPermissions.push([k,id,option])},
+},IssueRuntime:{
  ListProjects:async()=>[{id:1,name:"Antra",key:"ANT",metadata:{},repositories:[{id:5,name:"api",local_path:"/private/dev/api"},{id:7,name:"client",local_path:"/private/dev/client"}]},{id:2,name:"Operations",key:"OPS",metadata:{},repositories:[{id:6,name:"ops-api",local_path:"/private/ops"}]}],
  ListWorkingIssues:async()=>[issue],
  ListIssueExecutions:async()=>[run],GetIssueExecution:async()=>run,IssueConversation:async()=>({messages:[],attempts:[],has_more:false}),
@@ -69,13 +77,42 @@ try{
  assert.ok(q('[aria-label="Select worktree ANT-41"]'),"recorded agent worktree is directly accessible");
  assert.match(q('[aria-label="Checkouts"]').textContent,/Current checkout.*Issue worktrees.*ANT-41.*Running/s);
  const groups=()=>q('[aria-label="Checkouts"]').querySelectorAll(".ws-checkout-disclosure");
- await click(groups()[0]);assert.equal(q('[aria-label="Select current checkout"]'),null);
- await click(groups()[1]);assert.equal(q('[aria-label="Select worktree ANT-41"]'),null);
- assert.equal(groups().length,2,"both collapsed headers remain mounted");
- assert.deepEqual([...groups()].map(b=>b.getAttribute("aria-expanded")),["false","false"]);
- await click(groups()[0]);await click(groups()[1]);
- assert.ok(q('[aria-label="Select current checkout"]'));
- assert.ok(q('[aria-label="Select worktree ANT-41"]'));
+ assert.equal(groups().length,1,"only worktrees have a disclosure");
+ await click(groups()[0]);assert.equal(q('[aria-label="Select worktree ANT-41"]'),null);
+ assert.ok(q('[aria-label="Select current checkout"]'),"current checkout stays selectable while worktrees are collapsed");
+ await click(groups()[0]);assert.ok(q('[aria-label="Select worktree ANT-41"]'));
+ assert.deepEqual([...q('[aria-label="Linked repositories"]').querySelectorAll(".ws-repo-toggle")].map(b=>b.textContent),["api","client","ops-api"],"all linked project repositories are visible without scanning them");
+ assert.equal(q('[aria-label="Copy checkout path"]'),null);
+ assert.equal(q('[aria-label="Push from current checkout terminal"]'),null);
+ await click(q('[aria-label="Toggle agent chat"]'));
+ assert.ok(q('[aria-label="Workspace chat"]'));
+ assert.equal(q('[aria-label="Toggle details panel"]'),null);
+ assert.equal(q('.ws-chat select[aria-label*="model"]'),null);
+ assert.match(q(".ws-chat-host").textContent,/History for 7/);
+ const chatAgent=q('[aria-label="Chat agent"]');
+ await change(chatAgent,"8");
+ assert.match(q(".ws-chat-host").textContent,/History for 8/);
+ assert.doesNotMatch(q(".ws-chat-host").textContent,/History for 7/);
+ assert.equal(chatRuns.length,0,"opening or switching the chat never starts inference");
+ const chatPrompt=q("#workspace-chat-prompt");
+ await change(chatPrompt,"Review the code");
+ await click(q("[data-ws-send]"));await settle(40);
+ assert.equal(chatRuns.length,1);
+ assert.deepEqual(chatRuns[0].slice(3,6),[8,1,108],"uses the existing agent, project and conversation");
+ assert.equal(chatRuns[0][8],"Review the code");
+ const chatKey={agent_id:8,project_id:1,conversation_id:108};
+ await app.emit("native-chat",{name:"CODEX",key:chatKey,kind:"text",body:"Reading the code"});
+ assert.match(q(".ws-chat-host").textContent,/Reading the code/);
+ await app.emit("native-chat",{name:"CODEX",key:chatKey,kind:"permission",body:JSON.stringify({id:"p1",title:"Read file",options:[{id:"allow",name:"Allow once",kind:"allow_once"}]})});
+ assert.ok(q('[data-permission-option="allow"]'),"native permission card is shared");
+ await click(q('[data-permission-option="allow"]'));
+ assert.equal(chatPermissions.length,1);
+ assert.deepEqual(chatPermissions[0],[{...chatKey,harness:""},"p1","allow"]);
+ await click(q("[data-ws-stop]"));await settle(40);
+ assert.deepEqual(chatStops,[{...chatKey,harness:""}]);
+
+ await click(q('[aria-label="Close chat panel"]'));
+ assert.equal(q('[aria-label="Workspace chat"]'),null);
  // Git status is read-only and decorates the tree; the status bar shows it.
  assert.ok(calls.some(c=>c[0]==="git"&&c[1]==="1:5:0:0"));
  assert.equal(q('.ws-git-mark',item("src")).textContent,"•","folders with changes are marked");
@@ -124,8 +161,8 @@ try{
  // Cmd+F / Cmd+G drive the editor's own find and go-to-line.
  assert.ok(await key("f"));assert.equal(editor().dataset.lastAction,"actions.find");
  assert.ok(await key("g"));assert.equal(editor().dataset.lastAction,"editor.action.gotoLine");
- await click(q('[aria-label="Toggle word wrap"]'));assert.equal(editor().dataset.wordWrap,"on");
- await click(q('[aria-label="Copy code"]'));assert.equal(copied,"export const fixed = true;");
+ assert.equal(q('[aria-label="Toggle word wrap"]'),null);
+ assert.equal(q('[aria-label="Copy code"]'),null);
  // Leaving the page and coming back keeps tabs, the active tab and its view.
  await app.click('.app-rail [data-page="Overview"]');assert.equal(view(),null);
  await app.click('.app-rail [data-page="Workspace"]');await settle(40);
@@ -136,7 +173,7 @@ try{
  assert.ok(await key("w"));assert.deepEqual(tabs(),["README.md"]);
 
  // Git changes open a HEAD ↔ working tree diff, side by side or inline.
- await click(q('[aria-label="Review current checkout changes"]'));
+ await click(q('[aria-label="Review diff: api"]'));
  assert.equal(side("Changes").getAttribute("aria-selected"),"true");
  assert.match(q(".ws-branch").textContent,/main/);
  assert.match(q('[aria-label="Changed files"]').textContent,/import\.ts/);
@@ -165,7 +202,7 @@ try{
  // Browsing the agent worktree uses its own scope: separate tree, tabs, Git.
  await click(q('[aria-label="Browse checkout of ANT-41"]'));await settle(40);
  assert.equal(q('[aria-label="Select worktree ANT-41"]').getAttribute("aria-current"),"true");
- assert.ok(q('[aria-label="Open delivery for ANT-41"]').disabled,"running agents cannot be sent to delivery from Workspace");
+ assert.equal(q('[aria-label="Open delivery for ANT-41"]'),null,"delivery remains in the issue");
  assert.ok(calls.some(c=>c[0]==="list"&&c[1]==="1:5:41:2"));
  assert.ok(item("AGENT.md"));assert.equal(item("src"),null);
  assert.deepEqual(tabs(),[],"root tabs stay with the root checkout");
@@ -237,14 +274,8 @@ try{
  await click(q('[aria-label="Clear terminal"]',terminal()));
  await click(q('[aria-label="Close terminal"]',terminal()));
  assert.equal(terminal(),null);assert.deepEqual(stops().map(s=>s[1]),[agentShell,starts()[0][1]]);
- // Quick push opens a fresh terminal at the exact current checkout, never
- // sends a Git command, and does not select another worktree.
- const writeCount=terminalCalls.filter(c=>c[0]==="write").length;
- await click(q('[aria-label="Push from current checkout terminal"]'));
- await new Promise(r=>setTimeout(r,250));await settle(20);
- assert.deepEqual(starts().at(-1).slice(2),[1,5,0,0]);
- assert.equal(terminalCalls.filter(c=>c[0]==="write").length,writeCount);
- await click(q('[aria-label="Close terminal"]',terminal()));
+ // Workspace does not expose a push or delivery shortcut.
+ assert.equal(q('[aria-label="Push from current checkout terminal"]'),null);
  // A replaced attempt is no longer a valid target: never silently switch to root.
  await click(q('[aria-label="Select worktree ANT-41"]'));
  run.attempt=3;
@@ -254,7 +285,7 @@ try{
  assert.equal(q('[aria-label="Search workspace files"]'),null);
  await click(q('[aria-label="Select current checkout"]'));
  assert.ok(item("src"));
- assert.equal(backend.calls["HarnessConsole.RunAgentContextChat"]??0,0);
+ assert.equal(backend.calls["HarnessConsole.RunAgentContextChat"]??0,1,"only the explicit chat send starts a turn");
  if(!tabs().length)await click(item("README.md"));
  await click(q('[aria-label="Close all editor tabs"]'));assert.deepEqual(tabs(),[]);
  assert.match(q(".ws-empty").textContent,/No file open/);
