@@ -14,7 +14,7 @@ import {profiles,conversation,thread,loadThreadList,agentChatDrafts,agentDraftKe
 import {BrowserOpenURL} from "./wailsjs/runtime/runtime";
 import {inspectIssueCommand} from "./services/issue-commands";
 import {ensureIssueConversation,retryIssueConversation,loadEarlierMessages} from "./services/issue-conversation";
-import {execution,initIssueRuntime,moveIssue,reopenIssue,commentIssue,startIssue} from "./services/issue-runtime";
+import {execution,initIssueRuntime,moveIssue,reopenIssue,commentIssue,reloadBoard,startIssue} from "./services/issue-runtime";
 import {updateChatStream,expandedCommandOutputs} from "./components/chat-view";
 import {resizeChatPrompt} from "./components/chat-composer";
 import { saveIssue,statuses,priorities,issues,projectPrefix,setProjectPrefix } from "./services/work-board";
@@ -42,9 +42,11 @@ import { askFields } from "./services/ask-fields";
 import {installQuickActions,openQuickActions} from "./daily/quick-actions";
 import {productivityPages,type ProductivityTarget} from "./daily/navigation";
 import {followDistance,installChatActions,syncJumpToLatest} from "./components/chat-actions";
-import {documentsView,installDocumentActions,installPlanCardActions,reloadDocuments,showDocument,type DocumentsTarget} from "./pages/documents";
+import {documentsView,installDocumentActions,installPlanCardActions,newDocument,reloadDocuments,showDocument,type DocumentsTarget} from "./pages/documents";
 import {subscribeDocuments,watchDocuments} from "./services/documents";
-import {watchIssuePlans} from "./services/issue-plans";
+import {reloadObjectives,setIssueObjective,subscribeObjectives,watchObjectives} from "./services/objectives";
+import {installObjectiveActions,type SendToLead} from "./components/objective-actions";
+import {installObjectivePage,objectivesView} from "./pages/objectives";
 import {installFollowUps,subscribeFollowUps} from "./services/follow-ups";
 export function mountController(root: HTMLElement, ctx: ViewContext) {
   const {state,nav,getProject}=ctx;
@@ -166,10 +168,13 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       case "issue":case "issue-chat":case "trace":{
         const issue=issues().find(i=>i.id===target.id&&i.project===target.project);
         if(!issue||!getProject(issue.project)||((target.kind==="trace"||target.kind==="issue-chat")&&!execution(issue.id)))return;
-        projectFilter=issue.project;page=target.kind==="issue"?"Objectives":target.kind==="trace"?"Execution Tracer":"Chat";
+        projectFilter=issue.project;page=target.kind==="issue"?"Working":target.kind==="trace"?"Execution Tracer":"Chat";
         detail=target.kind==="issue-chat"?"issue:"+issue.id:issue.id;
         tab=target.kind==="issue"&&issue.status==="BACKLOG"?"Backlog":"";break;
       }
+      case "objective":
+        if(!getProject(target.project))return;
+        projectFilter=target.project;page="Objectives";detail=target.id;tab="";objectivesView.mode="view";break;
       case "project":
         if(!getProject(target.id))return;
         projectFilter=target.id;page="Projects";detail=target.id;tab=["General","Profile","Repositories"].includes(target.tab||"")?target.tab!:"General";break;
@@ -178,38 +183,46 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
         page="Chat";detail="agent:"+target.id;tab="";break;
       case "new-issue":
         if(!getProject(target.project)||!["TODO","BACKLOG"].includes(target.status))return;
-        projectFilter=target.project;page="Objectives";detail="new-issue:"+target.status;tab=target.status==="BACKLOG"?"Backlog":"";break;
+        projectFilter=target.project;page="Working";detail="new-issue:"+target.status+(target.objective?":"+target.objective:"");tab=target.status==="BACKLOG"?"Backlog":"";break;
       default:return;
     }
     render();
   });
   const value=(id: string)=>document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("#"+id)?.value?.trim()||"";
   installChatActions(root);
-  // Project documents: the Documents view in Context and the plan cards in
-  // Chat. A card's approval asks the Lead, in the plan's home conversation, to
-  // start; nothing else sends a message on the Owner's behalf.
+  // Objectives and their documents: the two pages and the cards in Chat. An
+  // approval asks the Lead, in the objective's primary conversation, to go on;
+  // nothing else sends a message on the Owner's behalf.
   const chatUpdate=(agent:string)=>()=>{if(page==="Workspace")window.dispatchEvent(new Event("ae:daily-chat"));if(page==="Chat"&&detail==="agent:"+agent&&!modal)render()};
   installDocumentActions(root,ctx,()=>{if(page==="Documents"&&!modal)render()});
   const cardsUpdate=()=>{
     if(page==="Workspace")window.dispatchEvent(new Event("ae:daily-chat"));
     if(modal)return;
     if(page==="Chat"&&detail.startsWith("agent:"))render();
-    // The Documents Activity tab shows a plan's home and orchestration card.
-    if(page==="Documents"&&documentsView.mode==="view"&&documentsView.tab==="activity")render();
   };
-  installPlanCardActions(root,cardsUpdate,(agent,project,text)=>void sendAgentChat(state,agent,text,chatUpdate(agent),project));
-  watchDocuments();watchIssuePlans();
-  // Lead follow-ups (ADR-024): a due follow-up is a Lead turn in the plan's
-  // home conversation; the Owner's screen is never moved to it.
+  // What the Owner is typing on the page is not taken away by a change.
+  const typing=()=>(document.activeElement instanceof HTMLTextAreaElement||document.activeElement instanceof HTMLInputElement)&&root.contains(document.activeElement);
+  const sendToLead:SendToLead=(agent,project,conversation,text)=>void sendAgentChat(state,agent,text,chatUpdate(agent),project,undefined,undefined,conversation);
+  installPlanCardActions(root,cardsUpdate);
+  installObjectiveActions(root,sendToLead);
+  installObjectivePage(root,ctx,()=>{if(page==="Objectives"&&!modal)render()},id=>{if(page==="Objectives"){detail=id;render()}},sendToLead);
+  watchDocuments();watchObjectives(()=>void reloadBoard());
+  const objectivesUpdate=()=>{
+    cardsUpdate();
+    if(!modal&&!typing()&&(page==="Objectives"&&objectivesView.mode==="view"||page==="Documents"))render();
+  };
+  subscribeObjectives(objectivesUpdate);
+  // Lead follow-ups (ADR-024): a due follow-up is a Lead turn in the
+  // objective's primary conversation; the Owner's screen is never moved to it.
   installFollowUps(state,{update:chatUpdate});
-  subscribeFollowUps(cardsUpdate);
+  subscribeFollowUps(objectivesUpdate);
   subscribeDocuments(change=>{
     // The list and the open document are marked stale on every change, also
     // while another page is shown, so the next visit never shows an old list.
     if(change!=="cards")reloadDocuments();
     if(modal)return;
     if(page==="Chat"&&detail.startsWith("agent:")&&change==="cards")render();
-    else if(page==="Documents"&&documentsView.mode==="view"&&(change!=="cards"||documentsView.tab==="activity"))render();
+    else if(page==="Documents"&&documentsView.mode==="view"&&change!=="cards")render();
   });
   window.addEventListener("ae:documents-navigate",event=>{
     const target=(event as CustomEvent<DocumentsTarget>).detail;
@@ -218,6 +231,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(getProject(target.project))projectFilter=target.project;
       page="Documents";tab="";detail="";
       showDocument(target);render();return;
+    }
+    if(target.kind==="new-document"){
+      if(!getProject(target.project))return;
+      projectFilter=target.project;page="Documents";tab="";detail="";
+      newDocument(target.objective,target.type);render();return;
     }
     if(!profiles(state).some(a=>a.id===target.agent))return;
     // A conversation outside every project is listed under "all".
@@ -273,9 +291,9 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       projectFilter=target.id;Object.assign(workspaceUI(target.id),{repo:data.overviewWorkspace,checkout:data.overviewCheckout||"",side:"Files"});page="Workspace";tab="";detail="";render();return;
     }
     if(page==="Overview"&&data.overviewNewIssue&&getProject(data.overviewNewIssue)){
-      projectFilter=data.overviewNewIssue;page="Objectives";tab="";detail="new-issue:TODO";render();return;
+      projectFilter=data.overviewNewIssue;page="Working";tab="";detail="new-issue:TODO";render();return;
     }
-    if(data.dailyIssue){const issue=issues().find(i=>i.id===data.dailyIssue&&i.project===data.dailyProject);if(!issue)return;projectFilter=issue.project;page="Objectives";tab=issue.status==="BACKLOG"?"Backlog":"";detail=issue.id;render();return;}
+    if(data.dailyIssue){const issue=issues().find(i=>i.id===data.dailyIssue&&i.project===data.dailyProject);if(!issue)return;projectFilter=issue.project;page="Working";tab=issue.status==="BACKLOG"?"Backlog":"";detail=issue.id;render();return;}
     if(data.dailyChat){
       const harness=data.dailyChat;if(harness!=="CLAUDE"&&harness!=="CODEX")return;
       const target=data.dailyProject||"all";if(target!=="all"&&!getProject(target))return;
@@ -287,7 +305,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(agent&&conversationId)selectConversation(agent,target,conversationId,render);else render();
       return;
     }
-    if(data.homeIssue){if(data.homeIssue!=="new"){const issue=issues().find(i=>i.id===data.homeIssue);if(!issue)return;projectFilter=issue.project;}page="Objectives";tab="";detail=data.homeIssue==="new"?"new-issue:TODO":data.homeIssue;render();return;}
+    if(data.homeIssue){if(data.homeIssue!=="new"){const issue=issues().find(i=>i.id===data.homeIssue);if(!issue)return;projectFilter=issue.project;}page="Working";tab="";detail=data.homeIssue==="new"?"new-issue:TODO":data.homeIssue;render();return;}
     if(data.homeTeam){page="Team";tab="";detail=data.homeTeam==="new"?"new-agent":data.homeTeam;render();return;}
     if("homeRepositories" in data){page="Projects";detail=projectFilter;tab="Repositories";render();return;}
     if(data.projectSettings){page="Projects";detail=data.projectSettings;tab="General";render();return;}
@@ -447,15 +465,15 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       render();return;
     }
     if("boardPrefix" in data){const p=getProject(projectFilter);if(p){const answer=await askFields("Issue prefix",[{label:"Prefix (new issues only)",value:projectPrefix(p.id,p.name,p.issuePrefix)}]);const v=answer?.[0]??null;if(v!==null){try{p.issuePrefix=setProjectPrefix(v);if(await persistProjects())render()}catch(e){notify(String(e))}}}return;}
-    if(data.boardView){page="Objectives";tab=data.boardView;detail="";render();return;}
+    if(data.boardView){page="Working";tab=data.boardView;detail="";render();return;}
     if("boardNew" in data){detail="new-issue:"+(statuses.find(s=>s===data.boardNew)||"TODO");render();return;}
     if(data.boardId){detail=data.boardId;render();return;}
-    if("boardClose" in data){detail="";render();return;}
+    if("boardClose" in data){const from=detail.split(":")[2];detail="";if(from){page="Objectives";detail=from;}render();return;}
     if("boardSave" in data){const title=value("issue-title"),status=statuses.find(s=>s===value("issue-status"));if(!title||!status||!getProject(projectFilter))return;const existing=issues().find(x=>x.id===detail&&x.project===projectFilter);const id=existing?.id||crypto.randomUUID();
       const idle=status==="IN_PROGRESS"||status==="IN_REVIEW"||status==="DONE"?"TODO":status;
       const selectedProject=getProject(projectFilter)!;
       if(reviewerIsAssignee(value("issue-assignee"),value("issue-reviewer"))){notify("Choose a reviewer other than the assignee: review must be independent.");return;}
-      try{const saved=await saveIssue({id,revision:existing?.revision??0,issueKey:existing?.issueKey||projectPrefix(projectFilter,selectedProject.name,selectedProject.issuePrefix),project:projectFilter,createdAt:existing?.createdAt||new Date().toISOString(),comments:existing?.comments||[],title,description:value("issue-description"),status:idle,assignee:value("issue-assignee"),reviewer:value("issue-reviewer"),repository:existing?.repository||"",priority:priorities.find(p=>p===value("issue-priority"))||"NO_PRIORITY",workspacePolicy:value("issue-workspace-policy")==="CURRENT"?"CURRENT":"ISOLATED",commitPolicy:"NO_COMMITS",repositories:scopeIds(value("issue-repositories")),baseBranch:value("issue-base-branch")});detail="";render();if(idle!==status)moveIssue(saved.id,status,state);}catch(e){notify(String(e))}return;}
+      try{const saved=await saveIssue({id,revision:existing?.revision??0,issueKey:existing?.issueKey||projectPrefix(projectFilter,selectedProject.name,selectedProject.issuePrefix),project:projectFilter,createdAt:existing?.createdAt||new Date().toISOString(),comments:existing?.comments||[],title,description:value("issue-description"),status:idle,assignee:value("issue-assignee"),reviewer:value("issue-reviewer"),repository:existing?.repository||"",objective:value("issue-objective"),priority:priorities.find(p=>p===value("issue-priority"))||"NO_PRIORITY",workspacePolicy:value("issue-workspace-policy")==="CURRENT"?"CURRENT":"ISOLATED",commitPolicy:"NO_COMMITS",repositories:scopeIds(value("issue-repositories")),baseBranch:value("issue-base-branch")});const from=detail.split(":")[2];detail="";if(from){page="Objectives";detail=from;}reloadObjectives();render();if(idle!==status)moveIssue(saved.id,status,state);}catch(e){notify(String(e))}return;}
     if(data.switchProject){projectFilter=data.switchProject;detail="";tab="";render();return;}
     if("clearRepo" in data){const name=detail==="CLAUDE"?"CLAUDE":"CODEX";consoles[name].dir="";keepRepository(consoleKey(name),"");render();return;}
     if("browseRepo" in data){const name=detail==="CLAUDE"?"CLAUDE":"CODEX";void browseRepository().then(dir=>{if(dir){consoles[name].dir=dir;keepRepository(consoleKey(name),dir);if(page==="Chat")render();}}).catch(e=>{consoles[name].error=String(e);render()});return;}
@@ -709,7 +727,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     else if(field.hasAttribute("data-exclusion-policy")){void saveLaunchPolicy({requireExclusions:field.checked}).then(render);}
     else if(field.hasAttribute("data-inline-knowledge")){void saveLaunchPolicy({inlineChatKnowledge:field.checked}).then(render);}
   });
-  root.addEventListener("change",async (event)=>{const field=event.target;if(page==="Chat"&&detail.startsWith("issue:")&&field instanceof HTMLSelectElement&&field.id==="issue-chat-attempt"){tab=field.value;render();return;}if(page==="Team"&&field instanceof HTMLSelectElement&&(field.id==="new-agent-harness"||field.id==="profile-harness")){syncModelFields(root,true);loadVisibleModels();return;}if(page==="Chat"&&field instanceof HTMLInputElement&&field.id==="console-dir"){keepRepository(consoleKey(detail==="CLAUDE"?"CLAUDE":"CODEX"),field.value.trim());return;}if(page==="Projects"&&field instanceof HTMLInputElement&&field.dataset.projectTool){const p=getProject(detail);if(p){p.tools??={};const name=field.dataset.projectTool;p.tools[name]={enabled:field.checked,notes:p.tools[name]?.notes||""};await persistProjects();}return;}if(page==="Objectives"&&(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement)){const issue=issues().find(x=>x.id===detail&&x.project===projectFilter);const keys={"issue-title":"title","issue-description":"description","issue-status":"status","issue-assignee":"assignee","issue-reviewer":"reviewer","issue-repo":"repository","issue-priority":"priority","issue-workspace-policy":"workspacePolicy","issue-base-branch":"baseBranch","issue-repositories":"repositories"} as const;const key=keys[field.id as keyof typeof keys];if(issue&&key){const status=root.querySelector<HTMLElement>(".mc-save-status");try{if(key==="title"&&!field.value.trim())throw new Error("Title is required");
+  root.addEventListener("change",async (event)=>{const field=event.target;if(page==="Chat"&&detail.startsWith("issue:")&&field instanceof HTMLSelectElement&&field.id==="issue-chat-attempt"){tab=field.value;render();return;}if(page==="Team"&&field instanceof HTMLSelectElement&&(field.id==="new-agent-harness"||field.id==="profile-harness")){syncModelFields(root,true);loadVisibleModels();return;}if(page==="Chat"&&field instanceof HTMLInputElement&&field.id==="console-dir"){keepRepository(consoleKey(detail==="CLAUDE"?"CLAUDE":"CODEX"),field.value.trim());return;}if(page==="Projects"&&field instanceof HTMLInputElement&&field.dataset.projectTool){const p=getProject(detail);if(p){p.tools??={};const name=field.dataset.projectTool;p.tools[name]={enabled:field.checked,notes:p.tools[name]?.notes||""};await persistProjects();}return;}if(page==="Working"&&field instanceof HTMLInputElement&&field.id==="issue-objective"){
+      if(!detail||detail.startsWith("new-issue:"))return;
+      try{await setIssueObjective(Number(detail),Number(field.value));}catch(e){notify("Could not change the objective. "+String(e));}
+      await reloadBoard();return;
+    }if(page==="Working"&&(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement)){const issue=issues().find(x=>x.id===detail&&x.project===projectFilter);const keys={"issue-title":"title","issue-description":"description","issue-status":"status","issue-assignee":"assignee","issue-reviewer":"reviewer","issue-repo":"repository","issue-priority":"priority","issue-workspace-policy":"workspacePolicy","issue-base-branch":"baseBranch","issue-repositories":"repositories"} as const;const key=keys[field.id as keyof typeof keys];if(issue&&key){const status=root.querySelector<HTMLElement>(".mc-save-status");try{if(key==="title"&&!field.value.trim())throw new Error("Title is required");
       if(key==="status"){const next=statuses.find(s=>s===field.value);if(!next)throw new Error("Invalid status");queueMicrotask(()=>moveIssue(issue.id,next,state));if(status)status.textContent="";return;}
       if((key==="assignee"||key==="reviewer")&&execution(issue.id)?.active)throw new Error("Stop the execution before changing agents.");
       if(field.value&&((key==="assignee"&&field.value===issue.reviewer)||(key==="reviewer"&&field.value===issue.assignee)))throw new Error("Choose a reviewer other than the assignee: review must be independent.");

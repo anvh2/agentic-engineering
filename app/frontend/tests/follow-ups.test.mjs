@@ -1,6 +1,6 @@
 // Lead follow-ups (ADR-024): a due follow-up becomes one Lead turn in the
-// plan's home conversation, carrying its notes; a second event while it runs
-// launches nothing more; the Owner's screen is never moved to it; plans run
+// objective's primary conversation, carrying its notes; a second event while it runs
+// launches nothing more; the Owner's screen is never moved to it; objectives run
 // independently; a provider limit holds follow-ups; and notes the Lead was not
 // given go with the Owner's next message. Runs against bridges that store
 // messages like Go.
@@ -36,50 +36,49 @@ const harness={
  StopChat:async()=>{},
  ChatCapacity:async()=>capacity,
 };
-const note={key:"p:41:410:reviewed",issue:"AEP-41",kind:"reviewed",text:"AEP-PLAN-2: AEP-41 passed independent review (round 1).",at:"2026-12-26T01:00:00Z"};
-const base={document_id:9,plan:"AEP-PLAN-2",state:"ON",orchestration:"RUNNING",project_id:1,conversation_id:1,agent_id:1,notes:[note],today:0,cap:12,due:true};
+const note={key:"p:41:410:reviewed",issue:"AEP-41",kind:"reviewed",text:"AEP-OBJ-2: AEP-41 passed independent review (round 1).",at:"2026-12-26T01:00:00Z"};
+const base={objective_id:9,objective:"AEP-OBJ-2",state:"ON",orchestration:"RUNNING",project_id:1,conversation_id:1,agent_id:1,notes:[note],today:0,cap:12,due:true};
 let due=[base];
 // Like the Go service, a note carried by a stored prompt is not due again.
 const carried=()=>new Set(stored.flatMap(c=>c.messages.flatMap(x=>x.metadata?.follow_up?.carries??[])));
 const dueNow=()=>due.map(f=>({...f,notes:f.notes.filter(n=>!carried().has(n.key))})).filter(f=>f.notes.length);
 const handlers={};
-const emit=()=>{for(const cb of handlers["project-documents"]??[])cb();};
-// Conversation 1 is the home of two plans, and shows a third that lives in 2.
-const shownPlan=(id,planKey,home)=>({id,key:planKey,type:"PLAN",project_id:1,revision:1,approved_revision:1,orchestration:"RUNNING",conversation_id:home,shown:{number:1,content:"# Plan"},at:"2026-12-26T00:00:00Z"});
-const waiting={9:{plan:"AEP-PLAN-2",key:"p:42:420:failed",issue:"AEP-42"},10:{plan:"AEP-PLAN-3",key:"q:51:510:failed",issue:"AEP-51"}};
+const emit=()=>{for(const cb of handlers["project-objectives"]??[])cb();};
+// Conversation 1 is the primary one of two objectives; a third lives in 2.
+const listed=(id,objectiveKey,conversation)=>({id,key:objectiveKey,title:"Work",project_id:1,version:1,stage:"IN_PROGRESS",orchestration:"RUNNING",conversation_id:conversation,plan:"",change_pending:false,progress:{total:0,done:0,reviewed:0,integrated:0,active:0}});
+const waiting={9:{objective:"AEP-OBJ-2",key:"p:42:420:failed",issue:"AEP-42"},10:{objective:"AEP-OBJ-3",key:"q:51:510:failed",issue:"AEP-51"}};
 const asked=[];
-const documents={
+const objectives={
  DueFollowUps:async()=>dueNow(),
- PlanFollowUp:async id=>{asked.push(id);const w=waiting[id];return {...base,document_id:id,plan:w.plan,state:"OFF",due:false,notes:[{...note,key:w.key,issue:w.issue,text:w.plan+": "+w.issue+" failed (attempt 1, 2 left)."}]}},
- SetPlanFollowUps:async(id,state)=>{calls.held.push([id,state]);return {}},
- ConversationDocuments:async()=>[shownPlan(9,"AEP-PLAN-2",1),shownPlan(10,"AEP-PLAN-3",1),shownPlan(11,"AEP-PLAN-4",2)],
- GetDocument:async()=>({id:9,key:"AEP-PLAN-2",issues:[],conversations:[]}),
+ ObjectiveFollowUp:async id=>{asked.push(id);const w=waiting[id];return {...base,objective_id:id,objective:w.objective,state:"OFF",due:false,notes:[{...note,key:w.key,issue:w.issue,text:w.objective+": "+w.issue+" failed (attempt 1, 2 left)."}]}},
+ SetObjectiveFollowUps:async(id,state)=>{calls.held.push([id,state]);return {}},
+ ListObjectives:async()=>[listed(9,"AEP-OBJ-2",1),listed(10,"AEP-OBJ-3",1),listed(11,"AEP-OBJ-4",2)],
 };
-globalThis.window={go:{cmd:{HarnessConsole:harness,ProjectDocuments:documents,IssueRuntime:{}}},runtime:{EventsOnMultiple:(name,cb)=>{(handlers[name]??=[]).push(cb);return ()=>{}}},addEventListener(){}};
+globalThis.window={go:{cmd:{HarnessConsole:harness,ProjectObjectives:objectives,ProjectDocuments:{ConversationDocuments:async()=>[]},IssueRuntime:{}}},runtime:{EventsOnMultiple:(name,cb)=>{(handlers[name]??=[]).push(cb);return ()=>{}}},addEventListener(){}};
 
 const {outputFiles:[out]}=await build({stdin:{contents:'export * from "./src/services/follow-ups.ts";export * from "./src/services/agent-chat.ts";export * from "./src/services/documents.ts";export {loadChatCap} from "./src/services/harness-console.ts";',resolveDir:new URL("..",import.meta.url).pathname,loader:"ts"},bundle:true,platform:"node",format:"esm",write:false,logLevel:"error",loader:{".css":"empty"}});
 const m=await import("data:text/javascript;base64,"+Buffer.from(out.text).toString("base64"));
-const state={projects:[],repos:[],knowledgePack:{root:"/pack"},agentProfiles:{"1":{name:"Alex",username:"alex",role:"Lead",harness:"CLAUDE",model:""},"2":{name:"Andrew",username:"andrew",role:"Developer",harness:"CLAUDE",model:""}},agentLanguages:{},agentKnowledge:{}};
+const state={projects:[{id:"1",name:"Antra"}],repos:[],knowledgePack:{root:"/pack"},agentProfiles:{"1":{name:"Alex",username:"alex",role:"Lead",harness:"CLAUDE",model:""},"2":{name:"Andrew",username:"andrew",role:"Developer",harness:"CLAUDE",model:""}},agentLanguages:{},agentKnowledge:{}};
 
 test("prompt and limit helpers",()=>{
- const prompt=m.followUpPrompt({plan:"AEP-PLAN-2",notes:[note],today:2,cap:12});
- assert.match(prompt,/Automatic follow-up on AEP-PLAN-2 \(3 of 12 today\)/);
- assert.match(prompt,/- AEP-PLAN-2: AEP-41 passed independent review/);
- assert.match(prompt,/antra documents status AEP-PLAN-2/);
+ const prompt=m.followUpPrompt({objective:"AEP-OBJ-2",notes:[note],today:2,cap:12});
+ assert.match(prompt,/Automatic follow-up on AEP-OBJ-2 \(3 of 12 today\)/);
+ assert.match(prompt,/- AEP-OBJ-2: AEP-41 passed independent review/);
+ assert.match(prompt,/antra objective status AEP-OBJ-2/);
  assert.ok(m.limited("You've hit your usage limit · resets 3am"));
  // Claude's wording on 2026-12-26, which the first version missed.
  assert.ok(m.limited("Claude reported an error (code -32603): Internal error: You've hit your 5-hour limit · resets 4:50am (Asia/Saigon)"));
  assert.ok(!m.limited("go test failed"));
 });
 
-test("a due follow-up is one Lead turn in the plan's conversation; a second event while it runs adds none",async()=>{
+test("a due follow-up is one Lead turn in the objective's conversation; a second event while it runs adds none",async()=>{
  m.installFollowUps(state,{update:()=>()=>{}});
  await settle(60);
  assert.equal(calls.run.length,1);
  const args=calls.run[0];
- assert.equal(args[5],1,"the plan's conversation");
+ assert.equal(args[5],1,"the primary conversation");
  assert.match(args[8],/AEP-41 passed independent review/);
- assert.deepEqual(args[10],{plan:"AEP-PLAN-2",automatic:true,carries:[note.key]});
+ assert.deepEqual(args[10],{objective:"AEP-OBJ-2",automatic:true,carries:[note.key]});
  emit();
  await settle(60);
  assert.equal(calls.run.length,1,"in flight: no second turn");
@@ -101,7 +100,7 @@ test("a follow-up that ends on a provider limit holds follow-ups",async()=>{
  turnError="";
 });
 
-test("a follow-up goes to its plan's conversation while the Owner reads another, which stays on screen",async()=>{
+test("a follow-up goes to its objective's conversation while the Owner reads another, which stays on screen",async()=>{
  due=[{...base,notes:[{...note,key:"p:44:440:reviewed"}]}];
  m.thread("1","1").selected="2";
  m.agentChatDrafts.set(JSON.stringify(["1","1","1"]),"half typed");
@@ -116,8 +115,8 @@ test("a follow-up goes to its plan's conversation while the Owner reads another,
  await settle(60);
 });
 
-test("one plan's follow-up turn does not hold back another plan's",async()=>{
- due=[{...base,notes:[{...note,key:"p:45:450:reviewed"}]},{...base,document_id:10,plan:"AEP-PLAN-3",conversation_id:2,notes:[{...note,key:"q:52:520:reviewed"}]}];
+test("one objective's follow-up turn does not hold back another's",async()=>{
+ due=[{...base,notes:[{...note,key:"p:45:450:reviewed"}]},{...base,objective_id:10,objective:"AEP-OBJ-3",conversation_id:2,notes:[{...note,key:"q:52:520:reviewed"}]}];
  const before=calls.run.length;
  emit();
  await settle(60);
@@ -126,22 +125,21 @@ test("one plan's follow-up turn does not hold back another plan's",async()=>{
  await settle(60);
 });
 
-test("the Owner's message delivers the notes of every plan whose home it is, each once",async()=>{
+test("the Owner's message delivers the notes of every objective it is the primary conversation of, each once",async()=>{
  due=[];
  m.thread("1","1").selected="1";
- await m.loadCards("1");
  const sending=m.sendAgentChat(state,"1","What is left?",()=>{},"1");
  await settle(60);
  const args=calls.run.at(-1);
- assert.match(args[8],/^What is left\?\n\n\(From Antra: AEP-PLAN-2 events since your last turn\)\n- AEP-PLAN-2: AEP-42 failed[^\n]*\n\n\(From Antra: AEP-PLAN-3 events since your last turn\)\n- AEP-PLAN-3: AEP-51 failed/);
- assert.deepEqual(args[10],{plan:"AEP-PLAN-2",carries:["p:42:420:failed","q:51:510:failed"]});
- assert.deepEqual(asked,[9,10],"a plan only shown here gives no notes");
+ assert.match(args[8],/^What is left\?\n\n\(From Antra: AEP-OBJ-2 events since your last turn\)\n- AEP-OBJ-2: AEP-42 failed[^\n]*\n\n\(From Antra: AEP-OBJ-3 events since your last turn\)\n- AEP-OBJ-3: AEP-51 failed/);
+ assert.deepEqual(args[10],{objective:"AEP-OBJ-2",carries:["p:42:420:failed","q:51:510:failed"]});
+ assert.deepEqual(asked,[9,10],"an objective of another conversation gives no notes");
  turns.shift()();
  await sending;
 });
 
 test("a conversation made after the list was read is found, and a missing one is never replaced",async()=>{
- stored.push({id:4,agent_id:1,project_id:1,title:"AEP-PLAN-3 · Search",archived:false,messages:[]});
+ stored.push({id:4,agent_id:1,project_id:1,title:"AEP-OBJ-3 · Search",archived:false,messages:[]});
  m.thread("1","1").selected="1";
  m.selectConversation("1","1","4",()=>{});
  await settle(40);
@@ -156,11 +154,11 @@ test("a conversation made after the list was read is found, and a missing one is
  await m.sendAgentChat(state,"1","Start.",()=>{},"1",undefined,undefined,"99");
  assert.equal(calls.run.length,before,"nothing is sent to a conversation that cannot be opened");
 
- stored.push({id:5,agent_id:1,project_id:1,title:"AEP-PLAN-2 · Retry",archived:false,messages:[]});
+ stored.push({id:5,agent_id:1,project_id:1,title:"AEP-OBJ-2 · Retry",archived:false,messages:[]});
  due=[{...base,conversation_id:5,notes:[{...note,key:"p:46:460:reviewed"}]}];
  emit();
  await settle(60);
- assert.equal(calls.run.at(-1)[5],5,"a follow-up reaches a home made after the list was read");
+ assert.equal(calls.run.at(-1)[5],5,"a follow-up reaches a conversation made after the list was read");
  turns.shift()();
  await settle(60);
 });
@@ -186,7 +184,7 @@ test("a follow-up the running turn cannot take is not held as the Owner's messag
  steerError="";
  t.mock.timers.tick(60_000);
  await immediate();
- assert.deepEqual(calls.run.at(-1)[10],{plan:"AEP-PLAN-2",automatic:true,carries:["p:47:470:reviewed"]},"launched again a minute later");
+ assert.deepEqual(calls.run.at(-1)[10],{objective:"AEP-OBJ-2",automatic:true,carries:["p:47:470:reviewed"]},"launched again a minute later");
  turns.shift()();
  await immediate();
 });

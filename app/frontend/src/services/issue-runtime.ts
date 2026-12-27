@@ -55,6 +55,11 @@ export async function refresh(issueId:string){
  finally{loading.delete(issueId);}
 }
 
+/** reloadBoard reads the issues again after something outside them changed. */
+export async function reloadBoard(){
+ try{await loadBoard();publish();}catch(e){console.error("ListWorkingIssues",e);}
+}
+
 let initialized=false;
 export function initIssueRuntime(changed:()=>void){
  if(initialized||!nativeRuntime())return;

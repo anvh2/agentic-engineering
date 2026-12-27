@@ -82,24 +82,29 @@ func nextStep(issue string, cause models.ExecutionCause) string {
 }
 
 // observe writes a note in the primary conversation for each planned issue
-// that is in an event, and one when all of them are finished. A note already
-// written, in any conversation, is not written again.
+// that is in an event, and one when all of them are finished; issues planned
+// after that are a new completion. A note already written, in any
+// conversation, is not written again.
 func (s *Service) observe(ctx context.Context, objective api.Objective, current map[int64]executionapi.Execution) {
 	if objective.ConversationID == nil {
 		return
 	}
-	wrote := false
+	wrote, planned := false, 0
 	for _, issue := range objective.Issues {
 		if !issue.Planned {
 			continue
 		}
+		planned++
 		if happened, ok := eventOf(objective, issue, current[issue.ID]); ok {
 			wrote = s.note(ctx, objective, happened) || wrote
 		}
 	}
 	if objective.Stage == api.StageDeliveryReview {
-		finished := event{key: objective.UID + ":completed", kind: "completed",
-			text: "Every planned issue passed review. Verify the integrated result and write the delivery report, so the Owner can accept the objective."}
+		finished := event{
+			key:  fmt.Sprintf("%s:completed:%d", objective.UID, planned),
+			kind: "completed",
+			text: "Every planned issue passed review. Verify the integrated result and write the delivery report, so the Owner can accept the objective.",
+		}
 		wrote = s.note(ctx, objective, finished) || wrote
 	}
 	if wrote {

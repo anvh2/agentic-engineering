@@ -8,7 +8,7 @@ try {
  const selected=()=>nav().querySelector('[aria-current="page"]');
  const page=async(name)=>app.click('.app-rail [data-page="'+name+'"]');
 
- assert.equal(nav().querySelectorAll(".rail-item").length,13,"only visible primary destinations share one navigation");
+ assert.equal(nav().querySelectorAll(".rail-item").length,14,"only visible primary destinations share one navigation");
  assert.equal(nav().querySelectorAll('[aria-current="page"]').length,1);
  assert.equal(selected().dataset.page,"Overview");
  assert.equal(app.doc.querySelector(".section-sidebar"),null,"simple pages do not allocate a context sidebar");
@@ -58,15 +58,15 @@ try {
  assert.equal(app.doc.querySelector(".section-sidebar"),null);
  assert.equal(app.doc.querySelector(".antra-titlebar [data-home-issue]"),null,"titlebar has no issue action");
  assert.equal(app.doc.querySelectorAll(".antra-titlebar button").length,1,"only search remains in titlebar");
- await page("Objectives");
+ await page("Working");
  await app.click(".desk-page-head [data-board-new]");
  assert.ok(app.doc.querySelector(".wk-issue-composer"),"Working action mounts the real, existing New Issue composer");
  assert.equal(backend.calls["IssueRuntime.SaveWorkingIssue"]??0,0,"opening the composer does not create an issue");
  assert.equal(backend.calls["IssueRuntime.StartIssue"]??0,0,"opening the composer does not start execution");
 
  assert.equal(app.doc.querySelector('.app-rail [data-board-view="Backlog"]'),null);
- await page("Objectives");
- assert.equal(selected().dataset.page,"Objectives");
+ await page("Working");
+ assert.equal(selected().dataset.page,"Working");
 
  await page("Chat");
  assert.ok(app.doc.querySelector(".chat-context-sidebar"),"chat retains its conversation navigation");

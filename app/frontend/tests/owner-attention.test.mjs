@@ -36,7 +36,7 @@ try{
  const shell=app.doc.querySelector(".desktop-shell").textContent;
  await check("U-04 outside Chat, the shell says an agent waits for the Owner's approval",()=>assert.match(shell,/approval|waiting for you|needs you/i,"no waiting indicator outside the transcript"));
  // U-10
- await app.click('.rail-item[data-page="Objectives"]');
+ await app.click('.rail-item[data-page="Working"]');
  const column=[...app.doc.querySelectorAll(".wk-column")].find(c=>/In Progress/.test(c.textContent));
  const drop=new app.w.Event("drop",{bubbles:true});drop.preventDefault=()=>{};drop.dataTransfer={getData:()=>"41"};
  // QA-01: window.confirm is always false in the macOS WebView, so the

@@ -20,7 +20,7 @@ try{
  await app.click('.app-rail [data-page="Overview"]');
  await select(2);
  assert.match(doc.querySelector(".ov-empty-state").textContent,/Nothing in your active queue/);
- assert.ok(doc.querySelector('.ov-empty-state [data-page="Objectives"]'));
+ assert.ok(doc.querySelector('.ov-empty-state [data-page="Working"]'));
  await select(3);
  assert.equal(doc.querySelector(".ov-empty-state"),null,"real work must retain the regular Overview");
  assert.match(doc.querySelector(".ov-main").textContent,/Queued work/);

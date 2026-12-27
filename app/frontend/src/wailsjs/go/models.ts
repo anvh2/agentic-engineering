@@ -4447,6 +4447,7 @@ export namespace objective {
 	    // Go type: time
 	    accepted_at?: any;
 	    change_pending: boolean;
+	    ready: boolean;
 	    plan: string;
 	    conversation: document.Conversation;
 	    shared_with: string[];
@@ -4484,6 +4485,7 @@ export namespace objective {
 	        this.approved_at = this.convertValues(source["approved_at"], null);
 	        this.accepted_at = this.convertValues(source["accepted_at"], null);
 	        this.change_pending = source["change_pending"];
+	        this.ready = source["ready"];
 	        this.plan = source["plan"];
 	        this.conversation = this.convertValues(source["conversation"], document.Conversation);
 	        this.shared_with = source["shared_with"];
@@ -4541,6 +4543,7 @@ export namespace objective {
 	    // Go type: time
 	    accepted_at?: any;
 	    change_pending: boolean;
+	    ready: boolean;
 	    plan: string;
 	
 	    static createFrom(source: any = {}) {
@@ -4570,6 +4573,7 @@ export namespace objective {
 	        this.approved_at = this.convertValues(source["approved_at"], null);
 	        this.accepted_at = this.convertValues(source["accepted_at"], null);
 	        this.change_pending = source["change_pending"];
+	        this.ready = source["ready"];
 	        this.plan = source["plan"];
 	    }
 	

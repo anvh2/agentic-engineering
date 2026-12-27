@@ -151,7 +151,7 @@ const failure=(error:unknown)=>String(error).replace(/^Error:\s*/,"");
 /** Sends what the Owner typed. While the agent works, the message goes into
  * the running turn; the native harness queues it or steers the turn with it.
  * carried are files of held messages sent together once a turn ended. */
-/** NoteProvider returns the plan-event notes the agent has not been given
+/** NoteProvider returns the objective notes the agent has not been given
  * in a conversation, to send with the next prompt (ADR-024). */
 export type NoteProvider=(agentId:string,projectId:string,conversationId:string)=>Promise<{text:string;followUp:FollowUpInput}|undefined>;
 let pendingNotes:NoteProvider|undefined;
@@ -222,7 +222,7 @@ export async function sendAgentChat(state:AppState,id:string,prompt:string,updat
   whenCapacity(()=>{c.messages=c.messages.filter(m=>m!==waiting);void sendAgentChat(state,id,prompt,update,projectId,files,followUp,conversationId)});
   return;
  }
- // Plan events the Lead was not given yet go with the Owner's message.
+ // Objective events the Lead was not given yet go with the Owner's message.
  if(!followUp&&pendingNotes&&!command.startsWith("/")){
   const notes=await pendingNotes(id,key.projectId,conversationId).catch(()=>undefined);
   if(notes){prompt=prompt+"\n\n"+notes.text;followUp=notes.followUp;}

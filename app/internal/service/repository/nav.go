@@ -207,7 +207,9 @@ func (n Navigator) Navigate(ctx context.Context, request NavRequest) (NavResult,
 	}
 	if run.seen != nil {
 		now, err := os.Lstat(filepath.Join(root, run.file))
-		if err != nil || !os.SameFile(run.seen, now) {
+		// A link can get the inode number of the file it replaced, so the type
+		// is compared too.
+		if err != nil || !now.Mode().IsRegular() || !os.SameFile(run.seen, now) {
 			return NavResult{}, fmt.Errorf("%w: %s was replaced during the run; retry", ErrTarget, run.file)
 		}
 	}

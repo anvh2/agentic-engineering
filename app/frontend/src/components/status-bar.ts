@@ -44,7 +44,7 @@ function activityItems(ctx:ViewContext):string{
  const reviews=issues().filter(i=>(filter==="all"||i.project===filter)&&i.status==="IN_REVIEW").length;
  const cards=pendingCards();
  const scope=scopeLabel(ctx);
- let html=item('data-page="Objectives" data-status-executions',active?"ok":"",active+" active "+(active===1?"execution":"executions"),"Issue executions running now in "+scope+". Updates as the runtime reports progress.");
+ let html=item('data-page="Working" data-status-executions',active?"ok":"",active+" active "+(active===1?"execution":"executions"),"Issue executions running now in "+scope+". Updates as the runtime reports progress.");
  const waiting=reviews+cards;
  if(waiting){
   const parts=[reviews?reviews+" issue"+(reviews===1?"":"s")+" ready for your acceptance":"",cards?cards+" chat approval"+(cards===1?"":"s")+" or question"+(cards===1?"":"s")+" pending":""].filter(Boolean);

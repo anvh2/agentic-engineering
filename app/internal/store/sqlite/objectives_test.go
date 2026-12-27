@@ -393,7 +393,7 @@ func TestAcceptanceNeedsEveryPlannedIssueAndTheReportShown(t *testing.T) {
 		t.Fatalf("accepting with an unfinished issue err = %v", err)
 	}
 	finishIssue(t, db, issue)
-	if got := storedObjective(t, db, id); got.Stage != api.StageDeliveryReview || len(got.Blockers) != 1 || !strings.Contains(got.Blockers[0], "AEP-REPORT-1") {
+	if got := storedObjective(t, db, id); got.Stage != api.StageDeliveryReview || got.Ready || len(got.Blockers) != 1 || !strings.Contains(got.Blockers[0], "AEP-REPORT-1") {
 		t.Fatalf("with a report that is not ready = %s %q", got.Stage, got.Blockers)
 	}
 	revision := documentapi.Update{
@@ -407,8 +407,8 @@ func TestAcceptanceNeedsEveryPlannedIssueAndTheReportShown(t *testing.T) {
 	if _, err := db.ReviseDocument(ctx, revision, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
-	if got := storedObjective(t, db, id).Blockers; len(got) != 0 {
-		t.Fatalf("blockers = %q", got)
+	if got := storedObjective(t, db, id); !got.Ready || len(got.Blockers) != 0 {
+		t.Fatalf("ready = %t, blockers = %q", got.Ready, got.Blockers)
 	}
 	if err := accept(1); !errors.Is(err, store.ErrStale) {
 		t.Fatalf("accepting an older report err = %v", err)
@@ -420,7 +420,7 @@ func TestAcceptanceNeedsEveryPlannedIssueAndTheReportShown(t *testing.T) {
 	}
 	accepted := storedObjective(t, db, id)
 	kinds := eventKinds(accepted)
-	if accepted.Stage != api.StageAccepted || accepted.Orchestration != models.OrchestrationIdle || accepted.Acceptance.Metadata.Report.Revision != 2 ||
+	if accepted.Stage != api.StageAccepted || accepted.Ready || accepted.Orchestration != models.OrchestrationIdle || accepted.Acceptance.Metadata.Report.Revision != 2 ||
 		kinds[len(kinds)-1] != models.ObjectiveEventKindAccepted || kinds[len(kinds)-2] == models.ObjectiveEventKindAccepted {
 		t.Fatalf("accepted = %+v, events %v", accepted.Summary, kinds)
 	}

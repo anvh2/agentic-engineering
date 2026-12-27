@@ -47,7 +47,7 @@ try{
  confirmAnswer=true;await click(button("Stop"));assert.equal(stops,1);
  assert.match(view().textContent,/No active issue executions observed/);
  // PR status is read-only, requested manually, and visible in Today.
- await app.click('.rail-item[data-page="Objectives"]');await nav("Pull Requests");
+ await app.click('.rail-item[data-page="Working"]');await nav("Pull Requests");
  assert.match(view().textContent,/ops-api/);assert.equal(checks,0);
  await click(button("Check GitHub"));assert.equal(checks,1);
  assert.match(view().textContent,/Changes requested/);assert.match(view().textContent,/Failed/);
@@ -57,7 +57,7 @@ try{
  await click(view().querySelector('[data-attention="pr"] button'));
  assert.match(view().textContent,/ops-api/);
  // Playbook selection, preview, and issue creation use existing work board API.
- await app.click('.rail-item[data-page="Objectives"]');await nav("Playbooks");
+ await app.click('.rail-item[data-page="Working"]');await nav("Playbooks");
  assert.equal(view().querySelectorAll(".daily-playbook").length,8);
  await click(view().querySelectorAll(".daily-playbook")[2]);
  assert.match(view().textContent,/CI failure investigation/);

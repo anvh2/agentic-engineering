@@ -1,6 +1,6 @@
 // Navigation only. Palette actions never execute agents or mutate a project.
 export const productivityPages = [
- "Overview","Today","Projects","Objectives","Workspace",
+ "Overview","Today","Projects","Objectives","Working","Workspace",
  "Pull Requests","Playbooks","Context Handoff","Team","Chat","Engineering DNA","Documents",
  "Sessions","Execution Tracer","Usage & Cost","Runtime Control","Settings",
 ] as const;
@@ -11,7 +11,8 @@ export type ProductivityTarget =
  | {kind:"issue"|"issue-chat"|"trace";id:string;project:string}
  | {kind:"project";id:string;tab?:"General"|"Profile"|"Repositories"}
  | {kind:"agent";id:string}
- | {kind:"new-issue";project:string;status:"TODO"|"BACKLOG"};
+ | {kind:"objective";id:string;project:string}
+ | {kind:"new-issue";project:string;status:"TODO"|"BACKLOG";objective?:string};
 
 export function navigateProductivity(target:ProductivityTarget) {
  window.dispatchEvent(new CustomEvent("ae:productivity-navigate",{detail:target}));

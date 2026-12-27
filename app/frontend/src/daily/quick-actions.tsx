@@ -5,11 +5,12 @@ import {ArrowRight,Search,Command} from "lucide-react";
 import type {ViewContext} from "../view-context";
 import {issues,enumLabel} from "../services/work-board";
 import {profiles} from "../services/agent-chat";
+import {objectivesOf,stageLabel} from "../services/objectives";
 import {navigateProductivity,visibleProductivityPages,type ProductivityTarget} from "./navigation";
 import "./productivity.css";
 
 interface Action {key:string;label:string;detail:string;group:string;target:ProductivityTarget}
-const labels:Record<string,string>={Objectives:"Working",Sessions:"Executions","Engineering DNA":"Engineering DNA & skills",Team:"Agents"};
+const labels:Record<string,string>={Sessions:"Executions","Engineering DNA":"Engineering DNA & skills",Team:"Agents"};
 function actions(ctx:ViewContext):Action[]{
  const project=(id:string)=>ctx.getProject(id)?.name||"Unknown project";
  const preferred=["Overview","Workspace","Pull Requests"];
@@ -25,6 +26,7 @@ function actions(ctx:ViewContext):Action[]{
   ...createActions,
   ...pages.map(page=>({key:"page:"+page,label:labels[page]||page,detail:"Open page",group:"Pages",target:{kind:"page" as const,page}})),
   ...ctx.state.projects.map(p=>({key:"project:"+p.id,label:p.name,detail:p.issuePrefix||"Project settings",group:"Projects",target:{kind:"project" as const,id:p.id}})),
+  ...ctx.state.projects.flatMap(p=>objectivesOf(p.id).map(o=>({key:"objective:"+o.id,label:o.key+" · "+o.title,detail:p.name+" · "+stageLabel(o.stage),group:"Objectives",target:{kind:"objective" as const,id:String(o.id),project:p.id}}))),
   ...issues().map(i=>({key:"issue:"+i.id,label:i.issueKey+" · "+i.title,detail:project(i.project)+" · "+enumLabel(i.status),group:"Issues",target:{kind:"issue" as const,id:i.id,project:i.project}})),
   ...profiles(ctx.state).map(a=>({key:"agent:"+a.id,label:a.name,detail:a.role+" · "+a.harness,group:"Agents",target:{kind:"agent" as const,id:a.id}})),
  ];

@@ -6,7 +6,7 @@ export default async ({evaluate,waitFor,sleep})=>{
  const dialog=".wk-issue-composer";
  const button=label=>evaluate(`(()=>{const b=[...document.querySelectorAll("${dialog} button")].find(b=>b.textContent.trim()===${js(label)}&&!b.closest("[hidden]"));if(!b||b.disabled)return false;b.click();return true})()`);
  await waitFor("document.body.innerText.length>50");
- await press('[data-page="Objectives"]');
+ await press('[data-page="Working"]');
  await sleep(800);
  assert.ok(await press('[data-board-new="TODO"]'));
  await waitFor(`!!document.querySelector("${dialog}")`);

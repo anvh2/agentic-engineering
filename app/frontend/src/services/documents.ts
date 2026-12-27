@@ -1,7 +1,7 @@
 // Project documents: the typed adapter over the ProjectDocuments binding,
 // shared by the Documents view in Context and the plan cards in Chat. Both
 // read the same stored revisions; the chat keeps no copy of a document.
-import {ApproveDocument,ConversationDocuments,CreateDocument,DocumentTemplates,GetDocument,ListDocuments,OrchestratePlan,UpdateDocument} from "../wailsjs/go/cmd/ProjectDocuments";
+import {ApproveDocument,ConversationDocuments,CreateDocument,DocumentTemplates,GetDocument,ListDocuments,UpdateDocument} from "../wailsjs/go/cmd/ProjectDocuments";
 import type {document} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 
@@ -18,20 +18,20 @@ const hasBackend=()=>Boolean((window as unknown as {go?:{cmd?:{ProjectDocuments?
 
 export const listDocuments=(project:number,type:string,text:string)=>hasBackend()?ListDocuments(project,type==="ALL"?"":type,text).then(rows=>rows??[]):Promise.resolve([] as DocumentSummary[]);
 export const getDocument=(id:number,revision=0)=>GetDocument(id,revision);
-export const createDocument=(project:number,type:string,title:string,content:string)=>CreateDocument(project,type,title,content);
+export const createDocument=(project:number,objective:number,type:string,title:string,content:string)=>CreateDocument(project,objective,type,title,content);
 export const updateDocument=(id:number,base:number,title:string,content:string,note:string)=>UpdateDocument(id,base,title,content,note);
 export const approveDocument=(id:number,revision:number)=>ApproveDocument(id,revision);
-export const orchestratePlan=(id:number,state:"RUNNING"|"PAUSED"|"STOPPED")=>OrchestratePlan(id,state);
 export const documentTemplates=()=>hasBackend()?DocumentTemplates().then(rows=>rows??[]):Promise.resolve([] as DocumentTemplate[]);
 
-/** approval says where a document stands for the Owner. */
-export function approval(d:{revision:number;approved_revision:number}):{label:string;status:string}{
- if(!d.approved_revision)return {label:"Awaiting approval",status:"PENDING"};
- if(d.approved_revision===d.revision)return {label:"Approved",status:"APPROVED"};
- return {label:"Revision "+d.revision+" awaits approval · "+d.approved_revision+" approved",status:"PENDING"};
+/** approval says where a document stands for the Owner. A document of an
+ * objective is approved with it; a report describes finished work. */
+export function approval(d:{type?:string;revision:number;approved_revision:number;objective_key?:string}):{label:string;status:string}{
+ if(d.type==="REPORT"||d.type==="RETROSPECTIVE")return {label:"Record",status:"RECORD"};
+ const by=d.objective_key?" with "+d.objective_key:"";
+ if(!d.approved_revision)return {label:"Awaiting approval"+by,status:"PENDING"};
+ if(d.approved_revision===d.revision)return {label:"Approved"+by,status:"APPROVED"};
+ return {label:"Revision "+d.revision+" is newer · "+d.approved_revision+" approved"+by,status:"PENDING"};
 }
-
-export const orchestrationLabel=(state:string)=>({IDLE:"Not started",RUNNING:"Running",PAUSED:"Paused",STOPPED:"Stopped"} as Record<string,string>)[state]||state;
 
 // A refused write comes back as a short public reason; a conflict means
 // someone stored a newer revision first.
@@ -44,9 +44,8 @@ export function documentError(error:unknown,action:string):string{
 // Plan cards of a direct conversation, cached by conversation id.
 interface Cards {shown:ShownRevision[];loading?:Promise<void>;loaded:boolean;error:string}
 const cards=new Map<string,Cards>();
-/** What changed: the cards of a conversation, a document, or an issue a
- * plan may track. */
-export type DocumentChange="cards"|"documents"|"issues";
+/** What changed: the cards of a conversation, or a document. */
+export type DocumentChange="cards"|"documents";
 const listeners=new Set<(change:DocumentChange)=>void>();
 const changed=(change:DocumentChange)=>listeners.forEach(listener=>listener(change));
 export function subscribeDocuments(listener:(change:DocumentChange)=>void){listeners.add(listener);return()=>{listeners.delete(listener)};}
@@ -65,42 +64,16 @@ export function loadCards(conversationId:string):Promise<void>{
  return entry.loading;
 }
 
-// Plans shown in Chat with their issues, cached by document id for the
-// orchestration cards; read again when a document or an issue changes.
-interface CachedPlan {doc?:ProjectDocument;loading?:Promise<void>;stale:boolean}
-const plans=new Map<number,CachedPlan>();
-/** planDocument returns the cached latest revision of a plan with its issues
- * and starts a read when there is none or it is stale. */
-export function planDocument(id:number):ProjectDocument|undefined{
- let entry=plans.get(id);
- if(!entry){entry={stale:true};plans.set(id,entry);}
- if(entry.stale&&!entry.loading&&hasBackend())void loadPlan(id);
- return entry.doc;
-}
-function loadPlan(id:number):Promise<void>{
- const entry=plans.get(id)??{stale:true};
- plans.set(id,entry);entry.stale=false;
- entry.loading=GetDocument(id,0).then(doc=>{entry.doc=doc;}).catch(()=>{}).finally(()=>{entry.loading=undefined;if(entry.stale)void loadPlan(id);else changed("cards");});
- return entry.loading;
-}
-function stalePlans(){for(const [id,entry] of plans){entry.stale=true;if(!entry.loading)void loadPlan(id);}}
-
 let subscribed=false;
-/** watchDocuments refreshes the cached cards and plans when a document or
- * an issue changes. */
+/** watchDocuments refreshes the cached cards when a document changes, or an
+ * objective whose approval covers it. */
 export function watchDocuments(){
  if(subscribed||!hasBackend())return;
  subscribed=true;
- EventsOn("project-documents",()=>{for(const id of cards.keys())void loadCards(id);stalePlans();changed("documents");});
- EventsOn("issue-execution",()=>{stalePlans();changed("issues");});
+ const refresh=()=>{for(const id of cards.keys())void loadCards(id);changed("documents");};
+ EventsOn("project-documents",refresh);
+ EventsOn("project-objectives",refresh);
 }
 
 // A turn may write a plan; its cards are read again when the turn ends.
 export function refreshCards(conversationId:string){if(cards.has(conversationId))void loadCards(conversationId);}
-
-export function kickoffText(key:string,revision:number):string{
- return "I approved revision "+revision+" of "+key+". Break it into issues with `antra issue create --plan "+key+"` (dependencies with --depends-on) and "+
-  "assign each a developer and a different reviewer from the team (`antra agent list`). Antra starts each issue when its dependencies are done and tells you here "+
-  "when one is reviewed, accepted, fails or stops. Make routine, reversible decisions yourself and say what you chose; ask me only for what is mine to decide. "+
-  "A change of scope needs a new revision first.";
-}

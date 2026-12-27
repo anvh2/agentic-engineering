@@ -41,7 +41,7 @@ export function defaultBackend(over={}){
  const HarnessConsole={ChatConversations:async()=>[],ChatHistory:async()=>({messages:[]}),Confirm:async()=>true,Notify:async(m)=>{alerts.push(String(m));},...over.HarnessConsole};
  const ExecutionTracer={ListAttemptSummaries:async()=>[],GetExecutionTrace:async()=>({available:false,reason:"NO_TELEMETRY",attempts:[],issue:{}}),...over.ExecutionTracer};
  const wrap=(name,obj)=>new Proxy(obj,{get(t,k){if(typeof k!=="string")return t[k];return async(...a)=>{count(name+"."+k);if(k in t)return t[k](...a);return null;};},has(t,k){return true;}});
- return {calls,alerts,go:{cmd:{IssueRuntime:wrap("IssueRuntime",IssueRuntime),KnowledgeSource:wrap("KnowledgeSource",KnowledgeSource),AgentConnection:wrap("AgentConnection",AgentConnection),HarnessConsole:wrap("HarnessConsole",HarnessConsole),ExecutionTracer:wrap("ExecutionTracer",ExecutionTracer),DeliveryRuntime:wrap("DeliveryRuntime",{})}}};
+ return {calls,alerts,go:{cmd:{IssueRuntime:wrap("IssueRuntime",IssueRuntime),KnowledgeSource:wrap("KnowledgeSource",KnowledgeSource),AgentConnection:wrap("AgentConnection",AgentConnection),HarnessConsole:wrap("HarnessConsole",HarnessConsole),ExecutionTracer:wrap("ExecutionTracer",ExecutionTracer),DeliveryRuntime:wrap("DeliveryRuntime",{}),ProjectObjectives:wrap("ProjectObjectives",{ListObjectives:async()=>[],DueFollowUps:async()=>[],...over.ProjectObjectives})}}};
 }
 
 let bundled;

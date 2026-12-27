@@ -174,7 +174,7 @@ func TestCarriedNotesAreNotDueAgainAndTheDailyCapHoldsFollowUps(t *testing.T) {
 func TestWorkThatIsContinuedAndEndsAgainIsANewEvent(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	objective, issues := f.planned("Retry", f.conversation(f.lead), 1)
+	objective, issues := f.planned("Retry", f.conversation(f.lead), 2)
 	f.fail(issues[0])
 	f.wantNotes(objective.ID, 1)
 	if _, err := f.executions.Start(ctx, executionapi.StartRequest{IssueID: issues[0], Key: "continued by the lead"}); err != nil {
@@ -189,6 +189,36 @@ func TestWorkThatIsContinuedAndEndsAgainIsANewEvent(t *testing.T) {
 	f.work(issues[0], models.ExecutionPhaseInReview, func(metadata *models.ExecutionMetadata) { metadata.ReviewRounds = 3 })
 	if got := f.wantNotes(objective.ID, 4); !strings.Contains(got.Notes[3].Text, "round 3") {
 		t.Fatalf("fourth note = %+v", got.Notes[3])
+	}
+}
+
+func TestIssuesPlannedAfterACompletionAreANewCompletion(t *testing.T) {
+	f := newFixture(t)
+	objective, issues := f.planned("Grow", f.conversation(f.lead), 1)
+	completions := func() int {
+		found := 0
+		for _, note := range f.followUp(objective.ID).Notes {
+			if note.Kind == "completed" {
+				found++
+			}
+		}
+		return found
+	}
+	f.review(issues[0])
+	f.service.IssueChanged(issues[0])
+	f.settle()
+	if got := completions(); got != 1 {
+		t.Fatalf("completions after the only issue = %d, want 1", got)
+	}
+	added := f.issue("Grow later")
+	f.plan(objective.ID, added)
+	f.settle()
+	if got := completions(); got != 1 {
+		t.Fatalf("completions with open work = %d, want 1", got)
+	}
+	f.review(added)
+	if got := completions(); got != 2 {
+		t.Fatalf("completions after the added issue = %d, want 2", got)
 	}
 }
 

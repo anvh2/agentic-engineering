@@ -258,6 +258,7 @@ func derive(objective *api.Objective) {
 	if found && report.Verdict != models.VerdictReady && report.Verdict != models.VerdictLimitations {
 		objective.Blockers = append(objective.Blockers, report.Key+" does not say the delivery is ready")
 	}
+	objective.Ready = len(objective.Blockers) == 0
 }
 
 func active(phase models.ExecutionPhase) bool {

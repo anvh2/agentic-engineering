@@ -1,5 +1,5 @@
-/* Documents: a compact navigator, a document-first reader and editor, and
-   the plan cards in Chat. Colours come from the shell's neutral tokens. */
+/* Documents and Objectives: a compact navigator, a reader and editor, and
+   the document cards in Chat. Colours come from the shell's neutral tokens. */
 /* The page fills <main>; it is selected by its content, so the shell needs no page class. */
 .desktop-shell>main:has(>.page-content>.docs-workspace){display:flex;flex-direction:column;overflow:hidden;min-width:0}
 main>.page-content:has(>.docs-workspace){flex:1;min-height:0;padding:0;display:flex;flex-direction:column;overflow:hidden}
@@ -91,18 +91,9 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .docs-section h3{display:flex;align-items:baseline;gap:8px;margin:0 0 8px;font-size:var(--type-section);font-weight:var(--weight-strong)}
 .docs-section h3 small{display:inline;font-weight:var(--weight-regular)}
 .docs-quiet{margin:0 0 8px;color:var(--subtle);font-size:var(--type-control)}
-.docs-progress{height:4px;border-radius:2px;background:var(--raised);overflow:hidden;margin:0 0 6px}
-.docs-progress span{display:block;height:100%;background:var(--ink);opacity:.7}
-.docs-issues,.docs-conversations,.docs-history{list-style:none;margin:0;padding:0;display:grid;gap:2px}
-.docs-issue,.docs-conversation,.docs-revision{display:grid;width:100%;text-align:left;background:none;border:0;border-radius:var(--radius-control);padding:8px;gap:2px}
-.docs-issue:hover,.docs-conversation:hover,.docs-revision:hover{background:var(--raised)}
-.docs-issue{grid-template-columns:92px minmax(0,1fr);column-gap:10px}
-.docs-issue small{grid-column:2}
-.docs-issue-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.docs-issue-title strong{font-weight:var(--weight-strong)}
-.docs-issue-status{align-self:start;font-size:var(--type-xs);line-height:18px;padding:0 7px;border-radius:9px;border:1px solid var(--edge);color:var(--subtle);text-align:center}
-.docs-issue-status[data-status="DONE"]{color:var(--ink);background:var(--raised)}
-.docs-issue-status[data-status="IN_PROGRESS"],.docs-issue-status[data-status="IN_REVIEW"]{color:var(--ink);border-color:#4a4a52}
+.docs-conversations,.docs-history{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.docs-conversation,.docs-revision{display:grid;width:100%;text-align:left;background:none;border:0;border-radius:var(--radius-control);padding:8px;gap:2px}
+.docs-conversation:hover,.docs-revision:hover{background:var(--raised)}
 .docs-conversation{grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:10px}
 .docs-conversation-text{display:grid;min-width:0}
 .docs-conversation-text strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--weight-medium)}
@@ -147,19 +138,17 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .plan-card-grow{flex:1}
 .plan-card-error{color:var(--ink);border:1px solid var(--edge);border-radius:var(--radius-control);padding:6px 8px;background:var(--raised)}
 
-/* Orchestration of an approved plan, under its latest card in Chat and in
+/* Orchestration of an approved objective, under its latest card in Chat and in
    Session Monitor. Neutral surfaces; status colours are the Working Board's. */
 .orchestration-card{margin:-6px 0 14px 40px;border:1px solid var(--edge);border-radius:var(--radius-panel);background:var(--surface);padding:10px 12px;display:grid;gap:8px;min-width:0}
-/* In a plan's Activity tab the card stands on its own, beside its home. */
-.docs-activity .orchestration-card{margin:0}
 .docs-home-actions{display:flex;gap:6px;flex-wrap:wrap}
 .orchestration-header{display:flex;gap:6px 8px;align-items:center;min-width:0;flex-wrap:wrap}
 .orchestration-header small{white-space:nowrap}
 .orchestration-header small{color:var(--subtle)}
 .orchestration-state{flex:none;font-size:var(--type-xs);padding:1px 7px;border-radius:10px;border:1px solid var(--edge);color:var(--subtle)}
-.orchestration-state[data-plan-state="RUNNING"]{color:#8cb4df}
-.orchestration-state[data-plan-state="BLOCKED"],.orchestration-state[data-plan-state="REVISION"],.orchestration-state[data-plan-state="ACCEPTANCE"]{color:#d5b579}
-.orchestration-state[data-plan-state="COMPLETED"]{color:#8bc6a6}
+.orchestration-state[data-objective-state="RUNNING"]{color:#8cb4df}
+.orchestration-state[data-objective-state="BLOCKED"],.orchestration-state[data-objective-state="CHANGE"],.orchestration-state[data-objective-state="READY"]{color:#d5b579}
+.orchestration-state[data-objective-state="ACCEPTED"]{color:#8bc6a6}
 .orchestration-progress{height:3px;border-radius:2px;background:var(--raised);overflow:hidden}
 .orchestration-progress>span{display:block;height:100%;background:var(--subtle)}
 .orchestration-list,.orchestration-mini-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}
@@ -196,3 +185,18 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .docs-group-toggle{display:flex;align-items:center;gap:8px;text-align:left;padding:8px;background:transparent;border:0;color:var(--subtle);font-size:var(--type-control)}
 .docs-group-toggle span{flex:1;font-weight:var(--weight-strong)}
 .docs-group-toggle:hover{background:var(--raised);color:var(--ink)}
+
+/* An objective's Overview reuses the reader; a decision is what the Owner
+   approves or accepts, with exactly what it covers. */
+.objective-decision{display:grid;gap:8px;padding:12px 14px;border:1px solid var(--edge);border-radius:var(--radius-panel);background:var(--surface);margin:0 0 18px}
+.objective-decision header,.objective-decision footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.objective-decision ul{margin:0;padding-left:18px;color:var(--subtle);font-size:var(--type-control)}
+.objective-decision textarea{min-height:52px;resize:vertical;background:var(--canvas);border:1px solid var(--edge);border-radius:var(--radius-control);padding:8px 10px;color:var(--ink);font:inherit}
+.objective-overview{display:grid;gap:22px}
+.objective-overview .orchestration-progress{margin:0 0 8px}
+.objective-document{display:grid;grid-template-columns:110px minmax(0,1fr) auto;align-items:center;column-gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:var(--radius-control);padding:8px}
+.objective-document:hover{background:var(--raised)}
+.objective-document>span:first-child{color:var(--subtle);font-size:var(--type-control)}
+.objective-document strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--weight-medium)}
+.objective-text{min-height:120px;height:180px}
+.objective-label{display:grid;gap:4px;color:var(--subtle);font-size:var(--type-control);margin-top:10px}

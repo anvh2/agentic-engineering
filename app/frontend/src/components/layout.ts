@@ -15,7 +15,7 @@ import "./desktop-pages.css";
 import "./chat.css";
 const groups = [
  {name:"Home", pages:["Overview","Projects"]},
- {name:"Work", pages:["Objectives","Workspace","Pull Requests"]},
+ {name:"Work", pages:["Objectives","Working","Workspace","Pull Requests"]},
  {name:"Team", pages:["Team"]},
  {name:"Chat", pages:["Chat"]},
  {name:"Knowledge", pages:["Engineering DNA"]},
@@ -24,7 +24,7 @@ const groups = [
  {name:"Settings",pages:["Settings"]}
 ];
 const pageLabels:Record<string,string> = {
- Objectives:"Working", Team:"Agents",
+ Team:"Agents",
  "Engineering DNA":"Engineering DNA & skills", Sessions:"Executions", "Execution Tracer":"Tracer"
 };
 function pageLabel(name:string){return pageLabels[name]||name;}
@@ -49,7 +49,8 @@ const paths:Record<string,string> = {
  Chat:'<path d="M21 11a8 8 0 0 1-8 8H8l-5 3 1-6a8 8 0 0 1 7-13h2a8 8 0 0 1 8 8Z"/>',
  Settings:settingsPath,
  Overview:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
- Objectives:'<path d="m3 6 2 2 4-4M11 6h10M3 13l2 2 4-4M11 13h10M3 20l2 2 4-4M11 20h10"/>',
+ Objectives:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+ Working:'<path d="m3 6 2 2 4-4M11 6h10M3 13l2 2 4-4M11 13h10M3 20l2 2 4-4M11 20h10"/>',
  Projects:'<path d="M3 5h7l2 3h9v12H3Z"/>',
  Sessions:'<rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4H5v4m7-4h7v4"/>',
  "Engineering DNA":'<path d="M12 5v16M3 4h5a4 4 0 0 1 4 3 4 4 0 0 1 4-3h5v15h-5a4 4 0 0 0-4 2 4 4 0 0 0-4-2H3Z"/>',
@@ -60,7 +61,7 @@ const paths:Record<string,string> = {
 function icon(name:string){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[name]||paths.Chat)+'</svg>'}
 // Every top-level destination is accessible from one navigation surface.
 const navigationSections = [
- {title:"Workspace", pages:["Overview","Objectives","Workspace","Pull Requests"]},
+ {title:"Workspace", pages:["Overview","Objectives","Working","Workspace","Pull Requests"]},
  {title:"People", pages:["Team","Chat"]},
  {title:"Context", pages:["Engineering DNA","Documents"]},
  {title:"Operations", pages:["Sessions","Execution Tracer","Usage & Cost"]},
@@ -211,10 +212,10 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const contextContent=selectedProject?projectSidebar:group.name==="Chat"?renderConversationSidebar(ctx,archivedOpen):group.name==="Knowledge"?knowledgeSidebar:"";
  const hasContext=Boolean(selectedProject)||["Chat","Knowledge"].includes(group.name);
  const primaryScroll=root.querySelector<HTMLElement>(".primary-nav-scroll")?.scrollTop??0;
- const shellClass=nav.page==="Chat"?"chat-page":nav.page==="Objectives"?"issues-page":nav.page==="Execution Tracer"||nav.page==="Sessions"?"tracer-page":"";
+ const shellClass=nav.page==="Chat"?"chat-page":nav.page==="Working"?"issues-page":nav.page==="Execution Tracer"||nav.page==="Sessions"?"tracer-page":"";
  const nested=nav.page==="Chat"?[nav.detail==="agent:group"?"Group":profiles(state).find(a=>"agent:"+a.id===nav.detail)?.name||""]:group.name==="Team"?[teamTab]:group.name==="Knowledge"?[knowledgeBreadcrumb]:selectedProject?[selectedProject.name,settingsTab]:[];
  const breadcrumb=breadcrumbTrail(nav.page,nested).map(escapeHTML).join('<span>/</span>');
- const pageContent=nav.page==="Objectives"?'<div id="work-root"></div>':nav.page==="Execution Tracer"||nav.page==="Sessions"?'<div id="trace-root"></div>':isDailyPage(nav.page)?'<div id="daily-root"></div>':renderPage(ctx);
+ const pageContent=nav.page==="Working"?'<div id="work-root"></div>':nav.page==="Execution Tracer"||nav.page==="Sessions"?'<div id="trace-root"></div>':isDailyPage(nav.page)?'<div id="daily-root"></div>':renderPage(ctx);
  const platformShortcut=/Mac|iPhone|iPad/i.test(navigator.platform)?"⌘ K":"Ctrl K";
  const collapseIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>';
 
@@ -358,7 +359,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const attention=root.querySelector<HTMLElement>("#overview-attention-root");
  if(nav.page==="Overview"&&attention) mountOverviewAttention(attention,ctx);
  if(isDailyPage(nav.page)) mountDaily(root.querySelector<HTMLElement>("#daily-root")!,ctx);
- if(nav.page==="Objectives") mountWork(root.querySelector<HTMLElement>("#work-root")!,ctx);
+ if(nav.page==="Working") mountWork(root.querySelector<HTMLElement>("#work-root")!,ctx);
 }
 
 

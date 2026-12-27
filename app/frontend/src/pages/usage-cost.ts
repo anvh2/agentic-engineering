@@ -8,7 +8,7 @@ import { hasChatUsage, renderChatUsage, chatUsageSummary } from "../services/cha
 export function renderUsageCost(ctx: ViewContext): string {
   const runs=allExecutions().flatMap(run=>run.runs??[]);
   const executions=runs.length>0;
-  if (!executions && !hasChatUsage()) return emptyState("No usage recorded yet", "Provider-reported token usage and cost estimates will appear after agent executions or chats.", action("Go to Working", 'data-page="Objectives"', true), "chart");
+  if (!executions && !hasChatUsage()) return emptyState("No usage recorded yet", "Provider-reported token usage and cost estimates will appear after agent executions or chats.", action("Go to Working", 'data-page="Working"', true), "chart");
   const issueTotals=totals(runs);
   const chat=chatUsageSummary()?.providers??[];
   const providerRows=[...new Set([...runs.map(r=>r.harness),...chat.map(p=>p.provider)])].filter(Boolean).map(h=>{

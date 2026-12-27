@@ -42,10 +42,10 @@ try{
  await app.click(".ov-quick [data-home-issue=new]");
  assert.match(doc.querySelector("#work-root").textContent,/New issue/i);
  await nav("Overview");
- await app.click('.ov-main [data-page="Objectives"]');
+ await app.click('.ov-main [data-page="Working"]');
  assert.ok(doc.querySelector("#work-root"));
  await nav("Overview");
- await nav("Objectives");
+ await nav("Working");
  assert.equal(doc.querySelectorAll(".desk-board .wk-card").length,2);
  await app.click('.desk-segment button[aria-pressed="false"]');
  assert.equal(doc.querySelectorAll(".desk-issue-list tbody tr").length,2);

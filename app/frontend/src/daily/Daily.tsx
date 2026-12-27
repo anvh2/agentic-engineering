@@ -11,6 +11,8 @@ import {runningLive,pendingBlocks,stopLive,type ConsoleState} from "../services/
 import {confirmAction} from "../services/dialogs";
 import {ProjectDeliveries} from "../wailsjs/go/cmd/DeliveryRuntime";
 import {dbId,toDeliveryGroup,type DeliveryGroup,type DeliveryRepositoryView} from "../services/views";
+import {needsApproval,objectivesOf,objectivesVersion,subscribeObjectives} from "../services/objectives";
+import {navigateProductivity} from "./navigation";
 import {checkPullRequest} from "../services/delivery";
 import {pullRequestLines,type PullRequestStatusView} from "../services/pr-status";
 import {playbooks,playbookDescription} from "./playbooks";
@@ -50,7 +52,7 @@ function usePRRows(ctx:ViewContext,enabled:boolean){
  return {rows,loading,error,reload:()=>setVersion(v=>v+1)};
 }
 export function OverviewAttention({ctx}:{ctx:ViewContext}){
- useSyncExternalStore(subscribe,revision);useChatState();
+ useSyncExternalStore(subscribe,revision);useChatState();useSyncExternalStore(subscribeObjectives,objectivesVersion);
  const filter=ctx.nav.projectFilter||"all", scoped=(id:string)=>filter==="all"?ctx.state.projects.some(p=>p.id===id):filter===id;
  const pr=usePRRows(ctx,true), records=issues().filter(i=>scoped(i.project)), runs=allExecutions().filter(x=>scoped(x.projectId));
  const items:AttentionItem[]=[];
@@ -58,7 +60,13 @@ export function OverviewAttention({ctx}:{ctx:ViewContext}){
   if(filter!=="all"&&String(l.state.chatKey?.project_id??0)!==filter)continue;
   for(const b of pendingBlocks(l.state))items.push({key:l.id+":"+b.id,kind:"approvals",title:b.title||"Agent decision",subtitle:provider(l.harness)+" · "+(b.kind==="permission"?"Permission required":"Decision required"),detail:b.kind==="permission"?b.input:b.message,action:"Decide",link:<ChatLink l={l}/>});
  }
- for(const i of records.filter(i=>i.status==="IN_REVIEW")) {
+ // An objective asks the Owner twice: to approve its plan and to accept the
+ // result. Its planned issues are accepted with it, not one by one.
+ for(const o of ctx.state.projects.filter(p=>scoped(p.id)).flatMap(p=>objectivesOf(p.id))) {
+  const ask=needsApproval(o)?{action:"Review",text:o.approval_id?"A change awaits your approval":"Awaiting your approval"}:o.stage==="DELIVERY_REVIEW"&&o.ready?{action:"Accept",text:"Ready for you to accept"}:undefined;
+  if(ask)items.push({key:"objective:"+o.id,kind:"approvals",title:o.title,subtitle:o.key+" · "+ask.text,action:ask.action,link:<button onClick={()=>navigateProductivity({kind:"objective",id:String(o.id),project:String(o.project_id)})}>Open objective<ArrowUpRight size={13}/></button>});
+ }
+ for(const i of records.filter(i=>i.status==="IN_REVIEW"&&!i.planned)) {
   const run=runs.find(x=>x.issueId===i.id);
   const evidence=run?.verification;
   items.push({key:"review:"+i.id,kind:"reviews",title:i.title,subtitle:i.issueKey+" · Owner review",detail:[i.description,evidence?"Runtime verification: "+evidence.tests+(evidence.incomplete?" (incomplete evidence)":"")+"\n"+evidence.checks.map(c=>c.command+" — "+c.result+(c.stale?" (stale)":"")).join("\n"):""].filter(Boolean).join("\n\n"),action:"Review",link:<IssueLink id={i.id} project={i.project}>Open review</IssueLink>});

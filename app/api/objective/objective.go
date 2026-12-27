@@ -126,6 +126,8 @@ type Summary struct {
 	ApprovedAt    *time.Time `json:"approved_at"`
 	AcceptedAt    *time.Time `json:"accepted_at"`
 	ChangePending bool       `json:"change_pending"`
+	// Ready says nothing blocks its acceptance: it waits only for the Owner.
+	Ready bool `json:"ready"`
 	// Plan is the key of the objective's plan, empty while it has none.
 	Plan string `json:"plan"`
 }
