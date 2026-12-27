@@ -40,7 +40,10 @@ test("Overview browser layout at desktop widths",{timeout:90000,skip:!chrome&&pr
  const profile=await mkdtemp(join(tmpdir(),"antra-overview-layout-"));
  let server,child,socket;
  try{
-  server=await createServer({configFile:false,server:{host:"127.0.0.1",port:0,hmr:false},plugins:[{name:"overview-layout-fixture",configureServer(vite){
+  // A dependency that Vite finds late rebuilds its cache and reloads the page,
+  // which without HMR never hears of it. So the one its scan misses is named,
+  // and the cache is not shared with the other layout test.
+  server=await createServer({configFile:false,cacheDir:join(profile,"vite"),optimizeDeps:{include:["react/jsx-dev-runtime"]},server:{host:"127.0.0.1",port:0,hmr:false},plugins:[{name:"overview-layout-fixture",configureServer(vite){
    vite.middlewares.use("/__overview_layout_test",async(_req,res)=>{
     const entry=await readFile(new URL("../index.html",import.meta.url),"utf8");
     const html=await vite.transformIndexHtml("/__overview_layout_test",entry.replace('<script type="module"','<script>'+fixture+'</script><script type="module"'));

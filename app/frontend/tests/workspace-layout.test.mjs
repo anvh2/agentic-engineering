@@ -43,7 +43,10 @@ test("Workspace panels keep navigation and composer inside the viewport",{timeou
  const profile=await mkdtemp(join(tmpdir(),"antra-workspace-layout-"));
  let server,child,socket;
  try{
-  server=await createServer({configFile:false,server:{host:"127.0.0.1",port:0,hmr:false},plugins:[{name:"workspace-layout-fixture",configureServer(vite){
+  // A dependency that Vite finds late rebuilds its cache and reloads the page,
+  // which without HMR never hears of it. So the one its scan misses is named,
+  // and the cache is not shared with the other layout test.
+  server=await createServer({configFile:false,cacheDir:join(profile,"vite"),optimizeDeps:{include:["react/jsx-dev-runtime"]},server:{host:"127.0.0.1",port:0,hmr:false},plugins:[{name:"workspace-layout-fixture",configureServer(vite){
    vite.middlewares.use("/__workspace_layout_test",async(_req,res)=>{
     const entry=await readFile(new URL("../index.html",import.meta.url),"utf8");
     const html=await vite.transformIndexHtml("/__workspace_layout_test",entry.replace('<script type="module"','<script>'+fixture+'</script><script type="module"'));
