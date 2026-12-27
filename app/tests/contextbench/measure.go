@@ -77,7 +77,7 @@ type timings struct {
 }
 
 type report struct {
-	Commit          string            `json:"baseline_commit"`
+	Commit          string            `json:"baseline_commit,omitempty"`
 	GoVersion       string            `json:"go_version"`
 	Platform        string            `json:"platform"`
 	DocumentsSHA256 string            `json:"documents_sha256"`
@@ -110,10 +110,13 @@ func (s durationSamples) timing() timings {
 	return timings{Search: percentiles(s.search), Workflow: percentiles(s.workflow)}
 }
 
-func measure(ctx context.Context, f fixture) (report, error) {
+// runner answers one labelled query: the pinned search or Project Memory.
+type runner func(context.Context, fixture, labelledQuery) (queryResult, time.Duration, time.Duration, error)
+
+func measure(ctx context.Context, f fixture, run runner) (report, error) {
 	result := report{Scenarios: make(map[string]totals)}
 	for _, query := range f.queries {
-		measured, _, _, err := runQuery(ctx, f, query)
+		measured, _, _, err := run(ctx, f, query)
 		if err != nil {
 			return report{}, fmt.Errorf("score %s: %w", query.ID, err)
 		}
@@ -123,7 +126,7 @@ func measure(ctx context.Context, f fixture) (report, error) {
 		scenario.add(measured.totals)
 		result.Scenarios[query.Scenario] = scenario
 	}
-	perf, err := timeQueries(ctx, f)
+	perf, err := timeQueries(ctx, f, run)
 	if err != nil {
 		return report{}, err
 	}
@@ -131,7 +134,7 @@ func measure(ctx context.Context, f fixture) (report, error) {
 	return result, nil
 }
 
-func timeQueries(ctx context.Context, f fixture) (performance, error) {
+func timeQueries(ctx context.Context, f fixture, run runner) (performance, error) {
 	var all durationSamples
 	scenarios := make(map[string]*durationSamples)
 	for _, query := range f.queries {
@@ -150,7 +153,7 @@ func timeQueries(ctx context.Context, f fixture) (performance, error) {
 	maxHeap := samples[2].Value.Uint64()
 	for range timedPasses {
 		for _, query := range f.queries {
-			_, search, workflow, err := runQuery(ctx, f, query)
+			_, search, workflow, err := run(ctx, f, query)
 			if err != nil {
 				return performance{}, fmt.Errorf("time %s: %w", query.ID, err)
 			}

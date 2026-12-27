@@ -193,6 +193,17 @@ func TestMapLeavesOutIgnoredAndSecretFilesOtherWorktreesAndLinks(t *testing.T) {
 	}
 }
 
+func TestMapHidesNamesThatHoldASecret(t *testing.T) {
+	secret := "gh" + "p_" + strings.Repeat("Z", 40)
+	root := newRepository(t, map[string]string{"kept.txt": "x\n", secret + "/inner.txt": "x\n"})
+	git(t, root, "switch", "--quiet", "-c", "fix/"+secret)
+	write(t, root, "note "+secret, "x")
+	section := readMap(t, MapRequest{Dirs: []string{root}}).Worktrees[0]
+	if section.Files != 1 || len(section.Directories) != 0 || len(section.Changes) != 0 || section.Hidden != 1 || strings.Contains(section.Branch, secret) {
+		t.Fatalf("section = %+v", section)
+	}
+}
+
 func TestMapSharesOneLimitFairlyAndStatesTruncation(t *testing.T) {
 	big := map[string]string{}
 	for i := range 700 {

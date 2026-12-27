@@ -15,7 +15,7 @@ import (
 const (
 	memoryServer = "antra"
 	// memoryOpening is for a session whose sandbox can block the CLI.
-	memoryOpening = "Your sandbox can block the antra CLI. For this project's documents and the outcomes of finished issues, use the tools search_context and read_context instead.\n"
+	memoryOpening = "Your sandbox can block the antra CLI. For this project's documents and finished issues, use the tools search_context and read_context.\n"
 	memoryKind    = "CONTEXT"
 )
 

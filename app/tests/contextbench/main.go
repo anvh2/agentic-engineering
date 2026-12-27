@@ -1,4 +1,5 @@
-// Command contextbench records retrieval metrics for the pinned search baseline.
+// Command contextbench records retrieval metrics for the pinned search
+// baseline or, with -after, for Project Memory at the current commit.
 package main
 
 import (
@@ -6,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"runtime"
@@ -17,14 +19,22 @@ const baselineCommit = "06e910ff7b9c79805f6acf9474a9376fd445cfda"
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if err := run(ctx); err != nil {
+	after := flag.Bool("after", false, "measure Project Memory at the current commit")
+	flag.Parse()
+	if err := run(ctx, *after); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context) (err error) {
-	if err := verifyBaseline(ctx, ".", baselineCommit); err != nil {
+func run(ctx context.Context, after bool) (err error) {
+	commit := baselineCommit
+	if after {
+		if commit, err = fixtureGit(ctx, ".", "", "rev-parse", "--verify", "HEAD"); err != nil {
+			return err
+		}
+	}
+	if err := verifyBaseline(ctx, ".", commit); err != nil {
 		return err
 	}
 	root, err := os.MkdirTemp("", "antra-contextbench-")
@@ -38,21 +48,37 @@ func run(ctx context.Context) (err error) {
 	}
 	defer func() { err = errors.Join(err, fixture.db.Close()) }()
 
-	result, err := measure(ctx, fixture)
+	answer := runQuery
+	if after {
+		answer = runMemoryQuery
+	}
+	result, err := measure(ctx, fixture, answer)
 	if err != nil {
 		return err
 	}
-	if err := verifyBaseline(ctx, ".", baselineCommit); err != nil {
+	extra := afterReport{MeasuredCommit: commit}
+	if after {
+		if extra.Memory, err = measureMemory(ctx, &fixture); err != nil {
+			return err
+		}
+	}
+	if err := verifyBaseline(ctx, ".", commit); err != nil {
 		return err
 	}
-	result.Commit = baselineCommit
+	if !after {
+		result.Commit = commit
+	}
 	result.GoVersion = runtime.Version()
 	result.Platform = runtime.GOOS + "/" + runtime.GOARCH
 	result.DocumentsSHA256 = fmt.Sprintf("%x", sha256.Sum256(documentData))
 	result.QueriesSHA256 = fmt.Sprintf("%x", sha256.Sum256(queryData))
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
-	return encoder.Encode(result)
+	if !after {
+		return encoder.Encode(result)
+	}
+	extra.report = result
+	return encoder.Encode(extra)
 }
 
 func verifyBaseline(ctx context.Context, dir, expected string) error {

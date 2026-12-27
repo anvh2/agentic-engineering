@@ -98,6 +98,8 @@ type fixture struct {
 	projectIDs   map[string]int64
 	bodySizes    map[string][]int
 	projectSizes map[string]reads
+	path         string
+	worktrees    map[string]string
 }
 
 const fixtureTime = "2026-12-26T08:00:00Z"
@@ -107,6 +109,8 @@ func openFixture(ctx context.Context, root string) (fixture, error) {
 		projectIDs:   map[string]int64{"PORT": 1, "MILL": 2},
 		bodySizes:    make(map[string][]int),
 		projectSizes: make(map[string]reads),
+		path:         filepath.Join(root, "context.sqlite"),
+		worktrees:    make(map[string]string),
 	}
 	var documents []fixtureDocument
 	if err := json.Unmarshal(documentData, &documents); err != nil {
@@ -123,8 +127,10 @@ func openFixture(ctx context.Context, root string) (fixture, error) {
 	if err != nil {
 		return fixture{}, fmt.Errorf("seed workspace: %w", err)
 	}
-	path := filepath.Join(root, "context.sqlite")
-	raw, err := sqlite.Open(ctx, path)
+	for _, repo := range repositories {
+		f.worktrees[filepath.Base(repo.path)] = repo.checkout.Dir
+	}
+	raw, err := sqlite.Open(ctx, f.path)
 	if err != nil {
 		return fixture{}, err
 	}
@@ -137,7 +143,7 @@ func openFixture(ctx context.Context, root string) (fixture, error) {
 	if err := errors.Join(err, raw.Close()); err != nil {
 		return fixture{}, err
 	}
-	f.db, err = sqlite.OpenStore(ctx, path, sqlite.DefaultConfig())
+	f.db, err = sqlite.OpenStore(ctx, f.path, sqlite.DefaultConfig())
 	return f, err
 }
 

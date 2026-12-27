@@ -462,6 +462,7 @@ func (c *collector) line(raw []byte) {
 		}
 		location.Path = relative
 	}
+	location.Path, location.Name = agent.Redact(location.Path, ""), agent.Redact(location.Name, "")
 	size := len(location.line()) + 1
 	if c.asJSON {
 		encoded, _ := json.Marshal(location)

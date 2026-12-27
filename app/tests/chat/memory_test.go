@@ -106,6 +106,34 @@ func (l *lifecycle) addProject(key, content string) (int64, string) {
 	return projectID, document.Key
 }
 
+// withMemory serves the context tools over the real endpoint to a chat
+// service whose agents also have the CLI.
+func (l *lifecycle) withMemory() (chat.Service, *toolACP, *memory.Chats) {
+	l.t.Helper()
+	log := logr.Discard()
+	core := coretest.NewServices(l.db, log)
+	chats := memory.NewChats(memory.NewTurns(memory.New(l.db, log), 0))
+	endpoint, err := mcp.Start(l.ctx, core.Runtime, core.Mailbox, chats, log)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	l.t.Cleanup(func() {
+		if err := endpoint.Close(context.Background()); err != nil {
+			l.t.Error(err)
+		}
+	})
+	acp := &toolACP{sessionACP: sessionACP{live: map[string]string{}}}
+	service := l.service(acp)
+	service.UseAgentAccess(chat.AgentAccess{
+		Ready: func() bool { return true },
+		Issue: func(int64, int64, int64, string) (map[string]string, func()) {
+			return map[string]string{"ANTRA_CLI_TOKEN": "issued"}, func() {}
+		},
+		Memory: func() (chat.MemoryAccess, bool) { return chat.MemoryAccess{URL: endpoint.URL, Chats: chats}, true },
+	})
+	return service, acp, chats
+}
+
 // A Codex conversation searches and reads its project's memory over the real
 // endpoint, and only that, only while it has a turn, and only as long as its
 // native session lives.
@@ -113,25 +141,7 @@ func TestACodexChatReadsItsProjectMemory(t *testing.T) {
 	l := newLifecycle(t)
 	projectID, limits := l.addProject("ONE", "Ten results by default.")
 	_, foreign := l.addProject("TWO", "Fifty results by default.")
-	log := logr.Discard()
-	core := coretest.NewServices(l.db, log)
-	chats := memory.NewChats(memory.NewTurns(memory.New(l.db, log), 0))
-	endpoint, err := mcp.Start(l.ctx, core.Runtime, core.Mailbox, chats, log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := endpoint.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
-	acp := &toolACP{sessionACP: sessionACP{live: map[string]string{}}}
-	service := l.service(acp)
-	service.UseAgentAccess(chat.AgentAccess{
-		Ready:  func() bool { return true },
-		Issue:  func(int64, int64, int64, string) (map[string]string, func()) { return nil, func() {} },
-		Memory: func() (chat.MemoryAccess, bool) { return chat.MemoryAccess{URL: endpoint.URL, Chats: chats}, true },
-	})
+	service, acp, chats := l.withMemory()
 	codex := fakeCodex(t)
 	ask := func(project, conversation int64, harness models.Harness, binary string) {
 		t.Helper()
@@ -217,5 +227,62 @@ func TestACodexChatReadsItsProjectMemory(t *testing.T) {
 	ask(0, 0, models.HarnessCodex, codex)
 	if acp.server != nil || strings.Contains(acp.texts[2], "search_context") || strings.Contains(acp.texts[3], "search_context") {
 		t.Error("a chat that needs no context tools got them")
+	}
+}
+
+// Every role finds project context in a chat with either harness: a Codex
+// session through the two tools, a Claude session through the CLI. The tools
+// do not depend on the role.
+func TestEveryRoleFindsContextInAChat(t *testing.T) {
+	codex := fakeCodex(t)
+	for _, harness := range []models.Harness{models.HarnessClaude, models.HarnessCodex} {
+		for _, role := range []string{"Lead", "Architect", "Developer", "Reviewer"} {
+			t.Run(string(harness)+"/"+role, func(t *testing.T) {
+				l := newLifecycle(t)
+				projectID, limits := l.addProject("ONE", "Ten results by default.")
+				service, acp, _ := l.withMemory()
+				found := false
+				acp.work = func(ctx context.Context, server acpclient.MCPServer) error {
+					answer, err := use(ctx, server, "search_context", map[string]any{"query": "results default"})
+					if err != nil {
+						return err
+					}
+					text, err := use(ctx, server, "read_context", map[string]any{"ref": limits})
+					found = strings.Contains(answer, limits+"@r1") && strings.Contains(text, "Ten results")
+					return err
+				}
+				binary := l.binary
+				if harness == models.HarnessCodex {
+					binary = codex
+				}
+				result := service.RunAgentPrompt(l.ctx, chatapi.ChatAgentPrompt{
+					Harness:    harness,
+					BinaryPath: binary,
+					AgentID:    l.agentID,
+					ProjectID:  projectID,
+					Author:     "Emma",
+					Text:       "Hi",
+					Knowledge:  knowledgeapi.KnowledgeContextRequest{AgentID: strconv.FormatInt(l.agentID, 10), Root: l.root, Role: role},
+				}, chatapi.ChatEvents{})
+				if result.Error != "" {
+					t.Fatal(result.Error)
+				}
+				opening := acp.texts[0]
+				if !strings.Contains(opening, "as the "+role) || !strings.Contains(opening, "antra guide context-discovery") {
+					t.Errorf("opening:\n%s", opening)
+				}
+				if wantsTools := harness == models.HarnessCodex; found != wantsTools || (acp.server != nil) != wantsTools {
+					t.Errorf("found with the tools: %v, server given: %v", found, acp.server != nil)
+				}
+				environment, release := acp.prompts[0].Environment()
+				defer release()
+				if environment["ANTRA_CLI_TOKEN"] == "" {
+					t.Error("the session has no access to the CLI")
+				}
+				if overhead := len(opening) - len("Hi"); overhead > initialOverheadLimit {
+					t.Errorf("the first prompt adds %d bytes, limit %d:\n%s", overhead, initialOverheadLimit, opening)
+				}
+			})
+		}
 	}
 }

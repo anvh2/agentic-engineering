@@ -222,6 +222,20 @@ func TestNavigationRefusesArgumentsThatLeaveTheWorktree(t *testing.T) {
 	}
 }
 
+func TestNavigationTakesSecretsOutOfPaths(t *testing.T) {
+	secret := "gh" + "p_" + strings.Repeat("Z", 40)
+	root := fakeRepository(t)
+	write(t, root, "mod/pkg/"+secret+".fake", "x\n")
+	navigator, _ := fakeProvider(t, `echo "$(dirname "$file")/`+secret+`.fake:1:1-2"`)
+	result, err := navigator.Navigate(context.Background(), references(root))
+	if err != nil || len(result.Locations) != 1 {
+		t.Fatalf("locations = %+v, %v", result.Locations, err)
+	}
+	if path := result.Locations[0].Path; strings.Contains(path, secret) || !strings.Contains(path, "REDACTED") {
+		t.Fatal("a secret in a file name was shown")
+	}
+}
+
 func TestLocationsThroughLinksOutOfTheWorktreeAreOnlyCounted(t *testing.T) {
 	root := fakeRepository(t)
 	outside := t.TempDir()

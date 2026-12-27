@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/mod/modfile"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/pathrules"
 )
@@ -234,11 +235,11 @@ func readSection(ctx context.Context, root, scope string, depth int) (Section, e
 	if err != nil {
 		return section, err
 	}
-	section.Branch, section.Commit = status.Branch, status.Head
+	section.Branch, section.Commit = agent.Redact(status.Branch, ""), status.Head
 	section.Dirty = section.Changed > 0
 	var files []string
 	err = workspace.ListFiles(ctx, root, func(file string) {
-		if within(file, scope) && pathrules.PathAllowed(file) {
+		if within(file, scope) && shown(file) {
 			files = append(files, file)
 		}
 	})
@@ -297,7 +298,7 @@ func (s *Section) addChange(entry workspace.StatusEntry) {
 		return
 	}
 	s.Changed++
-	if !pathrules.PathAllowed(entry.Path) || (entry.Original != "" && !pathrules.PathAllowed(entry.Original)) {
+	if !shown(entry.Path) || (entry.Original != "" && !shown(entry.Original)) {
 		s.Hidden++
 		return
 	}
@@ -309,6 +310,12 @@ func (s *Section) addChange(entry workspace.StatusEntry) {
 		return
 	}
 	s.Changes = append(s.Changes, Change{Status: changeStatus(entry.Index, entry.Worktree), Path: entry.Path})
+}
+
+// shown reports whether a path may be in the map. A name that holds a secret
+// in a known format is left out like a secret file.
+func shown(file string) bool {
+	return pathrules.PathAllowed(file) && agent.Redact(file, "") == file
 }
 
 func within(file, scope string) bool {

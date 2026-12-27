@@ -187,9 +187,10 @@ and project the runtime resolved, never to anything the agent typed. The
 grant is revoked when that adapter process shuts down (idle timeout, Stop
 that kills it, app shutdown) and, as a backstop, by `RevokeAll` at stop.
 The first prompt of a new session opens with two sentences: the agent's role
-and "use the antra CLI to discover authorized projects, team, issues and
-engineering knowledge", then the rule to run `antra knowledge show
---required` before engineering work. The token itself is never put in a
+and what the CLI is for, with the name of the `context-discovery` guide, then
+the rule to run `antra knowledge show --required` before engineering work. A
+Lead is also told how planning starts. The opening stays within 1,000 bytes for
+every role. The token itself is never put in a
 prompt. Engineering knowledge is not injected: the chat service writes the
 role's selected documents and an `index.json` (bootstrap documents marked
 `required`) to one directory per conversation under the cache directory and
