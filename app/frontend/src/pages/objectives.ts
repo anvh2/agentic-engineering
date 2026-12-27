@@ -70,7 +70,7 @@ function renderForm(o?:Objective):string{
 function covers(o:Objective):string{
  const before=o.approval?.metadata;
  const text=!before?"Title, description and scope as shown below":before.scope!==o.scope?"The scope, which changed since you approved it":"";
- return '<ul>'+(text?'<li>'+text+'</li>':"")+approvable(o).map(d=>'<li>'+esc(d.key+" revision "+d.revision+" · "+d.title)+(before?d.approved_revision===d.revision?" (unchanged)":d.approved_revision?" (revision "+d.approved_revision+" is approved)":" (new)":"")+'</li>').join("")+'</ul>';
+ return '<ul>'+(text?'<li>'+text+'</li>':"")+approvable(o).map(d=>'<li>'+esc(d.key+" revision "+d.revision+" · "+d.title)+(before?d.approved_revision===d.revision?" (unchanged)":d.approved_revision?" (revision "+d.approved_revision+" is approved)":" (new)":"")+(d.supersedes&&d.approved_revision!==d.revision?", which replaces "+esc(d.supersedes):"")+'</li>').join("")+'</ul>';
 }
 
 // What an Accept button covers, so a click accepts what was on screen.

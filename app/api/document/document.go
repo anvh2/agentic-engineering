@@ -87,6 +87,10 @@ type Summary struct {
 	PlanKey string `json:"plan_key,omitempty"`
 	// ObjectiveKey is the key of the objective the document belongs to.
 	ObjectiveKey string `json:"objective_key,omitempty"`
+	// Supersedes is the document this one replaces once it is approved, and
+	// SupersededBy the approved document that replaced this one.
+	Supersedes   string `json:"supersedes,omitempty"`
+	SupersededBy string `json:"superseded_by,omitempty"`
 	// Snippet is the text around the first match of a search.
 	Snippet string `json:"snippet,omitempty"`
 }
@@ -135,6 +139,9 @@ type Create struct {
 	// ObjectiveID is the objective the document joins. A PLAN without one
 	// starts its own objective.
 	ObjectiveID int64
+	// SupersedesID is the document this one replaces once the Owner approves
+	// it; zero for none.
+	SupersedesID int64
 }
 
 // Commit names a commit of a project repository. Repository is the

@@ -166,6 +166,13 @@ func (a *application) cliSources() cli.Sources {
 			}
 			return started.documents, nil
 		},
+		Memory: func() (cli.Memory, error) {
+			started, err := a.current()
+			if err != nil {
+				return nil, err
+			}
+			return started.memory, nil
+		},
 		Objectives: func() (cli.Objectives, error) {
 			started, err := a.current()
 			if err != nil {

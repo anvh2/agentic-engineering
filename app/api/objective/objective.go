@@ -103,9 +103,11 @@ type Document struct {
 	// approved.
 	Material bool `json:"material"`
 	// Verdict is that of the latest revision of a REPORT.
-	Verdict   models.ReportVerdict `json:"verdict,omitempty"`
-	Author    string               `json:"author"`
-	UpdatedAt time.Time            `json:"updated_at"`
+	Verdict models.ReportVerdict `json:"verdict,omitempty"`
+	// Supersedes is the document this one replaces with its approval.
+	Supersedes string    `json:"supersedes,omitempty"`
+	Author     string    `json:"author"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 // Approvable reports whether a document type is part of what the Owner

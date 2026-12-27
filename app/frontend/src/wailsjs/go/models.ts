@@ -1491,6 +1491,7 @@ export namespace document {
 	    conversation_id?: number;
 	    objective_id?: number;
 	    plan_id?: number;
+	    supersedes_id?: number;
 	    author: string;
 	    version: number;
 	    // Go type: time
@@ -1500,6 +1501,8 @@ export namespace document {
 	    project_key: string;
 	    plan_key?: string;
 	    objective_key?: string;
+	    supersedes?: string;
+	    superseded_by?: string;
 	    snippet?: string;
 	    shown: Revision;
 	    revisions: Revision[];
@@ -1524,6 +1527,7 @@ export namespace document {
 	        this.conversation_id = source["conversation_id"];
 	        this.objective_id = source["objective_id"];
 	        this.plan_id = source["plan_id"];
+	        this.supersedes_id = source["supersedes_id"];
 	        this.author = source["author"];
 	        this.version = source["version"];
 	        this.created_at = this.convertValues(source["created_at"], null);
@@ -1531,6 +1535,8 @@ export namespace document {
 	        this.project_key = source["project_key"];
 	        this.plan_key = source["plan_key"];
 	        this.objective_key = source["objective_key"];
+	        this.supersedes = source["supersedes"];
+	        this.superseded_by = source["superseded_by"];
 	        this.snippet = source["snippet"];
 	        this.shown = this.convertValues(source["shown"], Revision);
 	        this.revisions = this.convertValues(source["revisions"], Revision);
@@ -1571,6 +1577,7 @@ export namespace document {
 	    conversation_id?: number;
 	    objective_id?: number;
 	    plan_id?: number;
+	    supersedes_id?: number;
 	    author: string;
 	    version: number;
 	    // Go type: time
@@ -1580,6 +1587,8 @@ export namespace document {
 	    project_key: string;
 	    plan_key?: string;
 	    objective_key?: string;
+	    supersedes?: string;
+	    superseded_by?: string;
 	    snippet?: string;
 	    shown: Revision;
 	    // Go type: time
@@ -1602,6 +1611,7 @@ export namespace document {
 	        this.conversation_id = source["conversation_id"];
 	        this.objective_id = source["objective_id"];
 	        this.plan_id = source["plan_id"];
+	        this.supersedes_id = source["supersedes_id"];
 	        this.author = source["author"];
 	        this.version = source["version"];
 	        this.created_at = this.convertValues(source["created_at"], null);
@@ -1609,6 +1619,8 @@ export namespace document {
 	        this.project_key = source["project_key"];
 	        this.plan_key = source["plan_key"];
 	        this.objective_key = source["objective_key"];
+	        this.supersedes = source["supersedes"];
+	        this.superseded_by = source["superseded_by"];
 	        this.snippet = source["snippet"];
 	        this.shown = this.convertValues(source["shown"], Revision);
 	        this.at = this.convertValues(source["at"], null);
@@ -1644,6 +1656,7 @@ export namespace document {
 	    conversation_id?: number;
 	    objective_id?: number;
 	    plan_id?: number;
+	    supersedes_id?: number;
 	    author: string;
 	    version: number;
 	    // Go type: time
@@ -1653,6 +1666,8 @@ export namespace document {
 	    project_key: string;
 	    plan_key?: string;
 	    objective_key?: string;
+	    supersedes?: string;
+	    superseded_by?: string;
 	    snippet?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -1672,6 +1687,7 @@ export namespace document {
 	        this.conversation_id = source["conversation_id"];
 	        this.objective_id = source["objective_id"];
 	        this.plan_id = source["plan_id"];
+	        this.supersedes_id = source["supersedes_id"];
 	        this.author = source["author"];
 	        this.version = source["version"];
 	        this.created_at = this.convertValues(source["created_at"], null);
@@ -1679,6 +1695,8 @@ export namespace document {
 	        this.project_key = source["project_key"];
 	        this.plan_key = source["plan_key"];
 	        this.objective_key = source["objective_key"];
+	        this.supersedes = source["supersedes"];
+	        this.superseded_by = source["superseded_by"];
 	        this.snippet = source["snippet"];
 	    }
 	
@@ -4220,6 +4238,7 @@ export namespace objective {
 	    content_sha256: string;
 	    material: boolean;
 	    verdict?: string;
+	    supersedes?: string;
 	    author: string;
 	    // Go type: time
 	    updated_at: any;
@@ -4239,6 +4258,7 @@ export namespace objective {
 	        this.content_sha256 = source["content_sha256"];
 	        this.material = source["material"];
 	        this.verdict = source["verdict"];
+	        this.supersedes = source["supersedes"];
 	        this.author = source["author"];
 	        this.updated_at = this.convertValues(source["updated_at"], null);
 	    }

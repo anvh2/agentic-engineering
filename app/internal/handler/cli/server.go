@@ -83,6 +83,8 @@ type Sources struct {
 	Conversations func() (Conversations, error)
 	// Documents is optional like Executions.
 	Documents func() (Documents, error)
+	// Memory is optional like Executions.
+	Memory func() (Memory, error)
 	// Objectives is optional like Executions.
 	Objectives func() (Objectives, error)
 	// CI is optional like Executions; without it 'evidence ci' answers
@@ -237,6 +239,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("PUT /v1/objectives/{ref}/issues/{issue}", s.handle("objective.link", s.linkObjectiveIssue))
 	mux.Handle("PUT /v1/objectives/{ref}/documents/{document}", s.handle("objective.attach", s.attachDocument))
 	mux.Handle("GET /v1/documents", s.handle("documents.list", s.listDocuments))
+	mux.Handle("GET /v1/memory", s.handle("memory.read", s.readMemory))
 	mux.Handle("POST /v1/documents", s.handle("documents.create", s.createDocument))
 	mux.Handle("GET /v1/documents/{ref}", s.handle("documents.get", s.getDocument))
 	mux.Handle("POST /v1/documents/{ref}/revisions", s.handle("documents.update", s.updateDocument))

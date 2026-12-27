@@ -153,11 +153,19 @@ func (s *Store) objectiveDocuments(ctx context.Context, index map[int64]*api.Obj
 		return nil
 	}
 	documentIDs := make([]int64, len(documents))
+	var replacedIDs []int64
 	for i, document := range documents {
 		documentIDs[i] = document.ID
+		if document.SupersedesID != nil {
+			replacedIDs = append(replacedIDs, *document.SupersedesID)
+		}
+	}
+	replacedKeys, err := s.documentKeys(ctx, replacedIDs)
+	if err != nil {
+		return err
 	}
 	var revisions []models.DocumentRevision
-	err := s.orm.WithContext(ctx).Select("document_id", "number", "content_sha256", "impact", "subject").
+	err = s.orm.WithContext(ctx).Select("document_id", "number", "content_sha256", "impact", "subject").
 		Where("document_id IN ?", documentIDs).Find(&revisions).Error
 	if err != nil {
 		return err
@@ -165,13 +173,14 @@ func (s *Store) objectiveDocuments(ctx context.Context, index map[int64]*api.Obj
 	for _, document := range documents {
 		objective := index[*document.ObjectiveID]
 		view := api.Document{
-			ID:        document.ID,
-			Key:       document.Key,
-			Type:      document.Type,
-			Title:     document.Title,
-			Revision:  document.Revision,
-			Author:    document.Author,
-			UpdatedAt: document.UpdatedAt,
+			ID:         document.ID,
+			Key:        document.Key,
+			Type:       document.Type,
+			Title:      document.Title,
+			Revision:   document.Revision,
+			Supersedes: replacedKeys[pointed(document.SupersedesID)],
+			Author:     document.Author,
+			UpdatedAt:  document.UpdatedAt,
 		}
 		if objective.Approval != nil {
 			for _, approved := range objective.Approval.Metadata.Documents {
@@ -585,7 +594,10 @@ func approveRevision(ctx context.Context, db *gorm.DB, document models.Document,
 	}
 	updated := models.NewDocumentQuerySet(ctx, db).IDEq(document.ID).VersionEq(document.Version).GetUpdater().
 		SetApprovedRevision(document.Revision).SetVersion(document.Version + 1).SetUpdatedAt(now)
-	return approved, singleUpdate(updated.UpdateNum())
+	if err := singleUpdate(updated.UpdateNum()); err != nil {
+		return approved, err
+	}
+	return approved, indexDocument(ctx, db, document.ID)
 }
 
 // AcceptObjective records the Owner's acceptance once every planned issue is

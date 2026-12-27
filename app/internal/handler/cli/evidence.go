@@ -360,7 +360,7 @@ func bindToCheckout(ctx context.Context, client *Client, plan, repository string
 	if write.Repository != "" {
 		return nil
 	}
-	document, err := client.GetDocument(ctx, plan, 0)
+	document, err := client.GetDocument(ctx, plan, 0, false)
 	if err != nil {
 		return asError(err)
 	}

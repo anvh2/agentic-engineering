@@ -21,6 +21,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/anvh2/agentic-engineering/app/internal/service/memory"
 	"github.com/anvh2/agentic-engineering/app/internal/service/objective"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -40,6 +41,7 @@ type issueRuntime struct {
 	launcher      *runtime.Launcher
 	collaboration *collaborationRuntime
 	documents     document.Service
+	memory        memory.Service
 	objectives    *objective.Service
 	notify        func(int64)
 	stopEvents    func()
@@ -174,6 +176,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		settings:      configuration.New(engine.store, log),
 		library:       knowledge.NewLibrary(engine.store, log),
 		documents:     documents,
+		memory:        memory.New(engine.store, log),
 		objectives:    objectives,
 		preferences:   preferences,
 		collaboration: engine,

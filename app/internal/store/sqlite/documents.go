@@ -19,6 +19,7 @@ import (
 	api "github.com/anvh2/agentic-engineering/app/api/document"
 	objectiveapi "github.com/anvh2/agentic-engineering/app/api/objective"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/markdown"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -33,8 +34,6 @@ var documentPrefixes = map[models.DocumentType]string{
 	models.DocumentTypeGeneral:       "DOC",
 	models.DocumentTypeReport:        "REPORT",
 }
-
-const snippetRunes = 160
 
 // Documents lists one project's documents, newest change first. A text query
 // matches the title or the latest revision's Markdown and must contain every
@@ -68,7 +67,7 @@ func (s *Store) Documents(ctx context.Context, query api.Query) ([]api.Summary, 
 		}
 		ids = append(ids, id)
 		if len(words) > 0 {
-			snippets[id] = snippet(content, words[0])
+			snippets[id] = markdown.Snippet(content, words[0])
 		}
 	}
 	if err := finishRows(rows, "read documents", nil); err != nil {
@@ -93,28 +92,6 @@ func (s *Store) Documents(ctx context.Context, query api.Query) ([]api.Summary, 
 	return result, nil
 }
 
-// snippet returns the text around the first match of word, on one line.
-func snippet(content, word string) string {
-	runes := []rune(content)
-	lower := []rune(strings.ToLower(content))
-	at := strings.Index(string(lower), word)
-	if at < 0 {
-		at = 0
-	} else {
-		at = len([]rune(string(lower)[:at]))
-	}
-	start := max(0, at-snippetRunes/3)
-	end := min(len(runes), start+snippetRunes)
-	text := strings.Join(strings.Fields(string(runes[start:end])), " ")
-	if start > 0 {
-		text = "…" + text
-	}
-	if end < len(runes) {
-		text += "…"
-	}
-	return text
-}
-
 func (s *Store) documentSummaries(ctx context.Context, query models.DocumentQuerySet) ([]api.Summary, error) {
 	var documents []models.Document
 	if err := query.All(&documents); err != nil {
@@ -124,21 +101,17 @@ func (s *Store) documentSummaries(ctx context.Context, query models.DocumentQuer
 	if err != nil {
 		return nil, err
 	}
-	var planIDs []int64
+	var namedIDs []int64
 	for _, document := range documents {
-		if document.PlanID != nil {
-			planIDs = append(planIDs, *document.PlanID)
+		for _, named := range []*int64{document.PlanID, document.SupersedesID} {
+			if named != nil {
+				namedIDs = append(namedIDs, *named)
+			}
 		}
 	}
-	planKeys := map[int64]string{}
-	if len(planIDs) > 0 {
-		var plans []models.Document
-		if err := models.NewDocumentQuerySet(ctx, s.orm).IDIn(planIDs...).All(&plans); err != nil {
-			return nil, err
-		}
-		for _, plan := range plans {
-			planKeys[plan.ID] = plan.Key
-		}
+	namedKeys, err := s.documentKeys(ctx, namedIDs)
+	if err != nil {
+		return nil, err
 	}
 	var objectives []models.Objective
 	if err := s.orm.WithContext(ctx).Select("id", "key").Find(&objectives).Error; err != nil {
@@ -148,14 +121,41 @@ func (s *Store) documentSummaries(ctx context.Context, query models.DocumentQuer
 	for _, objective := range objectives {
 		objectiveKeys[objective.ID] = objective.Key
 	}
+	var replacing []models.Document
+	if err := s.orm.WithContext(ctx).Select("id", "key", "supersedes_id").Where("supersedes_id IS NOT NULL AND approved_revision > 0").Order("id").Find(&replacing).Error; err != nil {
+		return nil, err
+	}
+	supersededBy := make(map[int64]string, len(replacing))
+	for _, document := range replacing {
+		supersededBy[*document.SupersedesID] = document.Key
+	}
 	result := make([]api.Summary, len(documents))
 	for i, document := range documents {
-		result[i] = api.Summary{Document: document, ProjectKey: keys[document.ProjectID], ObjectiveKey: objectiveKeys[pointed(document.ObjectiveID)]}
-		if document.PlanID != nil {
-			result[i].PlanKey = planKeys[*document.PlanID]
+		result[i] = api.Summary{
+			Document:     document,
+			ProjectKey:   keys[document.ProjectID],
+			PlanKey:      namedKeys[pointed(document.PlanID)],
+			ObjectiveKey: objectiveKeys[pointed(document.ObjectiveID)],
+			Supersedes:   namedKeys[pointed(document.SupersedesID)],
+			SupersededBy: supersededBy[document.ID],
 		}
 	}
 	return result, nil
+}
+
+func (s *Store) documentKeys(ctx context.Context, ids []int64) (map[int64]string, error) {
+	keys := make(map[int64]string, len(ids))
+	if len(ids) == 0 {
+		return keys, nil
+	}
+	var documents []models.Document
+	if err := models.NewDocumentQuerySet(ctx, s.orm).IDIn(ids...).All(&documents); err != nil {
+		return nil, err
+	}
+	for _, document := range documents {
+		keys[document.ID] = document.Key
+	}
+	return keys, nil
 }
 
 func (s *Store) projectKeys(ctx context.Context) (map[int64]string, error) {
@@ -425,6 +425,9 @@ func (s *Store) CreateDocument(ctx context.Context, create api.Create, uid, revi
 		if create.ObjectiveID > 0 {
 			document.ObjectiveID = &create.ObjectiveID
 		}
+		if create.SupersedesID > 0 {
+			document.SupersedesID = &create.SupersedesID
+		}
 		subject := models.ReportSubject{}
 		if create.Report != nil {
 			plan := create.Report.PlanID
@@ -455,6 +458,9 @@ func (s *Store) CreateDocument(ctx context.Context, create api.Create, uid, revi
 			if err := moveMember(ctx, db, document.ProjectID, 0, *document.ObjectiveID, by, member, now); err != nil {
 				return err
 			}
+		}
+		if err := indexDocument(ctx, db, created); err != nil {
+			return err
 		}
 		return linkConversation(ctx, db, created, 1, create.ConversationID, now)
 	})
@@ -570,6 +576,9 @@ func (s *Store) ReviseDocument(ctx context.Context, update api.Update, revisionU
 		updated := models.NewDocumentQuerySet(ctx, db).IDEq(document.ID).RevisionEq(document.Revision).GetUpdater().
 			SetRevision(number).SetTitle(update.Title).SetVersion(document.Version + 1).SetUpdatedAt(now)
 		if err := singleUpdate(updated.UpdateNum()); err != nil {
+			return err
+		}
+		if err := indexDocument(ctx, db, document.ID); err != nil {
 			return err
 		}
 		return linkConversation(ctx, db, document.ID, number, update.ConversationID, now)

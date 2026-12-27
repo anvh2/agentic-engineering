@@ -17,6 +17,7 @@ import (
 	"time"
 
 	documentapi "github.com/anvh2/agentic-engineering/app/api/document"
+	memoryapi "github.com/anvh2/agentic-engineering/app/api/memory"
 	objectiveapi "github.com/anvh2/agentic-engineering/app/api/objective"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
@@ -55,8 +56,12 @@ type DocumentView struct {
 	Author           string    `json:"author"`
 	UpdatedAt        time.Time `json:"updated_at"`
 	Snippet          string    `json:"snippet,omitempty"`
-	Shown            int64     `json:"shown,omitempty"`
-	Content          string    `json:"content,omitempty"`
+	// Supersedes is the document this one replaces once it is approved;
+	// SupersededBy is the approved one that replaced this one.
+	Supersedes   string `json:"supersedes,omitempty"`
+	SupersededBy string `json:"superseded_by,omitempty"`
+	Shown        int64  `json:"shown,omitempty"`
+	Content      string `json:"content,omitempty"`
 	// Plan, Verdict and Commits are those of a report, as of revision Shown.
 	Plan      string                 `json:"plan,omitempty"`
 	Verdict   string                 `json:"verdict,omitempty"`
@@ -68,6 +73,8 @@ type DocumentView struct {
 // DocumentListResult is the response of documents list and search.
 type DocumentListResult struct {
 	Documents []DocumentView `json:"documents"`
+	// Sections are the sections a search found; nil for a list.
+	Sections *memoryapi.Found `json:"sections,omitempty"`
 }
 
 // DocumentResult is the response of documents get, history, create and
@@ -95,6 +102,8 @@ type DocumentWrite struct {
 	// a new revision changes what the Owner approved.
 	Objective string `json:"objective,omitempty"`
 	Impact    string `json:"impact,omitempty"`
+	// Supersedes is the document a new one replaces once the Owner approves it.
+	Supersedes string `json:"supersedes,omitempty"`
 	// Plan, Verdict and Commits are those of a report; the service refuses
 	// them for any other type.
 	Plan    string               `json:"plan,omitempty"`
@@ -193,7 +202,7 @@ var documentCommands = []command{
 			project := fs.String("project", "", "project id or key; defaults to the project of the agent's grant")
 			kind := fs.String("type", "", "only documents of this type: "+strings.Join(documentTypes, ", "))
 			return func(ctx context.Context, client *Client, _ []string) (any, func(io.Writer), error) {
-				result, err := client.ListDocuments(ctx, *project, *kind, "")
+				result, err := client.ListDocuments(ctx, *project, *kind)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -203,33 +212,53 @@ var documentCommands = []command{
 	},
 	{
 		name:    "search",
-		summary: "Search titles and the latest Markdown for every word of a text",
-		usage:   "antra documents search [--project <id|key>] [--type <type>] <text> [--json]",
+		summary: "Find the sections of documents and finished issues that hold every word of a text, approved ones first",
+		usage:   "antra documents search [--project <id|key>] [--type <type>|outcome] [--limit <n>] [--approved-only] [--all] <text> [--json]",
 		args:    1,
 		setup: func(fs *flag.FlagSet) action {
 			project := fs.String("project", "", "project id or key; defaults to the project of the agent's grant")
-			kind := fs.String("type", "", "only documents of this type: "+strings.Join(documentTypes, ", "))
+			kind := fs.String("type", "", "only documents of this type: "+strings.Join(documentTypes, ", ")+"; or outcome, for what finished issues reported")
+			limit := fs.Int("limit", memoryapi.DefaultHits, "most sections to print, up to "+strconv.Itoa(memoryapi.MaxHits))
+			approvedOnly := fs.Bool("approved-only", false, "leave out drafts")
+			all := fs.Bool("all", false, "also superseded documents")
 			return func(ctx context.Context, client *Client, args []string) (any, func(io.Writer), error) {
 				if strings.TrimSpace(args[0]) == "" {
 					return nil, nil, failure(CodeUsage, "the search text is empty")
 				}
-				result, err := client.ListDocuments(ctx, *project, *kind, args[0])
+				result, err := client.SearchDocuments(ctx, *project, *kind, args[0], *limit, *approvedOnly, *all)
 				if err != nil {
 					return nil, nil, err
 				}
-				return result, func(w io.Writer) { printDocuments(w, result.Documents) }, nil
+				return result, func(w io.Writer) { printFound(w, *result.Sections) }, nil
 			}
 		},
 	},
 	{
 		name:    "get",
-		summary: "Print a document's Markdown, the latest revision unless --revision says otherwise",
-		usage:   "antra documents get <id|key> [--revision <n>] [--json]",
+		summary: "Print a document's Markdown, the latest revision unless told otherwise, or one section of it",
+		usage:   "antra documents get <id|key|reference> [--approved | --revision <n>] [--outline | --section <n>] [--json]",
 		args:    1,
 		setup: func(fs *flag.FlagSet) action {
 			revision := fs.Int64("revision", 0, "revision number (default: the latest)")
+			approved := fs.Bool("approved", false, "the approved revision instead of the latest")
+			section := fs.Int("section", 0, "only this section, by its number in the outline")
+			outline := fs.Bool("outline", false, "the numbered sections with their sizes, without the text")
 			return func(ctx context.Context, client *Client, args []string) (any, func(io.Writer), error) {
-				result, err := client.GetDocument(ctx, args[0], *revision)
+				ref := strings.TrimSpace(args[0])
+				if *approved && *revision != 0 {
+					return nil, nil, failure(CodeUsage, "--approved and --revision name different revisions; use one")
+				}
+				if *section != 0 || *outline || strings.ContainsAny(ref, "@#") {
+					if *revision != 0 {
+						ref = fmt.Sprintf("%s@r%d", ref, *revision)
+					}
+					result, err := client.ReadMemory(ctx, ref, *section, *outline, *approved)
+					if err != nil {
+						return nil, nil, err
+					}
+					return result, func(w io.Writer) { printText(w, result.Text) }, nil
+				}
+				result, err := client.GetDocument(ctx, ref, *revision, *approved)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -259,7 +288,7 @@ var documentCommands = []command{
 		args:    1,
 		setup: func(*flag.FlagSet) action {
 			return func(ctx context.Context, client *Client, args []string) (any, func(io.Writer), error) {
-				result, err := client.GetDocument(ctx, args[0], 0)
+				result, err := client.GetDocument(ctx, args[0], 0, false)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -271,7 +300,7 @@ var documentCommands = []command{
 	{
 		name:    "create",
 		summary: "Create a document from a Markdown file, or from the type's template without one",
-		usage:   "antra documents create --title <title> [--type <type>] [--file <path|->] [--objective <key>] [--project <id|key>] [--note <text>] [--plan <key> --verdict <verdict> --commit [<repository>=]<sha>]... [--json]",
+		usage:   "antra documents create --title <title> [--type <type>] [--file <path|->] [--objective <key>] [--supersedes <key>] [--project <id|key>] [--note <text>] [--plan <key> --verdict <verdict> --commit [<repository>=]<sha>]... [--json]",
 		setup: func(fs *flag.FlagSet) action {
 			title := fs.String("title", "", "document title (required)")
 			kind := fs.String("type", "general", "document type: "+strings.Join(documentTypes, ", "))
@@ -279,17 +308,19 @@ var documentCommands = []command{
 			project := fs.String("project", "", "project id or key; defaults to the project of the agent's grant")
 			note := fs.String("note", "", "what this revision is")
 			objective := fs.String("objective", "", "objective the document belongs to, such as AEP-OBJ-1 (Lead only); a plan without one starts its own")
+			supersedes := fs.String("supersedes", "", "document this one replaces, such as AEP-DECISION-2; it takes effect when the Owner approves the new one")
 			report := reportFlags(fs)
 			return func(ctx context.Context, client *Client, _ []string) (any, func(io.Writer), error) {
 				if strings.TrimSpace(*title) == "" {
 					return nil, nil, failure(CodeUsage, "--title is required")
 				}
 				write := DocumentWrite{
-					Project:   *project,
-					Type:      *kind,
-					Title:     *title,
-					Note:      *note,
-					Objective: *objective,
+					Project:    *project,
+					Type:       *kind,
+					Title:      *title,
+					Note:       *note,
+					Objective:  *objective,
+					Supersedes: *supersedes,
 				}
 				if failed := report(&write); failed != nil {
 					return nil, nil, failed
@@ -417,8 +448,8 @@ func documentPath(ref string) string {
 	return "/v1/documents/" + url.PathEscape(strings.TrimSpace(ref))
 }
 
-// ListDocuments lists or searches a project's documents.
-func (c *Client) ListDocuments(ctx context.Context, project, kind, text string) (DocumentListResult, error) {
+// ListDocuments lists a project's documents.
+func (c *Client) ListDocuments(ctx context.Context, project, kind string) (DocumentListResult, error) {
 	query := url.Values{}
 	if project != "" {
 		query.Set("project", project)
@@ -426,19 +457,20 @@ func (c *Client) ListDocuments(ctx context.Context, project, kind, text string) 
 	if kind != "" {
 		query.Set("type", kind)
 	}
-	if text != "" {
-		query.Set("q", text)
-	}
 	var result DocumentListResult
 	err := c.do(ctx, http.MethodGet, "/v1/documents", query, nil, &result)
 	return result, err
 }
 
-// GetDocument reads a document at a revision, the latest when zero.
-func (c *Client) GetDocument(ctx context.Context, ref string, revision int64) (DocumentResult, error) {
+// GetDocument reads a document at a revision or at its approved one, the
+// latest when neither is asked for.
+func (c *Client) GetDocument(ctx context.Context, ref string, revision int64, approved bool) (DocumentResult, error) {
 	query := url.Values{}
 	if revision > 0 {
 		query.Set("revision", strconv.FormatInt(revision, 10))
+	}
+	if approved {
+		query.Set("approved", "true")
 	}
 	var result DocumentResult
 	err := c.do(ctx, http.MethodGet, documentPath(ref), query, nil, &result)
@@ -500,6 +532,9 @@ func parseDocumentType(raw string) (models.DocumentType, *Error) {
 
 func (s *Server) listDocuments(ctx context.Context, c *call) (any, *Error) {
 	query := c.request.URL.Query()
+	if query.Get("q") != "" {
+		return s.searchDocuments(ctx, c)
+	}
 	kind, failed := parseDocumentType(query.Get("type"))
 	if failed != nil {
 		return nil, failed
@@ -516,7 +551,7 @@ func (s *Server) listDocuments(ctx context.Context, c *call) (any, *Error) {
 	if failed != nil {
 		return nil, failed
 	}
-	found, err := documents.List(ctx, documentapi.Query{ProjectID: project, Type: kind, Text: query.Get("q")})
+	found, err := documents.List(ctx, documentapi.Query{ProjectID: project, Type: kind})
 	if err != nil {
 		return nil, reasonError(err, "document")
 	}
@@ -569,9 +604,19 @@ func (s *Server) getDocument(ctx context.Context, c *call) (any, *Error) {
 		}
 		revision = parsed
 	}
-	_, document, failed := s.loadDocument(ctx, c, revision)
+	documents, document, failed := s.loadDocument(ctx, c, revision)
 	if failed != nil {
 		return nil, failed
+	}
+	if c.request.URL.Query().Get("approved") == "true" {
+		if document.ApprovedRevision == 0 {
+			return nil, failure(CodeConflict, document.Key+" has no approved revision")
+		}
+		approved, err := documents.Get(ctx, document.ID, document.ApprovedRevision)
+		if err != nil {
+			return nil, reasonError(err, "document")
+		}
+		document = approved
 	}
 	return s.documentResult(ctx, document)
 }
@@ -654,6 +699,14 @@ func (s *Server) createDocument(ctx context.Context, c *call) (any, *Error) {
 	if failed != nil {
 		return nil, failed
 	}
+	var supersedesID int64
+	if strings.TrimSpace(req.Supersedes) != "" {
+		_, replaced, failed := s.document(ctx, c, strings.TrimSpace(req.Supersedes), 0)
+		if failed != nil {
+			return nil, failed
+		}
+		supersedesID = replaced.ID
+	}
 	create := documentapi.Create{
 		ProjectID:      project,
 		Type:           kind,
@@ -664,6 +717,7 @@ func (s *Server) createDocument(ctx context.Context, c *call) (any, *Error) {
 		ConversationID: c.scope.ConversationID,
 		Report:         report,
 		ObjectiveID:    objectiveID,
+		SupersedesID:   supersedesID,
 	}
 	created, err := documents.Create(ctx, create)
 	if err != nil {
@@ -812,6 +866,8 @@ func summaryView(summary documentapi.Summary) DocumentView {
 		Author:           summary.Author,
 		UpdatedAt:        summary.UpdatedAt,
 		Snippet:          summary.Snippet,
+		Supersedes:       summary.Supersedes,
+		SupersededBy:     summary.SupersededBy,
 		Plan:             summary.PlanKey,
 	}
 }
@@ -833,6 +889,8 @@ func documentView(document documentapi.Document) DocumentView {
 
 func approval(document DocumentView) string {
 	switch {
+	case document.SupersededBy != "":
+		return "superseded by " + document.SupersededBy
 	case document.ApprovedRevision == 0:
 		return "not approved"
 	case document.ApprovedRevision == document.Revision:
@@ -850,15 +908,18 @@ func printDocuments(w io.Writer, documents []DocumentView) {
 	fmt.Fprintln(table, "KEY\tTYPE\tREV\tAPPROVAL\tTITLE")
 	for _, document := range documents {
 		fmt.Fprintf(table, "%s\t%s\t%d\t%s\t%s\n", document.Key, document.Type, document.Revision, approval(document), oneLine(document.Title))
-		if document.Snippet != "" {
-			fmt.Fprintf(table, "\t\t\t\t%s\n", document.Snippet)
-		}
 	}
 	_ = table.Flush()
 }
 
 func printDocument(w io.Writer, document DocumentView) {
 	fmt.Fprintf(w, "%s  %s · %s · revision %d of %d · %s\n\n", document.Key, document.Title, document.Type, document.Shown, document.Revision, approval(document))
+	if document.ApprovedRevision > 0 && document.Shown != document.ApprovedRevision {
+		fmt.Fprintf(w, "Warning: this is not the approved revision, which is %d (--approved).\n\n", document.ApprovedRevision)
+	}
+	if document.Supersedes != "" {
+		fmt.Fprintf(w, "Supersedes %s once approved.\n\n", document.Supersedes)
+	}
 	if document.Plan != "" {
 		fmt.Fprintf(w, "Verifies %s: %s\n", document.Plan, document.Verdict)
 		for _, commit := range document.Commits {

@@ -80,6 +80,9 @@ func OpenWithConfig(ctx context.Context, path string, config Config) (*sql.DB, e
 		}
 		return OpenWithConfig(ctx, path, config)
 	}
+	if err := ensureMemory(ctx, db); err != nil {
+		return nil, closeAfterOpenFailure(db, err)
+	}
 	return db, nil
 }
 

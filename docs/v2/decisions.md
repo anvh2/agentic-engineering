@@ -509,3 +509,21 @@ Alternatives rejected: a general workflow engine or an event bus (one process an
 Limits: Antra finds a change by its content, so a reviewed change that was altered during integration is not found and the issue goes back to its developer or the commit is named explicitly. Objectives of one project that work on the same files are not detected; the Lead orders them with a dependency. The desktop launches follow-up turns, so none runs while Antra is closed.
 
 Tests: `internal/service/objective/*_test.go`, `internal/store/sqlite/objective*_test.go`, `internal/store/sqlite/upgrade_test.go`, `internal/handler/cli/objective*_test.go`, `internal/handler/cli/integrate_test.go`, `tests/cli`, `frontend/tests/objectives.test.mjs`, `objective-flow.test.mjs`, `orchestration-card.test.mjs`.
+
+## ADR-028 — Project Memory is searched by section, approved first
+
+Date: 2026-12-27. Status: implemented on `hardening/m1-alpha3` for PR #220 from the Owner-approved AEP-DESIGN-1 and AEP-PLAN-1, **pending Owner acceptance**.
+
+An agent that looked for an earlier decision got whole documents, the newest first, drafts mixed with approved text, and nothing of what finished issues had found out. It missed the relevant text in 10 of 30 labelled questions.
+
+- **Three sources, never copied into each other.** Engineering Knowledge is what every project follows. Project Memory is what one project decided, drafted and finished. Repository Intelligence is what the code is now (`antra repo`). When they disagree: code shows what is, an approved decision what was intended, an outcome only what an agent reported.
+- **Sections.** A section is the text under one Markdown heading. The index holds the approved revision and a newer draft of each document, and the outcome of each accepted issue. It is derived: two tables in the application's SQLite, changed in the transaction that changes the source and rebuilt when the index format changes. No embeddings, service or background job.
+- **Authority is a status outside the text:** approved, draft, superseded, historical or outcome. Groups are ranked apart, so a well matching draft never displaces a decision. What was left out is counted.
+- **An outcome** is the objective as executed, the last handoff and the approving review of the accepted execution. Editing the issue later does not change it. An issue closed by hand has none.
+- **Replacing a document** is named when the new one is written and takes effect only with the Owner's approval, which the desktop states before the approval. An agent cannot retire a decision.
+- **One service** answers every caller, so an agent gets the same answer whichever way it asks.
+- **Secrets** in known formats are taken out of results, snippets and section reads, and the reader is told. `antra documents get` of a whole document is not changed: agents edit that text and store it again.
+
+Alternatives rejected: embeddings or a vector database (no evidence that words are not enough); a status written in the document (an agent could write it); one ranked list with a bonus for approved text (a strong draft can still win).
+
+Limits: only `#` headings split a document. Search is by words and their stems, English stems only; Vietnamese is found without its marks. On the pinned questions the labelled section is among the first five results for 30 of 30 (20 before), without unrequested drafts; the text read falls by 36 %, which misses the planned 50 %.

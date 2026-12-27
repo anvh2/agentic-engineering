@@ -155,6 +155,9 @@ func (s *Store) SaveExecution(ctx context.Context, execution models.Execution, a
 			return err
 		}
 		if execution.Phase == models.ExecutionPhaseAccepted {
+			if err := indexOutcome(ctx, db, execution.ID); err != nil {
+				return err
+			}
 			found, completed, err := activateDelivery(ctx, db, attempt.ID)
 			if err != nil {
 				return err

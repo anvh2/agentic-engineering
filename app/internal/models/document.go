@@ -86,11 +86,14 @@ type Document struct {
 	// standalone document. A PLAN always has one.
 	ObjectiveID *int64 `json:"objective_id" gorm:"column:objective_id"`
 	// PlanID is the plan a REPORT verifies; nil for every other type.
-	PlanID    *int64    `json:"plan_id" gorm:"column:plan_id"`
-	Author    string    `json:"author" gorm:"column:author"`
-	Version   int64     `json:"version" gorm:"column:version"`
-	CreatedAt time.Time `json:"created_at" gorm:"column:created_at"`
-	UpdatedAt time.Time `json:"updated_at" gorm:"column:updated_at"`
+	PlanID *int64 `json:"plan_id" gorm:"column:plan_id"`
+	// SupersedesID is the document this one replaces once it is approved; nil
+	// when it replaces none.
+	SupersedesID *int64    `json:"supersedes_id" gorm:"column:supersedes_id"`
+	Author       string    `json:"author" gorm:"column:author"`
+	Version      int64     `json:"version" gorm:"column:version"`
+	CreatedAt    time.Time `json:"created_at" gorm:"column:created_at"`
+	UpdatedAt    time.Time `json:"updated_at" gorm:"column:updated_at"`
 }
 
 func (Document) TableName() string { return "documents" }

@@ -137,6 +137,15 @@ func (s *service) Create(ctx context.Context, create api.Create) (api.Document, 
 	if err := s.checkNewReport(ctx, &create); err != nil {
 		return api.Document{}, err
 	}
+	if create.SupersedesID > 0 {
+		replaced, err := s.Get(ctx, create.SupersedesID, 0)
+		if errors.Is(err, erp.NotFound) || err == nil && replaced.ProjectID != create.ProjectID {
+			return api.Document{}, erp.Invalidf("a document replaces a document of its own project")
+		}
+		if err != nil {
+			return api.Document{}, err
+		}
+	}
 	id, err := s.cfg.Store.CreateDocument(ctx, create, uuid.NewString(), uuid.NewString(), uuid.NewString())
 	if errors.Is(err, store.ErrPlanExists) {
 		return api.Document{}, erp.Conflictf("the objective already has a plan; store a new revision of it")

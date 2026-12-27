@@ -1,6 +1,6 @@
 # SQLite architecture and table inventory
 
-Status: 2026-12-13, schema version 55; the tables added since (060 to 063) are listed under "Later tables". SQLite and DuckDB stay separate stores; this document covers SQLite. DuckDB (observability) work is deferred, and its findings are in section 7 for the record.
+Status: 2026-12-13, schema version 55; the tables added since (060 to 064) are listed under "Later tables". SQLite and DuckDB stay separate stores; this document covers SQLite. DuckDB (observability) work is deferred, and its findings are in section 7 for the record.
 
 ## Sources and method
 
@@ -107,13 +107,16 @@ Migrations 052 to 056 each abort, inside the upgrade transaction, when a guard t
 
 ### Later tables
 
-Added after the consolidation above, six tables in all; a clean database has 28 business tables at version 63.
+Added after the consolidation above, eight tables in all; a clean database has 28 business tables and the two of the section index at version 64.
 
 | Migration | Change |
 | --- | --- |
 | 060 | `documents`, append-only `document_revisions`, `document_links` (ADR-022) |
 | 062 | Append-only `evidence`; the `REPORT` document type |
 | 063 | `objectives` and append-only `objective_events` (ADR-027). `issues` gets `objective_id`, `approval_id` and `depends_on`; `documents` is rebuilt with `objective_id` and without the orchestration and follow-up columns; `document_links` loses `depends_on`; `document_revisions` gets `impact` |
+| 064 | `documents.supersedes_id`; the derived section index `memory_sections` and its FTS5 table `memory_text` (ADR-028) |
+
+The section index holds nothing of its own. The transaction that changes a document or accepts an execution replaces its sections; `PRAGMA user_version` holds the index format, and a database with another format is indexed again when it opens.
 
 `issues.objective_id` is kept in the issue's project by two triggers: SQLite can add the composite foreign key only by rebuilding `issues`, the table most others refer to. `documents` has the composite foreign key.
 

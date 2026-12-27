@@ -834,6 +834,9 @@ func seedEveryTargetTable(t *testing.T, db *sql.DB) {
 		Output:       "ok",
 		CreatedAt:    at,
 	})
+	if err := rebuildMemory(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // tableDigests returns, per table, the row count and a SHA-256 of every row's
@@ -879,6 +882,10 @@ func targetColumns(t *testing.T, db *sql.DB) map[string][]string {
 	}
 	columns := map[string][]string{}
 	for table := range sizes {
+		// FTS5 keeps its index in tables of its own.
+		if strings.HasPrefix(table, "memory_text_") {
+			continue
+		}
 		rows, err := db.Query(`SELECT name FROM pragma_table_info(?) ORDER BY cid`, table)
 		if err != nil {
 			t.Fatal(err)

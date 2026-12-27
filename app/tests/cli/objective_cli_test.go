@@ -18,6 +18,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/handler/cli"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/document"
+	"github.com/anvh2/agentic-engineering/app/internal/service/memory"
 	"github.com/anvh2/agentic-engineering/app/internal/service/objective"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -67,6 +68,7 @@ func (r *objectiveRig) open(t *testing.T) {
 		Executions:    func() (cli.Executions, error) { return f.Service, nil },
 		Conversations: func() (cli.Conversations, error) { return f.Conversations, nil },
 		Documents:     func() (cli.Documents, error) { return docs, nil },
+		Memory:        func() (cli.Memory, error) { return memory.New(f.DB, testr.New(t)), nil },
 		Objectives:    func() (cli.Objectives, error) { return objectives, nil },
 		Notify:        r.notify,
 	}, testr.New(t))

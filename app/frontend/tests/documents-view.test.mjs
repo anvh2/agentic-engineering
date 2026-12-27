@@ -136,6 +136,16 @@ test("a standalone document is approved here; one of an objective is approved wi
  assert.match($("[data-doc-select]").textContent,/AEP-PLAN-1 · AEP-OBJ-1/);
 });
 
+test("the reader says what an approval replaces, and what replaced a document",async()=>{
+ plan.approved_revision=0;plan.revisions.at(-1).approved_at=undefined;plan.supersedes="AEP-DECISION-1";
+ reloadDocuments();await open();
+ assert.match($(".docs-banner").textContent,/Your approval of this document replaces AEP-DECISION-1/);
+ plan.supersedes=undefined;plan.superseded_by="AEP-DECISION-3";
+ reloadDocuments();await open();
+ assert.match($(".docs-banner").textContent,/AEP-DECISION-3 replaced this document/);
+ assert.match($(".docs-meta").textContent,/Superseded/);
+});
+
 test("a plan stays with its objective; another document can move to one that is not accepted",async()=>{
  await click($("[data-doc-properties]"));
  assert.equal(root.querySelectorAll("[data-doc-objective]").length,0);

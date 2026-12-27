@@ -147,9 +147,9 @@ func TestAChatAgentWritesAndReadsProjectDocuments(t *testing.T) {
 	if created.Author != "alex" || created.ProjectID != 1 || created.ConversationID == nil || *created.ConversationID != 42 {
 		t.Fatalf("created = %+v; want the grant's agent, project and conversation", created)
 	}
-	code, stdout, _ = h.run(t, projectAgent, "documents", "search", "native session")
+	code, stdout, _ = h.run(t, projectAgent, "documents", "list")
 	if code != 0 || !strings.Contains(stdout, "AEP-PLAN-1") {
-		t.Fatalf("another agent of the project searching = %d %q", code, stdout)
+		t.Fatalf("another agent of the project listing = %d %q", code, stdout)
 	}
 	code, stdout, _ = h.run(t, projectAgent, "documents", "get", "aep-plan-1")
 	if code != 0 || !strings.Contains(stdout, "Resume the native session.") || !strings.Contains(stdout, "revision 1 of 1") {

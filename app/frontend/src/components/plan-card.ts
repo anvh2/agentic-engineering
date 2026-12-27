@@ -31,7 +31,7 @@ const compactLines=14;
  * document. Otherwise it leads to the Overview, which shows the rest. */
 function objectiveApproval(shown:ShownRevision,o:Objective|undefined):string{
  if(!o||!needsApproval(o))return "";
- const covered=approvable(o),only=covered.length===1&&covered[0].id===shown.id&&covered[0].revision===shown.shown.number;
+ const covered=approvable(o),only=covered.length===1&&covered[0].id===shown.id&&covered[0].revision===shown.shown.number&&!covered[0].supersedes;
  if(only&&!o.description&&!o.scope)return approveButton(o);
  return '<button type="button" class="plan-card-approve" data-open-objective="'+o.id+'" data-objective-project="'+o.project_id+'">Review and approve</button>';
 }

@@ -381,11 +381,11 @@ var businessTables = []string{
 
 // laterTables were added after the last legacy version, so an upgrade that
 // stops there does not have them.
-var laterTables = []string{"documents", "document_revisions", "document_links", "evidence", "objectives", "objective_events"}
+var laterTables = []string{"documents", "document_revisions", "document_links", "evidence", "objectives", "objective_events", "memory_sections", "memory_text"}
 
 func tablesIn(t *testing.T, db *sql.DB) []string {
 	t.Helper()
-	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' ORDER BY name`)
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' AND name NOT GLOB 'memory_text_*' ORDER BY name`)
 	if err != nil {
 		t.Fatal(err)
 	}

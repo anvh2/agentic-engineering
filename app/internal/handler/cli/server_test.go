@@ -188,6 +188,7 @@ type harness struct {
 	runs    *runs
 	pages   *pages
 	docs    *docs
+	recall  *recall
 	goals   *goals
 	ci      CI
 	grants  *Grants
@@ -214,6 +215,7 @@ func newHarness(t *testing.T) *harness {
 		runs:    newRuns(),
 		pages:   &pages{},
 		docs:    newDocs(goals),
+		recall:  &recall{},
 		goals:   goals,
 		socket:  filepath.Join(shortDir(t), "data", SocketName),
 	}
@@ -251,6 +253,9 @@ func (h *harness) sources() Sources {
 		},
 		Documents: func() (Documents, error) {
 			return h.docs, ready()
+		},
+		Memory: func() (Memory, error) {
+			return h.recall, ready()
 		},
 		Objectives: func() (Objectives, error) {
 			return h.goals, ready()

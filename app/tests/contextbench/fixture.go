@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,7 +50,7 @@ type fixtureDocument struct {
 	Key              string `json:"key"`
 	Title            string `json:"title"`
 	ApprovedRevision int    `json:"approved_revision"`
-	// The pinned schema has no replacement relationship. Keep it in the fixture for the follow-up loader.
+	// The replacement comes after the document it replaces.
 	SupersededBy string            `json:"superseded_by"`
 	Revisions    []fixtureRevision `json:"revisions"`
 }
@@ -122,15 +123,22 @@ func openFixture(ctx context.Context, root string) (fixture, error) {
 	if err != nil {
 		return fixture{}, fmt.Errorf("seed workspace: %w", err)
 	}
-	raw, err := sqlite.Open(ctx, filepath.Join(root, "context.sqlite"))
+	path := filepath.Join(root, "context.sqlite")
+	raw, err := sqlite.Open(ctx, path)
 	if err != nil {
 		return fixture{}, err
 	}
 	if err := f.seed(ctx, raw, documents, outcomes, repositories); err != nil {
 		return fixture{}, errors.Join(err, raw.Close())
 	}
-	f.db = sqlite.NewStore(raw)
-	return f, nil
+	// The rows above went in below the store. An index of an older format is
+	// rebuilt when the database opens, as after an upgrade.
+	_, err = raw.ExecContext(ctx, `PRAGMA user_version = 0`)
+	if err := errors.Join(err, raw.Close()); err != nil {
+		return fixture{}, err
+	}
+	f.db, err = sqlite.OpenStore(ctx, path, sqlite.DefaultConfig())
+	return f, err
 }
 
 func (f fixture) validateLabels(documents []fixtureDocument, outcomes []fixtureOutcome) error {
@@ -206,8 +214,12 @@ func (f fixture) seed(ctx context.Context, raw *sql.DB, documents []fixtureDocum
 	if err := seedProjects(ctx, tx, repos); err != nil {
 		return err
 	}
+	supersedes := make(map[string]int64)
 	for i, doc := range documents {
-		if err := f.seedDocument(ctx, tx, int64(i+1), doc); err != nil {
+		if doc.SupersededBy != "" {
+			supersedes[doc.SupersededBy] = int64(i + 1)
+		}
+		if err := f.seedDocument(ctx, tx, int64(i+1), doc, supersedes[doc.Key]); err != nil {
 			return fmt.Errorf("seed document %s: %w", doc.Key, err)
 		}
 	}
@@ -243,15 +255,15 @@ func seedProjects(ctx context.Context, tx *sql.Tx, repos []fixtureRepository) er
 	return nil
 }
 
-func (f fixture) seedDocument(ctx context.Context, tx *sql.Tx, id int64, doc fixtureDocument) error {
+func (f fixture) seedDocument(ctx context.Context, tx *sql.Tx, id int64, doc fixtureDocument, supersedes int64) error {
 	project, _, _ := strings.Cut(doc.Key, "-")
 	// Explicit UTC times reproduce the legacy recency order on every machine.
 	baseTime := time.Date(2026, 12, 26, 8, 0, 0, 0, time.UTC).Add(time.Duration(id) * time.Hour)
 	changed := baseTime.Add(time.Duration(len(doc.Revisions)-1) * time.Minute)
 	uid := fmt.Sprintf("00000000-0000-4000-8000-%012d", id)
-	const insert = `INSERT INTO documents(id,uid,key,project_id,type,title,revision,approved_revision,author,created_at,updated_at)
-		VALUES (?,?,?,?,'GENERAL',?,?,?,'fixture-writer',?,?)`
-	if _, err := tx.ExecContext(ctx, insert, id, uid, doc.Key, f.projectIDs[project], doc.Title, len(doc.Revisions), doc.ApprovedRevision,
+	const insert = `INSERT INTO documents(id,uid,key,project_id,type,title,revision,approved_revision,supersedes_id,author,created_at,updated_at)
+		VALUES (?,?,?,?,'GENERAL',?,?,?,nullif(?,0),'fixture-writer',?,?)`
+	if _, err := tx.ExecContext(ctx, insert, id, uid, doc.Key, f.projectIDs[project], doc.Title, len(doc.Revisions), doc.ApprovedRevision, supersedes,
 		baseTime.Format(time.RFC3339), changed.Format(time.RFC3339)); err != nil {
 		return err
 	}
@@ -299,7 +311,7 @@ func seedOutcome(ctx context.Context, tx *sql.Tx, id int, outcome fixtureOutcome
 		Submitted:      true,
 		Submission:     outcome.handoff,
 		Verdict:        models.ReviewVerdictApproved,
-		ApprovedReview: outcome.review,
+		ApprovedReview: strconv.Itoa(2 * id),
 		ReviewRounds:   1,
 	}
 	data, err := json.Marshal(meta)
@@ -311,7 +323,18 @@ func seedOutcome(ctx context.Context, tx *sql.Tx, id int, outcome fixtureOutcome
 		return err
 	}
 	const attempt = `INSERT INTO execution_attempts(execution_id,number,status,created_at,updated_at) VALUES (?,1,'ACCEPTED',?,?)`
-	_, err = tx.ExecContext(ctx, attempt, id, fixtureTime, fixtureTime)
+	if _, err := tx.ExecContext(ctx, attempt, id, fixtureTime, fixtureTime); err != nil {
+		return err
+	}
+	const conversation = `INSERT INTO conversations(id,ref_id,type,created_at,updated_at) VALUES (?,?,'ISSUE',?,?)`
+	if _, err := tx.ExecContext(ctx, conversation, id, strconv.Itoa(id), fixtureTime, fixtureTime); err != nil {
+		return err
+	}
+	const messages = `INSERT INTO messages(id,conversation_id,execution_id,key,checksum,type,verdict,sender_type,sender,recipient,content,created_at,updated_at)
+		VALUES (?,?,?,?,'fixture','HANDOFF','','AGENT','emma','ben',?,?,?), (?,?,?,?,'fixture','REVIEW','APPROVED','AGENT','ben','emma',?,?,?)`
+	_, err = tx.ExecContext(ctx, messages,
+		2*id-1, id, id, fmt.Sprintf("handoff-%d", id), outcome.handoff, fixtureTime, fixtureTime,
+		2*id, id, id, fmt.Sprintf("review-%d", id), outcome.review, fixtureTime, fixtureTime)
 	return err
 }
 

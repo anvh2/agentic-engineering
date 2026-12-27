@@ -87,10 +87,10 @@ test("a draft without a plan asks the Lead for one, in a conversation it gets wh
 });
 
 test("an approval names what it covers and is the only decision shown",async()=>{
- await show(make(2,{plan:"AEP-PLAN-2",version:4,scope:"Search only",conversation:lead,documents:[{id:9,key:"AEP-PLAN-2",type:"PLAN",title:"Plan",revision:3,approved_revision:0},{id:10,key:"AEP-DESIGN-1",type:"DESIGN",title:"Design",revision:1,approved_revision:0}]}));
+ await show(make(2,{plan:"AEP-PLAN-2",version:4,scope:"Search only",conversation:lead,documents:[{id:9,key:"AEP-PLAN-2",type:"PLAN",title:"Plan",revision:3,approved_revision:0},{id:10,key:"AEP-DESIGN-1",type:"DESIGN",title:"Design",revision:1,approved_revision:0,supersedes:"AEP-DESIGN-0"}]}));
  assert.equal(decision(),"Awaiting your approval");
  assert.equal(count(".objective-decision"),1);
- assert.match($(".objective-decision").textContent,/Title, description and scope.*AEP-PLAN-2 revision 3.*AEP-DESIGN-1 revision 1/s);
+ assert.match($(".objective-decision").textContent,/Title, description and scope.*AEP-PLAN-2 revision 3.*AEP-DESIGN-1 revision 1.*replaces AEP-DESIGN-0/s);
  assert.equal(count("[data-objective-orchestrate]"),0,"nothing runs before the approval");
  await click("[data-objective-approve]");
  assert.deepEqual(calls,[["approve",{objective_id:2,version:4,documents:[{document_id:9,revision:3},{document_id:10,revision:1}]}]]);

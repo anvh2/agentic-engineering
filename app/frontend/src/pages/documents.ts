@@ -226,7 +226,8 @@ function renderEdit(doc:ProjectDocument):string{
 function renderDocumentTab(doc:ProjectDocument):string{
  const shown=doc.shown,latest=shown.number===doc.revision;
  const banner=latest?"":'<div class="docs-banner">Revision '+shown.number+(shown.approved_at?", approved":"")+'. Revision '+doc.revision+' is the latest. <button type="button" class="docs-link-button" data-doc-revision="0">View latest</button></div>';
- return banner+'<article class="docs-prose">'+renderMarkdown(withoutTitle(shown.content??"",shown.title||doc.title)||"*This document is empty.*",{document:true})+'</article>';
+ const standing=doc.superseded_by?doc.superseded_by+" replaced this document.":doc.supersedes?(doc.approved_revision?"This document replaced ":"Your approval of this document replaces ")+doc.supersedes+".":"";
+ return banner+(standing?'<div class="docs-banner">'+esc(standing)+'</div>':"")+'<article class="docs-prose">'+renderMarkdown(withoutTitle(shown.content??"",shown.title||doc.title)||"*This document is empty.*",{document:true})+'</article>';
 }
 
 function renderActivityTab(doc:ProjectDocument,ctx:ViewContext):string{
@@ -262,7 +263,7 @@ function renderProperties(doc:ProjectDocument,ctx:ViewContext):string{
 
 function renderDocument(doc:ProjectDocument,ctx:ViewContext):string{
  const shown=doc.shown,latest=shown.number===doc.revision,stands=approval(doc);
- const status=stands.status==="RECORD"?chip(stands.label,"RECORD"):shown.approved_at?chip("Approved","APPROVED"):latest?chip("Awaiting approval","PENDING"):chip("Superseded","SUPERSEDED");
+ const status=doc.superseded_by?chip("Superseded","SUPERSEDED"):stands.status==="RECORD"?chip(stands.label,"RECORD"):shown.approved_at?chip("Approved","APPROVED"):latest?chip("Awaiting approval","PENDING"):chip("Superseded","SUPERSEDED");
  const origin=doc.conversations.find(c=>c.id===doc.conversation_id);
  const originText=origin?' · from '+'<button type="button" class="docs-link-button" data-doc-chat="'+origin.id+'" data-doc-chat-agent="'+origin.agent_id+'" data-doc-chat-project="'+origin.project_id+'">'+esc(plainTitle(origin.title)||"a conversation")+'</button>':"";
  const actions=[
