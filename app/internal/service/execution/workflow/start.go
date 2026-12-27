@@ -66,6 +66,8 @@ func (s *service) Start(ctx context.Context, req executionapi.StartRequest) (exe
 		return executionapi.Execution{}, err
 	}
 
+	issue.Scope = s.startContext(ctx, issue.ProjectID, issue.Scope)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {
@@ -421,6 +423,7 @@ func requestOf(issue workapi.Issue, assignee, reviewer teamapi.Agent) models.Exe
 		WorkspacePolicy: issue.WorkspacePolicy,
 		CommitPolicy:    issue.CommitPolicy,
 		BaseBranch:      issue.Scope.BaseBranch,
+		Context:         issue.Scope.Context,
 	}
 }
 

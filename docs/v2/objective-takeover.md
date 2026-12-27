@@ -12,7 +12,7 @@ Make Antra simpler and dependable enough for real engineering work: Project -> O
 |---|---|
 | 0-1 Inventory and recovery of agent outputs | Done. AEP-7 kept (`34911a4d`), AEP-12 repaired (`cb0db3bb`), then superseded by the objective model. Neither has a completed independent review of its final artifact |
 | 2-3 Objective model | Done in code: migration 063, models, store, service, CLI, desktop, frontend, Lead guides, ADR-027. The live database is migrated only when the Owner starts a new build |
-| 4 Context intelligence | AEP-1, AEP-2, AEP-7 done; AEP-3, 4, 5, 6, 8, 9 open |
+| 4 Context intelligence | AEP-1, 2, 3, 4, 5, 7 done; AEP-6 done for executions, open for the Codex chat; AEP-8, 9 open |
 | 5-6 Orchestration and governance | Done with the objective model: two Owner decisions, verified integration, automatic resume after interruptions, follow-ups on by default. Session audit open for side chats and the ACP client |
 | 7 Reconciliation, traceability matrix | Open |
 | 8 UX | Objectives page, board filter and groups, one decision at a time. Open: evidence in the Overview |
@@ -60,6 +60,7 @@ State of the tree on 2026-12-27, macOS, unless a row says otherwise.
 | Race detector: handlers, objective, document, chat, repository, workspace, `cmd`, `tests/cli` | Pass |
 | Race detector: whole `tests/execution` and store | In CI only; too slow for one local run |
 | `go vet ./...` with and without `agentmock`, `gofmt` | Pass |
+| Context manifest and tools (AEP-5, 6): all Go packages, `tests/execution` (210 tests), the store, the DuckDB and AgentMock suites; race detector on the changed packages | Pass. `TestNativeChatIsStoredAcrossRestarts` failed once when the machine was busy (its login probe has a fixed time limit) and passes 3 of 3 alone |
 | Migration 063 on a private copy of a version 62 database | Applies; foreign key and integrity checks pass; dependencies, approvals and their dates unchanged |
 | Native run with real providers, Wails window, live migration | Not run; the Owner's acceptance |
 
@@ -67,4 +68,6 @@ CI on `2e428811` failed on tests that only fail on Linux without a Git identity,
 
 ## Next step
 
-Context intelligence (AEP-3, 4, 5, 6, 8, 9): approved-first search with section reads, then the context manifest and the two read-only MCP tools, then the after-benchmark. Then evidence in the Overview, the traceability matrix, the session audit, cleanup and the final report.
+1. AEP-6, chat half: a Codex Direct Chat gets the two context tools and nothing else, through a credential of that conversation that ends with its session.
+2. AEP-8 (Tracer and Knowledge Graph stages, the `context-discovery` guide), then AEP-9 (after-benchmark, role matrix, security tests).
+3. Evidence in the Objective Overview, the traceability matrix, the rest of the session audit (`/btw` side chats, recap), cleanup, the final report.

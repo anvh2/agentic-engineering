@@ -294,3 +294,23 @@ func TestHeadBlobOnAnUnbornBranchIsNotFound(t *testing.T) {
 		t.Fatalf("unborn status = %+v %v", report, err)
 	}
 }
+
+func TestFileAtFindsAFileOfACommitOnly(t *testing.T) {
+	repository, git := fixtureRepository(t, map[string]string{"notes.txt": "one"})
+	commit := strings.TrimSpace(git("rev-parse", "HEAD"))
+	for _, tc := range []struct{ commit, path, want string }{
+		{commit, "notes.txt", commit},
+		{commit[:8], "notes.txt", commit},
+		{commit, "missing.txt", ""},
+		{commit, "../notes.txt", ""},
+		{commit, ".", ""},
+		{commit, "/etc/passwd", ""},
+		{"HEAD", "notes.txt", ""},
+		{"--help", "notes.txt", ""},
+		{strings.Repeat("0", 40), "notes.txt", ""},
+	} {
+		if got, err := FileAt(context.Background(), repository.Path, tc.commit, tc.path); err != nil || got != tc.want {
+			t.Errorf("FileAt(%q, %q) = %q, %v; want %q", tc.commit, tc.path, got, err, tc.want)
+		}
+	}
+}

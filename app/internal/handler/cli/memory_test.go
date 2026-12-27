@@ -3,6 +3,9 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +21,18 @@ type recall struct {
 	err    error
 	search memoryapi.Search
 	read   memoryapi.Read
+	// listed is the last manifest to resolve and project its project.
+	listed  models.ContextManifest
+	project int64
+}
+
+func (r *recall) Resolve(_ context.Context, project int64, manifest models.ContextManifest) (models.ContextManifest, error) {
+	r.project, r.listed = project, manifest
+	manifest.Entries = slices.Clone(manifest.Entries)
+	for i := range manifest.Entries {
+		manifest.Entries[i].Status, manifest.Entries[i].Digest = "approved", "sha256:0"
+	}
+	return manifest, r.err
 }
 
 func (r *recall) Search(_ context.Context, search memoryapi.Search) (memoryapi.Found, error) {
@@ -62,7 +77,13 @@ func TestSearchPrintsLabelledGroupsAndWhatItLeftOut(t *testing.T) {
 		}
 		position += at
 	}
-	if want := (memoryapi.Search{ProjectID: 1, Text: "default limit", Limit: 5, Drafts: true, Superseded: true}); h.recall.search != want {
+	if want := (memoryapi.Search{
+		ProjectID:  1,
+		Text:       "default limit",
+		Limit:      5,
+		Drafts:     true,
+		Superseded: true,
+	}); h.recall.search != want {
 		t.Fatalf("search = %+v, want %+v", h.recall.search, want)
 	}
 
@@ -172,5 +193,50 @@ func TestGetWarnsAboutTheRevisionAndNamesTheReplacement(t *testing.T) {
 	h.docs.mu.Unlock()
 	if code, stdout, _ := h.run(t, projectAgent, "documents", "list"); code != 0 || !strings.Contains(stdout, "superseded by AEP-GENERAL-2") {
 		t.Fatalf("list = %d %q", code, stdout)
+	}
+}
+
+func TestAnIssueTakesItsContextFromAFile(t *testing.T) {
+	h := newHarness(t)
+	file := filepath.Join(t.TempDir(), "context.json")
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"version":1,"entries":[{"kind":"document","ref":"AEP-DOC-1@r2","section":4,"reason":"The limits","required":true}]}`)
+	if code, _, stderr := h.run(t, projectAgent, "issue", "create", "--title", "Bound it", "--context", file); code != 0 {
+		t.Fatalf("create = %d %q", code, stderr)
+	}
+	if h.recall.project != 1 || len(h.recall.listed.Entries) != 1 || h.recall.listed.Entries[0].Section != 4 {
+		t.Fatalf("resolved %+v in project %d", h.recall.listed, h.recall.project)
+	}
+	list, err := h.client(t, projectAgent).ListIssues(context.Background(), ListRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(list.Issues, func(issue IssueView) bool { return issue.Title == "Bound it" })
+	if at < 0 || list.Issues[at].Scope.Context != nil {
+		t.Fatalf("a list repeats the manifest: %+v", list.Issues)
+	}
+	key := list.Issues[at].Key
+	if code, stdout, stderr := h.run(t, projectAgent, "issue", "get", key); code != 0 || !strings.Contains(stdout, "AEP-DOC-1@r2#4  approved required  The limits") {
+		t.Fatalf("get = %d %q %q", code, stdout, stderr)
+	}
+	for _, bad := range []string{`{"version":1,"entries":[{"kind":"document","text":"copied"}]}`, "Limits"} {
+		write(bad)
+		if code, _, stderr := h.run(t, projectAgent, "issue", "update", key, "--context", file); code == 0 || !strings.Contains(stderr, "manifest is not valid") {
+			t.Errorf("update with %s = %d %q", bad, code, stderr)
+		}
+	}
+	write(`{"version":1,"entries":[]}`)
+	h.recall.err = erp.Invalidf("context entry X was not found in this project")
+	if code, _, stderr := h.run(t, projectAgent, "issue", "update", key, "--context", file); code == 0 || !strings.Contains(stderr, "context entry X") {
+		t.Fatalf("a refused manifest = %d %q", code, stderr)
+	}
+	h.recall.err = nil
+	if code, _, stderr := h.run(t, projectAgent, "issue", "update", key, "--context", file); code != 0 {
+		t.Fatalf("update = %d %q", code, stderr)
 	}
 }

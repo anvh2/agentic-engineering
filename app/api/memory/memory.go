@@ -4,6 +4,8 @@
 package memory
 
 import (
+	"context"
+
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/markdown"
 )
@@ -39,6 +41,8 @@ const (
 	// StatusOutcome is what agents reported for an accepted issue; it is
 	// never a decision.
 	StatusOutcome Status = "outcome"
+	// StatusMissing marks a manifest entry that no longer resolves.
+	StatusMissing Status = "missing"
 )
 
 // Search asks for sections of one project. Drafts and Superseded add those
@@ -183,4 +187,73 @@ type SourceRef struct {
 	Revision    int64
 	ExecutionID int64
 	Latest      bool
+}
+
+const (
+	// MaxTurnHits, MaxFoundBytes and MaxTextBytes bound one answer to an
+	// agent's turn.
+	MaxTurnHits   = 20
+	MaxFoundBytes = 8 << 10
+	MaxTextBytes  = 16 << 10
+	// DefaultTurnBytes bounds what the answers of one turn add up to, and
+	// ReserveBytes is kept beyond it for required manifest entries.
+	DefaultTurnBytes = 64 << 10
+	ReserveBytes     = 32 << 10
+)
+
+// Access is what one running turn may do with Project Memory. Its answers are
+// JSON, bounded one by one and together.
+type Access interface {
+	Search(ctx context.Context, search TurnSearch) ([]byte, error)
+	Read(ctx context.Context, read TurnRead) ([]byte, error)
+	// Record is what was done so far; nil when nothing was.
+	Record() *models.TurnContext
+}
+
+// Turns opens the access of single turns.
+type Turns interface {
+	// Execution opens a turn of an issue execution. Its budget is a limit,
+	// with a reserve for the required entries of the manifest.
+	Execution(projectID int64, manifest *models.ContextManifest) Access
+	// Chat opens a turn of a direct conversation, where the Owner is
+	// present: its budget only warns.
+	Chat(projectID int64) Access
+}
+
+// TurnSearch is a search by the agent of a running turn.
+type TurnSearch struct {
+	Query      string
+	Type       string
+	Limit      int
+	Drafts     bool
+	Superseded bool
+}
+
+// TurnRead is a read by the agent of a running turn. Again asks for a text
+// the turn was already supplied.
+type TurnRead struct {
+	Ref     string
+	Offset  int
+	Outline bool
+	Again   bool
+}
+
+// FoundAnswer is what a turn's search returns.
+type FoundAnswer struct {
+	Found
+	// Cut counts the results left out to keep the answer within its limit.
+	Cut  int    `json:"cut,omitempty"`
+	Note string `json:"note,omitempty"`
+}
+
+// TextAnswer is what a turn's read returns.
+type TextAnswer struct {
+	Text
+	Note string `json:"note,omitempty"`
+}
+
+// Notice is an answer without text: why there is none.
+type Notice struct {
+	Ref  string `json:"ref,omitempty"`
+	Note string `json:"note"`
 }

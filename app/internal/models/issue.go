@@ -69,6 +69,9 @@ func (Issue) TableName() string { return "issues" }
 type IssueScope struct {
 	RepositoryIDs []int64 `json:"repository_ids,omitempty"`
 	BaseBranch    string  `json:"base_branch,omitempty"`
+	// Context lists what the issue's agents should start from. An edit
+	// without one leaves the stored list as it is; an empty one removes it.
+	Context *ContextManifest `json:"context,omitempty"`
 }
 
 // gen:qs

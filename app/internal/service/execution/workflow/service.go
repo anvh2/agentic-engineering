@@ -108,6 +108,11 @@ type Deliveries interface {
 	OnCompleted(fn func(issueID, attemptID int64, policy models.DeliveryPolicy))
 }
 
+// Memory brings a context manifest up to date before an execution freezes it.
+type Memory interface {
+	Refresh(ctx context.Context, projectID int64, manifest models.ContextManifest) models.ContextManifest
+}
+
 type HarnessResolver func(ctx context.Context, harness models.Harness, model string) (agent.Binary, string, error)
 
 type Config struct {
@@ -127,6 +132,7 @@ type Config struct {
 	Limits          TurnLimits
 	Tracer          *tracing.Recorder
 	Deliveries      Deliveries
+	Memory          Memory
 }
 
 type service struct {
@@ -139,6 +145,7 @@ type service struct {
 	launcher    *runtime.Launcher
 	harness     HarnessResolver
 	evidenceDir string
+	memory      Memory
 	notify      func(int64)
 	log         logr.Logger
 	maxRounds   int
@@ -165,8 +172,8 @@ type service struct {
 }
 
 func New(ctx context.Context, cfg Config) (Service, error) {
-	if cfg.Store == nil || cfg.Turns == nil || cfg.Runtime == nil || cfg.Mailbox == nil || cfg.Events == nil || cfg.Context == nil || cfg.Launcher == nil || cfg.Harness == nil {
-		return nil, errors.New("workflow service requires store, turns, runtime, mailbox, events, context builder, launcher and harness")
+	if cfg.Store == nil || cfg.Turns == nil || cfg.Runtime == nil || cfg.Mailbox == nil || cfg.Events == nil || cfg.Context == nil || cfg.Launcher == nil || cfg.Harness == nil || cfg.Memory == nil {
+		return nil, errors.New("workflow service requires store, turns, runtime, mailbox, events, context builder, launcher, harness and memory")
 	}
 	if !filepath.IsAbs(cfg.EvidenceDir) {
 		return nil, errors.New("workflow evidence directory must be absolute")
@@ -193,6 +200,7 @@ func New(ctx context.Context, cfg Config) (Service, error) {
 		launcher:    cfg.Launcher,
 		harness:     cfg.Harness,
 		evidenceDir: cfg.EvidenceDir,
+		memory:      cfg.Memory,
 		notify:      cfg.Notify,
 		log:         cfg.Log,
 		maxRounds:   cfg.MaxReviewRounds,

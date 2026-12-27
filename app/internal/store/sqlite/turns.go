@@ -97,13 +97,14 @@ func (s *Store) StartTurn(ctx context.Context, turn models.ExecutionTurn) (int64
 func (s *Store) LiveTurn(ctx context.Context, turnID int64) (api.Principal, error) {
 	var principal api.Principal
 	var participantID int64
-	err := s.db.QueryRowContext(ctx, `SELECT t.id, t.session_id, t.attempt_id, p.id, p.execution_id, p.agent_id
+	err := s.db.QueryRowContext(ctx, `SELECT t.id, t.session_id, t.attempt_id, p.id, p.execution_id, p.agent_id, i.project_id
 		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id
 		JOIN execution_participants p ON p.id = se.participant_id
 		JOIN execution_attempts a ON a.id = t.attempt_id
 		JOIN executions e ON e.id = p.execution_id AND e.id = a.execution_id
+		JOIN issues i ON i.id = e.issue_id
 		WHERE t.id = ? AND t.status = 'RUNNING' AND se.status = 'ACTIVE' AND e.phase NOT IN `+terminalPhases, turnID).
-		Scan(&principal.TurnID, &principal.SessionID, &principal.AttemptID, &participantID, &principal.ExecutionID, &principal.AgentID)
+		Scan(&principal.TurnID, &principal.SessionID, &principal.AttemptID, &participantID, &principal.ExecutionID, &principal.AgentID, &principal.ProjectID)
 	if err != nil {
 		return api.Principal{}, missing(err)
 	}

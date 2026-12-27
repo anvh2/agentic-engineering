@@ -7,6 +7,7 @@ import (
 	"github.com/go-logr/logr"
 
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	memoryapi "github.com/anvh2/agentic-engineering/app/api/memory"
 	workapi "github.com/anvh2/agentic-engineering/app/api/work"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
@@ -24,6 +25,9 @@ type Service interface {
 	RecoverInterrupted(ctx context.Context) (int, error)
 	Authenticate(ctx context.Context, token string) (executionapi.Principal, error)
 	Objective(ctx context.Context, principal executionapi.Principal) (executionapi.ObjectiveView, error)
+	// Context is the running turn's access to the Project Memory of its
+	// project. What it does there is kept with the turn.
+	Context(ctx context.Context, principal executionapi.Principal) (memoryapi.Access, error)
 }
 
 type Store interface {
@@ -52,6 +56,7 @@ type Usage interface {
 type service struct {
 	store       Store
 	usage       Usage
+	memory      memoryapi.Turns
 	log         logr.Logger
 	credentials *credentialRegistry
 	// committed holds turns whose terminal state is stored but whose later
@@ -75,6 +80,12 @@ type committedTurn struct {
 // budget refuses, instead of failing a turn whose work is stored.
 const maxUsageRetries = 2
 
-func New(store Store, usage Usage, log logr.Logger) Service {
-	return &service{store: store, usage: usage, log: log, credentials: newCredentialRegistry()}
+func New(store Store, usage Usage, memory memoryapi.Turns, log logr.Logger) Service {
+	return &service{
+		store:       store,
+		usage:       usage,
+		memory:      memory,
+		log:         log,
+		credentials: newCredentialRegistry(),
+	}
 }

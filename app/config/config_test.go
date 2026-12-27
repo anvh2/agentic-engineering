@@ -55,7 +55,7 @@ func TestDeadlinesAndQuotaAreConfigurable(t *testing.T) {
 func TestTurnAndChatLimitsAreConfigurableWithinBounds(t *testing.T) {
 	t.Setenv("AE_DATA_DIR", t.TempDir())
 	cfg, err := Load()
-	if err != nil || cfg.TurnTimeout != time.Hour || cfg.TurnSilence != 10*time.Minute || cfg.TurnRepeatedFailures != 3 || cfg.TurnToolCalls != 200 ||
+	if err != nil || cfg.TurnTimeout != time.Hour || cfg.TurnSilence != 10*time.Minute || cfg.TurnRepeatedFailures != 3 || cfg.TurnToolCalls != 200 || cfg.ContextTurnBytes != 64<<10 ||
 		cfg.ChatTimeout != 12*time.Hour || cfg.ChatSilence != 30*time.Minute || cfg.ChatConcurrency != 3 {
 		t.Fatalf("defaults = %+v, %v", cfg, err)
 	}
@@ -67,6 +67,7 @@ func TestTurnAndChatLimitsAreConfigurableWithinBounds(t *testing.T) {
 		"AE_TURN_SILENCE":           {"30m", "0", "5h"},
 		"AE_TURN_REPEATED_FAILURES": {"5", "1", "101"},
 		"AE_TURN_TOOL_CALLS":        {"500", "0", "10001"},
+		"AE_CONTEXT_TURN_BYTES":     {"32768", "16383", "1048577"},
 	} {
 		for _, bad := range []string{values.low, values.high, "none"} {
 			t.Setenv(env, bad)

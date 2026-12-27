@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 type Memory interface {
 	Search(ctx context.Context, search memoryapi.Search) (memoryapi.Found, error)
 	Read(ctx context.Context, read memoryapi.Read) (memoryapi.Text, error)
+	Resolve(ctx context.Context, projectID int64, manifest models.ContextManifest) (models.ContextManifest, error)
 }
 
 // MemoryTextResult is the response of documents get for a section, an
@@ -214,6 +216,59 @@ func (s *Server) readMemory(ctx context.Context, c *call) (any, *Error) {
 		return nil, reasonError(err, ref)
 	}
 	return MemoryTextResult{Text: text}, nil
+}
+
+// manifest resolves the context an issue is given. A request without one
+// changes nothing.
+func (s *Server) manifest(ctx context.Context, project int64, listed *models.ContextManifest) (*models.ContextManifest, *Error) {
+	if listed == nil {
+		return nil, nil
+	}
+	memory, failed := s.memory()
+	if failed != nil {
+		return nil, failed
+	}
+	resolved, err := memory.Resolve(ctx, project, *listed)
+	if err != nil {
+		return nil, reasonError(err, "context")
+	}
+	return &resolved, nil
+}
+
+// readManifest reads the file of --context; "-" is standard input.
+func readManifest(file string) (*models.ContextManifest, *Error) {
+	if file == "" {
+		return nil, nil
+	}
+	content, failed := readMarkdown(file)
+	if failed != nil {
+		return nil, failed
+	}
+	var manifest models.ContextManifest
+	decoder := json.NewDecoder(strings.NewReader(content))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&manifest); err != nil {
+		return nil, failure(CodeInvalid, "the context manifest is not valid: "+err.Error())
+	}
+	return &manifest, nil
+}
+
+func printManifest(w io.Writer, manifest *models.ContextManifest) {
+	if manifest == nil {
+		return
+	}
+	fmt.Fprintf(w, "\nContext:\n")
+	for _, entry := range manifest.Entries {
+		ref := entry.Ref
+		if entry.Section > 0 {
+			ref += "#" + strconv.Itoa(entry.Section)
+		}
+		need := "optional"
+		if entry.Required {
+			need = "required"
+		}
+		fmt.Fprintf(w, "  %s  %s  %s\n", ref, strings.TrimSpace(entry.Status+" "+need), entry.Reason)
+	}
 }
 
 func printFound(w io.Writer, found memoryapi.Found) {

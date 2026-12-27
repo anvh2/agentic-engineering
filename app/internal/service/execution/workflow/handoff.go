@@ -39,7 +39,14 @@ func (s *service) handOff(ctx context.Context, e *execution, report exemodels.Tu
 		return fmt.Errorf("%w: %s", erp.IssueNoChange, e.assignee.agent.Name)
 	}
 	text := handoffText(report.FinalText)
-	err := s.mailbox.HandOff(ctx, collaborationapi.HandoffInput{
+	missing, err := s.missingContext(ctx, e, &e.assignee, report.FinalText)
+	if err != nil {
+		return err
+	}
+	if missing != "" {
+		text += "\n\nRequired context the assignee was not supplied:\n" + missing
+	}
+	err = s.mailbox.HandOff(ctx, collaborationapi.HandoffInput{
 		ExecutionID: e.row.ID,
 		AttemptID:   e.attempt.ID,
 		TurnID:      report.TurnID,

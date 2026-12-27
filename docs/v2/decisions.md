@@ -524,6 +524,15 @@ An agent that looked for an earlier decision got whole documents, the newest fir
 - **One service** answers every caller, so an agent gets the same answer whichever way it asks.
 - **Secrets** in known formats are taken out of results, snippets and section reads, and the reader is told. `antra documents get` of a whole document is not changed: agents edit that text and store it again.
 
+**What an issue starts from** (AEP-5, AEP-6; the same approval).
+
+- **A context manifest is a list of references with a reason, never their text.** It belongs to the issue's scope. Antra pins each entry when it is written, refreshes the statuses at a start and freezes the list with the execution, so assignee and reviewer work from the same one. No table is added: the manifest is part of the scope and of the execution's request.
+- **Two read-only MCP tools, `search_context` and `read_context`,** give every execution session the same search as the CLI, limited to the issue's project by the turn's credential. A session is told what is listed and reads what it needs; no text is put into a prompt.
+- **A turn has a budget** (`AE_CONTEXT_TURN_BYTES`, 64 KiB). Past it only required entries are still returned, from a reserve of 32 KiB. A repeated read returns a note, not the text again.
+- **Each session is told what it lacks, and no more.** A resumed session hears about changes of the list only. A new session on the same work gets the list and the references an earlier one was supplied. Sessions stay separate: references cross between them, conversations do not.
+- **A required entry that was not supplied is reported, not enforced.** The handoff, or a note beside a review, names it with the agent's explanation.
+- **The Tracer keeps apart** what was listed, found, loaded and returned to a turn. "Returned" is what Antra sent, not proof that the model used it.
+
 Alternatives rejected: embeddings or a vector database (no evidence that words are not enough); a status written in the document (an agent could write it); one ranked list with a bonus for approved text (a strong draft can still win).
 
-Limits: only `#` headings split a document. Search is by words and their stems, English stems only; Vietnamese is found without its marks. On the pinned questions the labelled section is among the first five results for 30 of 30 (20 before), without unrequested drafts; the text read falls by 36 %, which misses the planned 50 %.
+Limits: a required code entry is not reported when it is unread, because Antra does not see every native read. The short notes returned after the budget is spent can take a turn slightly over it. Only `#` headings split a document. Search is by words and their stems, English stems only; Vietnamese is found without its marks. On the pinned questions the labelled section is among the first five results for 30 of 30 (20 before), without unrequested drafts; the text read falls by 36 %, which misses the planned 50 %.

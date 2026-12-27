@@ -2548,6 +2548,62 @@ export namespace models {
 	        this.content_sha256 = source["content_sha256"];
 	    }
 	}
+	export class ContextEntry {
+	    kind: string;
+	    ref: string;
+	    section?: number;
+	    digest?: string;
+	    status?: string;
+	    reason: string;
+	    required: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ContextEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.ref = source["ref"];
+	        this.section = source["section"];
+	        this.digest = source["digest"];
+	        this.status = source["status"];
+	        this.reason = source["reason"];
+	        this.required = source["required"];
+	    }
+	}
+	export class ContextManifest {
+	    version: number;
+	    entries: ContextEntry[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ContextManifest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.entries = this.convertValues(source["entries"], ContextEntry);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class Repository {
 	    id: number;
 	    name: string;
@@ -3003,6 +3059,7 @@ export namespace models {
 	export class IssueScope {
 	    repository_ids?: number[];
 	    base_branch?: string;
+	    context?: ContextManifest;
 	
 	    static createFrom(source: any = {}) {
 	        return new IssueScope(source);
@@ -3012,7 +3069,26 @@ export namespace models {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.repository_ids = source["repository_ids"];
 	        this.base_branch = source["base_branch"];
+	        this.context = this.convertValues(source["context"], ContextManifest);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class Issue {
 	    id: number;

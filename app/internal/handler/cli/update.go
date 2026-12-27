@@ -22,17 +22,20 @@ type UpdateRequest struct {
 	// returns it to every repository the project links.
 	Repositories *[]string `json:"repositories,omitempty"`
 	BaseBranch   *string   `json:"base_branch,omitempty"`
-	Version      int64     `json:"version,omitempty"`
+	// Context replaces the issue's context manifest; one without entries
+	// removes it. A running execution keeps the one it started with.
+	Context *models.ContextManifest `json:"context,omitempty"`
+	Version int64                   `json:"version,omitempty"`
 }
 
 func (r UpdateRequest) empty() bool {
-	return r.Title == nil && r.Description == nil && r.Status == nil && r.Priority == nil && r.Repositories == nil && r.BaseBranch == nil
+	return r.Title == nil && r.Description == nil && r.Status == nil && r.Priority == nil && r.Repositories == nil && r.BaseBranch == nil && r.Context == nil
 }
 
 var updateCommand = command{
 	name:    "update",
 	summary: "Change an issue's title, description, status, priority or repository scope",
-	usage:   "antra issue update <id|key> [--title <title>] [--description <text>] [--status <status>] [--priority <priority>] [--repository <name|id>]... [--all-repositories] [--base-branch <branch>] [--version <n>] [--json]",
+	usage:   "antra issue update <id|key> [--title <title>] [--description <text>] [--status <status>] [--priority <priority>] [--repository <name|id>]... [--all-repositories] [--base-branch <branch>] [--context <file>] [--version <n>] [--json]",
 	args:    1,
 	setup: func(fs *flag.FlagSet) action {
 		var req UpdateRequest
@@ -44,6 +47,7 @@ var updateCommand = command{
 		fs.Var(&repositories, "repository", "work only in this linked repository (name or id); repeat or separate with commas; replaces the issue's repositories")
 		all := fs.Bool("all-repositories", false, "work in every repository the project links")
 		fs.Func("base-branch", "branch the isolated worktrees start from; an empty value returns to each repository's current branch", func(v string) error { req.BaseBranch = &v; return nil })
+		listed := fs.String("context", "", contextUsage+"; without entries it removes the list")
 		fs.Int64Var(&req.Version, "version", 0, "fail with a conflict unless the issue is at this version")
 		return func(ctx context.Context, client *Client, args []string) (any, func(io.Writer), error) {
 			if *all && len(repositories) > 0 {
@@ -53,8 +57,13 @@ var updateCommand = command{
 				chosen := append([]string{}, repositories...)
 				req.Repositories = &chosen
 			}
+			manifest, failed := readManifest(*listed)
+			if failed != nil {
+				return nil, nil, failed
+			}
+			req.Context = manifest
 			if req.empty() {
-				return nil, nil, failure(CodeUsage, "name at least one of --title, --description, --status, --priority, --repository, --all-repositories or --base-branch")
+				return nil, nil, failure(CodeUsage, "name at least one of --title, --description, --status, --priority, --repository, --all-repositories, --base-branch or --context")
 			}
 			if req.Status != nil {
 				if _, failed := parseStatus(*req.Status); failed != nil {
@@ -138,5 +147,10 @@ func (s *Server) updateIssue(ctx context.Context, c *call) (any, *Error) {
 		}
 		edit.Scope.RepositoryIDs = chosen.RepositoryIDs
 	}
+	manifest, failed := s.manifest(ctx, edit.ProjectID, req.Context)
+	if failed != nil {
+		return nil, failed
+	}
+	edit.Scope.Context = manifest
 	return s.save(ctx, records, edit)
 }

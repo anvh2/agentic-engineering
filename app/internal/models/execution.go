@@ -157,6 +157,8 @@ type ExecutionRequest struct {
 	CommitPolicy    CommitPolicy    `json:"commit_policy"`
 	BaseBranch      string          `json:"base_branch,omitempty"`
 	Comments        []string        `json:"comments,omitempty"`
+	// Context is the issue's manifest as it was when the execution started.
+	Context *ContextManifest `json:"context,omitempty"`
 }
 
 type ParticipantContext struct {
@@ -319,6 +321,9 @@ type TurnMetadata struct {
 	// CommandTelemetry says whether every command of the turn was accounted
 	// for; empty for a turn recorded before it was kept.
 	CommandTelemetry string `json:"command_telemetry,omitempty"`
+	// Context is what the turn searched and read in Project Memory; nil when
+	// it did neither.
+	Context *TurnContext `json:"context,omitempty"`
 }
 
 type TurnLaunch struct {

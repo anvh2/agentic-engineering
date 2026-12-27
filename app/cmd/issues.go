@@ -118,6 +118,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		Notify:      notify,
 		Log:         log,
 		Tracer:      engine.observability.tracer(),
+		Memory:      engine.memory,
 	}
 	service, err := workflow.New(ctx, serviceConfig)
 	if err != nil {
@@ -176,7 +177,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		settings:      configuration.New(engine.store, log),
 		library:       knowledge.NewLibrary(engine.store, log),
 		documents:     documents,
-		memory:        memory.New(engine.store, log),
+		memory:        engine.memory,
 		objectives:    objectives,
 		preferences:   preferences,
 		collaboration: engine,

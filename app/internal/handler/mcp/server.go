@@ -17,6 +17,7 @@ import (
 
 	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	memoryapi "github.com/anvh2/agentic-engineering/app/api/memory"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
@@ -24,6 +25,7 @@ import (
 type Turns interface {
 	Authenticate(context.Context, string) (executionapi.Principal, error)
 	Objective(context.Context, executionapi.Principal) (executionapi.ObjectiveView, error)
+	Context(context.Context, executionapi.Principal) (memoryapi.Access, error)
 }
 
 type Mailbox interface {
@@ -43,6 +45,13 @@ func NewHandler(turns Turns, mailbox Mailbox, host string, log logr.Logger) (htt
 	}
 	server := sdk.NewServer(&sdk.Implementation{Name: "agentic-engineering", Version: "0.1.0"}, nil)
 	registerTools(server, turns, mailbox, log)
+	registerContextTools(server, log, func(ctx context.Context, req *sdk.CallToolRequest) (memoryapi.Access, error) {
+		p, err := principal(req)
+		if err != nil {
+			return nil, err
+		}
+		return turns.Context(ctx, p)
+	})
 	protocol := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	authenticated := auth.RequireBearerToken(func(ctx context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
 		if len(token) > 256 {

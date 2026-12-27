@@ -25,8 +25,8 @@ Every command accepts `--json` (structured result or error on stdout) and
 | `antra issue --help`, `antra issue <cmd> --help` | | none |
 | `antra issue list` | `--project <id>`, `--status <s>[,<s>]` | `Records.Issues`, `Records.Agents` |
 | `antra issue get <id\|key>` | | `Records.Issues`, `Records.Agents` |
-| `antra issue create` | `--title` (required), `--description`, `--project <id\|key>`, `--priority`, `--repository <name\|id>` (repeatable), `--base-branch <branch>`, `--objective <key>` with `--depends-on <issue>[,<issue>]` (Lead only; `--plan <key>` is an older form) | `work.Service.Save`, `objective.Service.PlanIssue` |
-| `antra issue update <id\|key>` | `--title`, `--description`, `--status`, `--priority`, `--repository <name\|id>` (repeatable, replaces the scope), `--all-repositories`, `--base-branch <branch>` (empty returns to the current branch), `--version <n>` | `work.Service.Save` |
+| `antra issue create` | `--title` (required), `--description`, `--project <id\|key>`, `--priority`, `--repository <name\|id>` (repeatable), `--base-branch <branch>`, `--objective <key>` with `--depends-on <issue>[,<issue>]` (Lead only; `--plan <key>` is an older form), `--context <file\|->` (the context manifest, see below) | `work.Service.Save`, `memory.Service.Resolve`, `objective.Service.PlanIssue` |
+| `antra issue update <id\|key>` | `--title`, `--description`, `--status`, `--priority`, `--repository <name\|id>` (repeatable, replaces the scope), `--all-repositories`, `--base-branch <branch>` (empty returns to the current branch), `--context <file\|->` (replaces the manifest; one without entries removes it), `--version <n>` | `work.Service.Save`, `memory.Service.Resolve` |
 | `antra issue assign <id\|key>` | `--assignee <agent id\|username\|name\|none>`, `--reviewer <agent id\|username\|name\|none>` (at least one; an empty one is unchanged), `--version <n>` | `work.Service.Save` |
 | `antra issue comment <id\|key>` | `--body` (required, at most 16 KiB), `--key <uuid>` | `workflow.Service.Comment` |
 | `antra issue message <id\|key>` | `--body` (required, at most 16 KiB), `--to <username>` (default: the assignee), `--key <uuid>`; active Lead agents only; labelled, no Director authority (ADR-025) | `workflow.Service.LeadMessage` |
@@ -81,6 +81,22 @@ Behaviour that comes from the services, unchanged:
 - `comment` uses the workflow comment path (validation, idempotency by key,
   the "Done issues need reopening" and "accepting" rules). See the security
   model for what differs for agent comments.
+
+- `--context` reads a context manifest from a file, or from stdin with `-`:
+
+  ```json
+  {"entries": [
+    {"kind": "document", "ref": "AEP-PLAN-1@r3", "section": 4, "reason": "the limits to keep", "required": true},
+    {"kind": "outcome", "ref": "AEP-12@x83", "reason": "what the earlier issue found"},
+    {"kind": "code", "ref": "app@1a2b3c4d5e6f:internal/work/service.go", "reason": "the guard to extend"}
+  ]}
+  ```
+
+  At most 30 entries, each with a reason of at most 200 bytes. Antra checks
+  every reference in the issue's project, pins it to a revision, and fills in
+  the digest and status; one it cannot resolve is refused by name. An edit
+  without `--context` keeps the stored manifest. `issue get` prints it, a list
+  of issues leaves it out.
 
 Every successful mutation calls the desktop's issue notification
 (`desktop.IssueEvents.Notify`, the `issue-execution` event), so an open

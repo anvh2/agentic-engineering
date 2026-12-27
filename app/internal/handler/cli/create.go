@@ -33,7 +33,12 @@ type CreateRequest struct {
 	Objective string   `json:"objective,omitempty"`
 	Plan      string   `json:"plan,omitempty"`
 	DependsOn []string `json:"depends_on,omitempty"`
+	// Context lists what the issue's agents should start from.
+	Context *models.ContextManifest `json:"context,omitempty"`
 }
+
+const contextUsage = `JSON file that lists the context the agents start from, or "-" for standard input: ` +
+	`{"version":1,"entries":[{"kind":"document|outcome|code","ref":"KEY@r2, KEY@x83 or repository@commit:path","section":9,"reason":"why","required":true}]}`
 
 // names collects a flag that may be given more than once.
 type names []string
@@ -52,7 +57,7 @@ func (n *names) Set(value string) error {
 var createCommand = command{
 	name:    "create",
 	summary: "Create an issue in the To Do column",
-	usage:   "antra issue create --title <title> [--description <text>] [--project <id|key>] [--priority <priority>] [--repository <name|id>]... [--base-branch <branch>] [--objective <key> [--depends-on <issue>[,<issue>]]] [--json]",
+	usage:   "antra issue create --title <title> [--description <text>] [--project <id|key>] [--priority <priority>] [--repository <name|id>]... [--base-branch <branch>] [--objective <key> [--depends-on <issue>[,<issue>]]] [--context <file>] [--json]",
 	setup: func(fs *flag.FlagSet) action {
 		title := fs.String("title", "", "issue title (required)")
 		description := fs.String("description", "", "issue description")
@@ -65,6 +70,7 @@ var createCommand = command{
 		plan := fs.String("plan", "", "older form of --objective: the key of the objective's plan")
 		var dependsOn names
 		fs.Var(&dependsOn, "depends-on", "issues that must be done, or reviewed and integrated, before this one starts; repeat or comma separate")
+		listed := fs.String("context", "", contextUsage)
 		return func(ctx context.Context, client *Client, _ []string) (any, func(io.Writer), error) {
 			if strings.TrimSpace(*title) == "" {
 				return nil, nil, failure(CodeUsage, "--title is required")
@@ -80,6 +86,10 @@ var createCommand = command{
 			if len(dependsOn) > 0 && *objective == "" && *plan == "" {
 				return nil, nil, failure(CodeUsage, "--depends-on needs --objective")
 			}
+			manifest, failed := readManifest(*listed)
+			if failed != nil {
+				return nil, nil, failed
+			}
 			req := CreateRequest{
 				Title:        *title,
 				Description:  *description,
@@ -90,6 +100,7 @@ var createCommand = command{
 				Objective:    *objective,
 				Plan:         *plan,
 				DependsOn:    dependsOn,
+				Context:      manifest,
 			}
 			result, err := client.CreateIssue(ctx, req)
 			if err != nil {
@@ -132,6 +143,10 @@ func (s *Server) createIssue(ctx context.Context, c *call) (any, *Error) {
 		return nil, failed
 	}
 	scope, failed := resolveScope(ctx, records, project, req.Repositories, req.BaseBranch)
+	if failed != nil {
+		return nil, failed
+	}
+	scope.Context, failed = s.manifest(ctx, project, req.Context)
 	if failed != nil {
 		return nil, failed
 	}

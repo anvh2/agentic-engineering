@@ -32,7 +32,7 @@ type IssueView struct {
 	UpdatedAt   time.Time     `json:"updated_at"`
 	Comments    []CommentView `json:"comments,omitzero"`
 	// Scope is set when the issue works in some of its project's
-	// repositories or from a base branch.
+	// repositories, from a base branch or with a context manifest.
 	Scope models.IssueScope `json:"scope,omitzero"`
 }
 
@@ -157,17 +157,27 @@ func allAgents(ctx context.Context, records Records) ([]teamapi.Agent, *Error) {
 
 func render(issue workapi.Issue, agents []teamapi.Agent, comments bool) IssueView {
 	out := IssueView{
-		ID: issue.ID, Key: issue.Key, ProjectID: issue.ProjectID, Title: issue.Title, Description: issue.Description,
-		Status: string(issue.Status), Priority: string(issue.Priority), Version: issue.Version,
-		CreatedAt: issue.CreatedAt, UpdatedAt: issue.UpdatedAt,
-		Assignee: agentRef(issue.AssigneeID, agents), Reviewer: agentRef(issue.ReviewerID, agents),
-		Scope: issue.Scope,
+		ID:          issue.ID,
+		Key:         issue.Key,
+		ProjectID:   issue.ProjectID,
+		Title:       issue.Title,
+		Description: issue.Description,
+		Status:      string(issue.Status),
+		Priority:    string(issue.Priority),
+		Version:     issue.Version,
+		CreatedAt:   issue.CreatedAt,
+		UpdatedAt:   issue.UpdatedAt,
+		Assignee:    agentRef(issue.AssigneeID, agents),
+		Reviewer:    agentRef(issue.ReviewerID, agents),
+		Scope:       issue.Scope,
 	}
-	if comments {
-		out.Comments = make([]CommentView, 0, len(issue.Comments))
-		for _, comment := range issue.Comments {
-			out.Comments = append(out.Comments, commentView(comment))
-		}
+	if !comments {
+		out.Scope.Context = nil // a list of issues would repeat every manifest
+		return out
+	}
+	out.Comments = make([]CommentView, 0, len(issue.Comments))
+	for _, comment := range issue.Comments {
+		out.Comments = append(out.Comments, commentView(comment))
 	}
 	return out
 }

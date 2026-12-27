@@ -112,7 +112,7 @@ func TestNativeClaudeArgsGolden(t *testing.T) {
 	}
 	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", "/tmp/mcp.json", "--allowedTools",
 		"mcp__agentic_engineering__send_message", "mcp__agentic_engineering__read_messages", "mcp__agentic_engineering__get_objective",
-		"mcp__agentic_engineering__submit_review",
+		"mcp__agentic_engineering__submit_review", "mcp__agentic_engineering__search_context", "mcp__agentic_engineering__read_context",
 		"--settings", `{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false,"filesystem":{"allowWrite":["/tmp/ae-native-cache/ses_1"]}}}`,
 		"--permission-mode", "acceptEdits", "--add-dir", "/work/other", "--model", "sonnet", "--effort", "high",
 		"--max-budget-usd", "1.24", "--session-id", "11111111-2222-3333-4444-555555555555", "--append-system-prompt", "bootstrap"}

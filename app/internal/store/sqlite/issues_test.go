@@ -384,3 +384,47 @@ func TestUnlinkingAScopedRepositoryLeavesTheIssueEditable(t *testing.T) {
 		t.Fatalf("choosing a linked repository again = %v", err)
 	}
 }
+
+func TestAnIssueKeepsItsContextUntilAnEditReplacesIt(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	project, other := seedProject(t, db, "CTX"), seedProject(t, db, "CTY")
+	issue := newIssue(project, "listed")
+	issue.Scope.Context = &models.ContextManifest{Version: 1, Entries: []models.ContextEntry{{Kind: models.ContextKindDocument, Ref: "CTX-DOC-1@r1", Reason: "Limits"}}}
+	id, err := db.CreateIssue(ctx, issue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := func(change func(*models.Issue)) *models.ContextManifest {
+		t.Helper()
+		current, err := db.Issue(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change(&current.Issue)
+		if err := db.UpdateIssue(ctx, current.Issue); err != nil {
+			t.Fatal(err)
+		}
+		if current, err = db.Issue(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		return current.Scope.Context
+	}
+	without := func(issue *models.Issue) { issue.Scope = models.IssueScope{} }
+	if kept := edit(without); kept == nil || len(kept.Entries) != 1 || kept.Entries[0].Ref != "CTX-DOC-1@r1" {
+		t.Fatalf("an edit that knows no manifest left %+v", kept)
+	}
+	if kept := edit(func(issue *models.Issue) { issue.Scope.Context = &models.ContextManifest{Version: 1} }); kept != nil {
+		t.Fatalf("an empty manifest left %+v", kept)
+	}
+	edit(func(issue *models.Issue) {
+		issue.Scope.Context = &models.ContextManifest{Version: 1, Entries: []models.ContextEntry{{Ref: "CTX-DOC-2@r1"}}}
+	})
+	moved := edit(func(issue *models.Issue) {
+		without(issue)
+		issue.ProjectID = other
+	})
+	if moved != nil {
+		t.Fatalf("the manifest of another project moved along: %+v", moved)
+	}
+}

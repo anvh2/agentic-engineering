@@ -9,6 +9,7 @@ import (
 	"github.com/go-logr/logr"
 
 	api "github.com/anvh2/agentic-engineering/app/api/memory"
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/markdown"
@@ -21,6 +22,7 @@ type fakeStore struct {
 	err     error
 	search  api.Search
 	ref     api.SourceRef
+	project projectapi.Project
 }
 
 func (f *fakeStore) SearchMemory(_ context.Context, search api.Search) (api.Matched, error) {
@@ -31,6 +33,10 @@ func (f *fakeStore) SearchMemory(_ context.Context, search api.Search) (api.Matc
 func (f *fakeStore) MemorySource(_ context.Context, ref api.SourceRef) (api.Source, error) {
 	f.ref = ref
 	return f.source, f.err
+}
+
+func (f *fakeStore) Project(context.Context, int64) (projectapi.Project, error) {
+	return f.project, f.err
 }
 
 func document(content string) api.Source {
@@ -65,7 +71,14 @@ func TestSearchGroupsHitsByAuthorityAndHidesSecrets(t *testing.T) {
 				Number:   4,
 				Bytes:    210,
 			},
-			{Status: api.StatusOutcome, Key: "AEP-12", Type: api.TypeOutcome, Body: "limit", ExecutionID: 83, Number: 2},
+			{
+				Status:      api.StatusOutcome,
+				Key:         "AEP-12",
+				Type:        api.TypeOutcome,
+				Body:        "limit",
+				ExecutionID: 83,
+				Number:      2,
+			},
 		},
 	}}
 	found, err := New(db, logr.Discard()).Search(context.Background(), api.Search{ProjectID: 1, Text: " limit "})

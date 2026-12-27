@@ -102,6 +102,7 @@ func (s *Store) CreateIssue(ctx context.Context, issue models.Issue) (int64, err
 		issue.CreatedAt, issue.UpdatedAt = now, now
 		// Only PlanIssue authorizes an issue and gives it dependencies.
 		issue.ApprovalID, issue.DependsOn = nil, []int64{}
+		issue.Scope.Context = keptContext(issue.Scope.Context, nil)
 		if err := issue.Create(db.WithContext(ctx)); err != nil {
 			return err
 		}
@@ -172,7 +173,12 @@ func (s *Store) UpdateIssue(ctx context.Context, issue models.Issue) error {
 		if err := requireScope(ctx, db, current.ProjectID, check); err != nil {
 			return err
 		}
+		listed := current.Scope.Context
+		if moved {
+			listed = nil // its references are of the project the issue leaves
+		}
 		current.WorkspacePolicy, current.CommitPolicy, current.Scope = issue.WorkspacePolicy, issue.CommitPolicy, issue.Scope
+		current.Scope.Context = keptContext(issue.Scope.Context, listed)
 		previous := current.Status
 		current.Status, current.Version, current.UpdatedAt = issue.Status, current.Version+1, time.Now().UTC()
 		if err := writeIssue(ctx, db, current, issue.Version); err != nil {
@@ -284,6 +290,18 @@ func requireScope(ctx context.Context, db *gorm.DB, projectID int64, scope model
 		return store.ErrScopeRepository
 	}
 	return nil
+}
+
+// keptContext is the manifest an edit leaves: the stored one when the edit
+// brings none, and none when it brings an empty one.
+func keptContext(edit, stored *models.ContextManifest) *models.ContextManifest {
+	if edit == nil {
+		return stored
+	}
+	if len(edit.Entries) == 0 {
+		return nil
+	}
+	return edit
 }
 
 func requireAgents(ctx context.Context, db *gorm.DB, ids ...*int64) error {

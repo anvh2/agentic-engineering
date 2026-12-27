@@ -170,6 +170,20 @@ func (s *service) nativeTurn(ctx context.Context, e *execution, m *member, detai
 	case e.attempt.Number > e.firstAttempt():
 		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and reviewed state only", recoveryPrompt(e))
 	}
+	listed := ""
+	if !resumes {
+		listed = listedContext(e.row.Metadata.Request.Context, recorded.turns, m.duty)
+	}
+	if resumes && adopts != 0 {
+		held, err := s.heldManifest(ctx, adopts, lineage)
+		if err != nil {
+			return none, err
+		}
+		listed = changedContext(held, e.row.Metadata.Request.Context)
+	}
+	if listed != "" {
+		appendPart("context_manifest", "references to the context listed for the issue, which this session was not given yet", listed)
+	}
 	if purpose == purposeReview {
 		appendPart("observed_checks", "the runtime's own record of the checks, beside the assignee's claims", verificationText(recorded.checks(e.row.Metadata.Submission)))
 	}
@@ -212,6 +226,9 @@ func (s *service) nativeTurn(ctx context.Context, e *execution, m *member, detai
 		preview:   preview,
 		frozen:    frozen,
 		parts:     parts,
+	}
+	if listed != "" {
+		observed.listed = entriesOf(e.row.Metadata.Request.Context)
 	}
 	observed.prefill(instructionText, prompt)
 	traceContext(trace, selectSpan, preview, observed.meter.Metrics, true)

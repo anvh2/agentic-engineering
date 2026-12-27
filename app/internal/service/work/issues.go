@@ -113,7 +113,7 @@ func normalScope(scope models.IssueScope) models.IssueScope {
 	if len(ids) == 0 {
 		ids = nil
 	}
-	return models.IssueScope{RepositoryIDs: ids, BaseBranch: strings.TrimSpace(scope.BaseBranch)}
+	return models.IssueScope{RepositoryIDs: ids, BaseBranch: strings.TrimSpace(scope.BaseBranch), Context: scope.Context}
 }
 
 func validScope(issue models.Issue) error {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +38,31 @@ func CommitExists(ctx context.Context, dir, sha string) (bool, error) {
 		return false, nil
 	}
 	return false, err
+}
+
+var shortCommit = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
+// FileAt returns the full hash of a commit, which may be given shortened, when
+// the repository at dir holds it and the commit holds the file path. It
+// returns "" when either is missing. path is relative to the repository.
+func FileAt(ctx context.Context, dir, commit, path string) (string, error) {
+	if !shortCommit.MatchString(commit) || !fs.ValidPath(path) || path == "." {
+		return "", nil
+	}
+	hash, err := run(ctx, nil, "-C", dir, "rev-parse", "--quiet", "--verify", commit+"^{commit}")
+	if err == nil {
+		hash = strings.TrimSpace(hash)
+		kind, kindErr := run(ctx, nil, "-C", dir, "cat-file", "-t", hash+":"+path)
+		if kindErr == nil && strings.TrimSpace(kind) == "blob" {
+			return hash, nil
+		}
+		err = kindErr
+	}
+	var exit *exec.ExitError
+	if err == nil || ctx.Err() == nil && errors.As(err, &exit) {
+		return "", nil
+	}
+	return "", errors.Join(ctx.Err(), err)
 }
 
 var (

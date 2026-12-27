@@ -18,6 +18,7 @@ import (
 	"github.com/go-logr/logr"
 
 	api "github.com/anvh2/agentic-engineering/app/api/memory"
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
@@ -30,11 +31,16 @@ type Service interface {
 	Search(ctx context.Context, search api.Search) (api.Found, error)
 	// Read returns the text a reference names, or a part of it.
 	Read(ctx context.Context, read api.Read) (api.Text, error)
+	// Resolve checks a context manifest and pins its entries.
+	Resolve(ctx context.Context, projectID int64, manifest models.ContextManifest) (models.ContextManifest, error)
+	// Refresh updates the statuses of a stored manifest.
+	Refresh(ctx context.Context, projectID int64, manifest models.ContextManifest) models.ContextManifest
 }
 
 type Store interface {
 	SearchMemory(ctx context.Context, search api.Search) (api.Matched, error)
 	MemorySource(ctx context.Context, ref api.SourceRef) (api.Source, error)
+	Project(ctx context.Context, id int64) (projectapi.Project, error)
 }
 
 type service struct {
@@ -85,7 +91,7 @@ func hit(match api.Match, words []string) api.Hit {
 		Ref:     sectionRef(sourceRef(match.Key, match.Revision, match.ExecutionID), match.Number),
 		Status:  match.Status,
 		Type:    strings.ToLower(string(match.Type)),
-		Title:   agent.Redact(match.Title, ""),
+		Title:   label(match.Title),
 		Heading: headingUnder(match.Title, match.Heading),
 		Bytes:   match.Bytes,
 		Snippet: markdown.Snippet(agent.Redact(match.Body, ""), words...),
@@ -95,7 +101,19 @@ func hit(match api.Match, words []string) api.Hit {
 // headingUnder is a heading path without the title of its document, which
 // most documents repeat as their first heading.
 func headingUnder(title, path string) string {
-	return agent.Redact(strings.TrimPrefix(path, title+" > "), "")
+	return label(strings.TrimPrefix(path, title+" > "))
+}
+
+// maxLabelBytes bounds a title or heading path, which a document can make as
+// long as it likes.
+const maxLabelBytes = 240
+
+func label(text string) string {
+	text = agent.Redact(text, "")
+	if len(text) <= maxLabelBytes {
+		return text
+	}
+	return text[:boundary(text, maxLabelBytes)] + "…"
 }
 
 func (s *service) Read(ctx context.Context, read api.Read) (api.Text, error) {
@@ -121,7 +139,7 @@ func (s *service) Read(ctx context.Context, read api.Read) (api.Text, error) {
 		Ref:          sourceRef(source.Key, source.Revision, source.ExecutionID),
 		Status:       source.Status,
 		Type:         strings.ToLower(string(source.Type)),
-		Title:        agent.Redact(source.Title, ""),
+		Title:        label(source.Title),
 		SupersededBy: source.SupersededBy,
 	}
 	if source.Approved != source.Revision {

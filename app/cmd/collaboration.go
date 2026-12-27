@@ -16,6 +16,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/service/memory"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
@@ -24,6 +25,7 @@ import (
 type collaborationRuntime struct {
 	runner        *execruntime.Runner
 	turns         execruntime.Service
+	memory        memory.Service
 	mailbox       collaboration.Service
 	endpoint      *mcp.Endpoint
 	store         *sqlite.Store
@@ -84,7 +86,8 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 			err = errors.Join(err, telemetry.close(cleanup))
 		}
 	}()
-	runtime := execruntime.New(database, observability.New(database, log), log)
+	recall := memory.New(database, log)
+	runtime := execruntime.New(database, observability.New(database, log), memory.NewTurns(recall, cfg.ContextTurnBytes), log)
 	mailbox := collaboration.New(database, log)
 	if _, err := runtime.RecoverInterrupted(ctx); err != nil {
 		return nil, fmt.Errorf("recover collaboration store: %w", err)
@@ -133,6 +136,7 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	return &collaborationRuntime{
 		runner:        runner,
 		turns:         runtime,
+		memory:        recall,
 		mailbox:       mailbox,
 		endpoint:      endpoint,
 		store:         database,

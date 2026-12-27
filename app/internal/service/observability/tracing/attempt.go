@@ -199,6 +199,47 @@ func (a *Attempt) Start(parent *Span, kind, name string, source observability.So
 	return span
 }
 
+// Past records a step that already ended, which the runtime learned of after
+// it. The key makes a second record of the same step do nothing.
+func (a *Attempt) Past(parent *Span, kind, name, key string, started time.Time, took time.Duration, status observability.SpanStatus, attrs map[string]string) *Span {
+	if a == nil {
+		return nil
+	}
+	started, ms := started.UTC(), took.Milliseconds()
+	span := &Span{
+		attempt: a,
+		uid:     uid("span", a.trace.UID, a.epoch, key),
+		started: started,
+		kind:    kind,
+		ended:   true,
+	}
+	if parent != nil {
+		span.parent = parent.uid
+	}
+	if !a.once(span.uid) {
+		return span
+	}
+	a.submit(observability.Batch{
+		Spans: []observability.Span{{
+			UID:        span.uid,
+			ParentUID:  span.parent,
+			Name:       clean(name, "operation"),
+			Kind:       kind,
+			Status:     observability.SpanStatusRunning,
+			Source:     observability.SourceAeRuntime,
+			StartedAt:  started,
+			Attributes: attrs,
+		}},
+		SpanOutcomes: []observability.SpanOutcome{{
+			SpanUID:    span.uid,
+			Status:     status,
+			EndedAt:    started.Add(took),
+			DurationMS: &ms,
+		}},
+	})
+	return span
+}
+
 func (s *Span) End(status observability.SpanStatus, attrs map[string]string) {
 	if s == nil {
 		return

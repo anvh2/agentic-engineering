@@ -102,6 +102,14 @@ func (s *service) review(ctx context.Context, e *execution) error {
 	if verdict == nil {
 		return nil
 	}
+	summary, verification := reviewText(verdict)
+	missing, err := s.missingContext(ctx, e, &e.reviewer, summary+"\n"+verification)
+	if err != nil {
+		return err
+	}
+	if missing != "" {
+		s.notice(ctx, e, "review-context-"+strconv.FormatInt(verdict.ID, 10), "Required context the reviewer was not supplied:\n"+missing)
+	}
 	var lastMessage int64
 	var runs int
 	if verdict.Verdict == models.ReviewVerdictChangesRequested {

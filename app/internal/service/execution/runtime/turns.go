@@ -11,6 +11,7 @@ import (
 	"time"
 
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	memoryapi "github.com/anvh2/agentic-engineering/app/api/memory"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
@@ -319,6 +320,10 @@ func (s *service) FinishTurn(ctx context.Context, turnID int64, outcome exemodel
 		logger.Error(reportErr, "Usage.Report")
 	}
 	exitCode := result.ExitCode
+	var taken *models.TurnContext
+	if turn := s.credentials.context(turnID); turn != nil {
+		taken = turn.Record()
+	}
 	err := s.store.FinishTurn(ctx, models.ExecutionTurn{
 		ID:        turnID,
 		Status:    status,
@@ -330,6 +335,7 @@ func (s *service) FinishTurn(ctx context.Context, turnID int64, outcome exemodel
 			LogChecksum:      outcome.LogSHA256,
 			NativeError:      nativeError,
 			CommandTelemetry: result.CommandTelemetry,
+			Context:          taken,
 		},
 	})
 	if errors.Is(err, store.ErrStale) {
@@ -421,6 +427,23 @@ func (s *service) Authenticate(ctx context.Context, token string) (executionapi.
 		return executionapi.Principal{}, erp.Internal
 	}
 	return principal, nil
+}
+
+func (s *service) Context(ctx context.Context, principal executionapi.Principal) (memoryapi.Access, error) {
+	logger := s.log.WithName("Runtime.Context").WithValues("turn_id", principal.TurnID)
+	if turn := s.credentials.context(principal.TurnID); turn != nil {
+		return turn, nil
+	}
+	execution, err := s.store.Execution(ctx, principal.ExecutionID)
+	if err != nil {
+		logger.Error(err, "Store.Execution")
+		return nil, erp.Internal
+	}
+	turn := s.credentials.openContext(principal.TurnID, s.memory.Execution(principal.ProjectID, execution.Metadata.Request.Context))
+	if turn == nil {
+		return nil, erp.Unauthenticated // the turn ended meanwhile
+	}
+	return turn, nil
 }
 
 func (s *service) Objective(ctx context.Context, principal executionapi.Principal) (executionapi.ObjectiveView, error) {

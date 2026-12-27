@@ -31,6 +31,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/anvh2/agentic-engineering/app/internal/service/memory"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -106,6 +107,7 @@ type Fixture struct {
 	Work          work.Service
 	Deliveries    delivery.Service
 	Agents        team.Service
+	Memory        memory.Service
 	Claude        *agentmock.Adapter
 	Codex         *agentmock.Adapter
 
@@ -281,6 +283,7 @@ func (f *Fixture) start(t *testing.T) {
 		must(t, "create delivery service", err)
 		delivering = f.Deliveries
 	}
+	f.Memory = memory.New(f.DB, log)
 	f.Service, err = workflow.New(ctx, workflow.Config{
 		Deliveries: delivering,
 		Turns:      f.runner,
@@ -303,6 +306,7 @@ func (f *Fixture) start(t *testing.T) {
 		Limits:      f.options.Limits,
 		Log:         log,
 		Tracer:      f.options.Tracer,
+		Memory:      f.Memory,
 	})
 	must(t, "start issue service", err)
 	f.Conversations = f.Core.Mailbox

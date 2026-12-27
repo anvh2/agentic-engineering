@@ -27,6 +27,7 @@ type fakeCore struct {
 	err     error
 	last    executionapi.Principal
 	calls   int
+	memory  fakeMemory
 }
 
 func (f *fakeCore) Authenticate(_ context.Context, token string) (executionapi.Principal, error) {

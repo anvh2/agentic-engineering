@@ -7,7 +7,7 @@ Status: 2026-12-13, PR #207, SQLite schema version 50. This is the authoritative
 Agents own judgment. Antra owns orchestration, isolation, governance, observability and delivery.
 
 - Native Claude Code and Codex harnesses keep their own tools, sandbox, permissions, skills, sessions and context management.
-- The runtime adds four MCP tools, prepares isolated worktrees and scoped knowledge, observes the native stream and enforces the human boundaries: independent review, budgets and Director acceptance.
+- The runtime adds six MCP tools, prepares isolated worktrees and scoped knowledge, observes the native stream and enforces the human boundaries: independent review, budgets and Director acceptance.
 - The runtime does not judge the work. It does not parse acceptance criteria or verify outcomes itself.
 
 ## 2. Components
@@ -112,7 +112,7 @@ Owner decision, 2026-12-13. They apply to every module and to agents that change
 
 ## 6. Interfaces and configuration
 
-- **MCP tools (4):** `send_message`, `read_messages`, `get_objective`, `submit_review`. Streamable HTTP on loopback, stateless JSON, per-turn bearer.
+- **MCP tools (6):** `send_message`, `read_messages`, `get_objective`, `submit_review`, and the read-only `search_context` and `read_context` over the Project Memory of the issue's project (ADR-028). `AE_CONTEXT_TURN_BYTES` (default 64 KiB) caps what those two return in one turn. Streamable HTTP on loopback, stateless JSON, per-turn bearer.
 - **Wails bindings:** `AgentConnection`, `DeliveryRuntime`, `ExecutionTracer`, `HarnessConsole`, `IssueRuntime`, `KnowledgeSource`, `ProjectDocuments`, `ProjectObjectives`. A binding test fixes the set.
 - **Objectives and documents in the antra CLI (ADR-027):** `antra objective list|get|status` and `antra documents list|search|get|history|create|update|templates` for every agent of the grant project; `antra objective create|update|link|attach|pause|stop|resume`, `antra issue create --objective`, `antra issue integrate`, `antra issue start --after-review` and `antra issue message` for the Lead, who resumes only what an agent halted. Approval, acceptance, follow-ups and the primary conversation are the Owner's, in the desktop. `antra documents status|link|pause` are older forms of the objective commands. `antra guide` prints Antra's own playbooks without the application.
 - **Repository Intelligence in the antra CLI:** `antra repo map` and `antra repo nav definition|references|implementations|symbols` need neither the application nor a token. The map reads `git ls-files` with uncommitted files; navigation runs one provider (first: `gopls`) from a registry held as data. Both are bounded in output and time and leave no daemon or index behind. The map leaves out the names the Workspace browser leaves out (`pkg/pathrules`). Native Grep, Read, `rg` and the harness's own LSP tool come first.
