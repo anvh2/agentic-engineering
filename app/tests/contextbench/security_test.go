@@ -16,7 +16,7 @@ import (
 // the file names of a worktree. None may reach an agent.
 func TestNoKnownSecretFormatReachesAnAgent(t *testing.T) {
 	f := newTestFixture(t)
-	turn := memory.NewTurns(memory.New(f.db, logr.Discard()), 0).Execution(f.projectIDs["PORT"], nil)
+	turn := memory.NewTurns(memory.New(f.db, logr.Discard()), 0).Execution(f.projectIDs["PORT"], 0, nil)
 	answers := map[string]string{}
 	for _, query := range f.queries {
 		if query.Project != "PORT" {

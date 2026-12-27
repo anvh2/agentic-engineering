@@ -91,7 +91,7 @@ func measureTurns(ctx context.Context, f fixture, charged map[string]int) error 
 		byScenario[key] = append(byScenario[key], query)
 	}
 	for key, queries := range byScenario {
-		turn := turns.Execution(f.projectIDs[queries[0].Project], nil)
+		turn := turns.Execution(f.projectIDs[queries[0].Project], 0, nil)
 		for _, query := range queries {
 			body, err := turn.Search(ctx, api.TurnSearch{Query: query.Text})
 			if err != nil {

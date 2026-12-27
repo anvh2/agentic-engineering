@@ -112,6 +112,7 @@ func (s *Server) searchDocuments(ctx context.Context, c *call) (any, *Error) {
 	}
 	found, err := memory.Search(ctx, memoryapi.Search{
 		ProjectID:  project,
+		Reader:     memoryapi.Reader{ConversationID: c.scope.ConversationID},
 		Text:       query.Get("q"),
 		Type:       kind,
 		Limit:      limit,
@@ -207,6 +208,7 @@ func (s *Server) readMemory(ctx context.Context, c *call) (any, *Error) {
 	}
 	text, err := memory.Read(ctx, memoryapi.Read{
 		ProjectID: project,
+		Reader:    memoryapi.Reader{ConversationID: c.scope.ConversationID},
 		Ref:       name + position,
 		Section:   section,
 		Latest:    query.Get("approved") != "true",
@@ -342,6 +344,9 @@ func printStanding(w io.Writer, status memoryapi.Status, approved int64, superse
 	}
 	if status == memoryapi.StatusOutcome {
 		fmt.Fprintln(w, "This is what agents reported for an accepted issue, not a decision.")
+	}
+	if status == memoryapi.StatusReviewed {
+		fmt.Fprintln(w, "This is what agents reported for an issue that passed its review. The Owner has not accepted it, and it is not a decision.")
 	}
 	if status != memoryapi.StatusDraft && status != memoryapi.StatusHistorical {
 		return

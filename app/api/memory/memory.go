@@ -41,14 +41,27 @@ const (
 	// StatusOutcome is what agents reported for an accepted issue; it is
 	// never a decision.
 	StatusOutcome Status = "outcome"
+	// StatusReviewed is what agents reported for an issue that passed its
+	// review and waits for the Owner. Only a Reader of the same objective is
+	// shown it.
+	StatusReviewed Status = "reviewed_outcome"
 	// StatusMissing marks a manifest entry that no longer resolves.
 	StatusMissing Status = "missing"
 )
+
+// Reader is who asks: the issue an agent works on, or the direct conversation
+// it writes in. The caller's credential decides it, never an argument of the
+// agent. The zero Reader belongs to no objective.
+type Reader struct {
+	IssueID        int64
+	ConversationID int64
+}
 
 // Search asks for sections of one project. Drafts and Superseded add those
 // groups; without them only their number is returned.
 type Search struct {
 	ProjectID  int64
+	Reader     Reader
 	Text       string
 	Type       models.DocumentType
 	Limit      int
@@ -93,6 +106,7 @@ type Found struct {
 // each with an optional #S for one section.
 type Read struct {
 	ProjectID int64
+	Reader    Reader
 	Ref       string
 	// Section is the section number; it overrides the one in Ref.
 	Section int
@@ -183,6 +197,7 @@ type Source struct {
 // over the approved one.
 type SourceRef struct {
 	ProjectID   int64
+	Reader      Reader
 	Key         string
 	Revision    int64
 	ExecutionID int64
@@ -212,12 +227,12 @@ type Access interface {
 
 // Turns opens the access of single turns.
 type Turns interface {
-	// Execution opens a turn of an issue execution. Its budget is a limit,
-	// with a reserve for the required entries of the manifest.
-	Execution(projectID int64, manifest *models.ContextManifest) Access
+	// Execution opens a turn of an execution of an issue. Its budget is a
+	// limit, with a reserve for the required entries of the manifest.
+	Execution(projectID, issueID int64, manifest *models.ContextManifest) Access
 	// Chat opens a turn of a direct conversation, where the Owner is
 	// present: its budget only warns.
-	Chat(projectID int64) Access
+	Chat(projectID, conversationID int64) Access
 }
 
 // TurnSearch is a search by the agent of a running turn.

@@ -45,7 +45,7 @@ func (c *Chats) Open(conversationID int64) (string, func()) {
 }
 
 func (c *Chats) Begin(conversationID, projectID int64) func() *models.TurnContext {
-	turn := c.turns.Chat(projectID)
+	turn := c.turns.Chat(projectID, conversationID)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.running[conversationID] = turn

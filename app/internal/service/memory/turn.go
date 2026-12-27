@@ -43,10 +43,11 @@ func NewTurns(memory Service, budget int) api.Turns {
 	return &turns{memory: memory, budget: budget}
 }
 
-func (t *turns) Execution(projectID int64, manifest *models.ContextManifest) api.Access {
+func (t *turns) Execution(projectID, issueID int64, manifest *models.ContextManifest) api.Access {
 	turn := &turn{
 		memory:    t.memory,
 		projectID: projectID,
+		reader:    api.Reader{IssueID: issueID},
 		budget:    t.budget,
 		limited:   true,
 		reserve:   api.ReserveBytes,
@@ -58,15 +59,23 @@ func (t *turns) Execution(projectID int64, manifest *models.ContextManifest) api
 	return turn
 }
 
-func (t *turns) Chat(projectID int64) api.Access {
-	return &turn{memory: t.memory, projectID: projectID, budget: t.budget, given: map[string]bool{}}
+func (t *turns) Chat(projectID, conversationID int64) api.Access {
+	return &turn{
+		memory:    t.memory,
+		projectID: projectID,
+		reader:    api.Reader{ConversationID: conversationID},
+		budget:    t.budget,
+		given:     map[string]bool{},
+	}
 }
 
 // turn is what one agent turn may take in from Project Memory and a record
-// of what it did. The project is the turn's and never an argument.
+// of what it did. The project and the reader are the turn's and never an
+// argument.
 type turn struct {
 	memory    Service
 	projectID int64
+	reader    api.Reader
 	entries   []models.ContextEntry
 	budget    int
 	limited   bool
@@ -106,6 +115,7 @@ func (t *turn) Search(ctx context.Context, search api.TurnSearch) ([]byte, error
 	}
 	found, err := t.memory.Search(ctx, api.Search{
 		ProjectID:  t.projectID,
+		Reader:     t.reader,
 		Text:       search.Query,
 		Type:       models.DocumentType(strings.ToUpper(strings.TrimSpace(search.Type))),
 		Limit:      search.Limit,
@@ -141,6 +151,7 @@ func (t *turn) Read(ctx context.Context, read api.TurnRead) ([]byte, error) {
 	call := models.ContextCall{Action: models.ContextActionRead, At: time.Now().UTC()}
 	text, err := t.memory.Read(ctx, api.Read{
 		ProjectID: t.projectID,
+		Reader:    t.reader,
 		Ref:       read.Ref,
 		Offset:    read.Offset,
 		Limit:     api.MaxTextBytes,

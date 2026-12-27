@@ -439,7 +439,7 @@ func (s *service) Context(ctx context.Context, principal executionapi.Principal)
 		logger.Error(err, "Store.Execution")
 		return nil, erp.Internal
 	}
-	turn := s.credentials.openContext(principal.TurnID, s.memory.Execution(principal.ProjectID, execution.Metadata.Request.Context))
+	turn := s.credentials.openContext(principal.TurnID, s.memory.Execution(principal.ProjectID, execution.IssueID, execution.Metadata.Request.Context))
 	if turn == nil {
 		return nil, erp.Unauthenticated // the turn ended meanwhile
 	}

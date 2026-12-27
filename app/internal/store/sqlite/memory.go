@@ -19,7 +19,7 @@ import (
 
 // memoryFormat is the format of the section index. Raise it when what a
 // section holds changes: the index is then rebuilt at the next start.
-const memoryFormat = 1
+const memoryFormat = 2
 
 // ensureMemory rebuilds the section index of a database whose index has
 // another format, or none yet.
@@ -44,7 +44,8 @@ func rebuildMemory(ctx context.Context, db *sql.DB) error {
 		if err := orm.WithContext(ctx).Raw(`SELECT id FROM documents ORDER BY id`).Scan(&documents).Error; err != nil {
 			return err
 		}
-		if err := orm.WithContext(ctx).Raw(`SELECT max(id) FROM executions WHERE phase = 'ACCEPTED' GROUP BY issue_id ORDER BY 1`).Scan(&executions).Error; err != nil {
+		if err := orm.WithContext(ctx).Raw(`SELECT max(id) FROM executions WHERE phase = 'ACCEPTED' GROUP BY issue_id
+			UNION ALL SELECT id FROM executions WHERE phase IN ('IN_REVIEW', 'ACCEPTING') ORDER BY 1`).Scan(&executions).Error; err != nil {
 			return err
 		}
 		for _, id := range documents {
@@ -85,16 +86,23 @@ func indexDocument(ctx context.Context, db *gorm.DB, id int64) error {
 	return nil
 }
 
-// indexOutcome replaces the outcome of an issue with that of an accepted
-// execution. It runs in the transaction that accepts the execution.
+// indexOutcome stores the outcome of an execution that is accepted, or passed
+// its review and waits for the Owner. An accepted one replaces every outcome
+// of the issue, a reviewed one only those that were not accepted. It runs in
+// the transaction that settles the execution. When that later goes on, its
+// phase alone takes the reviewed outcome out of every search.
 func indexOutcome(ctx context.Context, db *gorm.DB, executionID int64) error {
 	var execution models.Execution
 	if err := models.NewExecutionQuerySet(ctx, db).IDEq(executionID).One(&execution); err != nil {
 		return missing(err)
 	}
-	const clean = `DELETE FROM memory_sections WHERE execution_id IN (SELECT id FROM executions WHERE issue_id = ?)`
-	if err := db.WithContext(ctx).Exec(clean, execution.IssueID).Error; err != nil {
+	accepted := execution.Phase == models.ExecutionPhaseAccepted
+	const clean = `DELETE FROM memory_sections WHERE execution_id IN (SELECT id FROM executions WHERE issue_id = ? AND (? OR phase <> 'ACCEPTED'))`
+	if err := db.WithContext(ctx).Exec(clean, execution.IssueID, accepted).Error; err != nil {
 		return err
+	}
+	if !accepted && execution.Metadata.ApprovedReview == "" {
+		return nil
 	}
 	content, sections, err := outcomeText(ctx, db, execution)
 	if err != nil {
@@ -103,7 +111,7 @@ func indexOutcome(ctx context.Context, db *gorm.DB, executionID int64) error {
 	return indexSections(ctx, db, memorySection{ExecutionID: &execution.ID}, execution.Metadata.Request.Title, content, sections)
 }
 
-// outcomeText is what an accepted execution reported: the objective as it was
+// outcomeText is what an execution reported: the objective as it was
 // executed, the last handoff and the approving review. The sections are fixed
 // here, so a heading an agent wrote cannot pass for one of them.
 func outcomeText(ctx context.Context, db *gorm.DB, execution models.Execution) (string, []markdown.Section, error) {
@@ -208,7 +216,22 @@ const (
 		LEFT JOIN documents d ON d.id = s.document_id
 		LEFT JOIN executions e ON e.id = s.execution_id
 		LEFT JOIN issues i ON i.id = e.issue_id `
+	// visibleOutcomeSQL holds for the outcome of an execution e of an issue i
+	// that a reader may see: an accepted one, or a reviewed one of an
+	// objective of the reader. Its arguments are those of readerArgs.
+	visibleOutcomeSQL = `(e.phase = 'ACCEPTED' OR e.phase IN ('IN_REVIEW', 'ACCEPTING') AND i.objective_id IN (
+		SELECT objective_id FROM issues WHERE id = ? UNION SELECT id FROM objectives WHERE conversation_id = ?))`
 )
+
+func readerArgs(reader api.Reader) []any { return []any{reader.IssueID, reader.ConversationID} }
+
+// outcomeStatus is the authority of an outcome a reader may see.
+func outcomeStatus(phase models.ExecutionPhase) api.Status {
+	if phase == models.ExecutionPhaseAccepted {
+		return api.StatusOutcome
+	}
+	return api.StatusReviewed
+}
 
 // SearchMemory finds sections of one project by their words: those that hold
 // every word or, when the groups asked for have none, those that hold any.
@@ -239,8 +262,9 @@ func (s *Store) SearchMemory(ctx context.Context, search api.Search) (api.Matche
 func (s *Store) matchMemory(ctx context.Context, search api.Search, expression string) ([]int64, api.Matches, error) {
 	var total api.Matches
 	statement := `SELECT s.id, s.execution_id IS NOT NULL, s.revision, coalesce(d.approved_revision, 0), coalesce(d.revision, 0), ` + supersededSQL +
-		memorySourceSQL + `WHERE memory_text MATCH ? AND coalesce(d.project_id, i.project_id) = ?`
-	args := []any{expression, search.ProjectID}
+		memorySourceSQL + `WHERE memory_text MATCH ? AND coalesce(d.project_id, i.project_id) = ?
+			AND (s.execution_id IS NULL OR ` + visibleOutcomeSQL + `)`
+	args := append([]any{expression, search.ProjectID}, readerArgs(search.Reader)...)
 	if search.Type == api.TypeOutcome {
 		statement += ` AND s.execution_id IS NOT NULL`
 	} else if search.Type != "" {
@@ -305,7 +329,7 @@ func (s *Store) memoryMatches(ctx context.Context, ids []int64) ([]api.Match, er
 		args[i] = id
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT s.id, s.revision, coalesce(s.execution_id, 0), s.number, s.bytes,
-			coalesce(d.key, i.key), coalesce(d.type, ''), coalesce(d.approved_revision, 0), coalesce(d.revision, 0), `+supersededSQL+`,
+			coalesce(e.phase, ''), coalesce(d.key, i.key), coalesce(d.type, ''), coalesce(d.approved_revision, 0), coalesce(d.revision, 0), `+supersededSQL+`,
 			memory_text.title, memory_text.heading, memory_text.body`+
 		memorySourceSQL+`WHERE memory_text.rowid IN (?`+strings.Repeat(`,?`, len(ids)-1)+`)`, args...)
 	if err != nil {
@@ -315,15 +339,16 @@ func (s *Store) memoryMatches(ctx context.Context, ids []int64) ([]api.Match, er
 	for rows.Next() {
 		var id, approved, latest int64
 		var superseded bool
+		var phase models.ExecutionPhase
 		var match api.Match
 		err := rows.Scan(&id, &match.Revision, &match.ExecutionID, &match.Number, &match.Bytes,
-			&match.Key, &match.Type, &approved, &latest, &superseded, &match.Title, &match.Heading, &match.Body)
+			&phase, &match.Key, &match.Type, &approved, &latest, &superseded, &match.Title, &match.Heading, &match.Body)
 		if err != nil {
 			return nil, finishRows(rows, "scan sections", err)
 		}
 		match.Status = sourceStatus(match.Revision, approved, latest, superseded)
 		if match.ExecutionID > 0 {
-			match.Status, match.Type = api.StatusOutcome, api.TypeOutcome
+			match.Status, match.Type = outcomeStatus(phase), api.TypeOutcome
 		}
 		byID[id] = match
 	}
@@ -392,12 +417,25 @@ func (s *Store) outcomeSource(ctx context.Context, ref api.SourceRef) (api.Sourc
 	if err := s.orm.WithContext(ctx).Where("project_id = ? AND key = ? COLLATE NOCASE", ref.ProjectID, ref.Key).Take(&issue).Error; err != nil {
 		return api.Source{}, missing(err)
 	}
-	accepted := models.NewExecutionQuerySet(ctx, s.orm).IssueIDEq(issue.ID).PhaseEq(models.ExecutionPhaseAccepted)
+	// The index holds a reviewed outcome only with its approving review, so
+	// what is not indexed is not read either; an older accepted one stays.
+	statement := `SELECT e.id FROM executions e JOIN issues i ON i.id = e.issue_id WHERE e.issue_id = ? AND ` + visibleOutcomeSQL + `
+		AND (e.phase = 'ACCEPTED' OR EXISTS (SELECT 1 FROM memory_sections s WHERE s.execution_id = e.id))`
+	args := append([]any{issue.ID}, readerArgs(ref.Reader)...)
 	if ref.ExecutionID > 0 {
-		accepted = accepted.IDEq(ref.ExecutionID)
+		statement += ` AND e.id = ?`
+		args = append(args, ref.ExecutionID)
+	}
+	var id int64
+	err := s.db.QueryRowContext(ctx, statement+` ORDER BY e.id DESC LIMIT 1`, args...).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return api.Source{}, store.ErrMissing
+	}
+	if err != nil {
+		return api.Source{}, err
 	}
 	var execution models.Execution
-	if err := accepted.OrderDescByID().Limit(1).One(&execution); err != nil {
+	if err := models.NewExecutionQuerySet(ctx, s.orm).IDEq(id).One(&execution); err != nil {
 		return api.Source{}, missing(err)
 	}
 	content, sections, err := outcomeText(ctx, s.orm, execution)
@@ -405,7 +443,7 @@ func (s *Store) outcomeSource(ctx context.Context, ref api.SourceRef) (api.Sourc
 		return api.Source{}, err
 	}
 	return api.Source{
-		Status:      api.StatusOutcome,
+		Status:      outcomeStatus(execution.Phase),
 		Key:         issue.Key,
 		Type:        api.TypeOutcome,
 		Title:       execution.Metadata.Request.Title,

@@ -16,6 +16,7 @@ import (
 	documentapi "github.com/anvh2/agentic-engineering/app/api/document"
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	memoryapi "github.com/anvh2/agentic-engineering/app/api/memory"
+	objectiveapi "github.com/anvh2/agentic-engineering/app/api/objective"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
@@ -317,5 +318,59 @@ func TestEachContinuationIsToldWhatItsSessionLacks(t *testing.T) {
 				t.Errorf("the first review was told:\n%s", review)
 			}
 		})
+	}
+}
+
+// Work that depends on an issue starts before the Owner accepts it, so what
+// that issue reported has to be found then, and by its objective only.
+func TestAnAgentFindsTheReviewedOutcomesOfItsObjective(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{MCP: true})
+	by := objectiveapi.By{Name: "Owner", Actor: models.ActorHuman}
+	objective, err := f.DB.CreateObjective(t.Context(), objectiveapi.Create{ProjectID: f.Project, Title: "Transfers", By: by}, uuid.NewString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dependent, unrelated := f.AddIssue(t, f.Project, "DEP"), f.AddIssue(t, f.Project, "ALONE")
+	for _, issue := range []int64{f.IssueID, dependent} {
+		if err := f.DB.GroupIssue(t.Context(), objectiveapi.Group{IssueID: issue, ObjectiveID: objective, By: by}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := f.Implement(change)
+	first.Result.FinalText = "The retry waits for the heron."
+	f.AssigneeAdapter().Queue(first)
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), nil))
+	f.Start(t)
+	reviewed := f.Wait(t, models.ExecutionPhaseInReview)
+
+	for issue, want := range map[int64]int{dependent: 1, unrelated: 0} {
+		searching := f.Implement(change)
+		work := searching.Do
+		searching.Do = func(ctx context.Context, spec agent.TurnSpec) error {
+			body, err := contextTool(ctx, spec, "search_context", map[string]any{"query": "retry heron"})
+			if err != nil {
+				return err
+			}
+			var found memoryapi.FoundAnswer
+			if err := json.Unmarshal([]byte(body), &found); err != nil {
+				return err
+			}
+			if len(found.Outcomes) != want || found.Matches.Outcomes != want {
+				t.Errorf("issue %d found %s, want %d outcomes", issue, body, want)
+			}
+			ref := fmt.Sprintf("%s@x%d", reviewed.IssueKey, reviewed.ID)
+			text, err := contextTool(ctx, spec, "read_context", map[string]any{"ref": ref})
+			if want == 1 && (err != nil || !strings.Contains(text, "heron") || !strings.Contains(text, string(memoryapi.StatusReviewed))) {
+				t.Errorf("issue %d reads %s, %v", issue, text, err)
+			}
+			if want == 0 && err == nil {
+				t.Errorf("issue %d reads an outcome of an objective it is not in: %s", issue, text)
+			}
+			return work(ctx, spec)
+		}
+		f.AssigneeAdapter().Queue(searching)
+		f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), nil))
+		f.StartIssue(t, issue, false)
+		f.WaitIssue(t, issue, models.ExecutionPhaseInReview)
 	}
 }

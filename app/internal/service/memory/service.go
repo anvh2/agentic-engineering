@@ -74,6 +74,7 @@ func (s *service) Search(ctx context.Context, search api.Search) (api.Found, err
 	groups := map[api.Status]*[]api.Hit{
 		api.StatusApproved:   &found.Approved,
 		api.StatusOutcome:    &found.Outcomes,
+		api.StatusReviewed:   &found.Outcomes,
 		api.StatusDraft:      &found.Drafts,
 		api.StatusSuperseded: &found.Superseded,
 	}
@@ -122,7 +123,7 @@ func (s *service) Read(ctx context.Context, read api.Read) (api.Text, error) {
 	if !ok || read.Section < 0 || read.Offset < 0 || read.Limit < 0 {
 		return api.Text{}, erp.Invalidf("a reference is KEY, KEY@r<revision> or KEY@x<execution>, with #<section> for one section")
 	}
-	ref.ProjectID, ref.Latest = read.ProjectID, read.Latest
+	ref.ProjectID, ref.Reader, ref.Latest = read.ProjectID, read.Reader, read.Latest
 	section = cmp.Or(read.Section, section)
 	source, err := s.store.MemorySource(ctx, ref)
 	if errors.Is(err, store.ErrMissing) {

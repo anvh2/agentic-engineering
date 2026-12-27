@@ -9,7 +9,8 @@ import (
 )
 
 func TestAChatCredentialEndsWithItsSessionAndReadsOnlyDuringATurn(t *testing.T) {
-	chats := NewChats(NewTurns(New(&fakeStore{source: document("The text.")}, logr.Discard()), 0))
+	db := &fakeStore{source: document("The text.")}
+	chats := NewChats(NewTurns(New(db, logr.Discard()), 0))
 	first, release := chats.Open(7)
 	other, _ := chats.Open(8)
 	if first == other || len(first) < 40 {
@@ -29,6 +30,9 @@ func TestAChatCredentialEndsWithItsSessionAndReadsOnlyDuringATurn(t *testing.T) 
 		t.Fatal("a turn is open in another conversation")
 	}
 	readText(t, chats.Turn(7), api.TurnRead{Ref: "AEP-DOC-1"})
+	if db.ref.Reader != (api.Reader{ConversationID: 7}) {
+		t.Fatalf("the reader is %+v", db.ref.Reader)
+	}
 	if record := end(); record == nil || len(record.Calls) != 1 {
 		t.Fatalf("record = %+v", record)
 	}

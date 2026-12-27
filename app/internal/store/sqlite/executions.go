@@ -154,10 +154,12 @@ func (s *Store) SaveExecution(ctx context.Context, execution models.Execution, a
 		if err := models.NewExecutionAttemptQuerySet(ctx, db).ExecutionIDEq(execution.ID).NumberEq(attempt.Number).One(&attempt); err != nil {
 			return err
 		}
-		if execution.Phase == models.ExecutionPhaseAccepted {
+		if execution.Phase == models.ExecutionPhaseAccepted || execution.Phase == models.ExecutionPhaseInReview {
 			if err := indexOutcome(ctx, db, execution.ID); err != nil {
 				return err
 			}
+		}
+		if execution.Phase == models.ExecutionPhaseAccepted {
 			found, completed, err := activateDelivery(ctx, db, attempt.ID)
 			if err != nil {
 				return err

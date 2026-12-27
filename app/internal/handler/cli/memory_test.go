@@ -106,6 +106,26 @@ func TestSearchPrintsLabelledGroupsAndWhatItLeftOut(t *testing.T) {
 	}
 }
 
+func TestOnlyTheGrantSaysWhichConversationReadsMemory(t *testing.T) {
+	h := newHarness(t)
+	h.recall.text = memoryapi.Text{
+		Ref:     "AEP-12@x83",
+		Status:  memoryapi.StatusReviewed,
+		Type:    "outcome",
+		Title:   "Bound it",
+		Content: "Bounded.",
+	}
+	chat := projectAgent
+	chat.ConversationID = 6
+	if code, _, stderr := h.run(t, chat, "documents", "search", "limit"); code != 0 || h.recall.search.Reader != (memoryapi.Reader{ConversationID: 6}) {
+		t.Fatalf("search = %d %q as %+v", code, stderr, h.recall.search.Reader)
+	}
+	code, stdout, stderr := h.run(t, chat, "documents", "get", "AEP-12@x83")
+	if code != 0 || h.recall.read.Reader != (memoryapi.Reader{ConversationID: 6}) || !strings.Contains(stdout, "The Owner has not accepted it") {
+		t.Fatalf("get = %d %q %q as %+v", code, stdout, stderr, h.recall.read.Reader)
+	}
+}
+
 func TestGetReadsSectionsOutlinesAndReferences(t *testing.T) {
 	h := newHarness(t)
 	if code, _, stderr := h.run(t, projectAgent, "documents", "create", "--title", "Limits"); code != 0 {
