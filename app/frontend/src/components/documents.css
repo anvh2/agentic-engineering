@@ -19,7 +19,7 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .docs-nav-tools{display:grid;gap:6px;padding:4px 10px 8px}
 .docs-search{display:flex;align-items:center;gap:6px;padding:0 8px;height:28px;border:1px solid var(--edge);border-radius:var(--radius-control);background:var(--canvas);color:var(--subtle)}
 .docs-search input{flex:1;min-width:0;border:0;background:transparent;outline:none;padding:0;height:100%}
-.docs-nav-tools select{height:28px;padding:0 6px;border:1px solid var(--edge);border-radius:var(--radius-control);background:var(--canvas);color:var(--ink)}
+.docs-nav-tools select{height:28px;padding:0 28px 0 8px;border:1px solid var(--edge);border-radius:var(--radius-control);background-color:var(--canvas);color:var(--ink)}
 .docs-nav-list{flex:1;min-height:0;overflow:auto;padding:2px 6px 10px;display:grid;align-content:start;gap:1px}
 .docs-row{display:grid;gap:2px;text-align:left;background:none;border:0;border-radius:var(--radius-control);padding:7px 8px;min-width:0}
 .docs-row:hover{background:var(--raised)}
@@ -28,6 +28,7 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .docs-row-title>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .docs-row small{padding-left:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .docs-snippet{opacity:.85}
+.docs-row small[data-waiting]{color:#d5b579}
 .docs-dot{width:7px;height:7px;flex:none;border-radius:50%;border:1.5px solid var(--subtle)}
 .docs-dot[data-state="APPROVED"]{background:var(--ink);border-color:var(--ink)}
 .docs-nav-note{margin:8px;color:var(--subtle);font-size:var(--type-control)}
@@ -44,6 +45,7 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .docs-meta{display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--subtle);font-size:var(--type-control);min-height:28px}
 .docs-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .docs-actions button{padding:5px 10px;font-size:var(--type-control)}
+.docs-actions button:not(.primary,.docs-icon){color:var(--ink)}
 .docs-actions .docs-icon{padding:0}
 .docs-title{font-size:24px;line-height:1.25;letter-spacing:-.4px;font-weight:var(--weight-strong);margin:4px 0 0;overflow-wrap:anywhere}
 .docs-byline{margin:0;color:var(--subtle);font-size:var(--type-control)}
@@ -90,6 +92,9 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .docs-activity{display:grid;gap:22px}
 .docs-section h3{display:flex;align-items:baseline;gap:8px;margin:0 0 8px;font-size:var(--type-section);font-weight:var(--weight-strong)}
 .docs-section h3 small{display:inline;font-weight:var(--weight-regular)}
+.docs-section>summary{padding:4px 0;font-size:var(--type-section);font-weight:var(--weight-strong);cursor:pointer}
+.docs-section>summary small{display:inline;margin-left:8px;font-weight:var(--weight-regular)}
+.docs-section[open]>summary{margin-bottom:8px}
 .docs-quiet{margin:0 0 8px;color:var(--subtle);font-size:var(--type-control)}
 .docs-conversations,.docs-history{list-style:none;margin:0;padding:0;display:grid;gap:2px}
 .docs-conversation,.docs-revision{display:grid;width:100%;text-align:left;background:none;border:0;border-radius:var(--radius-control);padding:8px;gap:2px}
@@ -115,7 +120,7 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .docs-title-input::placeholder{color:var(--subtle)}
 .docs-form-row{display:flex;gap:14px;flex-wrap:wrap;color:var(--subtle);font-size:var(--type-control)}
 .docs-form-row label{display:flex;align-items:center;gap:6px}
-.docs-form-row select{height:28px;padding:0 6px;border:1px solid var(--edge);border-radius:var(--radius-control);background:var(--canvas);color:var(--ink)}
+.docs-form-row select{height:28px;padding:0 28px 0 8px;border:1px solid var(--edge);border-radius:var(--radius-control);background-color:var(--canvas);color:var(--ink)}
 .docs-segment{display:inline-flex;gap:2px;padding:2px;margin:4px 0 8px;border:1px solid var(--edge);border-radius:var(--radius-control)}
 .docs-segment button{background:none;border:0;padding:3px 10px;font-size:var(--type-control);color:var(--subtle)}
 .docs-segment button[aria-selected="true"]{background:var(--raised);color:var(--ink)}
@@ -123,7 +128,7 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .docs-preview{min-height:calc(100vh - 360px);padding:4px 2px}
 .docs-note{width:100%;margin-top:10px;height:30px;padding:0 10px;border:1px solid var(--edge);border-radius:var(--radius-control);background:var(--canvas)}
 .docs-editor-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
-@media (max-width:900px){.docs-sheet{padding:20px}.docs-properties{position:absolute;right:0;top:0;bottom:0;z-index:3}}
+@media (max-width:900px){.docs-nav{max-width:30vw}.docs-sheet{padding:20px}.docs-properties{position:absolute;right:0;top:0;bottom:0;z-index:3}}
 
 .plan-card{margin:10px 0 14px 40px;border:1px solid var(--edge);border-radius:var(--radius-panel);background:var(--surface);padding:12px 14px;display:grid;gap:8px;min-width:0}
 .plan-card-header{display:flex;gap:8px;align-items:center;min-width:0}
@@ -183,13 +188,19 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 
 .docs-group{display:grid;min-width:0}
 .docs-group-toggle{display:flex;align-items:center;gap:8px;text-align:left;padding:8px;background:transparent;border:0;color:var(--subtle);font-size:var(--type-control)}
-.docs-group-toggle span{flex:1;font-weight:var(--weight-strong)}
+.docs-group-toggle span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--weight-strong)}
 .docs-group-toggle:hover{background:var(--raised);color:var(--ink)}
+
+/* In Working the list of objectives has no heading of its own. A new issue is
+   written over the objective it belongs to. */
+[data-objectives] .docs-nav-list{padding-top:10px}
+[data-objectives]~#work-root{flex:0 0 0}
 
 /* An objective's Overview reuses the reader; a decision is what the Owner
    approves or accepts, with exactly what it covers. */
 .objective-decision{display:grid;gap:8px;padding:12px 14px;border:1px solid var(--edge);border-radius:var(--radius-panel);background:var(--surface);margin:0 0 18px}
 .objective-decision header,.objective-decision footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.objective-decision footer{margin:0;justify-content:flex-end}
 .objective-decision ul{margin:0;padding-left:18px;color:var(--subtle);font-size:var(--type-control)}
 .objective-decision textarea{min-height:52px;resize:vertical;background:var(--canvas);border:1px solid var(--edge);border-radius:var(--radius-control);padding:8px 10px;color:var(--ink);font:inherit}
 .objective-overview{display:grid;gap:22px}

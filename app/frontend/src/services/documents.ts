@@ -12,6 +12,13 @@ export type ShownRevision=document.Shown;
 export type DocumentTemplate=document.Template;
 
 export const documentTypes=["PLAN","DESIGN","DECISION","SPECIFICATION","GUIDELINE","RETROSPECTIVE","GENERAL"] as const;
+/** documentOrder is the order documents are read in: the plan, what it rests
+ * on, then what came of it. */
+export const documentOrder=["PLAN","DESIGN","DECISION","SPECIFICATION","GUIDELINE","GENERAL","REPORT","RETROSPECTIVE"] as const;
+export function byReadingOrder(a:{id:number;type:string},b:{id:number;type:string}):number{
+ const rank=(type:string)=>{const at=documentOrder.findIndex(t=>t===type);return at<0?documentOrder.indexOf("GENERAL"):at;};
+ return rank(a.type)-rank(b.type)||a.id-b.id;
+}
 export const typeLabel=(type:string)=>type?type[0]+type.slice(1).toLowerCase():"";
 
 const hasBackend=()=>Boolean((window as unknown as {go?:{cmd?:{ProjectDocuments?:unknown}}}).go?.cmd?.ProjectDocuments);

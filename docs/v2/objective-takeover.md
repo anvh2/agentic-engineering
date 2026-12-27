@@ -15,7 +15,7 @@ Make Antra simpler and dependable enough for real engineering work: Project -> O
 | 4 Context intelligence | AEP-1 to AEP-9 done in code. One target of the plan is missed: bytes read are 64% of the baseline, not half ([benchmark](evidence/context-benchmark-after.md)) |
 | 5-6 Orchestration and governance | Done with the objective model: two Owner decisions, verified integration, automatic resume after interruptions, follow-ups on by default. Session audit done: no path clones a parent's history. Each execution and chat starts or resumes a native session of its own; `/btw` is a one-shot session with a recap of about 3 KB and at most 4 KB of the running turn's output |
 | 7 Reconciliation, traceability matrix | Done, in the final report. One gap was found and closed: reviewed outcomes for the same objective (AEP-10) |
-| 8 UX | Objectives page, board filter and groups, one decision at a time, evidence of the plan in the Overview |
+| 8 UX | Objectives as a view of Working, documents grouped by objective, one decision at a time, evidence of the plan in the Overview (ADR-029) |
 | 9 Cleanup | Done: six unused worktrees and the Go build cache. Every removed worktree is kept under the local references `refs/takeover/*` |
 | 10-12 Verification, CI, final report | Done locally; CI of the last commit is on the PR. Native acceptance is the Owner's |
 
@@ -66,6 +66,7 @@ State of the tree on 2026-12-27, macOS, unless a row says otherwise.
 | Role matrix, secret and access tests, benchmark (AEP-9): `tests/chat`, `tests/contextbench`, the role matrix, repository and handler packages | Pass; two benchmark runs agree |
 | Evidence in the Overview: frontend typecheck, 145 tests, build; handler and `cmd` packages; section looked at in Chrome with sample data | Pass |
 | Reviewed outcomes (AEP-10): store, `tests/execution` (212 tests), chat, CLI, workflow, DuckDB; race detector on memory, handlers and chat; benchmark repeated with equal ranks, counts and bytes | Pass |
+| Working, Objectives and Documents simplified (ADR-029), frontend only: typecheck, 150 tests, build; screens looked at in Chrome with sample data at 1280, 900 and 700 px | Pass |
 | Migration 063 on a private copy of a version 62 database | Applies; foreign key and integrity checks pass; dependencies, approvals and their dates unchanged |
 | Live database after the Owner's start (read-only copy) | Schema 64; integrity and foreign key checks pass; Antra made its own backup first |
 | Native run with real providers, Wails window | Not run; the Owner's acceptance |

@@ -88,7 +88,7 @@ body{background:var(--canvas);color:var(--ink);font-size:var(--type-body);line-h
 main{padding:24px;max-width:none}h1{font-size:var(--type-title);letter-spacing:-.35px}h2{font-size:var(--type-section);font-weight:var(--weight-strong)}h3{font-weight:var(--weight-medium)}.heading{margin-bottom:20px}
 .panel{background:var(--surface);border-color:var(--edge);border-radius:var(--radius-panel);padding:16px}.line,th,td{border-color:var(--edge)}
 button{background:var(--raised);border-color:#36363c;border-radius:var(--radius-control)}button:hover{background:#303036}button:disabled{opacity:.5;cursor:not-allowed}
-input,textarea,select{background:#161619;border-color:#343439}textarea{resize:vertical}
+input,textarea,select{background-color:#161619;border-color:#343439}textarea{resize:vertical}
 .primary{background:#e5e5e9;color:#17171a}.pill{background:#27272b;border-radius:var(--radius-small);padding:3px 7px}.chat-transcript{flex:1;min-height:220px;max-height:55vh;overflow:auto;display:flex;flex-direction:column;gap:var(--space-12)}.chat-composer{border:1px solid #38383e;border-radius:var(--radius-panel);padding:10px;background:var(--surface)}.chat-composer textarea{border:0;background:transparent;min-height:70px}.chat-composer .right{display:flex;justify-content:space-between;gap:var(--space-8);align-items:center;margin:0}.harness-panel{padding:0}@media(max-width:800px){.layout>aside{width:140px}main{padding:14px}}
 
 .desktop-shell{height:100vh;min-height:0;overflow:hidden;background:#151517}
@@ -225,8 +225,6 @@ input,textarea,select{background:#161619;border-color:#343439}textarea{resize:ve
 .desktop-shell .ae-empty{flex:1 1 auto;width:100%;max-width:none;min-height:0;align-self:stretch;margin:0;padding:24px;overflow:auto}
 .desktop-shell .wk-shell>.ae-empty{flex:1 1 0;min-height:0}
 .desktop-shell>main:has(.ae-empty)>footer{display:none}
-.desktop-shell>main.issues-page:has(.ae-empty)>.app-breadcrumb{display:flex;flex-shrink:0}
-.desktop-shell>main.issues-page:has(.wk-shell)>.app-breadcrumb{display:none}
 @media(max-width:850px){.desktop-shell>.section-sidebar{width:150px;flex-basis:150px}}
 
 body{font-family:var(--font-ui);line-height:var(--line-ui);font-weight:var(--weight-regular)}

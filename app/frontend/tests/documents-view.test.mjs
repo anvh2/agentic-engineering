@@ -20,6 +20,7 @@ let conflict=false;
 const objectives=[{id:4,project_id:7,key:"AEP-OBJ-1",title:"Ship documents",stage:"IN_PROGRESS"},{id:5,project_id:7,key:"AEP-OBJ-2",title:"Old work",stage:"ACCEPTED"}];
 w.go={cmd:{ProjectObjectives:{
  ListObjectives:async project=>project===7?objectives:[],
+ GetObjective:async id=>({...objectives.find(o=>o.id===id),conversation:{id:41,agent_id:3,project_id:7,title:"Plan"}}),
  SetDocumentObjective:async(...args)=>{calls.push(["attach",...args]);},
 },ProjectDocuments:{
  ListDocuments:async(project,type,text)=>{calls.push(["list",project,type,text]);if(!exists)return [];return text&&!"ship documents".includes(text.toLowerCase())?[]:[{...plan,snippet:text?"…Ship documents…":""}];},
@@ -30,11 +31,13 @@ w.go={cmd:{ProjectObjectives:{
  DocumentTemplates:async()=>[{type:"PLAN",name:"Plan",content:"# Plan title\n\n## Goal\n",custom:false},{type:"GENERAL",name:"meeting-notes",content:"# Notes\n",custom:true}],
 }}};
 
-const bundle=async entry=>{
- const {outputFiles:[out]}=await build({entryPoints:[new URL("../src/"+entry,import.meta.url).pathname],bundle:true,format:"esm",platform:"browser",write:false,logLevel:"error",loader:{".css":"empty"}});
- return import("data:text/javascript;base64,"+Buffer.from(out.text).toString("base64"));
+// Each load is a module of its own, as after a restart.
+let loads=0;
+const bundle=async(entry,more="")=>{
+ const {outputFiles:[out]}=await build({stdin:{contents:'export * from "./src/'+entry+'";'+more,resolveDir:new URL("..",import.meta.url).pathname,loader:"ts"},bundle:true,format:"esm",platform:"browser",write:false,logLevel:"error",loader:{".css":"empty"}});
+ return import("data:text/javascript;base64,"+Buffer.from(out.text).toString("base64")+"#"+loads++);
 };
-const {renderDocuments,installDocumentActions,documentsView,showDocument,reloadDocuments,withoutTitle}=await bundle("pages/documents.ts");
+const {renderDocuments,installDocumentActions,documentsView,showDocument,reloadDocuments,withoutTitle,reloadObjectives}=await bundle("pages/documents.ts",'export {reloadObjectives} from "./src/services/objectives.ts";');
 
 const root=w.document.getElementById("root");
 const ctx={state:{projects:[{id:"7",name:"Antra"},{id:"8",name:"Other"}],agentProfiles:{}},nav:{page:"Documents",tab:"",detail:"",projectFilter:"7"}};
@@ -51,7 +54,7 @@ const lists=()=>calls.filter(c=>c[0]==="list").length;
 test("the reader shows the document under one title, with Document, Activity and History views and properties closed",async()=>{
  await open();
  assert.deepEqual(calls.find(c=>c[0]==="list"),["list",7,"",""]);
- assert.match($("[data-doc-select]").textContent,/Ship documents.*AEP-PLAN-1 · Plan/s);
+ assert.match($("[data-doc-select]").textContent,/Ship documents.*Plan · AEP-PLAN-1/s);
  assert.equal($('[data-doc-select="9"]').getAttribute("aria-current"),"true");
  assert.equal($(".docs-title").textContent,"Ship documents");
  assert.equal($(".docs-prose h1"),null,"the leading # title is not repeated in the body");
@@ -132,8 +135,18 @@ test("a standalone document is approved here; one of an objective is approved wi
  reloadDocuments();await open();
  assert.equal(root.querySelectorAll("[data-doc-approve]").length,0,"never approved on its own");
  const link=$("[data-open-objective]");
- assert.deepEqual([link.textContent,link.dataset.openObjective,link.dataset.objectiveProject],["AEP-OBJ-1","4","7"]);
- assert.match($("[data-doc-select]").textContent,/AEP-PLAN-1 · AEP-OBJ-1/);
+ assert.deepEqual([link.textContent,link.dataset.openObjective,link.dataset.objectiveProject],["Open objective","4","7"]);
+ assert.equal($("[data-doc-group]").dataset.docGroup,"objective:4");
+ // Its reader leads to the objective, naming what waits there, and to the Lead.
+ await settle();render();
+ const chat=$(".docs-actions [data-doc-chat]");
+ assert.deepEqual([chat.textContent,chat.dataset.docChat,chat.dataset.docChatAgent,chat.dataset.docChatProject],["Chat with Lead","41","3","7"]);
+ const stage=objectives[0].stage;
+ Object.assign(objectives[0],{stage:"DRAFT",plan:"AEP-PLAN-1"});reloadObjectives();await settle();render();
+ assert.equal($("[data-open-objective]").textContent,"Review and approve");
+ Object.assign(objectives[0],{stage:"DELIVERY_REVIEW",ready:true});reloadObjectives();await settle();render();
+ assert.equal($("[data-open-objective]").textContent,"Review and accept");
+ Object.assign(objectives[0],{stage,ready:false});reloadObjectives();await settle();render();
 });
 
 test("the reader says what an approval replaces, and what replaced a document",async()=>{
@@ -266,29 +279,47 @@ test("the reader leaves out only a first heading that repeats the title",()=>{
 });
 
 
-test("navigator groups in type order, counts unknown types as General and persists collapse",async()=>{
+test("the navigator keeps the documents of an objective together, its plan first, and persists collapse",async()=>{
  await open();
- const original=documentsView.list;
- documentsView.list=["GENERAL","REPORT","RETROSPECTIVE","GUIDELINE","SPECIFICATION","DECISION","DESIGN","PLAN","FUTURE"].map((type,i)=>({...original[0],id:100+i,type}));
+ const original=documentsView.list,row=(id,type,objective)=>({...original[0],id,type,title:type,objective_id:objective,objective_key:objective?"AEP-OBJ-"+objective:""});
+ documentsView.list=[row(100,"REPORT",4),row(101,"FUTURE",4),row(102,"DECISION",4),row(103,"PLAN",4),row(104,"DESIGN",4),row(105,"PLAN",5),row(106,"GUIDELINE"),row(107,"DESIGN",99)];
  render();
- assert.deepEqual([...root.querySelectorAll("[data-doc-group]")].map(b=>b.textContent),["Plans1","Designs1","Decisions1","Specifications1","Guidelines1","Retrospectives1","Reports1","General2"]);
- await click($('[data-doc-group="GENERAL"]'));
- assert.equal($('[data-doc-group="GENERAL"]').getAttribute("aria-expanded"),"false");
- assert.equal(root.querySelectorAll('[data-doc-group="GENERAL"] + button').length,0);
- assert.ok(JSON.parse(w.localStorage.getItem("antra.documents.navigator")).collapsed.includes("GENERAL"));
+ const groups=()=>[...root.querySelectorAll("[data-doc-group]")];
+ assert.deepEqual(groups().map(b=>b.textContent),["Ship documents5","AEP-OBJ-991","Project documents1","Old work1"],"open work, the project's own, then what is accepted; an unread objective by its key");
+ const rows=key=>[...$('[data-doc-group="'+key+'"]').parentElement.querySelectorAll("[data-doc-select]")].map(b=>Number(b.dataset.docSelect));
+ assert.deepEqual(rows("objective:4"),[103,104,102,101,100],"plan, design, decision, an unknown type as General, report");
+ await click($('[data-doc-group="project"]'));
+ assert.equal($('[data-doc-group="project"]').getAttribute("aria-expanded"),"false");
+ assert.deepEqual(rows("project"),[]);
+ const key="antra.documents.navigator",saved=JSON.parse(w.localStorage.getItem(key));
+ assert.deepEqual(saved.collapsed,["project"]);
+ w.localStorage.setItem(key,JSON.stringify({...saved,collapsed:["PLAN","project"]}));
  const restored=await bundle("pages/documents.ts");
- assert.ok(restored.documentsView.collapsedGroups.has("GENERAL"),"collapse survives module reload");
- render();
- assert.equal($('[data-doc-group="GENERAL"]').getAttribute("aria-expanded"),"false");
+ assert.deepEqual([...restored.documentsView.collapsedGroups],["project"],"collapse survives a reload; a group by type no longer exists");
  documentsView.query="match";
  documentsView.listKey=JSON.stringify(["7","ALL","match"]);
  render();
- assert.ok([...root.querySelectorAll("[data-doc-group]")].every(b=>b.getAttribute("aria-expanded")==="true"));
- assert.equal(root.querySelectorAll("[data-doc-select]").length,9);
+ assert.ok(groups().every(b=>b.getAttribute("aria-expanded")==="true"));
+ assert.equal(root.querySelectorAll("[data-doc-select]").length,8);
  documentsView.query="";documentsView.list=original;reloadDocuments();await open();
- documentsView.collapsedGroups.add("PLAN");render();
+ const own=$("[data-doc-group]").dataset.docGroup;
+ documentsView.collapsedGroups.add(own);render();
  showDocument({id:9});await open();
- assert.equal($('[data-doc-group="PLAN"]').getAttribute("aria-expanded"),"true");
+ assert.equal($('[data-doc-group="'+own+'"]').getAttribute("aria-expanded"),"true","a document opened from elsewhere is shown in its group");
+});
+
+test("a link opens its document also when the project's documents were never listed",async()=>{
+ const bindings=w.go.cmd.ProjectDocuments,list=bindings.ListDocuments;
+ bindings.ListDocuments=async()=>[{...plan,id:77,title:"Newest"},{...plan}];
+ const fresh=await bundle("pages/documents.ts");
+ fresh.showDocument({id:9,project:"7"});
+ fresh.renderDocuments(ctx);await settle();
+ assert.equal(fresh.documentsView.selected,9);
+ assert.match(fresh.renderDocuments(ctx),/data-shown="document:9:/);
+ const unasked=await bundle("pages/documents.ts");
+ unasked.renderDocuments(ctx);await settle();
+ assert.equal(unasked.documentsView.selected,77,"without a link the newest is shown");
+ bindings.ListDocuments=list;
 });
 
 test("Copy writes exact older revision through Wails and reports refusal",async()=>{

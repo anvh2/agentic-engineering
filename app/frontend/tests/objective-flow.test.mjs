@@ -47,9 +47,14 @@ test("the board filters and groups by objective, and a card opens it",async()=>{
  await pick(one('[aria-label="Filter by objective"]'),"none");
  assert.deepEqual(cards(),["ANT-43"]);
  await pick(one('[aria-label="Filter by objective"]'),"All");
- await click(one(".desk-check input"));
- assert.deepEqual(all("[data-board-group]").map(g=>g.textContent),["ANT-OBJ-3 · Goal 31","ANT-OBJ-5 · Goal 51","No objective1"]);
+ await pick(one('[aria-label="Filter by objective"]'),"grouped");
+ assert.deepEqual(all("[data-board-group]").map(g=>g.textContent),["ANT-OBJ-5 · Goal 51","ANT-OBJ-3 · Goal 31","No objective1"]);
  assert.deepEqual(cards(),["ANT-41","ANT-42","ANT-43"],"grouping hides nothing");
+ await click(one('[data-board-new="TODO"][data-board-objective="3"]'));
+ assert.equal(one("#issue-objective").value,"3","a new issue in an objective's column belongs to it");
+ await click(one("[data-board-close]"));
+ assert.equal(all("[data-board-group]").length,3,"closing it returns to the same board");
+ await pick(one('[aria-label="Filter by objective"]'),"All");
  await click(one('[data-objective-ref="3"]'));
  assert.equal(one(".docs-title").textContent,"Goal 3");
 });
@@ -81,4 +86,42 @@ test("changing an issue's objective is stored, and a refusal puts the old one ba
  assert.equal(one("#issue-objective").value,"3");
  assert.match(backend.alerts.at(-1),/Could not change the objective.*approved work/);
  assert.equal(all("[data-issue-objective]").length,1);
+});
+
+const pressed=()=>one('.desk-work-head [aria-pressed="true"]').textContent;
+const rail=page=>one('.app-rail [data-page="'+page+'"]');
+
+test("Objectives is a view of Working, and an issue opened there returns to its objective",async()=>{
+ assert.equal(all('.app-rail [data-page="Objectives"]').length,0);
+ await navigate({kind:"page",page:"Objectives"});
+ assert.equal(rail("Working").getAttribute("aria-current"),"page");
+ assert.deepEqual(all("[data-board-view]").map(b=>b.textContent),["List","Board","Backlog","History","Objectives"]);
+ assert.equal(pressed(),"Objectives");
+ assert.equal(all(".desk-work-head [data-objective-new]").length,1);
+ objectives[0].issues=[{id:41,key:"ANT-41",title:"Work 41",status:"IN_REVIEW",planned:true,depends_on:[],waiting:[]}];
+ await navigate({kind:"objective",project:"1",id:"3"});
+ await click(one('[data-objective-select="4"]'));
+ await click(one('[data-objective-select="3"]'));
+ assert.equal(one(".docs-title").textContent,"Goal 3");
+ await navigate({kind:"issue",id:"41",project:"1"});
+ assert.equal(one("#issue-title").value,"Work 41");
+ assert.equal(all(".desk-work-head").length,0,"an issue has the page for itself");
+ await click(one("[data-board-close]"));
+ assert.equal(one(".docs-title").textContent,"Goal 3");
+});
+
+test("the sidebar returns to the view Working was left in; an issue view keeps its filter",async()=>{
+ await click(rail("Chat"));await click(rail("Working"));
+ assert.equal(pressed(),"Objectives");
+ await click(one('[data-board-view="List"]'));
+ await pick(one('[aria-label="Filter by objective"]'),"3");
+ const listed=()=>all(".desk-issue-title").map(b=>b.textContent);
+ const before=listed();
+ assert.ok(before.includes("Work 41")&&!before.includes("Work 42"));
+ await click(one(".desk-issue-title"));
+ await click(one("[data-board-close]"));
+ assert.equal(pressed(),"List");
+ assert.deepEqual(listed(),before);
+ await click(one("[data-board-clear]"));
+ assert.ok(listed().includes("Work 42"));
 });

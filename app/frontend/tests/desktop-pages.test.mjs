@@ -40,13 +40,14 @@ try{
  assert.ok(doc.querySelector("#agent-chat-prompt"));
  await nav("Overview");
  await app.click(".ov-quick [data-home-issue=new]");
- assert.match(doc.querySelector("#work-root").textContent,/New issue/i);
+ assert.ok(doc.querySelector("#work-root .wk-issue-composer"));
  await nav("Overview");
  await app.click('.ov-main [data-page="Working"]');
  assert.ok(doc.querySelector("#work-root"));
  await nav("Overview");
  await nav("Working");
  assert.equal(doc.querySelectorAll(".desk-board .wk-card").length,2);
+ assert.equal(doc.querySelectorAll(".desk-work-tools select").length,0,"the columns say the status, and without objectives there is none to choose");
  await app.click('.desk-segment button[aria-pressed="false"]');
  assert.equal(doc.querySelectorAll(".desk-issue-list tbody tr").length,2);
  const mode=async label=>{const el=[...doc.querySelectorAll(".desk-segment button")].find(b=>b.textContent.trim()===label);assert.ok(el);el.click();await settle(20)};

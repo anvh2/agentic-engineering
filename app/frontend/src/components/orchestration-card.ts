@@ -84,8 +84,8 @@ export function controls(o:Pick<OrchestrationObjective,"stage"|"orchestration">)
 }
 const controlLabel={PAUSED:"Pause",RUNNING:"Resume",STOPPED:"Stop"} as const;
 
-export function controlButtons(o:OrchestrationObjective):string{
- return controls(o).map(target=>'<button type="button" class="orchestration-control" data-objective-orchestrate="'+target+'" data-objective-id="'+o.id+'">'+controlLabel[target]+'</button>').join("");
+export function controlButtons(o:OrchestrationObjective,targets=controls(o)):string{
+ return targets.map(target=>'<button type="button" class="orchestration-control" data-objective-orchestrate="'+target+'" data-objective-id="'+o.id+'">'+controlLabel[target]+'</button>').join("");
 }
 
 /** followUpControl is the Owner's switch for the Lead's follow-up turns,

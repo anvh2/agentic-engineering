@@ -1,4 +1,4 @@
-// The Objectives page over a fake ProjectObjectives binding: the list, the one
+// The Objectives view of Working over a fake ProjectObjectives binding: the list, the one
 // decision that waits for the Owner, and the writes, each against exactly what
 // was on screen.
 import test from "node:test";
@@ -8,7 +8,7 @@ import {JSDOM} from "jsdom";
 
 const dom=new JSDOM("<!doctype html><div id=root></div>",{pretendToBeVisual:true,url:"https://antra.test"});
 const w=dom.window;
-Object.assign(globalThis,{window:w,document:w.document,Element:w.Element,HTMLElement:w.HTMLElement,HTMLInputElement:w.HTMLInputElement,HTMLTextAreaElement:w.HTMLTextAreaElement,HTMLSelectElement:w.HTMLSelectElement,CustomEvent:w.CustomEvent});
+Object.assign(globalThis,{window:w,document:w.document,Element:w.Element,HTMLElement:w.HTMLElement,HTMLInputElement:w.HTMLInputElement,HTMLTextAreaElement:w.HTMLTextAreaElement,HTMLSelectElement:w.HTMLSelectElement,HTMLDetailsElement:w.HTMLDetailsElement,CustomEvent:w.CustomEvent});
 
 const plain=value=>JSON.parse(JSON.stringify(value));
 const calls=[];
@@ -39,10 +39,10 @@ const {outputFiles:[out]}=await build({stdin:{contents:'export * from "./src/pag
 const {renderObjectives,installObjectivePage,installObjectiveActions,objectivesView,reloadObjectives,subscribeObjectives,subscribeFollowUps}=await import("data:text/javascript;base64,"+Buffer.from(out.text).toString("base64"));
 
 const root=w.document.getElementById("root");
-const ctx={state:{projects:[{id:"7",name:"Antra"},{id:"8",name:"Other"}],agentProfiles:{}},nav:{page:"Objectives",tab:"",detail:"",projectFilter:"7"}};
+const ctx={state:{projects:[{id:"7",name:"Antra"},{id:"8",name:"Other"}],agentProfiles:{}},nav:{page:"Working",tab:"Objectives",detail:"",projectFilter:"7"}};
 const render=()=>{root.innerHTML=renderObjectives(ctx);};
 const sent=[];
-installObjectivePage(root,ctx,render,id=>{ctx.nav.detail=id;render();},(...args)=>sent.push(args));
+installObjectivePage(root,ctx,render,(...args)=>sent.push(args));
 installObjectiveActions(root,(...args)=>sent.push(args));
 subscribeObjectives(render);subscribeFollowUps(render);
 const settle=async()=>{for(let i=0;i<10;i++)await new Promise(r=>setTimeout(r,0));};
@@ -50,7 +50,7 @@ const $=selector=>root.querySelector(selector);
 const count=selector=>root.querySelectorAll(selector).length;
 const click=async selector=>{const el=$(selector);assert.ok(Boolean(el),"control exists: "+selector);el.dispatchEvent(new w.MouseEvent("click",{bubbles:true}));await settle();};
 const type=(selector,value)=>{const el=$(selector);el.value=value;el.dispatchEvent(new w.Event("input",{bubbles:true}));};
-const show=async o=>{put(o);ctx.nav.detail=String(o.id);calls.length=0;sent.length=0;render();reloadObjectives();await settle();return o;};
+const show=async o=>{put(o);objectivesView.selected=o.id;calls.length=0;sent.length=0;render();reloadObjectives();await settle();return o;};
 const decision=()=>$(".objective-decision")?.getAttribute("aria-label")??"";
 
 test("an empty project explains objectives, and creating one opens it",async()=>{
@@ -63,7 +63,7 @@ test("an empty project explains objectives, and creating one opens it",async()=>
  type('[data-objective-draft="title"]',"  Better <search>  ");type('[data-objective-draft="scope"]',"- one index");
  await click("[data-objective-save]");
  assert.deepEqual(calls,[["create",7,"Better <search>","","- one index"]]);
- assert.equal(ctx.nav.detail,"20");
+ assert.equal(objectivesView.selected,20);
  assert.equal($(".docs-title").textContent,"Better <search>","shown as text");
  assert.equal($(".docs-prose li").textContent,"one index");
  store.clear();reloadObjectives();await settle();
@@ -82,6 +82,7 @@ test("a draft without a plan asks the Lead for one, in a conversation it gets wh
  await show(make(1));
  await click("[data-objective-ask]");
  assert.equal(calls.length+sent.length,0,"with two Leads the Owner chooses");
+ assert.ok($('[data-objective-lead="5"]').closest(".docs-sheet>:not(details)"),"the choice is shown where it was asked for");
  await click('[data-objective-lead="5"]');
  assert.deepEqual(calls,[["move",1,1,0,5]]);
  assert.equal(sent.length,1,"and the request goes once there is a conversation");
@@ -168,13 +169,13 @@ test("an edit is against the version shown, survives a refresh, and belongs to o
 });
 
 test("another project shows only its own objectives",async()=>{
- ctx.nav.projectFilter="8";ctx.nav.detail="6";render();await settle();
+ ctx.nav.projectFilter="8";objectivesView.selected=6;render();await settle();
  assert.equal(count("[data-objective-select]"),0);
  assert.match($(".docs-empty").textContent,/No objectives in Other/);
 });
 
 test("the evidence of the plan is shown with who observed it, latest first and as text",async()=>{
- const section=()=>[...root.querySelectorAll(".docs-section")].find(s=>s.querySelector("h3")?.textContent.startsWith("Evidence"));
+ const section=()=>[...root.querySelectorAll(".docs-section")].find(s=>s.querySelector("summary")?.textContent.startsWith("Evidence"));
  const plan=id=>({id,key:"AEP-PLAN-"+id,type:"PLAN",title:"Plan",revision:1,approved_revision:1});
  const record=(number,over)=>({key:"EV-"+number,kind:"CHECK",provenance:"AGENT",recorded_by:"emma",role:"Developer",repository:"api",commit_sha:"0123456789abcdef0123456789abcdef01234567",dirty:false,summary:"go test",detail:{exit_code:0},output:"",created_at:"2026-12-25T10:00:00Z",...over});
  ctx.nav.projectFilter="7";
@@ -202,4 +203,39 @@ test("the evidence of the plan is shown with who observed it, latest first and a
  evidence.set(61,new Error("internal: the evidence could not be read"));
  reloadObjectives();await settle();
  assert.match(section().querySelector("[role=alert]").textContent,/Could not read the evidence\. internal/);
+});
+
+test("the list puts what waits for the Owner first and folds what is accepted",async()=>{
+ store.clear();
+ const p={...none,total:4,done:2};
+ put(make(1));put(make(2,{stage:"ACCEPTED"}));put(make(3,{stage:"IN_PROGRESS",approval_id:9,progress:p}));put(make(4,{stage:"DELIVERY_REVIEW",approval_id:9,ready:true}));put(make(5,{plan:"P"}));
+ objectivesView.selected=0;reloadObjectives();await settle();render();await settle();
+ const listed=()=>[...root.querySelectorAll("[data-objective-select]")].map(b=>Number(b.dataset.objectiveSelect));
+ assert.deepEqual(listed(),[4,5,1,3]);
+ assert.equal($(".docs-title").textContent,"Objective 4","what waits is opened first");
+ assert.deepEqual([...root.querySelectorAll("[data-waiting]")].map(s=>s.textContent),["AEP-OBJ-4 · Ready for you to accept","AEP-OBJ-5 · Awaiting your approval"]);
+ assert.equal($("[data-objective-accepted]").getAttribute("aria-expanded"),"false");
+ await click("[data-objective-accepted]");
+ assert.deepEqual(listed(),[4,5,1,3,2]);
+ // The choice stays with the Owner's objective when the order changes.
+ put(make(5,{stage:"ACCEPTED"}));put(make(4,{stage:"ACCEPTED"}));reloadObjectives();await settle();
+ assert.equal($(".docs-title").textContent,"Objective 4");
+});
+
+test("what sets up the agents is folded, and stays as the Owner left it",async()=>{
+ await show(make(7,{stage:"IN_PROGRESS",orchestration:"RUNNING",approval_id:9,plan:"P",conversation:lead,description:"Why",documents:[{id:9,key:"AEP-PLAN-2",type:"PLAN",title:"Plan",revision:1,approved_revision:1}]}));
+ const fold=name=>$('[data-objective-fold="'+name+'"]');
+ assert.deepEqual(["evidence","automation","history"].map(name=>fold(name).open),[false,false,false]);
+ for(const setting of ["[data-objective-move]","[data-objective-choose]","[data-follow-ups]",'[data-objective-orchestrate="STOPPED"]'])assert.ok($(setting).closest('[data-objective-fold="automation"]'),setting+" is a setting");
+ assert.deepEqual([...root.querySelectorAll(".docs-actions button")].map(b=>b.textContent),["Read the plan","Chat with Lead","Pause","Edit"]);
+ const headings=[...root.querySelectorAll(".objective-overview h3")].map(h=>h.firstChild.textContent);
+ assert.deepEqual(headings,["Issues","Documents","Description"],"after the approval the work comes first");
+ fold("automation").open=true;await settle();
+ reloadObjectives();await settle();
+ assert.equal(fold("automation").open,true,"a refresh does not close it");
+ await show(make(8,{plan:"P",description:"Why"}));
+ assert.equal(fold("automation").open,false,"another objective starts folded");
+ assert.equal($(".objective-overview h3").textContent,"Description","before the approval the goal comes first");
+ await show(make(9,{stage:"IN_PROGRESS",approval_id:9}));
+ assert.equal(fold("automation").open,true,"approved work without a Lead needs one");
 });

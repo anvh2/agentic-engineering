@@ -3,6 +3,9 @@ import {profiles} from "../services/agent-chat";
 import {renderConversationSidebar,installConversationSearch,waitsForOwner} from "./conversation-sidebar";
 import { mountWork, unmountWork } from "../work/mount";
 import { isDailyPage, mountDaily, mountOverviewAttention, unmountDaily } from "../daily/mount";
+import { renderWorkingHeader, workingView } from "./working-header";
+import { renderObjectives } from "../pages/objectives";
+import { issues } from "../services/work-board";
 import { renderStatusBar } from "./status-bar";
 import type { ViewContext } from "../view-context";
 import { escapeHTML } from "./primitives";
@@ -15,7 +18,7 @@ import "./desktop-pages.css";
 import "./chat.css";
 const groups = [
  {name:"Home", pages:["Overview","Projects"]},
- {name:"Work", pages:["Objectives","Working","Workspace","Pull Requests"]},
+ {name:"Work", pages:["Working","Workspace","Pull Requests"]},
  {name:"Team", pages:["Team"]},
  {name:"Chat", pages:["Chat"]},
  {name:"Knowledge", pages:["Engineering DNA"]},
@@ -49,7 +52,6 @@ const paths:Record<string,string> = {
  Chat:'<path d="M21 11a8 8 0 0 1-8 8H8l-5 3 1-6a8 8 0 0 1 7-13h2a8 8 0 0 1 8 8Z"/>',
  Settings:settingsPath,
  Overview:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
- Objectives:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
  Working:'<path d="m3 6 2 2 4-4M11 6h10M3 13l2 2 4-4M11 13h10M3 20l2 2 4-4M11 20h10"/>',
  Projects:'<path d="M3 5h7l2 3h9v12H3Z"/>',
  Sessions:'<rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4H5v4m7-4h7v4"/>',
@@ -61,7 +63,7 @@ const paths:Record<string,string> = {
 function icon(name:string){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[name]||paths.Chat)+'</svg>'}
 // Every top-level destination is accessible from one navigation surface.
 const navigationSections = [
- {title:"Workspace", pages:["Overview","Objectives","Working","Workspace","Pull Requests"]},
+ {title:"Workspace", pages:["Overview","Working","Workspace","Pull Requests"]},
  {title:"People", pages:["Team","Chat"]},
  {title:"Context", pages:["Engineering DNA","Documents"]},
  {title:"Operations", pages:["Sessions","Execution Tracer","Usage & Cost"]},
@@ -74,6 +76,14 @@ export function breadcrumbTrail(page:string,nested:string[]=[]):string[]{
  const section=navigationSections.find(s=>s.pages.includes(page))?.title;
  const trail=[section,navigationLabel(page),...nested].filter((part):part is string=>Boolean(part));
  return trail.filter((part,i)=>part!==trail[i-1]);
+}
+// Working shows an issue on its own; otherwise one of its views under their
+// shared header. A new issue is written over the view it was started from.
+function renderWorking(ctx:ViewContext):string{
+ const {nav}=ctx,root='<div id="work-root"></div>';
+ if(issues().some(i=>i.id===nav.detail&&i.project===nav.projectFilter))return root;
+ const view=workingView(nav.tab),header=renderWorkingHeader(view,view==="Objectives"?ctx.state.projects.length>0:Boolean(ctx.getProject(nav.projectFilter)));
+ return header+(view==="Objectives"?renderObjectives(ctx)+(nav.detail?root:""):root);
 }
 function primaryNavigation(page:string):string {
  return navigationSections.map(section=>'<div class="primary-nav-group"><div class="primary-nav-heading">'+section.title+'</div>'+
@@ -215,7 +225,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const shellClass=nav.page==="Chat"?"chat-page":nav.page==="Working"?"issues-page":nav.page==="Execution Tracer"||nav.page==="Sessions"?"tracer-page":"";
  const nested=nav.page==="Chat"?[nav.detail==="agent:group"?"Group":profiles(state).find(a=>"agent:"+a.id===nav.detail)?.name||""]:group.name==="Team"?[teamTab]:group.name==="Knowledge"?[knowledgeBreadcrumb]:selectedProject?[selectedProject.name,settingsTab]:[];
  const breadcrumb=breadcrumbTrail(nav.page,nested).map(escapeHTML).join('<span>/</span>');
- const pageContent=nav.page==="Working"?'<div id="work-root"></div>':nav.page==="Execution Tracer"||nav.page==="Sessions"?'<div id="trace-root"></div>':isDailyPage(nav.page)?'<div id="daily-root"></div>':renderPage(ctx);
+ const pageContent=nav.page==="Working"?renderWorking(ctx):nav.page==="Execution Tracer"||nav.page==="Sessions"?'<div id="trace-root"></div>':isDailyPage(nav.page)?'<div id="daily-root"></div>':renderPage(ctx);
  const platformShortcut=/Mac|iPhone|iPad/i.test(navigator.platform)?"⌘ K":"Ctrl K";
  const collapseIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>';
 
@@ -359,7 +369,8 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const attention=root.querySelector<HTMLElement>("#overview-attention-root");
  if(nav.page==="Overview"&&attention) mountOverviewAttention(attention,ctx);
  if(isDailyPage(nav.page)) mountDaily(root.querySelector<HTMLElement>("#daily-root")!,ctx);
- if(nav.page==="Working") mountWork(root.querySelector<HTMLElement>("#work-root")!,ctx);
+ const work=root.querySelector<HTMLElement>("#work-root");
+ if(work) mountWork(work,ctx);
 }
 
 

@@ -540,3 +540,20 @@ An agent that looked for an earlier decision got whole documents, the newest fir
 Alternatives rejected: embeddings or a vector database (no evidence that words are not enough); a status written in the document (an agent could write it); one ranked list with a bonus for approved text (a strong draft can still win).
 
 Limits: commands of `antra repo` are traced for executions only, and are recognised only where the shell command names `antra` itself; a chat shows them among its tools. A required code entry is not reported when it is unread, because Antra does not see every native read. ACP has no other way to give a server's credential than in the session request, so the adapter process holds it in memory for the session. The short notes returned after the budget is spent can take a turn slightly over it. Only `#` headings split a document. Search is by words and their stems, English stems only; Vietnamese is found without its marks. On the pinned questions the labelled section is among the first five results for 30 of 30 (20 before), without unrequested drafts; the text read falls by 36 %, which misses the planned 50 %.
+
+## ADR-029 — Objectives are a view of Working; documents are read by objective
+
+Date: 2026-12-27. Status: implemented on `hardening/m1-alpha3` for PR #220 at the Owner's request after using the app, **pending Owner acceptance**. Frontend only: it changes no binding, no stored data and nothing of ADR-027. It replaces the page layout described in ADR-022.
+
+Objectives, Working and Documents each showed part of the same work. The Owner had to choose a page before knowing which part was needed, and settings of the agents stood beside the goal.
+
+- **Three activities.** Working manages and follows the work, Documents reads it, Chat discusses it. Objectives has no sidebar entry of its own: it is a view of Working beside List, Board, Backlog and History, under one header. Links, the command palette and Overview still open an objective directly.
+- **Going back returns to where you were.** The selected objective is state of its view, not the page's detail. An issue opened from an objective, or from a filtered list, returns there. The sidebar opens Working in the view it was left in.
+- **What waits for the Owner comes first,** in the list of objectives and in Documents. What is accepted comes last. `ownerAsk` and `byAttention` in `services/objectives.ts` say this once for every page.
+- **An objective shows the work first.** Decision, issues, documents and the goal; before the approval the goal comes before the work. Evidence, the choice of conversation, follow-ups, Stop and history are folded. Evidence opens by itself for the acceptance.
+- **A filter is shown where it says something new.** Status only in the two views that mix statuses in one table. Choosing an objective and grouping by objective are one control. The issue prefix moved to the project's settings.
+- **Documents are grouped by objective,** the plan first (`documentOrder`), then the project's own documents. Types, revisions, approvals and the reader are unchanged; the type is a filter and is named on each row. A document of an objective leads to the objective and to the conversation with its Lead, and its button says when an approval or acceptance waits there.
+
+Limits: with all projects selected, the issue views still ask for one project. The filters are kept until the app closes.
+
+Tests: `frontend/tests/objective-flow.test.mjs`, `objectives.test.mjs`, `documents-view.test.mjs`, `desktop-pages.test.mjs`, `desktop-shell.test.mjs`.

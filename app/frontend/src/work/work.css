@@ -176,4 +176,3 @@ details[open]>summary>.wk-disclosure{transform:rotate(90deg)}
 .wk-objective-link{justify-self:start;background:none;border:0;padding:5px 2px;color:var(--ink,#e9e9ed);text-decoration:underline;text-underline-offset:2px;font-size:var(--type-control)}
 .wk-objective-link:hover{background:none}
 .desk-group{display:flex;align-items:baseline;gap:8px;margin:14px 0 6px;font-size:var(--type-section);font-weight:var(--weight-strong)}
-.desk-check{display:flex;align-items:center;gap:6px;white-space:nowrap;color:var(--subtle);font-size:var(--type-control)}

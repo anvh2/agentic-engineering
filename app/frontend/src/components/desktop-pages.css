@@ -44,25 +44,32 @@
 .desk-segment button,.wk-shell .desk-segment button { border:0; background:transparent; box-shadow:none; padding:5px 9px; border-radius:var(--radius-small); min-height:28px; color:var(--subtle); }
 .desk-segment button[aria-pressed=true],.wk-shell .desk-segment button[aria-pressed=true] { background:var(--antra-shell-selected); color:var(--ink); }
 .desk-segment button:hover,.wk-shell .desk-segment button:hover { background:var(--antra-shell-hover); }
-.desk-work-page { display:flex; flex-direction:column; gap:12px; padding:18px; min-width:0; min-height:0; flex:1; overflow:auto; }
-.desk-work-page .desk-page-head { flex-shrink:0; }
-.desk-work-page .desk-actions button,.wk-shell .desk-work-tools select { border:1px solid var(--edge); background:var(--raised); border-radius:var(--radius-control); color:var(--ink); padding:6px 10px; font:inherit; }
-.wk-shell .desk-actions .desk-primary { background:#e0e0e3; color:#18181b; border-color:#c9c9ce; }
-.wk-shell .desk-actions .desk-primary:hover { background:#c9c9ce; }
+/* Working: one header for its views, one row of filters below it. */
+.desk-work-head { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; flex:none; padding:14px 18px; border-bottom:1px solid var(--edge); }
+.desk-work-head h1 { margin:0; }
+.desk-work-head>.primary { margin-left:auto; }
+.desk-work-page { display:flex; flex-direction:column; gap:12px; padding:14px 18px 18px; min-width:0; min-height:0; flex:1; overflow:auto; }
+.wk-shell .desk-work-tools select { box-sizing:border-box; height:32px; max-width:240px; margin:0; border:1px solid var(--edge); background-color:var(--raised); border-radius:var(--radius-control); color:var(--ink); padding:0 28px 0 10px; font:inherit; text-overflow:ellipsis; }
+.desk-work-tools small { color:var(--subtle); }
 .desk-work-tools { display:flex; align-items:center; flex-wrap:wrap; gap:9px; flex-shrink:0; }
-.desk-search { display:flex; align-items:center; gap:8px; padding:2px 10px; border:1px solid var(--edge); border-radius:var(--radius-control); background:var(--surface); min-width:180px; max-width:260px; color:var(--subtle); }
+.desk-search { display:flex; align-items:center; gap:8px; box-sizing:border-box; height:32px; margin:0; padding:0 10px; border:1px solid var(--edge); border-radius:var(--radius-control); background:var(--surface); flex:0 1 260px; min-width:160px; color:var(--subtle); }
 .wk-shell .desk-search input { min-width:0; padding:5px 0; }
 .desk-issue-list { min-height:0; flex:1; overflow:auto; }
 .desk-issue-list .desk-issue-title { font-weight:var(--weight-medium); }
+.desk-issue-list td:nth-child(2) { min-width:180px; }
+.wk-shell .desk-key { white-space:nowrap; }
 .desk-issue-evidence { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .desk-empty { padding:24px; color:var(--subtle); text-align:center; }
 .desk-work-page .desk-board { padding:0; margin:0; gap:12px; }
+/* Grouped boards keep their height; the page scrolls, not each column. */
+.desk-grouped>.desk-board { flex:none; overflow-y:hidden; }
+.desk-grouped>.desk-group { flex:none; }
+.desk-issue-list .desk-group { padding:0 12px; }
 .desk-board .wk-column { background:var(--antra-shell-surface); border:1px solid var(--edge); min-width:190px; }
 .desk-board .wk-column header { margin:0 0 9px; }
 .desk-board .wk-column .desk-issue-status { background:transparent; padding:2px 0; font-size:var(--type-body); }
 .desk-board .wk-column .wk-card { border-radius:var(--radius-panel); background:var(--raised); }
 .desk-board .wk-card:hover { background:var(--antra-shell-hover); }
-.desk-board .desk-add-issue { width:100%; color:var(--subtle); justify-content:flex-start; border:1px dashed var(--edge); }
 .team-directory { padding:20px; }
 .desk-agent-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr)); gap:14px; align-items:start; }
 .desk-agent-card { padding:14px; display:grid; gap:12px; position:relative; }
@@ -108,7 +115,7 @@
 @media(max-width:760px) {
  .desk-grid-two { grid-template-columns:minmax(0,1fr); }
  .desk-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
- .desk-work-page,.team-directory { padding:12px; }
+ .desk-work-page,.desk-work-head,.team-directory { padding:12px; }
 }
 .team-view .desk-team-tabs { margin:14px 20px 0; }
 .team-view .team-directory { padding-top:12px; }

@@ -115,6 +115,17 @@ export const reportOf=(o:Objective):ObjectiveDocument|undefined=>(o.documents??[
  * waits for the Owner. */
 export const needsApproval=(o:ObjectiveSummary):boolean=>o.stage!=="ACCEPTED"&&(o.stage==="DRAFT"?Boolean(o.plan):o.change_pending);
 
+/** ownerAsk is what an objective asks of the Owner now; empty when nothing
+ * waits for them. */
+export const ownerAsk=(o:ObjectiveSummary):string=>needsApproval(o)?(o.approval_id?"A change awaits your approval":"Awaiting your approval"):
+ o.stage==="DELIVERY_REVIEW"&&o.ready?"Ready for you to accept":"";
+/** byAttention orders objectives as the Owner works through them: what waits
+ * for them, what goes on, then what is accepted. */
+export function byAttention(rows:ObjectiveSummary[]):ObjectiveSummary[]{
+ const rank=(o:ObjectiveSummary)=>ownerAsk(o)?0:o.stage==="ACCEPTED"?2:1;
+ return [...rows].sort((a,b)=>rank(a)-rank(b));
+}
+
 /** approveObjective approves exactly the objective and the revisions shown;
  * the runtime refuses when any of them changed since. */
 export const approveObjective=(o:Objective)=>keep(ApproveObjective(api.Approve.createFrom({

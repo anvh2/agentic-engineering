@@ -11,7 +11,7 @@ import {runningLive,pendingBlocks,stopLive,type ConsoleState} from "../services/
 import {confirmAction} from "../services/dialogs";
 import {ProjectDeliveries} from "../wailsjs/go/cmd/DeliveryRuntime";
 import {dbId,toDeliveryGroup,type DeliveryGroup,type DeliveryRepositoryView} from "../services/views";
-import {needsApproval,objectivesOf,objectivesVersion,subscribeObjectives} from "../services/objectives";
+import {needsApproval,objectivesOf,ownerAsk,objectivesVersion,subscribeObjectives} from "../services/objectives";
 import {navigateProductivity} from "./navigation";
 import {checkPullRequest} from "../services/delivery";
 import {pullRequestLines,type PullRequestStatusView} from "../services/pr-status";
@@ -63,8 +63,8 @@ export function OverviewAttention({ctx}:{ctx:ViewContext}){
  // An objective asks the Owner twice: to approve its plan and to accept the
  // result. Its planned issues are accepted with it, not one by one.
  for(const o of ctx.state.projects.filter(p=>scoped(p.id)).flatMap(p=>objectivesOf(p.id))) {
-  const ask=needsApproval(o)?{action:"Review",text:o.approval_id?"A change awaits your approval":"Awaiting your approval"}:o.stage==="DELIVERY_REVIEW"&&o.ready?{action:"Accept",text:"Ready for you to accept"}:undefined;
-  if(ask)items.push({key:"objective:"+o.id,kind:"approvals",title:o.title,subtitle:o.key+" · "+ask.text,action:ask.action,link:<button onClick={()=>navigateProductivity({kind:"objective",id:String(o.id),project:String(o.project_id)})}>Open objective<ArrowUpRight size={13}/></button>});
+  const ask=ownerAsk(o);
+  if(ask)items.push({key:"objective:"+o.id,kind:"approvals",title:o.title,subtitle:o.key+" · "+ask,action:needsApproval(o)?"Review":"Accept",link:<button onClick={()=>navigateProductivity({kind:"objective",id:String(o.id),project:String(o.project_id)})}>Open objective<ArrowUpRight size={13}/></button>});
  }
  for(const i of records.filter(i=>i.status==="IN_REVIEW"&&!i.planned)) {
   const run=runs.find(x=>x.issueId===i.id);

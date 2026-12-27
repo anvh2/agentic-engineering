@@ -1,6 +1,7 @@
 // Documents: the plans, designs, decisions and other Markdown documents of a
-// project. A compact navigator on the left, the document on the right with
-// Document, Activity and History views, and properties on demand. Documents
+// project. A compact navigator on the left keeps the documents of an objective
+// together, its plan first; on the right is the document with Document,
+// Activity and History views, and properties on demand. Documents
 // are stored by Antra, never in the repository.
 import "../components/documents.css";
 import {ClipboardSetText} from "../wailsjs/runtime/runtime";
@@ -9,8 +10,8 @@ import {renderMarkdown} from "../services/markdown";
 import {dbId} from "../services/views";
 import {agentChatAvatar} from "../services/chat-conversation";
 import {renderChatAvatar} from "../components/chat-view";
-import {objectivesOf,reasonOf,setDocumentObjective} from "../services/objectives";
-import {approval,approveDocument,createDocument,documentError,documentTemplates,documentTypes,getDocument,listDocuments,refreshCards,typeLabel,updateDocument,type DocumentSummary,type DocumentTemplate,type ProjectDocument} from "../services/documents";
+import {byAttention,needsApproval,objectiveDetail,objectiveOf,objectivesOf,ownerAsk,reasonOf,setDocumentObjective} from "../services/objectives";
+import {approval,approveDocument,byReadingOrder,createDocument,documentError,documentOrder,documentTemplates,documentTypes,getDocument,listDocuments,refreshCards,typeLabel,updateDocument,type DocumentSummary,type DocumentTemplate,type ProjectDocument} from "../services/documents";
 import {expandedPlanCards} from "../components/plan-card";
 import type {ViewContext} from "../view-context";
 
@@ -19,15 +20,15 @@ type Tab="document"|"activity"|"history";
 interface Draft {title:string;content:string;note:string;base:number;type:string;template:string;preview:boolean;objective:string}
 
 const navigatorKey="antra.documents.navigator";
+const projectGroup="project";
+const groupOf=(d:{objective_id?:number})=>d.objective_id?"objective:"+d.objective_id:projectGroup;
 function readNavigator():{width:number;collapsed:string[]}{
  try{
   const saved=JSON.parse(window.localStorage.getItem(navigatorKey)??"null");
-  return {width:typeof saved?.width==="number"&&Number.isFinite(saved.width)?Math.max(200,Math.min(420,saved.width)):272,collapsed:Array.isArray(saved?.collapsed)?saved.collapsed.filter((v:unknown)=>typeof v==="string"):[]};
+  return {width:typeof saved?.width==="number"&&Number.isFinite(saved.width)?Math.max(200,Math.min(420,saved.width)):272,collapsed:Array.isArray(saved?.collapsed)?saved.collapsed.filter((v:unknown)=>typeof v==="string"&&(v===projectGroup||v.startsWith("objective:"))):[]};
  }catch{return {width:272,collapsed:[]};}
 }
 const savedNavigator=readNavigator();
-const groups=[["PLAN","Plans"],["DESIGN","Designs"],["DECISION","Decisions"],["SPECIFICATION","Specifications"],["GUIDELINE","Guidelines"],["RETROSPECTIVE","Retrospectives"],["REPORT","Reports"],["GENERAL","General"]] as const;
-const groupType=(type:string)=>groups.some(([key])=>key===type)?type:"GENERAL";
 function saveNavigator(){try{window.localStorage.setItem(navigatorKey,JSON.stringify({width:view.navWidth,collapsed:[...view.collapsedGroups]}));}catch{/* Preferences are optional when storage is unavailable. */}}
 
 /** The view's state, kept across renders like the other pages. */
@@ -82,7 +83,7 @@ function loadDocument(){
  const key=view.selected+":"+view.revision;
  if(!view.selected||view.docKey===key)return;
  view.docKey=key;view.docLoading=true;
- getDocument(view.selected,view.revision).then(doc=>{if(view.docKey===key){view.doc=doc;view.docError="";if(view.expandSelected){view.collapsedGroups.delete(groupType(doc.type));view.expandSelected=false;saveNavigator();}}}).catch(error=>{if(view.docKey===key){view.doc=undefined;view.docError=documentError(error,"open the document")}}).finally(()=>{if(view.docKey===key){view.docLoading=false;rerender();}});
+ getDocument(view.selected,view.revision).then(doc=>{if(view.docKey===key){view.doc=doc;view.docError="";if(view.expandSelected){view.collapsedGroups.delete(groupOf(doc));view.expandSelected=false;saveNavigator();}}}).catch(error=>{if(view.docKey===key){view.doc=undefined;view.docError=documentError(error,"open the document")}}).finally(()=>{if(view.docKey===key){view.docLoading=false;rerender();}});
 }
 
 function loadTemplates(){
@@ -150,22 +151,32 @@ export function conversationAvatar(c:{agent_id:number;agent_name?:string;agent_h
  return {name,html:renderChatAvatar(agentChatAvatar(name,c.agent_harness||profile?.harness,undefined,String(c.agent_id)),"chat-avatar")};
 }
 
+interface Group {key:string;label:string;hint:string;documents:DocumentSummary[]}
+/** groupsOf puts the listed documents under their objectives, in the order the
+ * Owner works through those, with the project's own documents before what is
+ * accepted. */
+function groupsOf(project:string,list:DocumentSummary[]):Group[]{
+ const objectives=byAttention(objectivesOf(project)),of=(key:string)=>list.filter(d=>groupOf(d)===key).sort(byReadingOrder);
+ const named=(rows:typeof objectives)=>rows.map(o=>({key:groupOf({objective_id:o.id}),label:o.title,hint:o.key,documents:of(groupOf({objective_id:o.id}))}));
+ // An objective that is not read yet is named by its key.
+ const unread=[...new Set(list.map(groupOf))].filter(key=>key!==projectGroup&&!objectives.some(o=>groupOf({objective_id:o.id})===key)).map(key=>{const documents=of(key);return {key,label:documents[0].objective_key||"Objective",hint:"",documents};});
+ return [...named(objectives.filter(o=>o.stage!=="ACCEPTED")),...unread,{key:projectGroup,label:"Project documents",hint:"",documents:of(projectGroup)},...named(objectives.filter(o=>o.stage==="ACCEPTED"))].filter(g=>g.documents.length);
+}
+
 function renderNavigator(project:string,ctx:ViewContext):string{
  const projects=ctx.nav.projectFilter==="all"&&ctx.state.projects.length>1?'<select class="docs-nav-project" aria-label="Project" data-doc-project>'+ctx.state.projects.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===project?" selected":"")+'>'+esc(p.name)+'</option>').join("")+'</select>':"";
  const head='<header class="docs-nav-head"><strong>Documents</strong>'+(view.loaded?'<small class="docs-nav-count">'+view.list.length+'</small>':"")+'<span class="docs-grow"></span>'+
   '<button type="button" class="docs-icon" data-doc-new aria-label="New document" title="New document">'+icons.plus+'</button>'+
   '<button type="button" class="docs-icon" data-doc-nav-toggle aria-label="Hide documents" title="Hide documents">'+icons.collapse+'</button></header>';
  const tools='<div class="docs-nav-tools">'+projects+'<label class="docs-search">'+icons.search+'<input type="search" placeholder="Search" aria-label="Search documents" data-doc-search value="'+esc(view.query)+'"></label>'+
-  '<select aria-label="Document type" data-doc-type>'+["ALL",...documentTypes].map(t=>'<option value="'+t+'"'+(t===view.type?" selected":"")+'>'+(t==="ALL"?"All types":typeLabel(t))+'</option>').join("")+'</select></div>';
- const rows=groups.map(([type,label])=>{
-  const documents=view.list.filter(d=>groupType(d.type)===type);
-  if(!documents.length)return "";
-  const expanded=Boolean(view.query.trim())||!view.collapsedGroups.has(type);
-  return '<section class="docs-group"><button type="button" class="docs-group-toggle" data-doc-group="'+type+'" aria-expanded="'+expanded+'"><span>'+label+'</span><small>'+documents.length+'</small></button>'+(expanded?documents.map(d=>{
+  '<select aria-label="Document type" data-doc-type>'+["ALL",...documentOrder].map(t=>'<option value="'+t+'"'+(t===view.type?" selected":"")+'>'+(t==="ALL"?"All types":typeLabel(t))+'</option>').join("")+'</select></div>';
+ const rows=groupsOf(project,view.list).map(({key,label,hint,documents})=>{
+  const expanded=Boolean(view.query.trim())||!view.collapsedGroups.has(key);
+  return '<section class="docs-group"><button type="button" class="docs-group-toggle" data-doc-group="'+esc(key)+'" aria-expanded="'+expanded+'" title="'+esc([hint,label].filter(Boolean).join(" · "))+'"><span>'+esc(label)+'</span><small>'+documents.length+'</small></button>'+(expanded?documents.map(d=>{
   const state=approval(d),current=d.id===view.selected&&view.mode!=="create";
   return '<button type="button" class="docs-row" data-doc-select="'+d.id+'" aria-current="'+current+'">'+
    '<span class="docs-row-title"><span class="docs-dot" data-state="'+state.status+'" title="'+esc(state.label)+'"></span><span>'+esc(d.title)+'</span></span>'+
-   '<small>'+esc(d.key)+' · '+esc(d.objective_key||typeLabel(d.type))+' · '+esc(ago(d.updated_at))+'</small>'+
+   '<small>'+esc([typeLabel(d.type),d.key,ago(d.updated_at)].filter(Boolean).join(" · "))+'</small>'+
    (d.snippet?'<small class="docs-snippet">'+esc(d.snippet)+'</small>':"")+'</button>';
  }).join(""):"")+'</section>';
  }).join("");
@@ -261,13 +272,22 @@ function renderProperties(doc:ProjectDocument,ctx:ViewContext):string{
  return '<aside class="docs-properties" aria-label="Properties"><header><strong>Properties</strong><button type="button" class="docs-icon" data-doc-properties aria-label="Close properties">×</button></header><dl>'+facts.map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd title="'+esc(v)+'">'+esc(v)+'</dd></div>').join("")+'<div><dt>Objective</dt><dd>'+objectiveField(doc)+'</dd></div></dl></aside>';
 }
 
+/** objectiveActions lead from a document to its objective, saying what waits
+ * there for the Owner, and to the conversation with its Lead. */
+function objectiveActions(doc:ProjectDocument):string{
+ if(!doc.objective_id)return "";
+ const project=String(doc.project_id),o=objectiveOf(project,doc.objective_id),ask=o?ownerAsk(o):"",lead=objectiveDetail(doc.objective_id).value?.conversation;
+ return '<button type="button"'+(ask?' class="primary"':"")+' data-open-objective="'+doc.objective_id+'" data-objective-project="'+esc(project)+'" title="'+esc([doc.objective_key,o?.title,ask].filter(Boolean).join(" · "))+'">'+(!ask||!o?"Open objective":needsApproval(o)?"Review and approve":"Review and accept")+'</button>'+
+  (lead?.id?'<button type="button" data-doc-chat="'+lead.id+'" data-doc-chat-agent="'+lead.agent_id+'" data-doc-chat-project="'+(lead.project_id||"")+'">Chat with Lead</button>':"");
+}
+
 function renderDocument(doc:ProjectDocument,ctx:ViewContext):string{
  const shown=doc.shown,latest=shown.number===doc.revision,stands=approval(doc);
  const status=doc.superseded_by?chip("Superseded","SUPERSEDED"):stands.status==="RECORD"?chip(stands.label,"RECORD"):shown.approved_at?chip("Approved","APPROVED"):latest?chip("Awaiting approval","PENDING"):chip("Superseded","SUPERSEDED");
  const origin=doc.conversations.find(c=>c.id===doc.conversation_id);
  const originText=origin?' · from '+'<button type="button" class="docs-link-button" data-doc-chat="'+origin.id+'" data-doc-chat-agent="'+origin.agent_id+'" data-doc-chat-project="'+origin.project_id+'">'+esc(plainTitle(origin.title)||"a conversation")+'</button>':"";
  const actions=[
-  doc.objective_id?'<button type="button" data-open-objective="'+doc.objective_id+'" data-objective-project="'+doc.project_id+'">'+esc(doc.objective_key||"Objective")+'</button>':"",
+  objectiveActions(doc),
   '<button type="button" data-doc-copy'+(!documentReady()? " disabled":"")+'>Copy</button>',
   latest&&doc.type!=="REPORT"?'<button type="button" data-doc-edit>Edit</button>':"",
   latest&&!doc.objective_id&&stands.status==="PENDING"?'<button type="button" class="primary" data-doc-approve="'+shown.number+'"'+(view.busy?" disabled":"")+'>Approve revision '+shown.number+'</button>':"",
@@ -276,7 +296,7 @@ function renderDocument(doc:ProjectDocument,ctx:ViewContext):string{
  const counts={activity:new Set(doc.conversations.map(c=>c.id)).size,history:doc.revisions.length};
  const tab=(key:Tab,label:string,count?:number)=>'<button type="button" role="tab" aria-selected="'+(view.tab===key)+'" data-doc-tab="'+key+'">'+label+(count?'<small>'+count+'</small>':"")+'</button>';
  const body=view.tab==="activity"?renderActivityTab(doc,ctx):view.tab==="history"?renderHistoryTab(doc):renderDocumentTab(doc);
- return '<div class="docs-main-scroll"><div class="docs-sheet"><header class="docs-head">'+
+ return '<div class="docs-main-scroll" data-shown="document:'+doc.id+":"+shown.number+":"+view.tab+'"><div class="docs-sheet"><header class="docs-head">'+
   '<div class="docs-meta"><span>'+esc(doc.key)+'</span><span>'+esc(typeLabel(doc.type))+'</span>'+status+'<span class="docs-grow"></span><span class="docs-actions">'+actions+'</span></div>'+
   '<h1 class="docs-title">'+esc(shown.title||doc.title)+'</h1>'+
   '<p class="docs-byline">Revision '+shown.number+(doc.revision>1?" of "+doc.revision:"")+' · '+esc(shown.author)+(shown.actor==="RUNTIME"?" (agent)":"")+' · '+esc(ago(shown.created_at))+originText+'</p>'+
@@ -310,7 +330,9 @@ const documentReady=()=>!view.docLoading&&view.doc?.id===view.selected&&view.doc
 function openDocument(id:number,revision=0){view.selected=id;view.revision=revision;view.mode="view";view.notice="";}
 
 /** showDocument opens a document from elsewhere, such as a plan card. */
-export function showDocument(target:{id:number;revision?:number;edit?:boolean}){
+export function showDocument(target:{id:number;project?:string;revision?:number;edit?:boolean}){
+ // The first list of a project chooses a document only when none was asked for.
+ if(target.project&&view.listProject!==target.project){view.listProject=target.project;view.list=[];view.loaded=false;view.doc=undefined;}
  openDocument(target.id,target.edit?0:target.revision??0);
  view.expandSelected=true;
  view.tab="document";
