@@ -12,6 +12,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/cli"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 )
 
 // isCLI reports whether the process was started as the Antra CLI: through
@@ -120,6 +121,16 @@ func (a *application) agentAccess(agentID, projectID, conversationID int64, labe
 	env := credentials.Env()
 	env["PATH"] = a.CLIBinDir()
 	return env, revoke
+}
+
+// chatMemory is how a chat session whose sandbox blocks the CLI reads the
+// Project Memory; false until the runtime has started.
+func (a *application) chatMemory() (chat.MemoryAccess, bool) {
+	started, err := a.current()
+	if err != nil {
+		return chat.MemoryAccess{}, false
+	}
+	return chat.MemoryAccess{URL: started.collaboration.endpoint.URL, Chats: started.collaboration.chats}, true
 }
 
 func (a *application) cliSources() cli.Sources {

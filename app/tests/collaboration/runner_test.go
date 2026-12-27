@@ -14,6 +14,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
+	"github.com/anvh2/agentic-engineering/app/internal/service/memory"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/turntest"
 	"github.com/go-logr/logr"
@@ -23,7 +24,7 @@ func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 	ctx := context.Background()
 	fixture := coretest.New(t)
 	service := fixture.Service
-	endpoint, err := mcp.Start(ctx, service.Runtime, service.Mailbox, logr.Discard())
+	endpoint, err := mcp.Start(ctx, service.Runtime, service.Mailbox, memory.NewChats(nil), logr.Discard())
 	if err != nil {
 		t.Fatalf("start loopback MCP: %v", err)
 	}

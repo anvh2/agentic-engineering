@@ -179,6 +179,8 @@ type MessageRun struct {
 	ContextUsed int64 `json:"context_used,omitempty"`
 	ContextSize int64 `json:"context_size,omitempty"`
 	PeakContext int64 `json:"peak_context,omitempty"`
+	// Memory is what the turn asked Project Memory for.
+	Memory *TurnContext `json:"memory,omitempty"`
 }
 
 type MessageReview struct {

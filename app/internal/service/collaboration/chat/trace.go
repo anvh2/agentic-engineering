@@ -125,8 +125,13 @@ func (h *service) Traces(ctx context.Context, projectID int64) ([]tracerapi.Chat
 }
 
 func chatSummary(row api.ChatTraceRow, busy bool) tracerapi.ChatTraceSummary {
-	info := tracerapi.ChatInfo{ConversationID: row.ConversationID, AgentID: row.AgentID, Title: traceText(row.Metadata.Title, maxTraceLabel),
-		Agent: traceText(row.Agent, maxTraceLabel), Harness: row.Harness}
+	info := tracerapi.ChatInfo{
+		ConversationID: row.ConversationID,
+		AgentID:        row.AgentID,
+		Title:          traceText(row.Metadata.Title, maxTraceLabel),
+		Agent:          traceText(row.Agent, maxTraceLabel),
+		Harness:        row.Harness,
+	}
 	if row.ProjectID != nil {
 		info.ProjectID = *row.ProjectID
 	}
@@ -262,8 +267,13 @@ func projectTurns(conversationID int64, turns []turn, usage map[int64]models.Usa
 	origin := startOf(turns[0])
 	rel := func(at time.Time) int64 { return max(0, at.Sub(origin).Milliseconds()) }
 	prefix := "chat-" + strconv.FormatInt(conversationID, 10)
-	root := tracerapi.Span{ID: prefix, Name: "chat.conversation", Kind: "WORKFLOW", Source: sourceRuntime,
-		Attributes: map[string]string{"conversation_id": strconv.FormatInt(conversationID, 10), "origin": tracerapi.OriginChat}}
+	root := tracerapi.Span{
+		ID:         prefix,
+		Name:       "chat.conversation",
+		Kind:       "WORKFLOW",
+		Source:     sourceRuntime,
+		Attributes: map[string]string{"conversation_id": strconv.FormatInt(conversationID, 10), "origin": tracerapi.OriginChat},
+	}
 	out := &tracerapi.Attempt{
 		TraceID:        prefix,
 		Spans:          []tracerapi.Span{},
@@ -293,8 +303,13 @@ func projectTurns(conversationID int64, turns []turn, usage map[int64]models.Usa
 		if run.SessionID != "" {
 			if run.SessionID != sessionID || len(sessions) == 0 {
 				sessions = append(sessions, tracerapi.Span{
-					ID: fmt.Sprintf("%s-session-%d", prefix, len(sessions)+1), ParentID: root.ID, Name: "chat.session", Kind: "PHASE",
-					Status: statusSucceeded, Source: sourceHarness, StartMS: rel(start),
+					ID:       fmt.Sprintf("%s-session-%d", prefix, len(sessions)+1),
+					ParentID: root.ID,
+					Name:     "chat.session",
+					Kind:     "PHASE",
+					Status:   statusSucceeded,
+					Source:   sourceHarness,
+					StartMS:  rel(start),
 					Attributes: map[string]string{"session_id": run.SessionID, "harness": string(run.Harness),
 						"resumed": strconv.FormatBool(run.SessionResumed), "reused": strconv.FormatBool(run.SessionReused)},
 				})
@@ -305,11 +320,18 @@ func projectTurns(conversationID int64, turns []turn, usage map[int64]models.Usa
 		} else {
 			sessionID = ""
 		}
-		span := tracerapi.Span{ParentID: parent, Name: "agent.turn", Kind: "AGENT", Status: turnStatus(t), Source: sourceRuntime, StartMS: rel(start),
+		span := tracerapi.Span{
+			ParentID: parent,
+			Name:     "agent.turn",
+			Kind:     "AGENT",
+			Status:   turnStatus(t),
+			Source:   sourceRuntime,
+			StartMS:  rel(start),
 			Attributes: map[string]string{
 				"ordinal": strconv.Itoa(i + 1), "phase": "chat", "role": "Direct chat", "request_granularity": "TURN",
 				"conversation_id": strconv.FormatInt(conversationID, 10),
-			}}
+			},
+		}
 		finished := start
 		if t.reply == nil {
 			span.ID = fmt.Sprintf("%s-turn-pending-%d", prefix, t.prompt.ID)
@@ -366,7 +388,7 @@ func projectTurns(conversationID int64, turns []turn, usage map[int64]models.Usa
 		root.Status = statusSucceeded
 	}
 	summary := tracerapi.AttemptSummary{Attempt: 1, Status: root.Status, Finalized: root.Status != statusRunning,
-		StartedAt: origin.UTC().Format(time.RFC3339Nano), SpanCount: int64(1 + len(sessions) + len(turnSpans))}
+		StartedAt: origin.UTC().Format(time.RFC3339Nano)}
 	if root.Status != statusRunning {
 		ms := end.Sub(origin).Milliseconds()
 		summary.EndedAt, summary.DurationMS, root.DurationMS = end.UTC().Format(time.RFC3339Nano), &ms, &ms
@@ -381,6 +403,12 @@ func projectTurns(conversationID int64, turns []turn, usage map[int64]models.Usa
 	summary.Totals = totals
 	out.AttemptSummary = summary
 	out.Spans = append(append(append(out.Spans, root), sessions...), turnSpans...)
+	for i, t := range turns {
+		if t.reply != nil && t.reply.Metadata.Run != nil {
+			addMemory(out, turnSpans[i].ID, t.reply.Metadata.Run.Memory, rel)
+		}
+	}
+	out.SpanCount = int64(len(out.Spans))
 	out.TokenCoverage = chatTokenCoverage(turnSpans, out.Usage)
 	return out
 }
@@ -427,10 +455,24 @@ func addBlockEvents(out *tracerapi.Attempt, spanID string, at int64, blocks []mo
 			if attributes["tool"] == "" {
 				attributes["tool"] = "Unnamed tool"
 			}
-			out.Events = append(out.Events, tracerapi.Event{ID: id, SpanID: spanID, Name: "tool.call", AtMS: at, Source: sourceHarness, Attributes: attributes})
+			out.Events = append(out.Events, tracerapi.Event{
+				ID:         id,
+				SpanID:     spanID,
+				Name:       "tool.call",
+				AtMS:       at,
+				Source:     sourceHarness,
+				Attributes: attributes,
+			})
 		case models.MessageBlockKindApproval:
 			attributes := map[string]string{"outcome": traceText(string(block.Status), 40), "timing": "UNAVAILABLE"}
-			out.Events = append(out.Events, tracerapi.Event{ID: id, SpanID: spanID, Name: "approval", AtMS: at, Source: sourceRuntime, Attributes: attributes})
+			out.Events = append(out.Events, tracerapi.Event{
+				ID:         id,
+				SpanID:     spanID,
+				Name:       "approval",
+				AtMS:       at,
+				Source:     sourceRuntime,
+				Attributes: attributes,
+			})
 		}
 	}
 }

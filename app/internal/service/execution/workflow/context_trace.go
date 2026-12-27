@@ -1,7 +1,6 @@
 package workflow
 
 import (
-	"fmt"
 	"strconv"
 	"time"
 
@@ -14,41 +13,7 @@ const (
 	contextSpanKind       = "CONTEXT"
 	contextKindMemory     = "MEMORY"
 	contextKindRepository = "REPOSITORY"
-	loadPolicyDiscovery   = "DISCOVERY"
 )
-
-// contextComponents maps one text of a search or read to the tracer's
-// actions. A search discovers a text (SELECTED). A read retrieves it
-// (RETRIEVED) and supplies what it returned (INJECTED), which can be a part
-// of it or nothing. None of them says that the model used the text.
-func contextComponents(action models.ContextAction, item models.ContextItem) []observability.ContextComponent {
-	whole := int64(item.Bytes)
-	component := observability.ContextComponent{
-		ComponentKey:    item.Ref,
-		Kind:            contextKindMemory,
-		Action:          observability.ContextActionRetrieved,
-		LoadPolicy:      "ON_DEMAND",
-		ContentBytes:    &whole,
-		SelectionReason: item.Status + ": loaded for a read",
-	}
-	if action == models.ContextActionSearch {
-		component.Action, component.LoadPolicy = observability.ContextActionSelected, loadPolicyDiscovery
-		component.SelectionReason = item.Status + ": returned by a search"
-		return []observability.ContextComponent{component}
-	}
-	if item.Supplied == 0 {
-		return []observability.ContextComponent{component}
-	}
-	supplied := component
-	size := int64(item.Supplied)
-	tokens := (size + 3) / 4
-	supplied.Action, supplied.ContentBytes, supplied.EstimatedTokens = observability.ContextActionInjected, &size, &tokens
-	supplied.SelectionReason = item.Status + ": returned to the turn"
-	if item.Supplied < item.Bytes {
-		supplied.SelectionReason = fmt.Sprintf("%s: bytes %d to %d of %d returned to the turn", item.Status, item.Offset, item.Offset+item.Supplied, item.Bytes)
-	}
-	return []observability.ContextComponent{component, supplied}
-}
 
 // traceListed records the manifest entries that the prompt named. Their text
 // was not sent, and its size is not known here.
@@ -90,8 +55,17 @@ func traceMemory(t *turnObservation, turn executionapi.Turn) {
 		took := time.Duration(call.DurationUS) * time.Microsecond
 		step := t.trace.Past(stage, contextSpanKind, "context."+string(call.Action), key+":"+strconv.Itoa(i), call.At, took, observability.SpanStatusSucceeded, attributes)
 		for _, item := range call.Items {
-			for _, component := range contextComponents(call.Action, item) {
-				t.trace.Context(step, component)
+			for _, state := range item.States(call.Action) {
+				size, tokens := int64(state.Bytes), int64(state.Bytes+3)/4
+				t.trace.Context(step, observability.ContextComponent{
+					ComponentKey:    item.Ref,
+					Kind:            contextKindMemory,
+					Action:          observability.ContextAction(state.Action),
+					LoadPolicy:      state.LoadPolicy,
+					ContentBytes:    &size,
+					EstimatedTokens: &tokens,
+					SelectionReason: state.Reason,
+				})
 			}
 		}
 	}

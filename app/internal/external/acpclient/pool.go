@@ -154,7 +154,7 @@ func findACPAdapter(name, nativePath string) (string, string, error) {
 	return "", "", acpadapter.NewError(name, acpadapter.KindNotInstalled, fmt.Errorf("%s was not found on PATH", binary))
 }
 
-func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, directory, resumeID, model string, meta map[string]any, environment func() (map[string]string, func()), telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
+func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, directory, resumeID, model string, meta map[string]any, environment func() (map[string]string, func()), tools func() (MCPServer, func()), telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
 	if err := agent.NativeLaunchAllowed(); err != nil {
 		return nil, err
 	}
@@ -237,11 +237,21 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 	}
 	session.support = promptSupport{image: init.AgentCapabilities.PromptCapabilities.Image, embedded: init.AgentCapabilities.PromptCapabilities.EmbeddedContext}
 	session.steering = steeringSupported(init)
+	servers := []acp.McpServer{}
+	if tools != nil && init.AgentCapabilities.McpCapabilities.Http {
+		server, release := tools()
+		revokeEnvironment := revoke
+		revoke = func() {
+			release()
+			revokeEnvironment()
+		}
+		servers = append(servers, server.http())
+	}
 	if resumeID != "" && init.AgentCapabilities.SessionCapabilities.Resume != nil {
 		request := acp.ResumeSessionRequest{
 			SessionId:  acp.SessionId(resumeID),
 			Cwd:        directory,
-			McpServers: []acp.McpServer{},
+			McpServers: servers,
 			Meta:       meta,
 		}
 		if resumed, err := session.conn.ResumeSession(ctx, request); err == nil {
@@ -258,7 +268,7 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 			session.resumeErr = fmt.Errorf("ACP resume session: %w", err)
 		}
 	}
-	created, err := session.conn.NewSession(ctx, acp.NewSessionRequest{Cwd: directory, McpServers: []acp.McpServer{}, Meta: meta})
+	created, err := session.conn.NewSession(ctx, acp.NewSessionRequest{Cwd: directory, McpServers: servers, Meta: meta})
 	if err != nil {
 		return nil, fmt.Errorf("ACP new session: %w", err)
 	}
@@ -269,7 +279,7 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 	return session, nil
 }
 
-func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, directory, resumeID, model string, meta map[string]any, environment func() (map[string]string, func()), telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {
+func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, directory, resumeID, model string, meta map[string]any, environment func() (map[string]string, func()), tools func() (MCPServer, func()), telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {
 	var stale *acpChatSession
 	p.mu.Lock()
 	if p.closed {
@@ -312,7 +322,7 @@ func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, dir
 	var session *acpChatSession
 	launch, err := p.resolveAdapter(ctx, name, nativePath)
 	if err == nil {
-		session, err = startConfiguredACPSession(ctx, launch, name, directory, resumeID, model, meta, environment, telemetry...)
+		session, err = startConfiguredACPSession(ctx, launch, name, directory, resumeID, model, meta, environment, tools, telemetry...)
 	}
 	p.mu.Lock()
 	defer p.pending.Done()
@@ -461,6 +471,26 @@ type Prompt struct {
 	// returns a release function run when that process ends. It is not
 	// called when an existing session is reused.
 	Environment func() (map[string]string, func()) `json:"-"`
+	// Tools names the MCP server a new native session gets besides its own.
+	// Its release function also runs when the process ends. It is not called
+	// for a reused session or an adapter that takes no HTTP servers.
+	Tools func() (MCPServer, func()) `json:"-"`
+}
+
+// MCPServer is an HTTP MCP server with a bearer credential.
+type MCPServer struct {
+	Name, URL, Token string
+}
+
+func (s MCPServer) http() acp.McpServer {
+	return acp.McpServer{
+		Http: &acp.McpServerHttpInline{
+			Name:    s.Name,
+			Type:    "http",
+			Url:     s.URL,
+			Headers: []acp.HttpHeader{{Name: "Authorization", Value: "Bearer " + s.Token}},
+		},
+	}
 }
 
 func mergeEnv(base, extra map[string]string) map[string]string {
@@ -684,7 +714,7 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 	}
 	// A slash command runs in the conversation's session: the live one, or
 	// the one resumed or started for it.
-	session, reused, err := p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.Model, meta, req.Environment, req.Telemetry)
+	session, reused, err := p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.Model, meta, req.Environment, req.Tools, req.Telemetry)
 	if err != nil {
 		return Result{}, err
 	}

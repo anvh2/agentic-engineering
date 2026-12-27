@@ -1,67 +1,50 @@
-package workflow
+package models
 
 import (
+	"slices"
 	"testing"
-
-	observability "github.com/anvh2/agentic-engineering/app/api/observability"
-	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 func TestEachStateOfAContextTextHasItsAction(t *testing.T) {
-	type want struct {
-		action observability.ContextAction
-		policy string
-		bytes  int64
-		reason string
-	}
 	for _, tc := range []struct {
 		name   string
-		action models.ContextAction
-		item   models.ContextItem
-		want   []want
+		action ContextAction
+		item   ContextItem
+		want   []ContextState
 	}{
 		{
 			name:   "discovered",
-			action: models.ContextActionSearch,
-			item:   models.ContextItem{Status: "approved", Bytes: 900},
-			want:   []want{{observability.ContextActionSelected, "DISCOVERY", 900, "approved: returned by a search"}},
+			action: ContextActionSearch,
+			item:   ContextItem{Status: "approved", Bytes: 900},
+			want:   []ContextState{{"SELECTED", "DISCOVERY", 900, "approved: returned by a search"}},
 		},
 		{
 			name:   "retrieved and refused",
-			action: models.ContextActionRead,
-			item:   models.ContextItem{Status: "draft", Bytes: 900},
-			want:   []want{{observability.ContextActionRetrieved, "ON_DEMAND", 900, "draft: loaded for a read"}},
+			action: ContextActionRead,
+			item:   ContextItem{Status: "draft", Bytes: 900},
+			want:   []ContextState{{"RETRIEVED", "ON_DEMAND", 900, "draft: loaded for a read"}},
 		},
 		{
 			name:   "supplied",
-			action: models.ContextActionRead,
-			item:   models.ContextItem{Status: "approved", Bytes: 900, Supplied: 900},
-			want: []want{
-				{observability.ContextActionRetrieved, "ON_DEMAND", 900, "approved: loaded for a read"},
-				{observability.ContextActionInjected, "ON_DEMAND", 900, "approved: returned to the turn"},
+			action: ContextActionRead,
+			item:   ContextItem{Status: "approved", Bytes: 900, Supplied: 900},
+			want: []ContextState{
+				{"RETRIEVED", "ON_DEMAND", 900, "approved: loaded for a read"},
+				{"INJECTED", "ON_DEMAND", 900, "approved: returned to the turn"},
 			},
 		},
 		{
 			name:   "supplied in part",
-			action: models.ContextActionRead,
-			item:   models.ContextItem{Status: "outcome", Bytes: 900, Offset: 300, Supplied: 200},
-			want: []want{
-				{observability.ContextActionRetrieved, "ON_DEMAND", 900, "outcome: loaded for a read"},
-				{observability.ContextActionInjected, "ON_DEMAND", 200, "outcome: bytes 300 to 500 of 900 returned to the turn"},
+			action: ContextActionRead,
+			item:   ContextItem{Status: "outcome", Bytes: 900, Offset: 300, Supplied: 200},
+			want: []ContextState{
+				{"RETRIEVED", "ON_DEMAND", 900, "outcome: loaded for a read"},
+				{"INJECTED", "ON_DEMAND", 200, "outcome: bytes 300 to 500 of 900 returned to the turn"},
 			},
 		},
 	} {
-		tc.item.Ref = "AEP-DOC-1@r1#2"
-		got := contextComponents(tc.action, tc.item)
-		if len(got) != len(tc.want) {
-			t.Errorf("%s = %+v", tc.name, got)
-			continue
-		}
-		for i, component := range got {
-			state := want{component.Action, component.LoadPolicy, *component.ContentBytes, component.SelectionReason}
-			if state != tc.want[i] || component.Kind != "MEMORY" || component.ComponentKey != tc.item.Ref {
-				t.Errorf("%s = %+v %+v, want %+v", tc.name, component, state, tc.want[i])
-			}
+		if got := tc.item.States(tc.action); !slices.Equal(got, tc.want) {
+			t.Errorf("%s = %+v, want %+v", tc.name, got, tc.want)
 		}
 	}
 }

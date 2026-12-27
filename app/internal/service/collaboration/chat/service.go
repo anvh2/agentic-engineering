@@ -46,12 +46,15 @@ type Steerer interface {
 }
 
 // AgentAccess issues the credentials a native session uses to reach the
-// Antra CLI for one agent and project. Ready reports whether credentials can
+// Antra CLI for one agent and project, and the context tools where the CLI
+// cannot be reached. Ready reports whether credentials can
 // be issued now; Issue returns the environment added to the adapter process,
 // and release runs when that process ends.
 type AgentAccess struct {
 	Ready func() bool
 	Issue func(agentID, projectID, conversationID int64, label string) (env map[string]string, release func())
+	// Memory returns the context tools; false while the runtime starts.
+	Memory func() (MemoryAccess, bool)
 }
 
 var (
@@ -316,6 +319,7 @@ type runParams struct {
 	onStart       func(acpclient.Start)
 	approvalScope string
 	environment   func() (map[string]string, func())
+	tools         func() (acpclient.MCPServer, func())
 	attachments   []acpclient.Attachment
 }
 
@@ -400,6 +404,7 @@ func (h *service) runHarness(ctx context.Context, req runParams, emit func(strin
 		Launch:          req.launch,
 		ApprovalScope:   req.approvalScope,
 		Environment:     req.environment,
+		Tools:           req.tools,
 		Attachments:     req.attachments,
 	}
 	return h.runACP(ctx, acpPrompt, stream, req.onStart)
@@ -808,13 +813,17 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 	}
 	var contextText strings.Builder
 	contextText.WriteString(opening(role, cli, selected.Directory))
+	memory, hasMemory := memoryAccess(access, req)
+	if hasMemory {
+		contextText.WriteString(memoryOpening)
+	}
 	if selected.Bootstrap != "" {
 		// The Owner chose to inline the mandatory tier, as Working does.
 		contextText.WriteString("\nMandatory engineering knowledge, already loaded; follow it:\n" + selected.Bootstrap)
 	}
-	memory, remembered := recap(earlier.Messages, req.Author)
-	if memory != "" {
-		contextText.WriteString("\n" + memory)
+	recalled, remembered := recap(earlier.Messages, req.Author)
+	if recalled != "" {
+		contextText.WriteString("\n" + recalled)
 	}
 	contextText.WriteString("\n--- User request ---\n" + prompt)
 
@@ -857,7 +866,7 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 				}
 			}
 			if remembered > 0 && events.Chat != nil {
-				events.Chat(name, "activity", fmt.Sprintf("Restored %d earlier messages (about %d tokens)", remembered, (len(memory)+3)/4))
+				events.Chat(name, "activity", fmt.Sprintf("Restored %d earlier messages (about %d tokens)", remembered, (len(recalled)+3)/4))
 			}
 		}
 		record(knowledgeapi.KnowledgeTraceEvent{Kind: "execution.started"})
@@ -880,7 +889,13 @@ func (h *service) runAgentPrompt(ctx context.Context, req api.ChatAgentPrompt, c
 		environment:   environment,
 		attachments:   files,
 	}
+	endMemory := func() *models.TurnContext { return nil }
+	if hasMemory {
+		params.tools = memory.server(req.ConversationID)
+		endMemory = memory.Chats.Begin(req.ConversationID, req.ProjectID)
+	}
 	result := h.runPrompt(ctx, params, events.Chat)
+	result.memory = endMemory()
 	result.scope = scope
 	result.RunID = runID
 	estimate := contextText.Len()

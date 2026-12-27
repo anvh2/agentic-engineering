@@ -21,11 +21,13 @@ const layoutEnv = "AE_TEST_ACP_LAYOUT"
 
 func (a *fakeAdapter) NewSession(_ context.Context, request acp.NewSessionRequest) (acp.NewSessionResponse, error) {
 	a.meta = encodeMeta(request.Meta)
+	a.servers = request.McpServers
 	return acp.NewSessionResponse{SessionId: "fresh", ConfigOptions: a.options()}, nil
 }
 
 func (a *fakeAdapter) ResumeSession(_ context.Context, request acp.ResumeSessionRequest) (acp.ResumeSessionResponse, error) {
 	a.meta = encodeMeta(request.Meta)
+	a.servers = request.McpServers
 	if a.mode == "failing" {
 		return acp.ResumeSessionResponse{}, errors.New("no such session")
 	}

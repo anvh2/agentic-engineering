@@ -257,3 +257,14 @@ type Notice struct {
 	Ref  string `json:"ref,omitempty"`
 	Note string `json:"note"`
 }
+
+// Chats gives the native session of a conversation access to the Project
+// Memory of the conversation's project.
+type Chats interface {
+	// Open issues the credential of a new native session. release ends it
+	// and runs when the session's process ends; calling it again is harmless.
+	Open(conversationID int64) (token string, release func())
+	// Begin opens the context of one turn. end closes it and returns the
+	// record of what the turn took in, nil when it asked for nothing.
+	Begin(conversationID, projectID int64) (end func() *models.TurnContext)
+}

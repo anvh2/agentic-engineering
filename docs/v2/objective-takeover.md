@@ -12,8 +12,8 @@ Make Antra simpler and dependable enough for real engineering work: Project -> O
 |---|---|
 | 0-1 Inventory and recovery of agent outputs | Done. AEP-7 kept (`34911a4d`), AEP-12 repaired (`cb0db3bb`), then superseded by the objective model. Neither has a completed independent review of its final artifact |
 | 2-3 Objective model | Done in code: migration 063, models, store, service, CLI, desktop, frontend, Lead guides, ADR-027. The live database is migrated only when the Owner starts a new build |
-| 4 Context intelligence | AEP-1, 2, 3, 4, 5, 7 done; AEP-6 done for executions, open for the Codex chat; AEP-8, 9 open |
-| 5-6 Orchestration and governance | Done with the objective model: two Owner decisions, verified integration, automatic resume after interruptions, follow-ups on by default. Session audit open for side chats and the ACP client |
+| 4 Context intelligence | AEP-1 to AEP-7 done; AEP-8, 9 open |
+| 5-6 Orchestration and governance | Done with the objective model: two Owner decisions, verified integration, automatic resume after interruptions, follow-ups on by default. Session audit done: no path clones a parent's history. Each execution and chat starts or resumes a native session of its own; `/btw` is a one-shot session with a recap of about 3 KB and at most 4 KB of the running turn's output |
 | 7 Reconciliation, traceability matrix | Open |
 | 8 UX | Objectives page, board filter and groups, one decision at a time. Open: evidence in the Overview |
 | 9 Cleanup | Baseline measured; nothing removed yet |
@@ -68,6 +68,5 @@ CI on `2e428811` failed on tests that only fail on Linux without a Git identity,
 
 ## Next step
 
-1. AEP-6, chat half: a Codex Direct Chat gets the two context tools and nothing else, through a credential of that conversation that ends with its session.
-2. AEP-8 (Tracer and Knowledge Graph stages, the `context-discovery` guide), then AEP-9 (after-benchmark, role matrix, security tests).
-3. Evidence in the Objective Overview, the traceability matrix, the rest of the session audit (`/btw` side chats, recap), cleanup, the final report.
+1. AEP-8 (Tracer and Knowledge Graph stages, the `context-discovery` guide), then AEP-9 (after-benchmark, role matrix, security tests).
+2. Evidence in the Objective Overview, the traceability matrix, cleanup, the final report.

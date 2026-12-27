@@ -129,7 +129,7 @@ func Run() error {
 	app.release = func(ctx context.Context, started *issueRuntime) {
 		started.close(ctx, app.cfg.ShutdownTimeout, app.log)
 	}
-	app.chat.UseAgentAccess(chat.AgentAccess{Ready: app.cliReady, Issue: app.agentAccess})
+	app.chat.UseAgentAccess(chat.AgentAccess{Ready: app.cliReady, Issue: app.agentAccess, Memory: app.chatMemory})
 	cache := filepath.Join(cfg.CacheDir, "knowledge")
 	discovery.SetTimeouts(discovery.Deadlines{Probe: cfg.ProbeTimeout, ModelCatalog: cfg.ModelCatalogTimeout})
 	workspace.SetCommandTimeout(cfg.WorkspaceCommandTimeout)

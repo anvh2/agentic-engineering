@@ -148,6 +148,8 @@ type fakeAdapter struct {
 	mode  string
 	model string
 	meta  string
+	// servers are the MCP servers of the session request.
+	servers []acp.McpServer
 	// waiting is set while a "wait for more" prompt runs; a prompt sent
 	// meanwhile is handed to it through steered, as an adapter that steers
 	// its running turn would.
@@ -161,6 +163,8 @@ func (a *fakeAdapter) Initialize(context.Context, acp.InitializeRequest) (acp.In
 		response.AgentCapabilities.SessionCapabilities.Resume = &acp.SessionResumeCapabilities{}
 	}
 	switch os.Getenv(layoutEnv) {
+	case "mcp":
+		response.AgentCapabilities.McpCapabilities.Http = true
 	case "steering":
 		response.Meta = map[string]any{"steering": map[string]any{"supported": true}}
 	case "queueing":
@@ -223,6 +227,9 @@ func (a *fakeAdapter) Prompt(ctx context.Context, request acp.PromptRequest) (ac
 	}
 	if a.meta != "" {
 		echo += "|meta=" + a.meta
+	}
+	for _, server := range a.servers {
+		echo += "|mcp=" + server.Http.Name + " " + server.Http.Url + " " + server.Http.Headers[0].Value
 	}
 	notification := acp.SessionNotification{
 		SessionId: request.SessionId,
@@ -439,6 +446,67 @@ func TestACPLaunchRefusesUnenforceableOverrides(t *testing.T) {
 	}
 }
 
+// A session gets the MCP server when it starts or resumes, keeps it while it
+// is reused, and gives its credential back when its process ends.
+func TestAnMCPServerLivesAsLongAsItsSession(t *testing.T) {
+	needsProcessTable(t)
+	for _, tc := range []struct {
+		name, layout, resume, want string
+		opened                     int
+	}{
+		{name: "new", layout: "mcp", want: "fresh|go|mcp=antra http://127.0.0.1:1/mcp Bearer secret", opened: 1},
+		{
+			name:   "resumed",
+			layout: "mcp",
+			resume: "old",
+			want:   "old|again|mcp=antra http://127.0.0.1:1/mcp Bearer secret",
+			opened: 1,
+		},
+		{name: "adapter without HTTP servers", want: "fresh|go"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := fakeAdapterDir(t, "CODEX", tc.layout)
+			pool := New(time.Minute, logr.Discard())
+			var opened, released, environments atomic.Int32
+			var text string
+			prompt := Prompt{
+				Harness:         "CODEX",
+				NativePath:      filepath.Join(dir, "codex"),
+				Directory:       dir,
+				Text:            "go",
+				FollowUp:        "again",
+				Conversation:    "chat",
+				ResumeSessionID: tc.resume,
+				Environment:     func() (map[string]string, func()) { return nil, func() { environments.Add(1) } },
+				Tools: func() (MCPServer, func()) {
+					opened.Add(1)
+					return MCPServer{Name: "antra", URL: "http://127.0.0.1:1/mcp", Token: "secret"}, func() { released.Add(1) }
+				},
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			for turn := range 2 {
+				text = ""
+				if _, err := pool.Run(ctx, prompt, func(update Update) { text += update.Text }, nil); err != nil {
+					t.Fatal(err)
+				}
+				if turn == 0 && text != tc.want {
+					t.Errorf("the session got %q, want %q", text, tc.want)
+				}
+			}
+			if int(opened.Load()) != tc.opened || released.Load() != 0 {
+				t.Errorf("%d opened, %d released while the session lives", opened.Load(), released.Load())
+			}
+			if err := pool.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if int(released.Load()) != tc.opened || environments.Load() != 1 {
+				t.Errorf("%d servers and %d environments released", released.Load(), environments.Load())
+			}
+		})
+	}
+}
+
 func TestACPPermissionDenialIsScopedToThePrompt(t *testing.T) {
 	toAdapter, clientOutput := io.Pipe()
 	toClient, adapterOutput := io.Pipe()
@@ -558,7 +626,14 @@ func TestSteerSendsAMessageIntoTheRunningTurn(t *testing.T) {
 			var text string
 			done := make(chan error, 1)
 			go func() {
-				_, err := pool.Run(ctx, Prompt{Harness: "CODEX", NativePath: filepath.Join(dir, "codex"), Directory: dir, Text: "wait for more", Conversation: "chat", ApprovalScope: "scope"}, func(update Update) {
+				_, err := pool.Run(ctx, Prompt{
+					Harness:       "CODEX",
+					NativePath:    filepath.Join(dir, "codex"),
+					Directory:     dir,
+					Text:          "wait for more",
+					Conversation:  "chat",
+					ApprovalScope: "scope",
+				}, func(update Update) {
 					mu.Lock()
 					text += update.Text
 					mu.Unlock()
@@ -597,7 +672,14 @@ func TestSteerIsRefusedWhenTheAdapterCannotTakeIt(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		_, err := pool.Run(ctx, Prompt{Harness: "CODEX", NativePath: filepath.Join(dir, "codex"), Directory: dir, Text: "wait for more", Conversation: "chat", ApprovalScope: "scope"}, func(Update) {}, nil)
+		_, err := pool.Run(ctx, Prompt{
+			Harness:       "CODEX",
+			NativePath:    filepath.Join(dir, "codex"),
+			Directory:     dir,
+			Text:          "wait for more",
+			Conversation:  "chat",
+			ApprovalScope: "scope",
+		}, func(Update) {}, nil)
 		done <- err
 	}()
 	deadline := time.Now().Add(20 * time.Second)
@@ -630,7 +712,14 @@ func TestRunSendsAttachmentsAsPromptBlocks(t *testing.T) {
 		{Name: "notes.md", Path: filepath.Join(dir, "notes.md"), Data: []byte("# notes")},
 		{Name: "demo.mp4", MimeType: "video/mp4", Path: filepath.Join(dir, "demo.mp4"), Data: []byte("mp4")},
 	}
-	_, err := pool.Run(ctx, Prompt{Harness: "CLAUDE", NativePath: filepath.Join(dir, "claude"), Directory: dir, Text: "look", Conversation: "chat", Attachments: attachments}, func(update Update) { text += update.Text }, nil)
+	_, err := pool.Run(ctx, Prompt{
+		Harness:      "CLAUDE",
+		NativePath:   filepath.Join(dir, "claude"),
+		Directory:    dir,
+		Text:         "look",
+		Conversation: "chat",
+		Attachments:  attachments,
+	}, func(update Update) { text += update.Text }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -650,7 +739,14 @@ func TestCommandRunsInANewSessionBeforeTheOpeningContext(t *testing.T) {
 	run := func(followUp string) string {
 		t.Helper()
 		var text string
-		_, err := pool.Run(ctx, Prompt{Harness: "CLAUDE", NativePath: filepath.Join(dir, "claude"), Directory: dir, Text: "full context", FollowUp: followUp, Conversation: "chat"}, func(update Update) { text += update.Text }, nil)
+		_, err := pool.Run(ctx, Prompt{
+			Harness:      "CLAUDE",
+			NativePath:   filepath.Join(dir, "claude"),
+			Directory:    dir,
+			Text:         "full context",
+			FollowUp:     followUp,
+			Conversation: "chat",
+		}, func(update Update) { text += update.Text }, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

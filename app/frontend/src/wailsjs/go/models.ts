@@ -2548,6 +2548,67 @@ export namespace models {
 	        this.content_sha256 = source["content_sha256"];
 	    }
 	}
+	export class ContextItem {
+	    ref: string;
+	    status: string;
+	    bytes: number;
+	    offset?: number;
+	    supplied?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ContextItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ref = source["ref"];
+	        this.status = source["status"];
+	        this.bytes = source["bytes"];
+	        this.offset = source["offset"];
+	        this.supplied = source["supplied"];
+	    }
+	}
+	export class ContextCall {
+	    action: string;
+	    // Go type: time
+	    at: any;
+	    duration_us: number;
+	    bytes: number;
+	    note?: string;
+	    items?: ContextItem[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ContextCall(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.action = source["action"];
+	        this.at = this.convertValues(source["at"], null);
+	        this.duration_us = source["duration_us"];
+	        this.bytes = source["bytes"];
+	        this.note = source["note"];
+	        this.items = this.convertValues(source["items"], ContextItem);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ContextEntry {
 	    kind: string;
 	    ref: string;
@@ -2572,6 +2633,7 @@ export namespace models {
 	        this.required = source["required"];
 	    }
 	}
+	
 	export class ContextManifest {
 	    version: number;
 	    entries: ContextEntry[];
@@ -3460,6 +3522,42 @@ export namespace models {
 	        this.path = source["path"];
 	    }
 	}
+	export class TurnContext {
+	    calls?: ContextCall[];
+	    omitted?: number;
+	    bytes: number;
+	    budget: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TurnContext(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.calls = this.convertValues(source["calls"], ContextCall);
+	        this.omitted = source["omitted"];
+	        this.bytes = source["bytes"];
+	        this.budget = source["budget"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class MessageRun {
 	    harness: string;
 	    session_id?: string;
@@ -3469,6 +3567,7 @@ export namespace models {
 	    context_used?: number;
 	    context_size?: number;
 	    peak_context?: number;
+	    memory?: TurnContext;
 	
 	    static createFrom(source: any = {}) {
 	        return new MessageRun(source);
@@ -3484,7 +3583,26 @@ export namespace models {
 	        this.context_used = source["context_used"];
 	        this.context_size = source["context_size"];
 	        this.peak_context = source["peak_context"];
+	        this.memory = this.convertValues(source["memory"], TurnContext);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class MessageBlock {
 	    kind: string;
@@ -4030,6 +4148,7 @@ export namespace models {
 		    return a;
 		}
 	}
+	
 	
 	export class UsageCounters {
 	    uncached_input?: number;

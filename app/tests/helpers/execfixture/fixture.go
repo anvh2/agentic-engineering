@@ -238,7 +238,7 @@ func (f *Fixture) start(t *testing.T) {
 	must(t, "recover interrupted turns", err)
 	url := "http://127.0.0.1:1/mcp"
 	if f.options.MCP {
-		f.endpoint, err = mcp.Start(ctx, f.Core.Runtime, f.Core.Mailbox, log)
+		f.endpoint, err = mcp.Start(ctx, f.Core.Runtime, f.Core.Mailbox, memory.NewChats(memory.NewTurns(memory.New(f.DB, log), 0)), log)
 		must(t, "start MCP endpoint", err)
 		url = f.endpoint.URL
 	}

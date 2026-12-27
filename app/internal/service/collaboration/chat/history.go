@@ -296,6 +296,7 @@ func messageRun(result runResult, stopped bool) *models.MessageRun {
 		SessionResumed: result.SessionResumed,
 		Stopped:        stopped,
 		PeakContext:    result.PeakContextTokens,
+		Memory:         result.memory,
 	}
 	if result.ACPContext != nil {
 		run.ContextUsed, run.ContextSize = int64(result.ACPContext.Used), int64(result.ACPContext.Size)
@@ -395,8 +396,13 @@ func (t *transcript) approval(kind, body string) {
 		if request.ToolKind != "" {
 			label += " (" + request.ToolKind + ")"
 		}
-		t.append(models.MessageBlock{Kind: models.MessageBlockKindApproval, ID: "permission:" + request.ID,
-			Label: clip(label), Status: models.MessageBlockStatusPending, Output: "No answer was recorded."})
+		t.append(models.MessageBlock{
+			Kind:   models.MessageBlockKindApproval,
+			ID:     "permission:" + request.ID,
+			Label:  clip(label),
+			Status: models.MessageBlockStatusPending,
+			Output: "No answer was recorded.",
+		})
 	case "decision":
 		var request acpclient.DecisionRequest
 		if json.Unmarshal([]byte(body), &request) != nil || request.ID == "" {
@@ -406,8 +412,13 @@ func (t *transcript) approval(kind, body string) {
 		if title == "" {
 			title = request.Message
 		}
-		t.append(models.MessageBlock{Kind: models.MessageBlockKindApproval, ID: "decision:" + request.ID,
-			Label: clip("Decision: " + title), Status: models.MessageBlockStatusPending, Output: "No answer was recorded."})
+		t.append(models.MessageBlock{
+			Kind:   models.MessageBlockKindApproval,
+			ID:     "decision:" + request.ID,
+			Label:  clip("Decision: " + title),
+			Status: models.MessageBlockStatusPending,
+			Output: "No answer was recorded.",
+		})
 	case "permission-resolved":
 		var resolved acpclient.PermissionResolution
 		if json.Unmarshal([]byte(body), &resolved) != nil {

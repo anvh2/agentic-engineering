@@ -26,6 +26,7 @@ type collaborationRuntime struct {
 	runner        *execruntime.Runner
 	turns         execruntime.Service
 	memory        memory.Service
+	chats         *memory.Chats
 	mailbox       collaboration.Service
 	endpoint      *mcp.Endpoint
 	store         *sqlite.Store
@@ -87,12 +88,14 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 		}
 	}()
 	recall := memory.New(database, log)
-	runtime := execruntime.New(database, observability.New(database, log), memory.NewTurns(recall, cfg.ContextTurnBytes), log)
+	turns := memory.NewTurns(recall, cfg.ContextTurnBytes)
+	chats := memory.NewChats(turns)
+	runtime := execruntime.New(database, observability.New(database, log), turns, log)
 	mailbox := collaboration.New(database, log)
 	if _, err := runtime.RecoverInterrupted(ctx); err != nil {
 		return nil, fmt.Errorf("recover collaboration store: %w", err)
 	}
-	endpoint, err := mcp.Start(ctx, runtime, mailbox, log)
+	endpoint, err := mcp.Start(ctx, runtime, mailbox, chats, log)
 	if err != nil {
 		return nil, fmt.Errorf("start embedded MCP: %w", err)
 	}
@@ -137,6 +140,7 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 		runner:        runner,
 		turns:         runtime,
 		memory:        recall,
+		chats:         chats,
 		mailbox:       mailbox,
 		endpoint:      endpoint,
 		store:         database,
