@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	objectiveapi "github.com/anvh2/agentic-engineering/app/api/objective"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
@@ -138,7 +140,7 @@ func TestARequestTheServicesWouldRefuseNeverReachesTheOwner(t *testing.T) {
 	delivered(h)
 	o := &owner{action: "accept"}
 	h.confirm = o.confirm
-	if _, err := h.client(t, leadChat).StartIssue(context.Background(), "AEP-1", StartRequest{Key: "0b8f3c52-6a1d-4c55-9a51-2f1f6f0f7a11"}); err != nil {
+	if _, err := h.client(t, leadChat).StartIssue(context.Background(), "AEP-1", StartRequest{Key: uuid.NewString()}); err != nil {
 		t.Fatal(err)
 	}
 	cases := map[string]struct {
