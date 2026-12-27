@@ -51,8 +51,16 @@ func newEvidenceFixture(t *testing.T) evidenceFixture {
 
 func (f evidenceFixture) record(kind models.EvidenceKind, repository string, sha string, summary string) api.EvidenceRecord {
 	record := api.EvidenceRecord{
-		AddEvidence: api.AddEvidence{PlanID: f.plan, Kind: kind, Provenance: models.ProvenanceAgent, RecordedBy: "emma", Role: "Developer",
-			Repository: repository, CommitSHA: sha, Summary: summary},
+		AddEvidence: api.AddEvidence{
+			PlanID:     f.plan,
+			Kind:       kind,
+			Provenance: models.ProvenanceAgent,
+			RecordedBy: "emma",
+			Role:       "Developer",
+			Repository: repository,
+			CommitSHA:  sha,
+			Summary:    summary,
+		},
 		ProjectID: f.project, RepositoryID: f.repositories[repository],
 	}
 	if kind == models.EvidenceScreenshot {
@@ -236,7 +244,14 @@ func TestReportsStoreTheirPlanAndSubjectAndRefuseAForeignPlan(t *testing.T) {
 	foreign := seedProject(t, f.db, "WEB")
 	sha := strings.Repeat("a", 40)
 	report := &api.Report{PlanID: f.plan, Verdict: models.VerdictReady, Commits: []api.Commit{{Repository: "api", RepositoryID: f.repositories["api"], SHA: sha}}}
-	id, err := f.db.CreateDocument(ctx, api.Create{ProjectID: f.project, Type: models.DocumentTypeReport, Title: "Report", Content: "# R", Author: lead, Report: report}, uuid.NewString(), uuid.NewString(), uuid.NewString())
+	id, err := f.db.CreateDocument(ctx, api.Create{
+		ProjectID: f.project,
+		Type:      models.DocumentTypeReport,
+		Title:     "Report",
+		Content:   "# R",
+		Author:    lead,
+		Report:    report,
+	}, uuid.NewString(), uuid.NewString(), uuid.NewString())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,8 +266,14 @@ func TestReportsStoreTheirPlanAndSubjectAndRefuseAForeignPlan(t *testing.T) {
 	}
 
 	// A new revision with another verdict is stored; the same one is not.
-	update := api.Update{DocumentID: id, Base: 1, Title: "Report", Content: "# R", Author: lead,
-		Report: &api.Report{PlanID: f.plan, Verdict: models.VerdictLimitations, Commits: report.Commits}}
+	update := api.Update{
+		DocumentID: id,
+		Base:       1,
+		Title:      "Report",
+		Content:    "# R",
+		Author:     lead,
+		Report:     &api.Report{PlanID: f.plan, Verdict: models.VerdictLimitations, Commits: report.Commits},
+	}
 	if number, err := f.db.ReviseDocument(ctx, update, uuid.NewString()); err != nil || number != 2 {
 		t.Fatalf("a changed verdict = %d, %v, want revision 2", number, err)
 	}
@@ -270,10 +291,37 @@ func TestReportsStoreTheirPlanAndSubjectAndRefuseAForeignPlan(t *testing.T) {
 
 	foreignPlan := createDocument(t, f.db, foreign, models.DocumentTypePlan, "Foreign", "# F", 0)
 	for name, create := range map[string]api.Create{
-		"a plan of another project":    {ProjectID: f.project, Type: models.DocumentTypeReport, Title: "R", Content: "x", Author: lead, Report: &api.Report{PlanID: foreignPlan, Verdict: models.VerdictReady}},
-		"a report without a plan":      {ProjectID: f.project, Type: models.DocumentTypeReport, Title: "R", Content: "x", Author: lead},
-		"a plan on a plan":             {ProjectID: f.project, Type: models.DocumentTypePlan, Title: "P", Content: "x", Author: lead, Report: &api.Report{PlanID: f.plan}},
-		"a report of a non-plan (own)": {ProjectID: f.project, Type: models.DocumentTypeReport, Title: "R", Content: "x", Author: lead, Report: &api.Report{PlanID: id}},
+		"a plan of another project": {
+			ProjectID: f.project,
+			Type:      models.DocumentTypeReport,
+			Title:     "R",
+			Content:   "x",
+			Author:    lead,
+			Report:    &api.Report{PlanID: foreignPlan, Verdict: models.VerdictReady},
+		},
+		"a report without a plan": {
+			ProjectID: f.project,
+			Type:      models.DocumentTypeReport,
+			Title:     "R",
+			Content:   "x",
+			Author:    lead,
+		},
+		"a plan on a plan": {
+			ProjectID: f.project,
+			Type:      models.DocumentTypePlan,
+			Title:     "P",
+			Content:   "x",
+			Author:    lead,
+			Report:    &api.Report{PlanID: f.plan},
+		},
+		"a report of a non-plan (own)": {
+			ProjectID: f.project,
+			Type:      models.DocumentTypeReport,
+			Title:     "R",
+			Content:   "x",
+			Author:    lead,
+			Report:    &api.Report{PlanID: id},
+		},
 	} {
 		if _, err := f.db.CreateDocument(ctx, create, uuid.NewString(), uuid.NewString(), uuid.NewString()); err == nil {
 			t.Errorf("%s was accepted", name)

@@ -20,9 +20,9 @@ var guides embed.FS
 
 // guideTopics lists the topics with the line that describes each.
 var guideTopics = map[string]string{
-	"lead-planning":      "Classify a request, look before writing, write a light plan, revise it",
-	"lead-orchestration": "Size and brief issues, assign them, run, react to plan events",
-	"lead-integration":   "Bring a reviewed change into the base branch and unblock its dependents",
+	"lead-planning":      "Classify a request, create its objective, write a light plan, change it",
+	"lead-orchestration": "Size and brief issues, assign them, run, react to objective events, finish",
+	"lead-integration":   "Bring a reviewed change into the target branch and have Antra verify it",
 }
 
 const guideUsage = `Usage:

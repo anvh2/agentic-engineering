@@ -556,61 +556,214 @@ func seedEveryTargetTable(t *testing.T, db *sql.DB) {
 		}
 	}
 	repository := models.Repository{Name: "api", LocalPath: "/work/api", CreatedAt: at, UpdatedAt: at}
-	project := models.Project{Name: "Antra", Key: "AEP", DeliveryPolicy: models.DeliveryPolicyPullRequests, CreatedAt: at, UpdatedAt: at}
-	role := models.Role{Name: "Developer", Instructions: "Verify", Status: models.RoleStatusActive, CreatedAt: at, UpdatedAt: at}
+	project := models.Project{
+		Name:           "Antra",
+		Key:            "AEP",
+		DeliveryPolicy: models.DeliveryPolicyPullRequests,
+		CreatedAt:      at,
+		UpdatedAt:      at,
+	}
+	role := models.Role{
+		Name:         "Developer",
+		Instructions: "Verify",
+		Status:       models.RoleStatusActive,
+		CreatedAt:    at,
+		UpdatedAt:    at,
+	}
 	put(&repository, &project, &role)
 	link := models.ProjectRepository{ProjectID: project.ID, RepositoryID: repository.ID, CreatedAt: at}
-	dev := models.Agent{Username: "emma", Name: "Emma", RoleID: role.ID, Status: models.AgentStatusActive, Harness: models.HarnessClaude, CreatedAt: at, UpdatedAt: at}
-	rev := models.Agent{Username: "rita", Name: "Rita", RoleID: role.ID, Status: models.AgentStatusActive, Harness: models.HarnessCodex, CreatedAt: at, UpdatedAt: at}
-	doc := models.Knowledge{Name: "Checklist", Status: models.KnowledgeStatusDraft, Content: "# Release", CreatedAt: at, UpdatedAt: at}
+	dev := models.Agent{
+		Username:  "emma",
+		Name:      "Emma",
+		RoleID:    role.ID,
+		Status:    models.AgentStatusActive,
+		Harness:   models.HarnessClaude,
+		CreatedAt: at,
+		UpdatedAt: at,
+	}
+	rev := models.Agent{
+		Username:  "rita",
+		Name:      "Rita",
+		RoleID:    role.ID,
+		Status:    models.AgentStatusActive,
+		Harness:   models.HarnessCodex,
+		CreatedAt: at,
+		UpdatedAt: at,
+	}
+	doc := models.Knowledge{
+		Name:      "Checklist",
+		Status:    models.KnowledgeStatusDraft,
+		Content:   "# Release",
+		CreatedAt: at,
+		UpdatedAt: at,
+	}
 	settings := models.Settings{ID: 1, ProjectID: &project.ID, CreatedAt: at, UpdatedAt: at}
 	put(&link, &dev, &rev, &doc, &settings)
-	issue := models.Issue{Key: "AEP-1", ProjectID: project.ID, AssigneeID: &dev.ID, ReviewerID: &rev.ID, Title: "Retry",
-		Priority: models.IssuePriorityHigh, Status: models.IssueStatusTodo, WorkspacePolicy: models.WorkspacePolicyIsolated,
-		CommitPolicy: models.CommitPolicyAllowCommits, DependsOn: []int64{}, Version: 1, CreatedAt: at, UpdatedAt: at}
+	issue := models.Issue{
+		Key:             "AEP-1",
+		ProjectID:       project.ID,
+		AssigneeID:      &dev.ID,
+		ReviewerID:      &rev.ID,
+		Title:           "Retry",
+		Priority:        models.IssuePriorityHigh,
+		Status:          models.IssueStatusTodo,
+		WorkspacePolicy: models.WorkspacePolicyIsolated,
+		CommitPolicy:    models.CommitPolicyAllowCommits,
+		DependsOn:       []int64{},
+		Version:         1,
+		CreatedAt:       at,
+		UpdatedAt:       at,
+	}
 	put(&issue)
 	commentKey := "req-1"
-	comment := models.IssueComment{IssueID: issue.ID, Key: &commentKey, Actor: models.ActorHuman, Content: "Verify retry safety", CreatedAt: at}
-	activity := models.IssueActivity{IssueID: issue.ID, Kind: models.IssueActivityKindStatusChanged, Actor: models.ActorHuman,
-		Metadata: models.IssueActivityMetadata{From: models.IssueStatusTodo, To: models.IssueStatusDone, Override: true, Reason: "x"}, CreatedAt: at}
-	execution := models.Execution{IssueID: issue.ID, Phase: models.ExecutionPhaseRunning, Version: 1, CreatedAt: at, UpdatedAt: at,
-		Metadata: models.ExecutionMetadata{Request: models.ExecutionRequest{Title: "Retry", AssigneeID: dev.ID, ReviewerID: rev.ID,
-			WorkspacePolicy: models.WorkspacePolicyIsolated, CommitPolicy: models.CommitPolicyAllowCommits}}}
+	comment := models.IssueComment{
+		IssueID:   issue.ID,
+		Key:       &commentKey,
+		Actor:     models.ActorHuman,
+		Content:   "Verify retry safety",
+		CreatedAt: at,
+	}
+	activity := models.IssueActivity{
+		IssueID:   issue.ID,
+		Kind:      models.IssueActivityKindStatusChanged,
+		Actor:     models.ActorHuman,
+		Metadata:  models.IssueActivityMetadata{From: models.IssueStatusTodo, To: models.IssueStatusDone, Override: true, Reason: "x"},
+		CreatedAt: at,
+	}
+	execution := models.Execution{
+		IssueID:   issue.ID,
+		Phase:     models.ExecutionPhaseRunning,
+		Version:   1,
+		CreatedAt: at,
+		UpdatedAt: at,
+		Metadata: models.ExecutionMetadata{Request: models.ExecutionRequest{
+			Title:           "Retry",
+			AssigneeID:      dev.ID,
+			ReviewerID:      rev.ID,
+			WorkspacePolicy: models.WorkspacePolicyIsolated,
+			CommitPolicy:    models.CommitPolicyAllowCommits,
+		}},
+	}
 	put(&comment, &activity, &execution)
 	attemptKey := "start-1"
-	attempt := models.ExecutionAttempt{ExecutionID: execution.ID, Number: 1, Key: &attemptKey, Status: models.AttemptStatusInProgress, CreatedAt: at, UpdatedAt: at}
-	participant := models.ExecutionParticipant{ExecutionID: execution.ID, AgentID: dev.ID, Username: "emma", Harness: models.HarnessClaude,
-		Duty: models.DutyAssignee, Workdir: "/work/api", CreatedAt: at, UpdatedAt: at}
+	attempt := models.ExecutionAttempt{
+		ExecutionID: execution.ID,
+		Number:      1,
+		Key:         &attemptKey,
+		Status:      models.AttemptStatusInProgress,
+		CreatedAt:   at,
+		UpdatedAt:   at,
+	}
+	participant := models.ExecutionParticipant{
+		ExecutionID: execution.ID,
+		AgentID:     dev.ID,
+		Username:    "emma",
+		Harness:     models.HarnessClaude,
+		Duty:        models.DutyAssignee,
+		Workdir:     "/work/api",
+		CreatedAt:   at,
+		UpdatedAt:   at,
+	}
 	put(&attempt, &participant)
-	session := models.ExecutionSession{ParticipantID: participant.ID, NativeSessionID: "b2c1", Status: models.SessionStatusActive,
-		Workdir: "/work/api", CreatedAt: at, UpdatedAt: at}
+	session := models.ExecutionSession{
+		ParticipantID:   participant.ID,
+		NativeSessionID: "b2c1",
+		Status:          models.SessionStatusActive,
+		Workdir:         "/work/api",
+		CreatedAt:       at,
+		UpdatedAt:       at,
+	}
 	put(&session)
 	exit, later := 0, at.Add(time.Minute)
-	turn := models.ExecutionTurn{SessionID: session.ID, AttemptID: attempt.ID, Trigger: models.TurnTriggerStart, Status: models.TurnStatusSucceeded,
-		Prompt: "Implement", FinalText: "Done", Metadata: models.TurnMetadata{ExitCode: &exit}, CreatedAt: at, UpdatedAt: later, EndedAt: &later}
+	turn := models.ExecutionTurn{
+		SessionID: session.ID,
+		AttemptID: attempt.ID,
+		Trigger:   models.TurnTriggerStart,
+		Status:    models.TurnStatusSucceeded,
+		Prompt:    "Implement",
+		FinalText: "Done",
+		Metadata:  models.TurnMetadata{ExitCode: &exit},
+		CreatedAt: at,
+		UpdatedAt: later,
+		EndedAt:   &later,
+	}
 	put(&turn)
-	event := models.ExecutionEvent{TurnID: turn.ID, Sequence: 1, Kind: "item.completed",
-		Payload: []models.ExecutionObservation{{Kind: models.ObservationKindCommand, Command: "go test ./...", ExitCode: &exit, Succeeded: true}}, OccurredAt: at}
+	event := models.ExecutionEvent{
+		TurnID:     turn.ID,
+		Sequence:   1,
+		Kind:       "item.completed",
+		Payload:    []models.ExecutionObservation{{Kind: models.ObservationKindCommand, Command: "go test ./...", ExitCode: &exit, Succeeded: true}},
+		OccurredAt: at,
+	}
 	conversation := models.Conversation{RefID: fmt.Sprint(issue.ID), Type: models.ConversationTypeIssue, CreatedAt: at, UpdatedAt: at}
 	put(&event, &conversation)
 	messageKey, checksum := "review-1", "sum"
-	message := models.Message{ConversationID: conversation.ID, ExecutionID: &execution.ID, AttemptID: &attempt.ID, TurnID: &turn.ID,
-		Key: &messageKey, Checksum: &checksum, Type: models.MessageTypeReview, Verdict: models.ReviewVerdictChangesRequested,
-		SenderType: models.SenderTypeAgent, Sender: "rita", Recipient: "emma", Content: "Two defects",
-		Metadata: models.MessageMetadata{Review: &models.MessageReview{Summary: "Two defects", Verification: "go test ./..."}}, CreatedAt: at, UpdatedAt: at}
+	message := models.Message{
+		ConversationID: conversation.ID,
+		ExecutionID:    &execution.ID,
+		AttemptID:      &attempt.ID,
+		TurnID:         &turn.ID,
+		Key:            &messageKey,
+		Checksum:       &checksum,
+		Type:           models.MessageTypeReview,
+		Verdict:        models.ReviewVerdictChangesRequested,
+		SenderType:     models.SenderTypeAgent,
+		Sender:         "rita",
+		Recipient:      "emma",
+		Content:        "Two defects",
+		Metadata:       models.MessageMetadata{Review: &models.MessageReview{Summary: "Two defects", Verification: "go test ./..."}},
+		CreatedAt:      at,
+		UpdatedAt:      at,
+	}
 	put(&message)
 	cost, tokens := int64(3100), int64(1200)
-	usage := models.Usage{TurnID: &turn.ID, Harness: models.HarnessClaude, Model: "sonnet", UncachedInput: &tokens, Output: &tokens,
-		CostMicroUSD: &cost, CostKind: models.UsageCostKindEstimated, Coverage: models.UsageCoveragePartial, NormalizationVersion: 2, CreatedAt: at}
-	delivery := models.Delivery{AttemptID: attempt.ID, Policy: models.DeliveryPolicyPullRequests, Status: models.DeliveryStatusRunning,
-		RemoteAuthorized: true, PlanRevision: "9f2c", Version: 1, Subject: "AEP-1: Retry", CreatedAt: at, UpdatedAt: at}
+	usage := models.Usage{
+		TurnID:               &turn.ID,
+		Harness:              models.HarnessClaude,
+		Model:                "sonnet",
+		UncachedInput:        &tokens,
+		Output:               &tokens,
+		CostMicroUSD:         &cost,
+		CostKind:             models.UsageCostKindEstimated,
+		Coverage:             models.UsageCoveragePartial,
+		NormalizationVersion: 2,
+		CreatedAt:            at,
+	}
+	delivery := models.Delivery{
+		AttemptID:        attempt.ID,
+		Policy:           models.DeliveryPolicyPullRequests,
+		Status:           models.DeliveryStatusRunning,
+		RemoteAuthorized: true,
+		PlanRevision:     "9f2c",
+		Version:          1,
+		Subject:          "AEP-1: Retry",
+		CreatedAt:        at,
+		UpdatedAt:        at,
+	}
 	put(&usage, &delivery)
-	deliveryRepo := models.DeliveryRepository{DeliveryID: delivery.ID, RepositoryID: repository.ID, Status: models.DeliveryRepositoryStatusRunning,
-		Path: "/work/api", BaseCommit: "8a1b", SnapshotCommit: "3f1a", PatchChecksum: "ab12", TargetBranch: "main",
-		DeliveryBranch: "delivery/aep-1-a1-api", Version: 1, CreatedAt: at, UpdatedAt: at}
+	deliveryRepo := models.DeliveryRepository{
+		DeliveryID:     delivery.ID,
+		RepositoryID:   repository.ID,
+		Status:         models.DeliveryRepositoryStatusRunning,
+		Path:           "/work/api",
+		BaseCommit:     "8a1b",
+		SnapshotCommit: "3f1a",
+		PatchChecksum:  "ab12",
+		TargetBranch:   "main",
+		DeliveryBranch: "delivery/aep-1-a1-api",
+		Version:        1,
+		CreatedAt:      at,
+		UpdatedAt:      at,
+	}
 	put(&deliveryRepo)
-	put(&models.DeliveryEvent{DeliveryID: delivery.ID, DeliveryRepositoryID: &deliveryRepo.ID, Kind: models.DeliveryEventKindPROpened,
-		Actor: models.ActorRuntime, Summary: "Opened draft pull request #1.", CreatedAt: at})
+	put(&models.DeliveryEvent{
+		DeliveryID:           delivery.ID,
+		DeliveryRepositoryID: &deliveryRepo.ID,
+		Kind:                 models.DeliveryEventKindPROpened,
+		Actor:                models.ActorRuntime,
+		Summary:              "Opened draft pull request #1.",
+		CreatedAt:            at,
+	})
 	objective := models.Objective{
 		UID:           "0b5e7d1c-3f4a-4c2b-9e8d-7a6f5e4d3c2b",
 		Key:           "AEP-OBJ-1",
@@ -665,9 +818,22 @@ func seedEveryTargetTable(t *testing.T, db *sql.DB) {
 		TargetID:   issue.ID,
 		CreatedAt:  at,
 	})
-	put(&models.Evidence{UID: "2d7a9f3e-5b6c-4e4d-9a0f-9c8b7a6f5e4d", ProjectID: project.ID, DocumentID: plan.ID, Number: 1, Kind: models.EvidenceCheck,
-		Provenance: models.ProvenanceAgent, RecordedBy: "emma", Role: "Developer", RepositoryID: &repository.ID, CommitSHA: strings.Repeat("a", 40),
-		Summary: "go test ./...", Detail: models.EvidenceDetail{ExitCode: &exit}, Output: "ok", CreatedAt: at})
+	put(&models.Evidence{
+		UID:          "2d7a9f3e-5b6c-4e4d-9a0f-9c8b7a6f5e4d",
+		ProjectID:    project.ID,
+		DocumentID:   plan.ID,
+		Number:       1,
+		Kind:         models.EvidenceCheck,
+		Provenance:   models.ProvenanceAgent,
+		RecordedBy:   "emma",
+		Role:         "Developer",
+		RepositoryID: &repository.ID,
+		CommitSHA:    strings.Repeat("a", 40),
+		Summary:      "go test ./...",
+		Detail:       models.EvidenceDetail{ExitCode: &exit},
+		Output:       "ok",
+		CreatedAt:    at,
+	})
 }
 
 // tableDigests returns, per table, the row count and a SHA-256 of every row's

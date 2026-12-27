@@ -43,16 +43,23 @@ func (r *runs) Start(ctx context.Context, req executionapi.StartRequest) (execut
 	}
 	r.starts++
 	e := executionapi.Execution{
-		Execution: models.Execution{ID: int64(100 + r.starts), IssueID: req.IssueID, Phase: models.ExecutionPhaseRunning, Version: 1},
-		IssueKey:  "AEP-" + string(rune('0'+req.IssueID)), Attempt: 1, AttemptsLeft: 2, Active: true, MaxReviewRounds: 3,
-		Assignee: executionapi.AgentRef{Username: "dev"}, Reviewer: executionapi.AgentRef{Username: "rev"},
-		Repositories: []executionapi.RepositoryState{{Name: "antra", Checkout: models.ExecutionRepository{Dir: "/tmp/wt", Branch: "ae/aep-1", Base: "main"}}},
+		Execution:       models.Execution{ID: int64(100 + r.starts), IssueID: req.IssueID, Phase: models.ExecutionPhaseRunning, Version: 1},
+		IssueKey:        "AEP-" + string(rune('0'+req.IssueID)),
+		Attempt:         1,
+		AttemptsLeft:    2,
+		Active:          true,
+		MaxReviewRounds: 3,
+		Assignee:        executionapi.AgentRef{Username: "dev"},
+		Reviewer:        executionapi.AgentRef{Username: "rev"},
+		Repositories:    []executionapi.RepositoryState{{Name: "antra", Checkout: models.ExecutionRepository{Dir: "/tmp/wt", Branch: "ae/aep-1", Base: "main"}}},
 	}
 	cost := int64(1_250_000)
 	e.Runs = []executionapi.Turn{{
 		ExecutionTurn:   models.ExecutionTurn{ID: 9, Status: models.TurnStatus("RUNNING"), Prompt: "secret prompt", FinalText: "secret final"},
 		Participant:     models.ExecutionParticipant{Username: "dev", Duty: models.Duty("ASSIGNEE")},
-		NativeSessionID: "native-1", AttemptNumber: 1, Usage: []models.Usage{{CostMicroUSD: &cost}},
+		NativeSessionID: "native-1",
+		AttemptNumber:   1,
+		Usage:           []models.Usage{{CostMicroUSD: &cost}},
 	}}
 	r.byIssue[req.IssueID] = e
 	r.keys[req.Key] = req.IssueID

@@ -382,7 +382,11 @@ func TestReplyUsageKeepsWhatTheHarnessReportedAndNothingElse(t *testing.T) {
 	t.Run("a cached and an uncached request keep their own token counts", func(t *testing.T) {
 		read, write := 9000, 2350
 		cached, _ := reportedUsage(runResult{harness: "CLAUDE", ChatResult: api.ChatResult{ACPUsage: &acpclient.Usage{
-			InputTokens: 2, OutputTokens: 218, TotalTokens: 11570, CachedReadTokens: &read, CachedWriteTokens: &write,
+			InputTokens:       2,
+			OutputTokens:      218,
+			TotalTokens:       11570,
+			CachedReadTokens:  &read,
+			CachedWriteTokens: &write,
 		}}})
 		if cached == nil || !counted(2, cached.UncachedInput) || !counted(9000, cached.CacheRead) ||
 			!counted(2350, cached.CacheWrite) || !counted(218, cached.Output) {
@@ -404,7 +408,9 @@ func TestReplyUsageAttributesCostPerNativeSession(t *testing.T) {
 	s := New(Config{Timeout: 1}, logr.Discard(), nil, knowledge.BuildKnowledgeContext).(*service)
 	reply := func(session string, reused, resumed bool, total float64) runResult {
 		return runResult{harness: "CLAUDE", ChatResult: api.ChatResult{
-			SessionID: session, SessionReused: reused, SessionResumed: resumed,
+			SessionID:      session,
+			SessionReused:  reused,
+			SessionResumed: resumed,
 			ACPUsage:       &acpclient.Usage{InputTokens: 1, OutputTokens: 1, TotalTokens: 2},
 			ACPContext:     &acpclient.ContextUsage{Cost: &acp.Cost{Amount: total, Currency: "USD"}},
 			ACPCostCurrent: true,

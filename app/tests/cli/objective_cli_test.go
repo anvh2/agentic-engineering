@@ -396,7 +396,7 @@ func TestAnObjectiveGoesOnByItselfAfterInterruptionsAndIntegration(t *testing.T)
 		t.Fatal("the dependent started on the review alone")
 	}
 	execfixture.Git(t, f.Repos[0], "merge", "--squash", reviewed.Metadata.Repositories[0].SnapshotCommit)
-	execfixture.Git(t, f.Repos[0], "commit", "-m", "Integrate the schema step")
+	execfixture.Git(t, f.Repos[0], "-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-m", "Integrate the schema step")
 	if found, err := lead.IntegrateIssue(ctx, schemaKey, cli.IntegrateRequest{}); err != nil || !found.Integrated {
 		t.Fatalf("after the merge: %+v, %v", found, err)
 	}

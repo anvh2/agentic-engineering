@@ -160,6 +160,7 @@ func seed(t *testing.T, orm *gorm.DB) graph {
 		Status:          models.IssueStatusTodo,
 		WorkspacePolicy: models.WorkspacePolicyIsolated,
 		CommitPolicy:    models.CommitPolicyAllowCommits,
+		DependsOn:       []int64{41},
 		Version:         1,
 		CreatedAt:       at,
 		UpdatedAt:       later,

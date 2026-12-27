@@ -381,7 +381,7 @@ Tests: `internal/handler/cli/execution_test.go`, `internal/handler/cli/conversat
 
 ## ADR-022 — Project documents hold plans; an approved revision lets Antra run its issues
 
-Date: 2026-12-25. Status: implemented on `feat/project-documents`, for PR #220 (`hardening/m1-alpha3`); Owner mission "Project-level Planning, Documents & Lead Orchestration", **pending Owner acceptance**.
+Date: 2026-12-25. Status: implemented on `feat/project-documents`, for PR #220 (`hardening/m1-alpha3`); Owner mission "Project-level Planning, Documents & Lead Orchestration", **pending Owner acceptance**. Orchestration, issue membership and acceptance are superseded by ADR-027.
 
 A Lead used to plan in chat text that nobody could approve, find again or tie to issues. The Owner had to start every issue of a multi-issue change by hand.
 
@@ -414,7 +414,7 @@ Tests:
 
 ## ADR-023 — A Lead may start a plan issue after its dependencies pass review; one call reads a plan's state
 
-Date: 2026-12-26. Status: implemented on `proto/lead-orchestration` for plan AEP-PLAN-2 section A; **pending Owner approval of AEP-PLAN-2 and ratification**. It narrows ADR-022's "a dependency counts only when done" for explicit Lead starts.
+Date: 2026-12-26. Status: implemented on `proto/lead-orchestration` for plan AEP-PLAN-2 section A; **pending Owner approval of AEP-PLAN-2 and ratification**. Superseded in part by ADR-027: a reviewed and integrated dependency now releases its dependents without `--after-review`. It narrows ADR-022's "a dependency counts only when done" for explicit Lead starts.
 
 Without it a plan stalls after its first wave whenever the Owner is away: a dependency is satisfied only when DONE, and DONE needs the Director's acceptance. And a Lead picking a plan up after a turn boundary needed one read of the plan, one of the issue list and one per issue execution.
 
@@ -429,7 +429,7 @@ Tests: `internal/service/document/service_test.go` (`TestAStartAfterReviewPasses
 
 ## ADR-024 — Plan events reach the Lead; the Owner may let Antra give the Lead bounded follow-up turns
 
-Date: 2026-12-26. Status: implemented on `proto/lead-orchestration` for plan AEP-PLAN-2 section C; **pending Owner approval of AEP-PLAN-2 and ratification**. It adds a Lead-only, plan-scoped, Owner-enabled exception to ADR-015's "no automatic wakes".
+Date: 2026-12-26. Status: implemented on `proto/lead-orchestration` for plan AEP-PLAN-2 section C; **pending Owner approval of AEP-PLAN-2 and ratification**. Since ADR-027 the notes, the switch and the conversation belong to the objective, and the switch is on for a new one. It adds a Lead-only, plan-scoped, Owner-enabled exception to ADR-015's "no automatic wakes".
 
 A Lead coordinated a plan only while one chat turn lasted. When an issue was reviewed, accepted, failed or was stopped by an application restart, nothing told the Lead; the Owner had to notice and prompt it. Dogfooding showed it: AEP-39 was started by the worker, stopped by a restart, and sat unnoticed with its plan still "running" (AEP-DESIGN-1, R-4).
 
@@ -484,3 +484,28 @@ One running turn per harness meant the Owner could not talk to another agent, or
 Limits: the cap is global, not per harness or per agent; two turns of one harness share the provider's own rate limits.
 
 Tests: `internal/service/collaboration/chat/service_test.go`, `config/config_test.go`, `frontend/tests/chat-live-conversations.test.mjs`, `chat-steering`, `follow-ups`.
+
+## ADR-027 — An objective owns the initiative; a plan is one of its documents
+
+Date: 2026-12-27. Status: implemented on `hardening/m1-alpha3` for PR #220; Owner mission "Objective-Centric Architecture, Simplification and End-to-End Completion", **pending Owner acceptance**. It supersedes ADR-022 on orchestration, ADR-023 on what releases a dependency and ADR-024 on where notes and follow-ups live. The parts of those records about documents, revisions, notes and bounds still hold.
+
+A plan document was the identity of an initiative: it held the orchestration state, the follow-ups, the home conversation and, through its links, the issues and their dependencies. An initiative could not exist before its plan. The Owner accepted every issue one by one, although one decision had approved them together. "The latest plan of a conversation" stood in for the thing the conversation was about.
+
+- **Model.** Project -> Objective -> Issue. An objective has an identity, title, description, scope, primary conversation with its Lead, orchestration and follow-ups. A plan, designs, decisions and reports are its documents; it has at most one plan, which is revised. An issue can stand alone. Two tables are new, `objectives` and the append-only `objective_events`; everything else extends existing tables (migration 063).
+- **Nothing derived is stored.** The stage (draft, approved, in progress, delivery review, accepted), the progress and what blocks acceptance are computed from the events, the documents and the issues on every read.
+- **Two Owner decisions.** *Approve* records the exact scope and document revisions shown; it is refused when any of them changed. *Accept* covers the exact report and the review of each planned issue, and is refused while one is unfinished, the report does not say the delivery is ready, or a material change waits. Accepting the objective accepts its reviewed issues. A standalone issue keeps its own acceptance. Both decisions exist only in the desktop.
+- **Grouping is not authorization.** `issues.objective_id` groups. `issues.approval_id` names the approval an issue was planned under, and Antra starts nothing without it.
+- **Material and minor changes.** A document revision says whether it changes what was approved; unstated means material. A material one, or a new scope, holds back new planned issues until the Owner approves again. Issues already planned go on.
+- **Dependencies.** A dependency is released when its issue is done, or when it was planned, passed independent review and Antra found that exact reviewed change in the target branch. Implemented, reviewed, integrated, done and accepted are separate facts and are shown apart. A dependency may belong to another objective.
+- **Integration is verified, not reported.** `antra issue integrate <issue>` compares the reviewed snapshot with the target branch by content and stores the commit in the execution's checkpoint. Antra does not commit to the Owner's branch; the Lead integrates and Antra checks.
+- **Interruptions.** An execution stopped by a restart or by the provider goes on by itself in its worktrees and sessions, at the stage it was in. That uses up no attempt or review round. After a provider's refusal the wait starts at 15 minutes and doubles up to 4 hours; after six refusals in a row the Lead and the Owner are told.
+- **Follow-ups are on for a new objective.** Its Lead gets a turn when an issue is reviewed, fails or stops, and once when all are finished, under the bounds of ADR-024. An imported objective keeps the setting its plan had.
+- **Sessions stay apart.** The Lead, a Developer and a Reviewer keep their own native sessions. The Lead receives one line per outcome and reads more on demand, so its context does not grow with the histories of the issues it delegates.
+- **CLI.** `antra objective list|get|status|create|update|link|attach|pause|stop|resume`, `antra issue create --objective <key>`, `antra issue integrate <issue>`. An agent resumes only what an agent halted. `antra documents status|link|pause` and `--plan` remain as older forms that call the same service; there is one orchestration.
+- **Migration.** Each plan becomes the plan of one objective with the plan's UUID, so stored start and note keys keep their meaning and nothing starts or is reported twice. Approvals keep their date and author. Description and scope stay empty because they are not guessed. An `IMPORTED` event records the mapping and what could not be carried over. The migration checks its own counts and changes nothing when one is wrong.
+
+Alternatives rejected: a general workflow engine or an event bus (one process and durable state are enough); renaming the plan document to objective (an initiative would still not exist before its plan, and a document would still be a runtime control target); a table for integration records (it is a fact of one execution's snapshot).
+
+Limits: Antra finds a change by its content, so a reviewed change that was altered during integration is not found and the issue goes back to its developer or the commit is named explicitly. Objectives of one project that work on the same files are not detected; the Lead orders them with a dependency. The desktop launches follow-up turns, so none runs while Antra is closed.
+
+Tests: `internal/service/objective/*_test.go`, `internal/store/sqlite/objective*_test.go`, `internal/store/sqlite/upgrade_test.go`, `internal/handler/cli/objective*_test.go`, `internal/handler/cli/integrate_test.go`, `tests/cli`, `frontend/tests/objectives.test.mjs`, `objective-flow.test.mjs`, `orchestration-card.test.mjs`.

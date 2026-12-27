@@ -159,7 +159,11 @@ func (b *backend) Comment(ctx context.Context, issueID int64, key, body string) 
 		}
 		k := key
 		b.issues[i].Comments = append(b.issues[i].Comments, models.IssueComment{
-			ID: int64(len(b.issues[i].Comments) + 1), IssueID: issueID, Key: &k, Actor: models.ActorFrom(ctx), Content: body,
+			ID:      int64(len(b.issues[i].Comments) + 1),
+			IssueID: issueID,
+			Key:     &k,
+			Actor:   models.ActorFrom(ctx),
+			Content: body,
 		})
 		return executionapi.CommentResult{Disposition: "recorded", Recipients: []string{}}, nil
 	}
@@ -500,6 +504,12 @@ func (r *runs) LeadMessage(_ context.Context, issueID int64, lead, to, key, body
 			return executionapi.CommentResult{Disposition: "queued", Recipients: []string{to}}, nil
 		}
 	}
-	r.messages = append(r.messages, leadMessage{issueID: issueID, lead: lead, to: to, key: key, body: body})
+	r.messages = append(r.messages, leadMessage{
+		issueID: issueID,
+		lead:    lead,
+		to:      to,
+		key:     key,
+		body:    body,
+	})
 	return executionapi.CommentResult{Disposition: "queued", Recipients: []string{to}}, nil
 }

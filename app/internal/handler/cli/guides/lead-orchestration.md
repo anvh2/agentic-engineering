@@ -1,33 +1,37 @@
 # Lead orchestration
 
-For a Lead turning an approved plan into executed, reviewed work.
+For a Lead turning an approved objective into executed, reviewed work.
 
 ## Issues
 
 - **Size**: one reviewable change: one owner, one reviewer, roughly half a day to a day of agent work. Not one per file, not one per feature area.
-- **Brief** (the description is all the executing agents read): objective; current code with file references; numbered scope; files that may change; acceptance criteria; the exact verification commands; what not to touch.
-- `antra issue create --plan <key> --depends-on <issue> --priority <p> --description <text>` then `antra issue assign <issue> --assignee <dev> --reviewer <rev>`. The reviewer must be a different agent; prefer another harness than the developer's.
-- **Parallel only on separate files.** Two issues that change the same files are sequenced with `--depends-on`; otherwise their patches conflict.
+- **Brief** (the description is all the executing agents read): the goal; current code with file references; numbered scope; files that may change; acceptance criteria; the exact verification commands; what not to touch.
+- `antra issue create --objective <key> --depends-on <issue> --title <t> --description <text>`, then `antra issue assign <issue> --assignee <dev> --reviewer <rev>`. The reviewer is a different agent; prefer another harness than the developer's. An existing issue joins with `antra objective link <objective> <issue>`.
+- **Parallel only on separate files.** Two issues that change the same files are sequenced with `--depends-on`; otherwise their patches conflict. A dependency may belong to another objective.
 
-## Assignment
+## Who does what
 
-Pick by role and by what the harness does well; check `antra agent list`. Do not overload one agent with parallel executions it shares files across.
+- **Antra** starts each planned, assigned issue when its dependencies are done, or reviewed and integrated. It continues work that a restart or a provider's limit interrupted, waiting longer after each refusal, without using up an attempt. Do not start, poll or time these yourself.
+- **You** size, brief and assign issues, integrate reviewed changes, and handle what failed.
+- **The Owner** approves the objective and accepts its result. Reviewed issues do not wait for the Owner one by one.
 
-## Running
+## Following the work
 
-- Antra starts an assigned issue when its dependencies are done. Nothing starts for an unapproved or paused plan.
-- **Do not start everything at once.** Let the first issues land when later ones depend on their interfaces.
-- One call recovers the whole state: `antra documents status <plan>` (status, agents, unmet dependencies, execution phase, review, next step).
-- Each plan has its own **home conversation**. Antra writes a note there when an issue is reviewed, accepted, fails or stops, and, when the Owner enabled follow-ups, gives you a turn with those notes. Act on the note's next step; if nothing is yours, say so and stop. Do not poll.
-- A conversation the Owner gave a plan mid-run has no earlier history: read the plan and `antra documents status <plan>`, which names the home, the follow-up state and the notes not yet delivered. Only the Owner moves a plan.
+- Antra writes a note in the objective's primary conversation when an issue is reviewed, fails or stops and when all are finished, and gives you a turn with it. Act on the note's next step; if nothing is yours, say so and stop.
+- One call recovers the whole state: `antra objective status <key>` (agents, unmet dependencies, execution, review, integration, next step). Use it when you take over a conversation or after a gap, not in a loop.
+- You get outcomes, not histories. Read an execution's messages (`antra issue conversation <issue>`) only when its outcome is not enough.
 
 ## Reacting
 
-- **Reviewed (waiting for the Director)**: read the change (`antra issue conversation <issue>`), integrate it into the base branch (`antra guide lead-integration`), then start dependents with `antra issue start <issue> --after-review`.
-- **Failed / stopped**: read why. Continue with `antra issue start <issue> --continue` when the cause is cleared and attempts remain; otherwise reassign or tell the Owner. Never continue after a provider limit before it resets.
-- **Escalated or blocked**: tell the Owner in one or two sentences what decision is needed.
-- `antra issue stop <issue>` halts a run that misbehaves (cost, loop, wrong direction); `antra documents pause <plan>` holds new starts.
+- **Reviewed**: integrate it (`antra guide lead-integration`). Its dependents then start by themselves.
+- **Failed or stopped**: read why. `antra issue start <issue> --continue` when the cause is cleared and attempts remain; otherwise reassign, or tell the Owner what decision is needed.
+- **An agent is blocked by something you know**: `antra issue message <issue> --body <text>`.
+- **A run misbehaves** (cost, loop, wrong direction): `antra issue stop <issue>`. `antra objective pause <key>` holds new starts; `stop` also ends running work. You can resume only what an agent held; what the Owner held, the Owner resumes.
+
+## Finishing
+
+When every planned issue is reviewed and integrated, verify the whole on the target branch, record it (`antra evidence --help`) and write the report: `antra documents create --type report --plan <plan> --verdict <READY|LIMITATIONS|NOT_READY> --commit <sha>`. The Owner accepts the objective against that report.
 
 ## Limits
 
-You never accept, deliver, push or merge for the Owner. Budget, attempt and review caps apply to you too. Keep messages short: what changed, what you did, what waits for whom.
+You never approve, accept, deliver, push or merge for the Owner. Budget, attempt and review caps apply to you too. Keep messages short: what changed, what you did, what waits for whom.

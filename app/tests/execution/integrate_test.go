@@ -34,7 +34,7 @@ func TestAReviewedChangeIsIntegratedOnlyOnceEveryRepositoryHoldsAllOfIt(t *testi
 	merge := func(i int) string {
 		t.Helper()
 		execfixture.Git(t, f.Repos[i], "merge", "--squash", view.Metadata.Repositories[i].SnapshotCommit)
-		execfixture.Git(t, f.Repos[i], "commit", "-m", "Integrate the reviewed change")
+		execfixture.Git(t, f.Repos[i], "-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-m", "Integrate the reviewed change")
 		return strings.TrimSpace(execfixture.Git(t, f.Repos[i], "rev-parse", "HEAD"))
 	}
 	first := merge(0)

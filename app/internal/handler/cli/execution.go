@@ -343,14 +343,27 @@ func (s *Server) attribute(ctx context.Context, c *call, issue workapi.Issue, se
 
 func executionView(e executionapi.Execution) ExecutionView {
 	view := ExecutionView{
-		ID: e.ID, Issue: e.IssueKey, Phase: string(e.Phase), Active: e.Active, Cause: string(e.Metadata.Cause),
-		Attempt: e.Attempt, AttemptsLeft: e.AttemptsLeft, ReviewRounds: e.Metadata.ReviewRounds,
-		MaxReviewRounds: e.MaxReviewRounds, Verdict: string(e.Metadata.Verdict), ContinuedFrom: e.Metadata.ContinuedFrom,
-		PendingComments: e.PendingComments, Assignee: e.Assignee.Username, Reviewer: e.Reviewer.Username,
-		Tests: string(e.Verification.Tests), Unobserved: e.Verification.Unobserved, Commands: len(e.Commands),
-		CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
-		Repositories: make([]ExecutionRepoView, 0, len(e.Repositories)),
-		Turns:        make([]ExecutionTurnView, 0, len(e.Runs)),
+		ID:              e.ID,
+		Issue:           e.IssueKey,
+		Phase:           string(e.Phase),
+		Active:          e.Active,
+		Cause:           string(e.Metadata.Cause),
+		Attempt:         e.Attempt,
+		AttemptsLeft:    e.AttemptsLeft,
+		ReviewRounds:    e.Metadata.ReviewRounds,
+		MaxReviewRounds: e.MaxReviewRounds,
+		Verdict:         string(e.Metadata.Verdict),
+		ContinuedFrom:   e.Metadata.ContinuedFrom,
+		PendingComments: e.PendingComments,
+		Assignee:        e.Assignee.Username,
+		Reviewer:        e.Reviewer.Username,
+		Tests:           string(e.Verification.Tests),
+		Unobserved:      e.Verification.Unobserved,
+		Commands:        len(e.Commands),
+		CreatedAt:       e.CreatedAt,
+		UpdatedAt:       e.UpdatedAt,
+		Repositories:    make([]ExecutionRepoView, 0, len(e.Repositories)),
+		Turns:           make([]ExecutionTurnView, 0, len(e.Runs)),
 		Usage: ExecutionUsageView{
 			Turns: e.Metrics.Current.Turns, Input: e.Metrics.Current.Input, Output: e.Metrics.Current.Output,
 			CacheRead: e.Metrics.Current.CacheRead,
@@ -363,8 +376,12 @@ func executionView(e executionapi.Execution) ExecutionView {
 	}
 	for _, turn := range e.Runs {
 		view.Turns = append(view.Turns, ExecutionTurnView{
-			ID: turn.ID, Attempt: turn.AttemptNumber, Agent: turn.Participant.Username, Duty: string(turn.Participant.Duty),
-			Status: string(turn.Status), NativeSession: turn.NativeSessionID,
+			ID:            turn.ID,
+			Attempt:       turn.AttemptNumber,
+			Agent:         turn.Participant.Username,
+			Duty:          string(turn.Participant.Duty),
+			Status:        string(turn.Status),
+			NativeSession: turn.NativeSessionID,
 		})
 		for _, usage := range turn.Usage {
 			if usage.CostMicroUSD != nil {

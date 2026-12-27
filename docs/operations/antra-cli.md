@@ -12,6 +12,7 @@ Code: `app/internal/handler/cli` (server, client, grants, commands),
 ## Commands
 
 Issues are named by their numeric id or their key (for example `AEP-12`),
+objectives by id or key (`AEP-OBJ-1`),
 projects by id or key (`AEP`), agents by id or username, roles by id or
 name.
 Every command accepts `--json` (structured result or error on stdout) and
@@ -24,18 +25,25 @@ Every command accepts `--json` (structured result or error on stdout) and
 | `antra issue --help`, `antra issue <cmd> --help` | | none |
 | `antra issue list` | `--project <id>`, `--status <s>[,<s>]` | `Records.Issues`, `Records.Agents` |
 | `antra issue get <id\|key>` | | `Records.Issues`, `Records.Agents` |
-| `antra issue create` | `--title` (required), `--description`, `--project <id\|key>`, `--priority`, `--repository <name\|id>` (repeatable), `--base-branch <branch>` | `work.Service.Save` |
+| `antra issue create` | `--title` (required), `--description`, `--project <id\|key>`, `--priority`, `--repository <name\|id>` (repeatable), `--base-branch <branch>`, `--objective <key>` with `--depends-on <issue>[,<issue>]` (Lead only; `--plan <key>` is an older form) | `work.Service.Save`, `objective.Service.PlanIssue` |
 | `antra issue update <id\|key>` | `--title`, `--description`, `--status`, `--priority`, `--repository <name\|id>` (repeatable, replaces the scope), `--all-repositories`, `--base-branch <branch>` (empty returns to the current branch), `--version <n>` | `work.Service.Save` |
 | `antra issue assign <id\|key>` | `--assignee <agent id\|username\|name\|none>`, `--reviewer <agent id\|username\|name\|none>` (at least one; an empty one is unchanged), `--version <n>` | `work.Service.Save` |
 | `antra issue comment <id\|key>` | `--body` (required, at most 16 KiB), `--key <uuid>` | `workflow.Service.Comment` |
 | `antra issue message <id\|key>` | `--body` (required, at most 16 KiB), `--to <username>` (default: the assignee), `--key <uuid>`; active Lead agents only; labelled, no Director authority (ADR-025) | `workflow.Service.LeadMessage` |
-| `antra issue start <id\|key>` | `--continue`, `--key <uuid>`; active Lead agents only; `--fresh` and continuing work whose attempts are used up stay Director decisions (ADR-021). `--after-review` starts a plan issue whose unfinished dependencies passed independent review and wait only for the Director's acceptance; the comment names them (ADR-023) | `workflow.Service.Start` + attribution comment |
+| `antra issue start <id\|key>` | `--continue`, `--key <uuid>`; active Lead agents only; `--fresh` and continuing work whose attempts are used up stay Director decisions (ADR-021). `--after-review` starts a planned issue whose unfinished dependencies passed independent review but were not found in the target branch; the comment names them (ADR-023) | `workflow.Service.Start` + attribution comment |
 | `antra issue stop <id\|key>` | active Lead agents only (ADR-021) | `workflow.Service.Stop` + attribution comment |
 | `antra issue execution <id\|key>` | read-only: phase, attempts, turns with native session ids, worktrees, reported usage | `workflow.Service.Get` |
 | `antra issue conversation <id\|key>` | `--attempt <n>` (0 = every attempt), `--limit <n>` (1 to 200, default 20), `--before <message id>`; read-only, active Lead agents only (ADR-021) | `collaboration.Service.Conversation` |
 | `antra documents list\|search\|get\|history\|create\|update\|templates` | see `antra documents --help`; every agent of the grant project | `document.Service` (ADR-022) |
-| `antra documents link\|pause` | active Lead agents only (ADR-022) | `document.Service.LinkIssue`, `Orchestrate` |
-| `antra documents status <id\|key>` | read-only, every agent of the grant project: plan approval and orchestration, then per issue its status, agents, unmet dependencies, execution phase/attempt/review and the next step (ADR-023) | `document.Service.Get`, `Records`, `workflow.Service.Get` |
+| `antra objective list`, `antra objective get <id\|key>` | `--project <id\|key>` for `list`; every agent of the grant project (ADR-027) | `objective.Service.List`, `Get` |
+| `antra objective status <id\|key>` | read-only, every agent of the grant project: stage, orchestration and approval, then per issue its status, agents, unmet dependencies, execution phase, attempt, review and integration, and the next step with whose it is | `objective.Service.Get`, `workflow.Service.List` |
+| `antra objective create` | `--title` (required), `--description`, `--scope`, `--project`; active Lead agents only. The conversation it is created in becomes its primary conversation | `objective.Service.Create` |
+| `antra objective update <id\|key>` | `--title`, `--description`, `--scope`, `--reason`, `--version <n>`; Lead only. A new scope of an approved objective waits for the Owner | `objective.Service.Update` |
+| `antra objective link <objective> <issue>` | `--depends-on <issue>[,<issue>]`; Lead only. Plans the issue under the approval in force; refused before an approval and while a material change waits | `objective.Service.PlanIssue` |
+| `antra objective attach <objective> <document>` | Lead only; a plan and a report stay with their objective | `objective.Service.Attach` |
+| `antra objective pause\|stop\|resume <id\|key>` | `--reason`; Lead only. `resume` is refused for what the Owner halted | `objective.Service.Orchestrate` |
+| `antra issue integrate <id\|key>` | `--commit <sha>` (default: the tip of the target branch); Lead only. Antra compares the reviewed snapshot with the branch and names what is missing | `workflow.Service.Integrate` |
+| `antra documents status\|link\|pause` | older forms of the `antra objective` commands, on the objective of a plan | as above |
 | `antra documents create\|update ... --plan <key> --verdict <READY\|LIMITATIONS\|NOT_READY> --commit [<repository>=]<sha>` | a `report` document names the plan it verifies, a verdict and one full commit per repository; the commits must exist in the repository's `local_path`; the fields are refused for other types | `document.Service.Create`, `Update` |
 | `antra evidence add --plan <key> --kind check\|screenshot\|note` | active agents; the agent records what it ran itself (Antra never runs the command); repository, commit and dirty come from the working directory (a worktree maps to its repository) or `--repository`; recorder and role come from the grant. Bounds: command 2 KB, caption 500 bytes, note 4 KB, output last 16 KB, image 2 MB PNG/JPEG by magic bytes (screenshot route body limit 4 MiB) | `document.Service.AddEvidence` |
 | `antra evidence ci --plan <key> --pr <n> [--repository <name>]` | active agents; Antra reads the pull request's checks with `gh` on the server (provenance `ANTRA`) and counts success, failure, cancelled, skipped and pending separately | `remote.GitHub.Checks` |

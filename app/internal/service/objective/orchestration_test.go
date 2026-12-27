@@ -69,6 +69,24 @@ func TestAnIntegratedDependencyOfAnotherObjectiveWakesTheOneThatWaits(t *testing
 	f.wantStarted(dependency, dependent)
 }
 
+// Both objectives wake for the same change. The one that waits may be looked
+// at first, before the look at the other finds the integration.
+func TestTheObjectiveThatWaitsIsLookedAtAgainAfterAnotherFindsTheIntegration(t *testing.T) {
+	f := newFixture(t)
+	earlier, later := f.approved("Earlier", 0), f.approved("Later", 0)
+	dependency, dependent := f.issue("schema"), f.issue("api")
+	f.plan(earlier.ID, dependency)
+	f.plan(later.ID, dependent, dependency)
+	f.settle()
+	f.review(dependency)
+	f.executions.mu.Lock()
+	f.executions.inBranch[dependency] = true
+	f.executions.mu.Unlock()
+	f.service.dispatch(later.ID)
+	f.service.dispatch(earlier.ID)
+	f.wantStarted(dependency, dependent)
+}
+
 func TestAStandaloneDependencyKeepsItsOwnAcceptance(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)

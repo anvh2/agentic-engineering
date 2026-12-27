@@ -224,7 +224,8 @@ func (s *Service) current(ctx context.Context, objective api.Objective) map[int6
 }
 
 // integrate looks for each reviewed change in its target branch, and reports
-// whether it found one more. Issues that wait for it may then start.
+// whether it found one more. Issues that wait for it may then start, also in
+// other objectives.
 func (s *Service) integrate(ctx context.Context, issues []api.Issue) bool {
 	found := false
 	for _, issue := range issues {
@@ -236,7 +237,12 @@ func (s *Service) integrate(ctx context.Context, issues []api.Issue) bool {
 			// The workflow logged it; the dependents keep waiting.
 			continue
 		}
-		found = found || !slices.ContainsFunc(checks, func(check executionapi.IntegrationCheck) bool { return !check.Integrated })
+		if slices.ContainsFunc(checks, func(check executionapi.IntegrationCheck) bool { return !check.Integrated }) {
+			continue
+		}
+		found = true
+		// Another objective may wait for it, and may have been looked at before.
+		s.IssueChanged(issue.ID)
 	}
 	return found
 }

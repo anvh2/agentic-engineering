@@ -10,11 +10,14 @@ Make Antra simpler and dependable enough for real engineering work: Project -> O
 
 | Phase | State |
 |---|---|
-| 0-1 Inventory and recovery of agent outputs | Done. AEP-7 kept (`34911a4d`), AEP-12 repaired (`cb0db3bb`), both pushed. Neither has a completed independent review of its final artifact |
-| 2-3 Objective domain | In progress. Migration 063, models, contract and store are written; service, CLI, desktop, frontend and tests follow |
+| 0-1 Inventory and recovery of agent outputs | Done. AEP-7 kept (`34911a4d`), AEP-12 repaired (`cb0db3bb`), then superseded by the objective model. Neither has a completed independent review of its final artifact |
+| 2-3 Objective model | Done in code: migration 063, models, store, service, CLI, desktop, frontend, Lead guides, ADR-027. The live database is migrated only when the Owner starts a new build |
 | 4 Context intelligence | AEP-1, AEP-2, AEP-7 done; AEP-3, 4, 5, 6, 8, 9 open |
-| 5-6 Orchestration and governance | Designed with the domain; open |
-| 7-12 Reconciliation, UX, cleanup, verification, report | Open |
+| 5-6 Orchestration and governance | Done with the objective model: two Owner decisions, verified integration, automatic resume after interruptions, follow-ups on by default. Session audit open for side chats and the ACP client |
+| 7 Reconciliation, traceability matrix | Open |
+| 8 UX | Objectives page, board filter and groups, one decision at a time. Open: evidence in the Overview |
+| 9 Cleanup | Baseline measured; nothing removed yet |
+| 10-12 Verification, CI, final report | In progress |
 
 ## Engineering Knowledge baseline
 
@@ -31,9 +34,11 @@ Make Antra simpler and dependable enough for real engineering work: Project -> O
 | Dependencies kept in both `issues` and `document_links`; orchestration and follow-ups left as dead columns of `documents` | ARC-07, ARC-10 | Corrected: moved once, old columns removed |
 | Same-project rule by trigger | Owner baseline: composite foreign key first | Corrected for `documents`. Exception for `issues`: SQLite adds a composite key only by rebuilding the most referenced table |
 | 13 event kinds, several JSON-like columns, `ix_` index names, no index or JSON examples | GEN-01, DB-14, DB-23 | Corrected in the new schema; names of existing indexes are kept |
-| Orchestration and follow-up changes without a declared transition table | ARC-07 (MUST) | Corrected in `models`; tests open |
-| Struct literals of more than four fields with several on a line | GO-19 (MUST) | Corrected in the new store files and `nav_test.go`; other files changed by AEP-12 follow as they are adapted |
-| `document` service hides logging in a helper | GO-11, GO-18, Owner rule | Open: corrected when the service is split |
+| Orchestration and follow-up changes without a declared transition table | ARC-07 (MUST) | Corrected in `models` |
+| Struct literals of more than four fields with several on a line | GO-19 (MUST) | Corrected in every Go file changed since `a6e8d701` |
+| `document` service hides logging in a helper | GO-11, GO-18, Owner rule | Corrected when the service was split |
+| Documentation described the plan model | ARC-06 (MUST) | Corrected: ADR-027, system baseline, CLI and storage documents, Lead guides |
+| The orchestration worker relied on another module's notification to wake an objective that waits for a dependency of another one | ARC-07 | Corrected; the regression test fails without the fix |
 
 ## Decisions that shape the remaining work
 
@@ -46,14 +51,20 @@ Make Antra simpler and dependable enough for real engineering work: Project -> O
 
 ## Verification so far
 
+State of the tree on 2026-12-27, macOS, unless a row says otherwise.
+
 | Check | Result |
 |---|---|
-| Race tests of every package AEP-7 and AEP-12 changed, `internal/store/sqlite` included | Pass at `cb0db3bb` |
-| Frontend unit tests at `cb0db3bb` | Pass |
+| Frontend typecheck, 139 tests, build | Pass. The two Chrome layout tests can time out when the whole machine is busy; both pass alone and in CI |
+| Every Go package without the race detector, `tests/execution` (207 tests) and the SQLite store included | Pass |
+| Race detector: handlers, objective, document, chat, repository, workspace, `cmd`, `tests/cli` | Pass |
+| Race detector: whole `tests/execution` and store | In CI only; too slow for one local run |
+| `go vet ./...` with and without `agentmock`, `gofmt` | Pass |
 | Migration 063 on a private copy of a version 62 database | Applies; foreign key and integrity checks pass; dependencies, approvals and their dates unchanged |
-| Tree with the objective work in progress | Store, models and contract build; the services above them do not yet |
-| Lint, full Go suite, Wails build, CI on the pushed commits | Not checked yet |
+| Native run with real providers, Wails window, live migration | Not run; the Owner's acceptance |
+
+CI on `2e428811` failed on tests that only fail on Linux without a Git identity, on test data without the new column, and on the missed wake-up named above. All three are corrected. The macOS package job of that commit got no runner and was cancelled by GitHub after 15 minutes.
 
 ## Next step
 
-Create `internal/service/objective` from the orchestration, follow-up and link code of `internal/service/document`, then the CLI, desktop bindings and `cmd` wiring, until the tree builds and the migrated tests pass.
+Context intelligence (AEP-3, 4, 5, 6, 8, 9): approved-first search with section reads, then the context manifest and the two read-only MCP tools, then the after-benchmark. Then evidence in the Overview, the traceability matrix, the session audit, cleanup and the final report.

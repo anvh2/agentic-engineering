@@ -88,7 +88,13 @@ func newEvidenceFixture(t *testing.T) *evidenceFixture {
 
 func (f *evidenceFixture) document(t *testing.T, project int64, kind models.DocumentType) api.Document {
 	t.Helper()
-	created, err := f.service.Create(context.Background(), api.Create{ProjectID: project, Type: kind, Title: "Plan", Content: "# Plan", Author: agentAuthor})
+	created, err := f.service.Create(context.Background(), api.Create{
+		ProjectID: project,
+		Type:      kind,
+		Title:     "Plan",
+		Content:   "# Plan",
+		Author:    agentAuthor,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,8 +103,17 @@ func (f *evidenceFixture) document(t *testing.T, project int64, kind models.Docu
 
 func (f *evidenceFixture) check(command string) api.AddEvidence {
 	exit := 0
-	return api.AddEvidence{PlanID: f.plan.ID, Kind: models.EvidenceCheck, Provenance: models.ProvenanceAgent, RecordedBy: "emma", Role: "Developer",
-		Repository: "api", CommitSHA: apiSHA, Summary: command, Detail: models.EvidenceDetail{ExitCode: &exit}}
+	return api.AddEvidence{
+		PlanID:     f.plan.ID,
+		Kind:       models.EvidenceCheck,
+		Provenance: models.ProvenanceAgent,
+		RecordedBy: "emma",
+		Role:       "Developer",
+		Repository: "api",
+		CommitSHA:  apiSHA,
+		Summary:    command,
+		Detail:     models.EvidenceDetail{ExitCode: &exit},
+	}
 }
 
 func invalid(t *testing.T, name string, err error) {
@@ -156,7 +171,14 @@ func TestAddEvidenceRefusesWhatBreaksItsBounds(t *testing.T) {
 		return add
 	}
 	note := func(body string) api.AddEvidence {
-		return api.AddEvidence{PlanID: f.plan.ID, Kind: models.EvidenceNote, Provenance: models.ProvenanceAgent, RecordedBy: "emma", Role: "Developer", Summary: body}
+		return api.AddEvidence{
+			PlanID:     f.plan.ID,
+			Kind:       models.EvidenceNote,
+			Provenance: models.ProvenanceAgent,
+			RecordedBy: "emma",
+			Role:       "Developer",
+			Summary:    body,
+		}
 	}
 	cases := map[string]api.AddEvidence{}
 	add := f.check(strings.Repeat("c", api.MaxCommandBytes+1))

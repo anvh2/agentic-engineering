@@ -635,9 +635,18 @@ func (s *Server) record(ctx context.Context, c *call, route string) (any, *Error
 		return nil, failure(CodeInvalid, "only a screenshot carries an image")
 	}
 	add := documentapi.AddEvidence{
-		PlanID: plan.ID, Kind: kind, Provenance: models.ProvenanceAgent, RecordedBy: agent.Username, Role: agent.Role.Name,
-		Repository: req.Repository, CommitSHA: strings.ToLower(strings.TrimSpace(req.Commit)), Dirty: req.Dirty, Summary: req.Summary, Output: req.Output, Image: req.Image,
-		Detail: models.EvidenceDetail{ExitCode: req.ExitCode, DurationMS: req.DurationMS, Scenario: req.Scenario},
+		PlanID:     plan.ID,
+		Kind:       kind,
+		Provenance: models.ProvenanceAgent,
+		RecordedBy: agent.Username,
+		Role:       agent.Role.Name,
+		Repository: req.Repository,
+		CommitSHA:  strings.ToLower(strings.TrimSpace(req.Commit)),
+		Dirty:      req.Dirty,
+		Summary:    req.Summary,
+		Output:     req.Output,
+		Image:      req.Image,
+		Detail:     models.EvidenceDetail{ExitCode: req.ExitCode, DurationMS: req.DurationMS, Scenario: req.Scenario},
 	}
 	item, err := evidence.AddEvidence(ctx, add)
 	if err != nil {
@@ -697,11 +706,24 @@ func (s *Server) addCI(ctx context.Context, c *call) (any, *Error) {
 	}
 	detail := models.EvidenceDetail{PRNumber: read.Number, PRURL: read.URL, Checks: make([]models.EvidenceCheckResult, len(read.Checks))}
 	for i, check := range read.Checks {
-		detail.Checks[i] = models.EvidenceCheckResult{Name: check.Name, Workflow: check.Workflow, Status: check.Status, Conclusion: check.Conclusion, URL: check.URL}
+		detail.Checks[i] = models.EvidenceCheckResult{
+			Name:       check.Name,
+			Workflow:   check.Workflow,
+			Status:     check.Status,
+			Conclusion: check.Conclusion,
+			URL:        check.URL,
+		}
 	}
 	item, err := evidence.AddEvidence(ctx, documentapi.AddEvidence{
-		PlanID: plan.ID, Kind: models.EvidenceCI, Provenance: models.ProvenanceAntra, RecordedBy: models.AntraRecorder, Role: agent.Role.Name,
-		Repository: local.Name, CommitSHA: strings.ToLower(read.Head), Summary: fmt.Sprintf("PR #%d: %s", read.Number, deliveryapi.CountChecks(read.Checks)), Detail: detail,
+		PlanID:     plan.ID,
+		Kind:       models.EvidenceCI,
+		Provenance: models.ProvenanceAntra,
+		RecordedBy: models.AntraRecorder,
+		Role:       agent.Role.Name,
+		Repository: local.Name,
+		CommitSHA:  strings.ToLower(read.Head),
+		Summary:    fmt.Sprintf("PR #%d: %s", read.Number, deliveryapi.CountChecks(read.Checks)),
+		Detail:     detail,
 	})
 	if err != nil {
 		return nil, evidenceError(err)
@@ -754,9 +776,22 @@ func githubRepository(ctx context.Context, ci CI, repositories []models.Reposito
 
 func evidenceView(item documentapi.Evidence, withImage bool) EvidenceView {
 	view := EvidenceView{
-		Key: item.Key, Plan: item.Plan, Kind: string(item.Kind), Provenance: string(item.Provenance), RecordedBy: item.RecordedBy, Role: item.Role,
-		Repository: item.Repository, Commit: item.CommitSHA, Dirty: item.Dirty, Summary: item.Summary, Detail: item.Detail, Output: item.Output,
-		HasImage: item.HasImage, ImageMime: item.ImageMime, ImageSHA256: item.ImageSHA256, CreatedAt: item.CreatedAt,
+		Key:         item.Key,
+		Plan:        item.Plan,
+		Kind:        string(item.Kind),
+		Provenance:  string(item.Provenance),
+		RecordedBy:  item.RecordedBy,
+		Role:        item.Role,
+		Repository:  item.Repository,
+		Commit:      item.CommitSHA,
+		Dirty:       item.Dirty,
+		Summary:     item.Summary,
+		Detail:      item.Detail,
+		Output:      item.Output,
+		HasImage:    item.HasImage,
+		ImageMime:   item.ImageMime,
+		ImageSHA256: item.ImageSHA256,
+		CreatedAt:   item.CreatedAt,
 	}
 	if withImage {
 		view.Image = item.Image
