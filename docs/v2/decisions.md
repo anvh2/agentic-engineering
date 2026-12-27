@@ -557,3 +557,21 @@ Objectives, Working and Documents each showed part of the same work. The Owner h
 Limits: with all projects selected, the issue views still ask for one project. The filters are kept until the app closes.
 
 Tests: `frontend/tests/objective-flow.test.mjs`, `objectives.test.mjs`, `documents-view.test.mjs`, `desktop-pages.test.mjs`, `desktop-shell.test.mjs`.
+
+## ADR-030 — The Owner authorizes an agent's request with one card, for that request only
+
+Date: 2026-12-27. Status: implemented on `hardening/m1-alpha3` for PR #220 at the Owner's request, **pending Owner acceptance**. It extends ADR-017 and ADR-027: the Owner still decides, but no longer has to carry out every step.
+
+The Lead could prepare a delivery and then had to send the Owner through the desktop, issue by issue. Telling the Lead "close them" in chat had no effect, because text in a chat is not an authorization Antra can check.
+
+- **A command that waits.** `antra owner request --close <issues> --accept <objectives> --reason <text>`, active Lead only, in its grant project, at most 50 actions. Antra checks the whole list first. What the services would refuse (a running issue, one already done, an objective with another blocker) is refused at once, and no card is shown.
+- **The existing Decision card.** The question goes through the same path as a native agent's form (`acpclient.Pool.Confirm`): only the conversation that asked can answer, once, from the desktop. A stop, a timeout (10 minutes) or a closed application approves nothing. The card shows Approve and Reject, the list, the state of each issue's execution and review, the report each objective is accepted on, and the issues that could start because of it. Antra writes that text. Titles and the reason come from agents, and are kept on one line without characters that do not print.
+- **No permission is stored.** The approval exists only in the waiting call, which holds the versions, reviews and report revision that were shown. There is no token, grant or table, so nothing can be used again or for something else. What changed while the card was open is refused by the same version checks as the desktop's.
+- **The same services and rules.** Issues are closed with `CompleteManually` and objectives accepted with `Accept`. Nothing is bypassed. All issues are closed before the orchestration hears of any, so a closed one cannot start another of the same list. A failed action does not hold up the others, and the command reports each one and fails.
+- **Audit.** The issue history and the objective's event name the Owner as the actor, with the conversation, the id of the approval, the agent that asked and its reason. The conversation keeps the full text of the card and the answer.
+
+Alternatives rejected: a stored grant with an expiry (it can be reused, and needs its own table and page); an Owner role for the Lead (permanent); reading the approval from the chat text (an agent could claim it); the harness's own permission prompt (it approves a shell command, not what Antra will do, and "always allow" would make it permanent).
+
+Limits: closing issues and accepting objectives only. Approving a plan stays on its page, where the plan is read. A Codex chat cannot ask, because its sandbox blocks the CLI (ADR-028). The list is not one transaction: actions done before a failure stay done. If the command ends after the approval, the approved actions are still carried out.
+
+Tests: `decision_test.go` (ACP), `owner_test.go` (CLI), `tests/cli/owner_cli_test.go` (real store and services), `chat-decision.test.mjs`.

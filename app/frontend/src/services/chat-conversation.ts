@@ -8,7 +8,7 @@ export interface DecisionField {key:string;title?:string;description?:string;kin
 /** A live form the agent asked the Owner during this turn. values holds the
  * Owner's draft until it is sent; status is "pending" until answered, then the
  * outcome reported by the runtime, and action says how an answered form ended. */
-export interface DecisionBlock {kind:"decision";id:string;title?:string;message:string;fields:DecisionField[];expiresAt?:string;status:string;action?:string;values:Record<string,string[]>;error?:string}
+export interface DecisionBlock {kind:"decision";id:string;title?:string;message:string;fields:DecisionField[];expiresAt?:string;status:string;action?:string;values:Record<string,string[]>;error?:string;/** Antra asks for an approval: accepting carries out what message lists. */confirm?:boolean}
 export type ChatBlock = {kind:"text";text:string}|{kind:"tool";id:string;label:string;status:string;output:string}|PermissionBlock|DecisionBlock;
 export interface ChatAvatar {initial:string;tone:"human"|"claude"|"codex"|"agent"|"system";title:string;color?:string}
 export interface ChatMessage {

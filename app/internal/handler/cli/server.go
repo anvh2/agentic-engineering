@@ -46,6 +46,8 @@ type Records interface {
 // Work saves issues through the same service as the desktop board.
 type Work interface {
 	Save(context.Context, models.Issue) (workapi.Issue, error)
+	// CompleteManually is the Owner's: only an approved request reaches it.
+	CompleteManually(ctx context.Context, id, version int64, reason string) (workapi.Issue, error)
 }
 
 // Comments records issue comments through the issue workflow service.
@@ -89,8 +91,10 @@ type Sources struct {
 	Objectives func() (Objectives, error)
 	// CI is optional like Executions; without it 'evidence ci' answers
 	// "not ready".
-	CI     func() (CI, error)
-	Notify func(issueID int64)
+	CI func() (CI, error)
+	// Confirm is optional; without it the Owner cannot be asked.
+	Confirm Confirm
+	Notify  func(issueID int64)
 }
 
 // SocketPath returns the CLI socket path inside the data directory.
@@ -109,6 +113,10 @@ type Server struct {
 	served   chan struct{}
 	close    sync.Once
 	closeErr error
+	// closing ends when the server closes, so no request keeps waiting for
+	// the Owner then.
+	closing     context.Context
+	stopWaiting context.CancelFunc
 }
 
 type handlerFunc func(ctx context.Context, call *call) (any, *Error)
@@ -149,6 +157,7 @@ func Listen(socket string, grants *Grants, sources Sources, log logr.Logger) (*S
 		slots:    make(chan struct{}, maxConcurrentRequests),
 		served:   make(chan struct{}),
 	}
+	s.closing, s.stopWaiting = context.WithCancel(context.Background())
 	s.timeout.Store(int64(defaultRequestTimeout))
 	s.http = &http.Server{
 		Handler:           s.routes(),
@@ -197,6 +206,7 @@ func (s *Server) Socket() string { return s.socket }
 // then removes the socket. It is safe to call more than once.
 func (s *Server) Close(ctx context.Context) error {
 	s.close.Do(func() {
+		s.stopWaiting()
 		err := s.http.Shutdown(ctx)
 		if err != nil {
 			err = errors.Join(err, s.http.Close())
@@ -252,6 +262,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /v1/documents/{ref}/evidence/ci", s.handle("evidence.ci", s.addCI))
 	// Only a screenshot carries an image, so only this route takes a larger body.
 	mux.Handle("POST /v1/documents/{ref}/evidence/screenshot", s.handleLimited(MaxScreenshotRequestBytes, "evidence.screenshot", s.addScreenshot))
+	mux.Handle("POST /v1/owner/requests", s.serve(MaxRequestBytes, ownerWait, "owner.request", s.requestOwner))
 	mux.Handle("GET /v1/document-templates", s.handle("documents.templates", s.documentTemplates))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, failure(CodeNotFound, "unknown CLI operation"))
@@ -267,6 +278,12 @@ func (s *Server) handle(operation string, next handlerFunc) http.Handler {
 
 // handleLimited is handle with its own bound on the request body.
 func (s *Server) handleLimited(limit int64, operation string, next handlerFunc) http.Handler {
+	return s.serve(limit, 0, operation, next)
+}
+
+// serve is handle with its own bound on the request body and, when wait is
+// set, on the time: a request that waits for the Owner outlasts the others.
+func (s *Server) serve(limit int64, wait time.Duration, operation string, next handlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 		defer func() {
@@ -281,8 +298,20 @@ func (s *Server) handleLimited(limit int64, operation string, next handlerFunc) 
 			writeError(w, failure(CodeUnauthorized, "the CLI token is missing, unknown, revoked or expired"))
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), time.Duration(s.timeout.Load()))
+		timeout := time.Duration(s.timeout.Load())
+		if wait > 0 {
+			timeout = wait
+			if err := s.extend(w, wait); err != nil {
+				s.log.Error(err, "extend CLI request deadlines", "operation", operation)
+				writeError(w, failure(CodeInternal, "internal error"))
+				return
+			}
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
+		if wait > 0 {
+			defer context.AfterFunc(s.closing, cancel)()
+		}
 		select {
 		case s.slots <- struct{}{}:
 			defer func() { <-s.slots }()
@@ -308,6 +337,13 @@ func (s *Server) handleLimited(limit int64, operation string, next handlerFunc) 
 		}
 		writeJSON(w, http.StatusOK, result)
 	})
+}
+
+// extend moves the connection's deadlines, which are set for short requests:
+// past the read deadline the server would take the caller for gone.
+func (s *Server) extend(w http.ResponseWriter, wait time.Duration) error {
+	control, until := http.NewResponseController(w), time.Now().Add(wait+defaultRequestTimeout)
+	return errors.Join(control.SetReadDeadline(until), control.SetWriteDeadline(until))
 }
 
 func (s *Server) authenticate(r *http.Request) (Scope, error) {

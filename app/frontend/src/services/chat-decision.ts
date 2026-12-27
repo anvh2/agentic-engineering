@@ -1,6 +1,6 @@
 import type {ChatBlock,DecisionBlock,DecisionField} from "./chat-conversation";
 
-interface DecisionEvent {id?:string;title?:string;message?:string;fields?:DecisionField[];expires_at?:string;outcome?:string;action?:string}
+interface DecisionEvent {id?:string;title?:string;message?:string;fields?:DecisionField[];expires_at?:string;outcome?:string;action?:string;confirm?:boolean}
 
 /** Applies a native "decision" or "decision-resolved" event to a live turn.
  * A form is added once; a resolution only updates a known form. */
@@ -13,7 +13,7 @@ export function decisionEvent(c:{blocks:ChatBlock[];activity:string},kind:string
    const fields=(value.fields??[]).map(f=>({...f,options:f.options??[]}));
    const values:Record<string,string[]>={};
    for(const f of fields)if(f.default?.length)values[f.key]=[...f.default];
-   c.blocks.push({kind:"decision",id:value.id,title:value.title,message:value.message??"",fields,expiresAt:value.expires_at,status:"pending",values});
+   c.blocks.push({kind:"decision",id:value.id,title:value.title,message:value.message??"",fields,expiresAt:value.expires_at,status:"pending",values,confirm:value.confirm});
    c.activity="Waiting for your answer";
    return;
   }

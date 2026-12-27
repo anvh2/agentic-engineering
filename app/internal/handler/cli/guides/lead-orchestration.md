@@ -32,6 +32,15 @@ For a Lead turning an approved objective into executed, reviewed work.
 
 When every planned issue is reviewed and integrated, verify the whole on the target branch, record it (`antra evidence --help`) and write the report: `antra documents create --type report --plan <plan> --verdict <READY|LIMITATIONS|NOT_READY> --commit <sha>`. The Owner accepts the objective against that report.
 
+## Asking for an Owner action
+
+Closing an issue and accepting an objective are the Owner's. Ask for them instead of sending the Owner to do them: `antra owner request --close <issue,...> --accept <objective,...> --reason <why>`. Put related actions in one request.
+
+- Antra shows the Owner one card here and waits up to 10 minutes. Give your shell tool its longest timeout, and keep your turn open.
+- An approval covers that list once. Antra does it, issues first, and reports each action.
+- A rejection is an answer: do not ask the same again unless the Owner says so. After no answer, say what waits and stop.
+- Say in the reason what is not reviewed, not integrated or limited. Never close work that is not done.
+
 ## Limits
 
-You never approve, accept, deliver, push or merge for the Owner. Budget, attempt and review caps apply to you too. Keep messages short: what changed, what you did, what waits for whom.
+You never approve, accept, deliver, push or merge for the Owner on your own. Budget, attempt and review caps apply to you too. Keep messages short: what changed, what you did, what waits for whom.

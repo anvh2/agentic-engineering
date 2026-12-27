@@ -22,6 +22,16 @@ type ChatKey struct {
 // the values filled in, or decline.
 type DecisionAnswer = acpclient.DecisionAnswer
 
+// Confirmation is how a card that asks the Owner for approval ended.
+type Confirmation = acpclient.DecisionResolution
+
+// The ends of a confirmation that callers tell apart. Answered is approved or
+// rejected; see Confirmation.Approved.
+const (
+	ConfirmationAnswered = acpclient.ApprovalSelected
+	ConfirmationTimedOut = acpclient.ApprovalTimedOut
+)
+
 func (k ChatKey) Valid() bool {
 	console := k.Harness == models.HarnessClaude || k.Harness == models.HarnessCodex
 	return k.ProjectID >= 0 && k.ConversationID >= 0 && ((k.AgentID > 0 && k.Harness == "") || (k.AgentID == 0 && console && k.ConversationID == 0))

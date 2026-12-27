@@ -152,6 +152,12 @@ type Objective struct {
 	Blockers []string `json:"blockers"`
 }
 
+// UnfinishedBlocker is the blocker of a planned issue that is neither done nor
+// reviewed. Closing the issue removes it.
+func UnfinishedBlocker(issueKey string) string {
+	return issueKey + " is not finished and reviewed"
+}
+
 // PlanDocument is the objective's plan, if it has one.
 func (o Objective) PlanDocument() (Document, bool) {
 	for _, document := range o.Documents {

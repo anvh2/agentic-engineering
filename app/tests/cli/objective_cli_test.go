@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-logr/logr/testr"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	documentapi "github.com/anvh2/agentic-engineering/app/api/document"
 	objectiveapi "github.com/anvh2/agentic-engineering/app/api/objective"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
@@ -37,6 +38,7 @@ type objectiveRig struct {
 	server     *cli.Server
 	grants     *cli.Grants
 	member     models.Agent
+	confirm    cli.Confirm
 }
 
 func (r *objectiveRig) notify(id int64) {
@@ -49,7 +51,11 @@ func (r *objectiveRig) notify(id int64) {
 func (r *objectiveRig) open(t *testing.T) {
 	t.Helper()
 	f := r.f
-	docs := document.New(document.Config{Store: f.DB, Log: testr.New(t)})
+	docs := document.New(document.Config{
+		Store:        f.DB,
+		CommitExists: func(context.Context, string, string) (bool, error) { return true, nil },
+		Log:          testr.New(t),
+	})
 	r.objectives = objective.New(context.Background(), objective.Config{Store: f.DB, Executions: f.Service, Log: testr.New(t)})
 	consume := r.objectives.IssueChanged
 	r.relay.Store(&consume)
@@ -70,7 +76,10 @@ func (r *objectiveRig) open(t *testing.T) {
 		Documents:     func() (cli.Documents, error) { return docs, nil },
 		Memory:        func() (cli.Memory, error) { return memory.New(f.DB, testr.New(t)), nil },
 		Objectives:    func() (cli.Objectives, error) { return objectives, nil },
-		Notify:        r.notify,
+		Confirm: func(ctx context.Context, scope cli.Scope, title, message string) (collaborationapi.Confirmation, error) {
+			return r.confirm(ctx, scope, title, message)
+		},
+		Notify: r.notify,
 	}, testr.New(t))
 	if err != nil {
 		t.Fatal(err)

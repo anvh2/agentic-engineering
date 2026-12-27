@@ -17,8 +17,8 @@ import (
 )
 
 // Objectives reads and changes objectives through the objective service, the
-// same one the desktop uses. Approval, acceptance, follow-ups and the primary
-// conversation are the Owner's, so the CLI has no way to reach them.
+// same one the desktop uses. Approval, follow-ups and the primary conversation
+// are the Owner's, so the CLI has no way to reach them.
 type Objectives interface {
 	List(ctx context.Context, query objectiveapi.Query) ([]objectiveapi.Summary, error)
 	Resolve(ctx context.Context, ref string) (int64, error)
@@ -32,6 +32,8 @@ type Objectives interface {
 	MayStart(ctx context.Context, issueID int64) error
 	MayStartAfterReview(ctx context.Context, issueID int64) ([]string, error)
 	FollowUp(ctx context.Context, id int64) (objectiveapi.FollowUp, error)
+	// Accept is the Owner's: only an approved request reaches it.
+	Accept(ctx context.Context, accept objectiveapi.Accept, by objectiveapi.By) (objectiveapi.Objective, error)
 }
 
 // ObjectiveView is the CLI representation of an objective. Its issues are in

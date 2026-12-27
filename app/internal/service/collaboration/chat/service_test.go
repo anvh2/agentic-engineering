@@ -460,3 +460,32 @@ func TestThePeakContextIsTheLargestReportedDuringTheTurn(t *testing.T) {
 		t.Fatalf("a peak alone is not reported usage: %+v", usage)
 	}
 }
+
+// confirmingACP is an ACP that can ask the Owner; it records where.
+type confirmingACP struct {
+	scriptedACP
+	scope string
+	err   error
+}
+
+func (c *confirmingACP) Confirm(_ context.Context, scope, _, _ string) (acpclient.DecisionResolution, error) {
+	c.scope = scope
+	return acpclient.DecisionResolution{ID: "c1", Outcome: acpclient.ApprovalSelected, Action: acpclient.DecisionAccept}, c.err
+}
+
+func TestAConfirmationIsAskedInTheConversationOfItsKey(t *testing.T) {
+	ctx, key := context.Background(), api.ChatKey{AgentID: 7, ProjectID: 3, ConversationID: 42}
+	acp := &confirmingACP{}
+	h := &service{log: logr.Discard(), acp: acp}
+	if got, err := h.Confirm(ctx, key, "t", "m"); err != nil || !got.Approved() || acp.scope != approvalScope(key) {
+		t.Fatalf("confirm = %+v, %v in %q", got, err, acp.scope)
+	}
+	acp.err = acpclient.ErrNoLiveTurn
+	if got, err := h.Confirm(ctx, key, "t", "m"); !errors.Is(err, errNoLiveTurn) || got.Approved() {
+		t.Fatalf("without a turn = %+v, %v", got, err)
+	}
+	h.acp = &scriptedACP{}
+	if got, err := h.Confirm(ctx, key, "t", "m"); !errors.Is(err, errNoLiveTurn) || got.Approved() {
+		t.Fatalf("an ACP that cannot ask = %+v, %v", got, err)
+	}
+}

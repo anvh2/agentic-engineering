@@ -28,6 +28,8 @@ type goals struct {
 	grouped    []objectiveapi.Group
 	attached   []objectiveapi.Attach
 	controls   []objectiveapi.By
+	accepted   []objectiveapi.Accept
+	acceptedBy []objectiveapi.By
 	// gate refuses every start; pending is the dependency a start waits for
 	// until it is reviewed.
 	gate     error
@@ -176,6 +178,14 @@ func (g *goals) Orchestrate(ctx context.Context, id int64, state models.Orchestr
 	g.objectives[id-1].Orchestration = state
 	g.mu.Unlock()
 	return g.Get(ctx, id)
+}
+
+func (g *goals) Accept(ctx context.Context, accept objectiveapi.Accept, by objectiveapi.By) (objectiveapi.Objective, error) {
+	g.mu.Lock()
+	g.accepted, g.acceptedBy = append(g.accepted, accept), append(g.acceptedBy, by)
+	g.objectives[accept.ObjectiveID-1].Stage = objectiveapi.StageAccepted
+	g.mu.Unlock()
+	return g.Get(ctx, accept.ObjectiveID)
 }
 
 func (g *goals) MayStart(context.Context, int64) error { return g.gate }

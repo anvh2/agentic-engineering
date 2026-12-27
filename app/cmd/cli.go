@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/cli"
@@ -191,7 +192,11 @@ func (a *application) cliSources() cli.Sources {
 			}
 			return started.objectives, nil
 		},
-		CI:     func() (cli.CI, error) { return ciReader(), nil },
+		CI: func() (cli.CI, error) { return ciReader(), nil },
+		Confirm: func(ctx context.Context, scope cli.Scope, title, message string) (collaborationapi.Confirmation, error) {
+			key := collaborationapi.ChatKey{AgentID: scope.AgentID, ProjectID: scope.ProjectID, ConversationID: scope.ConversationID}
+			return a.chat.Confirm(ctx, key, title, message)
+		},
 		Notify: a.notifyIssue,
 	}
 }

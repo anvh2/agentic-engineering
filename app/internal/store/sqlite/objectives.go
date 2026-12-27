@@ -232,7 +232,7 @@ func derive(objective *api.Objective) {
 		started = started || done || issue.ExecutionID != 0
 		if !done && !issue.Reviewed {
 			finished = false
-			objective.Blockers = append(objective.Blockers, issue.Key+" is not finished and reviewed")
+			objective.Blockers = append(objective.Blockers, api.UnfinishedBlocker(issue.Key))
 		}
 	}
 	finished = finished && objective.Progress.Total > 0

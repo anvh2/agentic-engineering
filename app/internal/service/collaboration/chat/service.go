@@ -45,6 +45,12 @@ type Steerer interface {
 	Steer(scope, text string, attachments []acpclient.Attachment) error
 }
 
+// Confirmer is an ACP that can ask the Owner to approve something in a
+// running turn (see acpclient.Pool.Confirm). Without it nothing is approved.
+type Confirmer interface {
+	Confirm(ctx context.Context, scope, title, message string) (acpclient.DecisionResolution, error)
+}
+
 // AgentAccess issues the credentials a native session uses to reach the
 // Antra CLI for one agent and project, and the context tools where the CLI
 // cannot be reached. Ready reports whether credentials can
@@ -130,6 +136,9 @@ type Service interface {
 	Capacity() int
 	RespondPermission(ctx context.Context, key api.ChatKey, requestID, optionID string) error
 	RespondDecision(ctx context.Context, key api.ChatKey, requestID string, answer acpclient.DecisionAnswer) error
+	// Confirm asks the Owner to approve what message describes, as a Decision
+	// card in the turn running in the conversation key names, and waits.
+	Confirm(ctx context.Context, key api.ChatKey, title, message string) (acpclient.DecisionResolution, error)
 	UseAgentAccess(access AgentAccess)
 	OpenTerminal(ctx context.Context, harness models.Harness, path, dir string) error
 	Conversation(ctx context.Context, key api.ChatKey) (api.ChatConversation, error)
@@ -343,6 +352,23 @@ func (h *service) RespondDecision(_ context.Context, key api.ChatKey, requestID 
 		return erp.Invalidf("unknown conversation")
 	}
 	return pendingError(h.acp.RespondDecision(approvalScope(key), strings.TrimSpace(requestID), answer))
+}
+
+func (h *service) Confirm(ctx context.Context, key api.ChatKey, title, message string) (acpclient.DecisionResolution, error) {
+	logger := h.log.WithName("Chat.Confirm").WithValues("conversation_id", key.ConversationID)
+	confirmer, ok := h.acp.(Confirmer)
+	if !ok || !key.Valid() {
+		return acpclient.DecisionResolution{}, errNoLiveTurn
+	}
+	resolution, err := confirmer.Confirm(ctx, approvalScope(key), title, message)
+	if errors.Is(err, acpclient.ErrNoLiveTurn) {
+		return acpclient.DecisionResolution{}, errNoLiveTurn
+	}
+	if err != nil {
+		logger.Error(err, "ACP.Confirm")
+		return acpclient.DecisionResolution{}, erp.Internal
+	}
+	return resolution, nil
 }
 
 // pendingError words a refused decision for the Owner.

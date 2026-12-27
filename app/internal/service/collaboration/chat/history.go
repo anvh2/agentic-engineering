@@ -412,10 +412,16 @@ func (t *transcript) approval(kind, body string) {
 		if title == "" {
 			title = request.Message
 		}
+		label := clip("Decision: " + title)
+		if request.Confirm {
+			// Antra wrote the text of a confirmation, so all of it is kept:
+			// it says exactly what the Owner approved or rejected.
+			label = "Approval: " + title + "\n" + request.Message
+		}
 		t.append(models.MessageBlock{
 			Kind:   models.MessageBlockKindApproval,
 			ID:     "decision:" + request.ID,
-			Label:  clip("Decision: " + title),
+			Label:  label,
 			Status: models.MessageBlockStatusPending,
 			Output: "No answer was recorded.",
 		})
@@ -435,8 +441,12 @@ func (t *transcript) approval(kind, body string) {
 			return
 		}
 		outcome := approvalOutcome(resolved.Outcome)
-		accepted := resolved.Outcome == acpclient.ApprovalSelected && resolved.Action == acpclient.DecisionAccept
+		accepted := resolved.Approved()
 		switch {
+		case resolved.Confirm && accepted:
+			outcome = "Approved by the Owner."
+		case resolved.Confirm && resolved.Action == acpclient.DecisionDecline:
+			outcome = "Rejected by the Owner. Nothing was changed."
 		case accepted:
 			outcome = "The Owner answered the form."
 		case resolved.Outcome == acpclient.ApprovalSelected && resolved.Action == acpclient.DecisionDecline:

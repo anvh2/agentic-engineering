@@ -502,6 +502,15 @@ func TestTranscriptRecordsWhatTheOwnerApprovedOrAnswered(t *testing.T) {
 	stream.add("decision-resolved", event(acpclient.DecisionResolution{ID: "d1", Outcome: acpclient.ApprovalSelected, Action: acpclient.DecisionAccept}))
 	stream.add("permission", event(acpclient.PermissionRequest{ID: "p3", Title: "Write go.mod"}))
 	stream.add("permission-resolved", event(acpclient.PermissionResolution{ID: "p3", Outcome: acpclient.ApprovalStopped}))
+	for id, action := range map[string]string{"c1": acpclient.DecisionAccept, "c2": acpclient.DecisionDecline} {
+		var confirm transcript
+		confirm.add("decision", event(acpclient.DecisionRequest{ID: id, Title: "Close 1 issue", Message: "• AEP-1 Schema", Confirm: true}))
+		confirm.add("decision-resolved", event(acpclient.DecisionResolution{ID: id, Outcome: acpclient.ApprovalSelected, Action: action, Confirm: true}))
+		block, output := confirm.blocks[0], map[string]string{"c1": "Approved by the Owner.", "c2": "Rejected by the Owner. Nothing was changed."}[id]
+		if block.ID != "decision:"+id || block.Label != "Approval: Close 1 issue\n• AEP-1 Schema" || block.Output != output {
+			t.Errorf("confirmation = %+v, want %q", block, output)
+		}
+	}
 	stream.add("permission", event(acpclient.PermissionRequest{ID: "p4", Title: "Delete build/"}))
 
 	want := []struct {

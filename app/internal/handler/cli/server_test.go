@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-logr/logr"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
 	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
@@ -34,6 +35,7 @@ type backend struct {
 	agents   []teamapi.Agent
 	notified []int64
 	actors   []models.Actor
+	closed   []string
 	delay    atomic.Int64
 }
 
@@ -144,6 +146,18 @@ func (b *backend) Save(ctx context.Context, issue models.Issue) (workapi.Issue, 
 	return workapi.Issue{}, erp.NotFound
 }
 
+func (b *backend) CompleteManually(ctx context.Context, id, version int64, reason string) (workapi.Issue, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	issue := &b.issues[id-1]
+	if issue.Version != version {
+		return workapi.Issue{}, erp.Conflict
+	}
+	issue.Status, issue.Version = models.IssueStatusDone, version+1
+	b.closed = append(b.closed, issue.Key+" "+string(models.ActorFrom(ctx))+" "+reason)
+	return *issue, nil
+}
+
 func (b *backend) Comment(ctx context.Context, issueID int64, key, body string) (executionapi.CommentResult, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -191,6 +205,7 @@ type harness struct {
 	recall  *recall
 	goals   *goals
 	ci      CI
+	confirm Confirm
 	grants  *Grants
 	server  *Server
 	socket  string
@@ -265,6 +280,12 @@ func (h *harness) sources() Sources {
 				return nil, erp.NotReady
 			}
 			return h.ci, ready()
+		},
+		Confirm: func(ctx context.Context, scope Scope, title, message string) (collaborationapi.Confirmation, error) {
+			if h.confirm == nil {
+				return collaborationapi.Confirmation{}, errors.New("no turn is running in this conversation")
+			}
+			return h.confirm(ctx, scope, title, message)
 		},
 		Notify: h.backend.notify,
 	}
