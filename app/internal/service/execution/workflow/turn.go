@@ -250,6 +250,7 @@ func (s *service) nativeTurn(ctx context.Context, e *execution, m *member, detai
 		Binary:         binary,
 		Access:         access,
 		AddDirs:        addDirs,
+		Worktrees:      dirs,
 		GoWork:         goWork,
 		LeaseFiles:     e.leases,
 		Traceparent:    trace.Traceparent(turnSpan),

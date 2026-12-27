@@ -19,6 +19,9 @@ type TurnRequest struct {
 	Binary         agent.Binary
 	Access         agent.Access
 	AddDirs        []string
+	// Worktrees are the issue's worktrees, without other directories the turn
+	// may read.
+	Worktrees []string
 	// GoWork is the content of a go.work for the turn, or nil.
 	GoWork       []byte
 	OnStart      func(turnID, sessionID int64) error

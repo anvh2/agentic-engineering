@@ -17,6 +17,11 @@ const (
 	ExecutionPhaseCancelled   ExecutionPhase = "CANCELLED"
 )
 
+// WorktreesEnv is the environment variable that lists the worktrees of an
+// issue as a path list. Antra sets it for an execution, so the map of antra
+// repo covers exactly those.
+const WorktreesEnv = "ANTRA_WORKTREES"
+
 type AttemptStatus string
 
 const (

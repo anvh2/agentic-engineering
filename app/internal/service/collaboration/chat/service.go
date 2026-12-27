@@ -66,7 +66,7 @@ var (
 // Nothing else is injected: the Antra CLI documents itself, and engineering
 // knowledge is read on demand through it.
 const (
-	antraWithCLI = "You are operating inside Antra as the %s. Use the antra CLI to discover authorized projects, team, issues, project documents and engineering knowledge; run antra --help.\n" +
+	antraWithCLI = "You are operating inside Antra as the %s. Use the antra CLI to discover authorized projects, team, issues, project documents and engineering knowledge; run antra --help, and `antra guide context-discovery` before you search.\n" +
 		"Before engineering work (design, code, review or tests), run `antra knowledge show --required` and follow those documents; list the others with `antra knowledge list`. Draft documents are provisional guidance, not approval.\n"
 	// leadPlanning is added for a Lead: an objective holds an initiative, and
 	// the Owner's approval of it opens the work.

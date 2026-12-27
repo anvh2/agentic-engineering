@@ -54,3 +54,17 @@ func TestEveryGuideIsListedAndSmall(t *testing.T) {
 		}
 	}
 }
+
+// Every role shares one playbook for finding context; the CLI and the tools
+// of an execution are two ways to the same text.
+func TestTheContextGuideCoversEveryRoleAndBothTools(t *testing.T) {
+	_, body, _ := runGuideArgs("context-discovery")
+	for _, want := range []string{
+		"**Lead**", "**Architect**", "**Developer**", "**Reviewer**", "**QA**",
+		"search_context", "read_context", "antra documents search", "antra documents get", "antra repo map", "antra repo nav",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the guide does not name %s", want)
+		}
+	}
+}

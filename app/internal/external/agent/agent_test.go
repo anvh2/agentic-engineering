@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 func TestModelRejected(t *testing.T) {
@@ -241,6 +243,43 @@ func TestTurnEnvPutsTheHarnessDirectoryFirst(t *testing.T) {
 	for _, kv := range TurnEnv(TurnSpec{Binary: Binary{Path: "/mock/claude"}}, nil) {
 		if strings.HasPrefix(kv, "PATH=/mock") {
 			t.Fatalf("simulated binary leaked into PATH: %q", kv)
+		}
+	}
+}
+
+func TestTurnEnvAddsTheCLILastAndNamesTheWorktrees(t *testing.T) {
+	values := func(spec TurnSpec) map[string]string {
+		out := map[string]string{}
+		for _, kv := range TurnEnv(spec, nil) {
+			key, value, _ := strings.Cut(kv, "=")
+			out[key] = value
+		}
+		return out
+	}
+	separator := string(os.PathListSeparator)
+	got := values(TurnSpec{
+		Binary:       Binary{Kind: Claude, Path: "/home/me/bin/claude"},
+		CLIDirectory: "/data/bin",
+		Worktrees:    []string{"/work/app", "/work/docs"},
+	})
+	if path := got["PATH"]; !strings.HasPrefix(path, "/home/me/bin"+separator) || !strings.HasSuffix(path, separator+"/data/bin") {
+		t.Errorf("PATH = %q; want the harness first and the CLI last", path)
+	}
+	if got[models.WorktreesEnv] != "/work/app"+separator+"/work/docs" {
+		t.Errorf("worktrees = %q", got[models.WorktreesEnv])
+	}
+	// The simulated harness has no directory of its own.
+	if path := values(TurnSpec{CLIDirectory: "/data/bin"})["PATH"]; !strings.HasSuffix(path, separator+"/data/bin") {
+		t.Errorf("PATH without a harness = %q", path)
+	}
+	bare := values(TurnSpec{})
+	if _, set := bare[models.WorktreesEnv]; set || strings.HasSuffix(bare["PATH"], separator) {
+		t.Errorf("an empty spec changed the environment: %v", bare)
+	}
+	// The turn holds no credential for the CLI.
+	for key := range got {
+		if strings.HasPrefix(key, "ANTRA_") && key != models.WorktreesEnv {
+			t.Errorf("%s reached the turn", key)
 		}
 	}
 }

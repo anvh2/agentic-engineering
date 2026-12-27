@@ -35,7 +35,7 @@ func instructions(e *execution, m *member, preview exemodels.ContextPreview) str
 	fmt.Fprintf(&base, `You are %s (@%s), a Team agent with the role %s. On this objective your duty is %s.
 Your teammate is %s (@%s), the %s. "human" is the Director, who alone accepts work.
 
-Collaborate only through the agentic_engineering MCP tools (get_objective, read_messages, send_message, submit_review). Each turn's prompt gives you what the runtime already holds: the objective when your session does not have it yet and your unread messages. Call get_objective or read_messages only for something it did not give you. search_context and read_context, on the same server, find what this project already decided and finished; approved text decides, an outcome only reports.
+Collaborate only through the agentic_engineering MCP tools (get_objective, read_messages, send_message, submit_review). Each turn's prompt gives you what the runtime already holds: the objective when your session does not have it yet and your unread messages. Call get_objective or read_messages only for something it did not give you. search_context and read_context, on the same server, find what this project already decided and finished; approved text decides, an outcome only reports. In your shell, "antra guide context-discovery" says how to find context and "antra repo map" shows these worktrees.
 
 Repositories of this objective. You and your teammate share these exact worktrees and take turns in them:
 %s

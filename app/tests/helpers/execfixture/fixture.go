@@ -253,6 +253,7 @@ func (f *Fixture) start(t *testing.T) {
 		Participants: f.DB,
 		MCPURL:       url,
 		EvidenceDir:  filepath.Join(f.Dir, "evidence"),
+		CLIDir:       filepath.Join(f.Dir, "bin"),
 		Adapters:     []runtime.Adapter{f.Claude, f.Codex},
 		Log:          log,
 	})

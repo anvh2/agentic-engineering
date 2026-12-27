@@ -600,7 +600,7 @@ function knowledgePreview(agent:{id:string;name:string;role:string;harness:strin
  const graph='<div class="overflow"><svg role="img" aria-label="Agent context discovery and execution flow, simulated preview" viewBox="0 0 660 '+height+'" style="width:100%;max-width:580px;min-width:460px;display:block;margin:0 auto;border:1px solid var(--edge);border-radius:7px">'+
   box(220,18,220,58,agent.name,agent.role+" · "+agentProduct(agent.harness),palette.agent)+
   edge(knowledgePhase.bootstrap,"M330 76V"+bootstrapY)+
-  stageGroup("bootstrap",bootstrapY,stageHeight,"01 · BOOTSTRAP CONTEXT",box(188,bootstrapY+24,284,50,"Bootstrap context","Task objective · Compact knowledge index (target)",palette.knowledge))+
+  stageGroup("bootstrap",bootstrapY,stageHeight,"01 · BOOTSTRAP CONTEXT",box(188,bootstrapY+24,284,50,"Bootstrap context","Task objective · Compact knowledge index",palette.knowledge))+
   edge(knowledgePhase.bootstrap,"M330 "+(bootstrapY+stageHeight)+"V"+harnessY)+
   stageGroup("native-harness",harnessY,stageHeight,"02 · NATIVE HARNESS",box(188,harnessY+24,284,50,agentProduct(agent.harness),"Native read / search tools",agent.harness==="CLAUDE"?palette.claude:palette.codex))+
   edge(knowledgePhase.bootstrap,"M330 "+(harnessY+stageHeight)+"V"+discoveryY)+
@@ -609,8 +609,8 @@ function knowledgePreview(agent:{id:string;name:string;role:string;harness:strin
   edge(knowledgePhase.projectMemory,"M330 "+(pillarsY-13)+"V"+pillarsY)+
   edge(knowledgePhase.repositoryIntelligence,"M330 "+(pillarsY-13)+"H526V"+pillarsY)+
   contextCard(40,knowledgePhase.bootstrap,"engineering-knowledge",["Engineering","Knowledge"],["Standards · Patterns · Practices","Bootstrap · On demand",entries.length+" configured documents"],palette.knowledge)+
-  contextCard(236,knowledgePhase.projectMemory,"project-memory",["Project","Memory"],["Approved designs / ADRs","Issue outcomes · Lessons","Target · not measured"],palette.memory)+
-  contextCard(432,knowledgePhase.repositoryIntelligence,"repository-intelligence",["Repository","Intelligence"],["Worktree map · Native search","LSP / symbols (optional)","Target · not measured"],palette.repository)+
+  contextCard(236,knowledgePhase.projectMemory,"project-memory",["Project","Memory"],["Approved designs / ADRs","Issue outcomes · Lessons","Search · Read by section"],palette.memory)+
+  contextCard(432,knowledgePhase.repositoryIntelligence,"repository-intelligence",["Repository","Intelligence"],["Worktree map · Native search","LSP / symbols (optional)","Read-only · No index"],palette.repository)+
   edge(knowledgePhase.bootstrap,"M134 "+(pillarsY+112)+"V"+(groupsY-42))+
   '<path d="M40 '+(groupsY-42)+'H620" stroke="var(--edge)" fill="none"/>'+
   label(40,groupsY-25,"Engineering Knowledge · configured documents")+
@@ -620,11 +620,11 @@ function knowledgePreview(agent:{id:string;name:string;role:string;harness:strin
   (!foundation.length?label(40,groupsY+24,"No bootstrap documents"):"")+
   (!local.length?label(334,groupsY+24,"No assigned documents"):""))+
   edge(knowledgePhase.manifest,"M330 "+discoveryBottom+"V"+manifestY)+
-  stageGroup("context-manifest",manifestY,stageHeight,"04 · CONTEXT MANIFEST",'<g data-context-stage="context-manifest" data-context-phase="'+knowledgePhase.manifest+'" aria-label="Issue Context Manifest">'+box(142,manifestY+24,376,50,"Issue Context Manifest","References · Revisions · Reasons · Budget (target)",palette.manifest)+'</g>')+
+  stageGroup("context-manifest",manifestY,stageHeight,"04 · CONTEXT MANIFEST",'<g data-context-stage="context-manifest" data-context-phase="'+knowledgePhase.manifest+'" aria-label="Issue Context Manifest">'+box(142,manifestY+24,376,50,"Issue Context Manifest","References · Revisions · Reasons · Budget",palette.manifest)+'</g>')+
   edge(knowledgePhase.planning,"M330 "+(manifestY+stageHeight)+"V"+executionY)+
   stageGroup("execution",executionY,stageHeight,"05 · EXECUTION",box(142,executionY+24,376,50,"Task execution","Planning · Implementation · Load on demand",palette.execution))+
   edge(knowledgePhase.verification,"M330 "+(executionY+stageHeight)+"V"+evidenceY)+
-  stageGroup("verification",evidenceY,stageHeight,"06 · VERIFICATION",box(142,evidenceY+24,376,50,"Response & evidence","Verification · Record outcomes (target)",palette.evidence))+
+  stageGroup("verification",evidenceY,stageHeight,"06 · VERIFICATION",box(142,evidenceY+24,376,50,"Response & evidence","Verification · Recorded outcome",palette.evidence))+
   '<text x="24" y="'+(height-26)+'" fill="var(--subtle)" font-size="11" data-knowledge-total-svg>Engineering Knowledge · '+total.toLocaleString()+' est. tokens</text>'+
   label(24,height-12,"Configuration preview · Simulated execution")+'</svg></div>';
  const timeline='<div class="overflow"><table><thead><tr><th>Phase</th><th>Knowledge</th><th>Source</th><th>Status</th></tr></thead><tbody>'+entries.map(e=>'<tr><td>'+esc(phases[e.phase])+'</td><td>'+esc(e.name)+'</td><td>'+esc(e.reason)+'</td><td data-knowledge-status="'+e.phase+'">'+(e.phase<=step?'Preview loaded':'Available')+'</td></tr>').join("")+'</tbody></table></div>';

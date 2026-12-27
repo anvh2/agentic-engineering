@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 func TestRepoHelpNamesTheNativeToolsFirst(t *testing.T) {
@@ -57,7 +59,7 @@ func TestRepoMapCoversTheIssuesWorktreesWithoutAntra(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(other)
-	env := map[string]string{envWorktrees: first + string(os.PathListSeparator) + second}
+	env := map[string]string{models.WorktreesEnv: first + string(os.PathListSeparator) + second}
 
 	exit, stdout, stderr := runWith(env, "repo", "map")
 	if exit != ExitOK {

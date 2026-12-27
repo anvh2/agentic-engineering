@@ -81,8 +81,9 @@ try{
  for(const [key,label] of [["engineering-knowledge","Engineering Knowledge"],["project-memory","Project Memory"],["repository-intelligence","Repository Intelligence"],["context-manifest","Issue Context Manifest"]]){
   assert.equal(graph().querySelector('[data-context-stage="'+key+'"]').getAttribute("aria-label"),label);
  }
- assert.match(graph().querySelector('[data-context-stage="project-memory"]').textContent,/Target · not measured/);
- assert.match(graph().querySelector('[data-context-stage="repository-intelligence"]').textContent,/Target · not measured/);
+ assert.match(graph().querySelector('[data-context-stage="project-memory"]').textContent,/Search · Read by section/);
+ assert.match(graph().querySelector('[data-context-stage="repository-intelligence"]').textContent,/Read-only · No index/);
+ assert.match(graph().textContent,/Simulated execution/,"The graph stays labelled as a preview");
  assert.equal(JSON.parse(doc.querySelector("[data-knowledge-preview]").getAttribute("data-knowledge-entries")).length,1,"Only configured engineering documents contribute to preview estimates");
  await app.click("[data-knowledge-group-toggle]");
  assert.equal(graph().querySelector("[data-knowledge-group-toggle]").getAttribute("aria-expanded"),"true");

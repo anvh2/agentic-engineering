@@ -12,7 +12,7 @@ Make Antra simpler and dependable enough for real engineering work: Project -> O
 |---|---|
 | 0-1 Inventory and recovery of agent outputs | Done. AEP-7 kept (`34911a4d`), AEP-12 repaired (`cb0db3bb`), then superseded by the objective model. Neither has a completed independent review of its final artifact |
 | 2-3 Objective model | Done in code: migration 063, models, store, service, CLI, desktop, frontend, Lead guides, ADR-027. The live database is migrated only when the Owner starts a new build |
-| 4 Context intelligence | AEP-1 to AEP-7 done; AEP-8, 9 open |
+| 4 Context intelligence | AEP-1 to AEP-8 done; AEP-9 open |
 | 5-6 Orchestration and governance | Done with the objective model: two Owner decisions, verified integration, automatic resume after interruptions, follow-ups on by default. Session audit done: no path clones a parent's history. Each execution and chat starts or resumes a native session of its own; `/btw` is a one-shot session with a recap of about 3 KB and at most 4 KB of the running turn's output |
 | 7 Reconciliation, traceability matrix | Open |
 | 8 UX | Objectives page, board filter and groups, one decision at a time. Open: evidence in the Overview |
@@ -61,6 +61,8 @@ State of the tree on 2026-12-27, macOS, unless a row says otherwise.
 | Race detector: whole `tests/execution` and store | In CI only; too slow for one local run |
 | `go vet ./...` with and without `agentmock`, `gofmt` | Pass |
 | Context manifest and tools (AEP-5, 6): all Go packages, `tests/execution` (210 tests), the store, the DuckDB and AgentMock suites; race detector on the changed packages | Pass. `TestNativeChatIsStoredAcrossRestarts` failed once when the machine was busy (its login probe has a fixed time limit) and passes 3 of 3 alone |
+| Codex chat tools (AEP-6): changed packages with the race detector, `tests/chat`, `tests/collaboration`, DuckDB context test, frontend | Pass |
+| Discovery stage and guide (AEP-8): all Go packages, `tests/execution` in four parts, DuckDB, frontend (144 tests, build) | Pass |
 | Migration 063 on a private copy of a version 62 database | Applies; foreign key and integrity checks pass; dependencies, approvals and their dates unchanged |
 | Native run with real providers, Wails window, live migration | Not run; the Owner's acceptance |
 
@@ -68,5 +70,5 @@ CI on `2e428811` failed on tests that only fail on Linux without a Git identity,
 
 ## Next step
 
-1. AEP-8 (Tracer and Knowledge Graph stages, the `context-discovery` guide), then AEP-9 (after-benchmark, role matrix, security tests).
+1. AEP-9 (after-benchmark, role matrix, security tests).
 2. Evidence in the Objective Overview, the traceability matrix, cleanup, the final report.

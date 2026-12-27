@@ -13,12 +13,9 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/repository"
 )
-
-// envWorktrees lists the worktrees of an issue, as a path list. Antra sets it
-// for an execution, so the map covers exactly those.
-const envWorktrees = "ANTRA_WORKTREES"
 
 const repoUsage = `Usage:
   antra repo map [--dir <path>]... [--depth <n>] [--max-bytes <n>] [--json]
@@ -128,7 +125,7 @@ func runRepoMap(ctx context.Context, args []string, env IO) int {
 		return reportRepo(env, *jsonOut, failure(CodeUsage, "repo map takes no arguments; name a directory with --dir"))
 	}
 	if len(dirs) == 0 {
-		dirs = slices.DeleteFunc(filepath.SplitList(env.Getenv(envWorktrees)), func(dir string) bool { return dir == "" })
+		dirs = slices.DeleteFunc(filepath.SplitList(env.Getenv(models.WorktreesEnv)), func(dir string) bool { return dir == "" })
 	}
 	if len(dirs) == 0 {
 		dirs = dirList{"."}

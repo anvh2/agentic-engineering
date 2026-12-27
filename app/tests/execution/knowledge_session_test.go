@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,6 +104,12 @@ func TestKnowledgePathsAndAccessStayStableAcrossTurnsAndRecovery(t *testing.T) {
 	}
 	if !reflect.DeepEqual(specs[0].AddDirs, specs[1].AddDirs) || specs[0].SessionID != specs[1].SessionID || specs[1].NativeSessionID == "" {
 		t.Fatalf("reviewer access or native session changed: %v / %v", specs[0].AddDirs, specs[1].AddDirs)
+	}
+	// The map of antra repo covers the worktrees, not the knowledge directory.
+	for _, spec := range append(specs, f.AssigneeAdapter().Specs()...) {
+		if len(spec.Worktrees) != len(view.Repositories) || slices.Contains(spec.Worktrees, dir) || spec.CLIDirectory == "" {
+			t.Fatalf("worktrees = %v, CLI directory %q", spec.Worktrees, spec.CLIDirectory)
+		}
 	}
 	reviewerRuns := 0
 	for _, run := range view.Runs {

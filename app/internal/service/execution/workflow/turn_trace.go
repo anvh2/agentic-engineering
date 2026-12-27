@@ -219,14 +219,15 @@ func (s *service) traceTurnOutcome(ctx context.Context, e *execution, t *turnObs
 	if t.simulated {
 		attrs["simulated"] = "true"
 	}
-	traceListed(t)
-	if turn, found := s.finishedTurn(ctx, e, turnID); found {
-		traceUsage(t, turn)
-		traceMemory(t, turn)
-	}
 	for k, v := range t.requests.finish(m.Resumed) {
 		attrs[k] = v
 	}
+	traceListed(t)
+	turn, found := s.finishedTurn(ctx, e, turnID)
+	if found {
+		traceUsage(t, turn)
+	}
+	traceDiscovery(t, turnID, turn.Metadata.Context)
 	if t.meter.Dedup() == agent.DedupPartial {
 		attrs["native_id_dedup"] = agent.DedupPartial
 	}
@@ -296,6 +297,8 @@ type requestTracer struct {
 	toolEventCount int
 	compactions    int
 	partialUsage   bool
+	// repository holds the calls of antra repo, in the order they ended.
+	repository []agent.ToolRecord
 }
 
 func newRequestTracer(emit func(name, key string, attributes map[string]string), ledger *agent.RequestLedger) *requestTracer {
@@ -389,6 +392,9 @@ func toolCorrelation(tool agent.ToolRecord) string {
 
 func (t *requestTracer) emitTool(tool agent.ToolRecord) {
 	t.toolEventCount++
+	if tool.Repository != "" && len(t.repository) < maxTracedRepositoryCalls {
+		t.repository = append(t.repository, tool)
+	}
 	if tool.Large {
 		t.largeResults++
 	}
@@ -401,7 +407,7 @@ func (t *requestTracer) emitTool(tool agent.ToolRecord) {
 	if tool.ResultSHA256 != "" {
 		attrs["result_sha256_8"] = tool.ResultSHA256
 	}
-	if tool.RequestOrdinal > 0 || tool.StartObserved {
+	if tool.Timed() {
 		attrs["latency_ms"] = strconv.FormatInt(tool.Latency.Milliseconds(), 10)
 	}
 	t.emit("tool.call", tool.ID, attrs)

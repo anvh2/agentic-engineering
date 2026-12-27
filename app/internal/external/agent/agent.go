@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 type Kind string
@@ -150,6 +152,12 @@ type TurnSpec struct {
 	// CacheDirectory is the one directory outside the worktrees the sandbox
 	// lets the turn write; its go-build holds the shared Go build cache.
 	CacheDirectory string
+	// CLIDirectory holds the antra command. It is the last entry of PATH, so
+	// it hides no tool. The turn gets no credential for the CLI: only its
+	// commands that need none answer, such as antra repo and antra guide.
+	CLIDirectory string
+	// Worktrees are the issue's worktrees, which antra repo map covers.
+	Worktrees []string
 	// GoWork is a go.work joining the Go modules of the issue's worktrees;
 	// the turn's Go commands use it through GOWORK.
 	GoWork       string
@@ -265,6 +273,16 @@ func TurnEnv(spec TurnSpec, extra map[string]string) []string {
 			base = ResolvedPATH()
 		}
 		values["PATH"] = filepath.Dir(spec.Binary.Path) + string(os.PathListSeparator) + base
+	}
+	if spec.CLIDirectory != "" {
+		base := values["PATH"]
+		if base == "" {
+			base = ResolvedPATH()
+		}
+		values["PATH"] = base + string(os.PathListSeparator) + spec.CLIDirectory
+	}
+	if len(spec.Worktrees) > 0 {
+		values[models.WorktreesEnv] = strings.Join(spec.Worktrees, string(os.PathListSeparator))
 	}
 	if spec.CacheDirectory != "" {
 		values["GOCACHE"] = filepath.Join(spec.CacheDirectory, "go-build")

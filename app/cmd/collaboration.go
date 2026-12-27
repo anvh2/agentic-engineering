@@ -13,6 +13,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/config"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/handler/cli"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
@@ -126,6 +127,7 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 		NativeTurnLimit:     cfg.NativeTurnLimit,
 		MCPURL:              endpoint.URL,
 		EvidenceDir:         filepath.Join(cfg.DataDir, "evidence"),
+		CLIDir:              cli.BinDir(cfg.DataDir),
 		Adapters:            nativeAdapters(),
 		Log:                 log,
 		Telemetry:           telemetry.targets,

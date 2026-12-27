@@ -10,8 +10,8 @@ import (
 	"text/tabwriter"
 )
 
-// guides are Antra's own playbooks for working in Antra: how a Lead plans,
-// orchestrates and integrates. They ship with the binary and are read on
+// guides are Antra's own playbooks for working in Antra: how every role finds
+// context, and how a Lead plans, orchestrates and integrates. They ship with the binary and are read on
 // demand, so a session's first prompt stays short. Engineering knowledge is
 // separate (antra knowledge) and owner-approved; these never override it.
 //
@@ -20,6 +20,7 @@ var guides embed.FS
 
 // guideTopics lists the topics with the line that describes each.
 var guideTopics = map[string]string{
+	"context-discovery":  "Find decisions, outcomes and code for a task; what to record (every role)",
 	"lead-planning":      "Classify a request, create its objective, write a light plan, change it",
 	"lead-orchestration": "Size and brief issues, assign them, run, react to objective events, finish",
 	"lead-integration":   "Bring a reviewed change into the target branch and have Antra verify it",

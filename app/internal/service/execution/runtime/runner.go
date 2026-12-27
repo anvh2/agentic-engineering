@@ -53,10 +53,12 @@ type Config struct {
 	Participants        Participants
 	MCPURL              string
 	EvidenceDir         string
-	Lease               *os.File
-	NativeTurnLimit     int
-	Adapters            []Adapter
-	Log                 logr.Logger
+	// CLIDir is the directory of the antra command, or empty.
+	CLIDir          string
+	Lease           *os.File
+	NativeTurnLimit int
+	Adapters        []Adapter
+	Log             logr.Logger
 }
 
 type Runner struct {
@@ -64,6 +66,7 @@ type Runner struct {
 	participants    Participants
 	mcpURL          string
 	evidenceDir     string
+	cliDir          string
 	lease           *os.File
 	nativeTurnLimit int
 	launched        map[agent.Kind]int
@@ -101,6 +104,7 @@ func Start(ctx context.Context, cfg Config) (*Runner, error) {
 		participants:        cfg.Participants,
 		mcpURL:              cfg.MCPURL,
 		evidenceDir:         cfg.EvidenceDir,
+		cliDir:              cfg.CLIDir,
 		lease:               cfg.Lease,
 		nativeTurnLimit:     cfg.NativeTurnLimit,
 		launched:            make(map[agent.Kind]int),
@@ -220,6 +224,8 @@ func (r *Runner) RunTurn(ctx context.Context, req exemodels.TurnRequest) (exemod
 		Token:               lease.Token,
 		Access:              req.Access,
 		AddDirs:             req.AddDirs,
+		Worktrees:           req.Worktrees,
+		CLIDirectory:        r.cliDir,
 		Traceparent:         req.Traceparent,
 		MaxBudgetUSD:        req.MaxBudgetUSD,
 		Launch:              req.Launch,
