@@ -2,6 +2,10 @@
 
 Current architecture: [system baseline](../architecture/system-baseline.md). Decisions: [decisions.md](decisions.md). Dated entries follow, newest first; each describes the state at its date. The 2026-11-26 consolidation checkpoint is in [evidence](evidence/progress-checkpoint-2026-11-26.md).
 
+> **Engineering takeover — 2026-12-27 (PR #220, ADR-027 and ADR-028, pending Owner acceptance).** Report: [objective-takeover-report](evidence/objective-takeover-report.md). Antra works as Project -> Objective -> Issue with two Owner decisions, approve and accept. Project Memory is searched by section with approved text first, agents find context through two read-only tools or the CLI, and Antra verifies integration itself. Hermetic tests and CI only: no independent review of these changes, no real agent run and no walk through the Wails window. One benchmark target is missed.
+>
+---
+
 > **Lead orchestration — 2026-12-26 (AEP-PLAN-2, ADR-023 to ADR-025, pending Owner approval).** Evidence: [lead-orchestration-2026-12-26](evidence/lead-orchestration-2026-12-26.md). A real Lead (Claude) took a three-issue feature from the Owner's request to integrated, reviewed code in an isolated instance with real Claude and Codex members; after approval the only Owner input was one Decision card (caused by Antra's kickoff text, now fixed). Built: orchestration card and Session Monitor plan section, `antra documents status`, `issue start --after-review`, plan-event notes and Owner-enabled follow-up turns, `antra issue message` (AEP-39), `antra guide`. Fixed from overnight evidence: Claude's "hit your 5-hour limit" was not a provider limit (attempts were used), a failed follow-up swallowed its notes, a Stop could race a dispatch, reviewed issues read as running. Not done: per-conversation chat concurrency, Owner acceptance of the lab issues, a light theme.
 >
 ---
