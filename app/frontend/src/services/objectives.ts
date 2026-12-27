@@ -3,13 +3,15 @@
 // and Chat. The runtime derives stage, progress and blockers on every read;
 // nothing here computes or stores them again.
 import {AcceptObjective,ApproveObjective,CreateObjective,GetObjective,ListObjectives,ObjectiveConversationOptions,OrchestrateObjective,SetDocumentObjective,SetIssueObjective,SetObjectiveConversation,UpdateObjective} from "../wailsjs/go/cmd/ProjectObjectives";
-import {objective as api} from "../wailsjs/go/models";
+import {PlanEvidence} from "../wailsjs/go/cmd/ProjectDocuments";
+import {document as documentapi,objective as api} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 
 export type ObjectiveSummary=api.Summary;
 export type Objective=api.Objective;
 export type ObjectiveIssue=api.Issue;
 export type ObjectiveDocument=api.Document;
+export type Evidence=documentapi.Evidence;
 export type ConversationOptions=api.ConversationOptions;
 export type Orchestration="RUNNING"|"PAUSED"|"STOPPED";
 
@@ -18,6 +20,7 @@ const hasBackend=()=>Boolean((window as unknown as {go?:{cmd?:{ProjectObjectives
 interface Entry<T>{value?:T;loaded:boolean;stale:boolean;error:string;loading?:Promise<void>}
 const lists=new Map<string,Entry<ObjectiveSummary[]>>();
 const details=new Map<number,Entry<Objective>>();
+const evidence=new Map<number,Entry<Evidence[]>>();
 const listeners=new Set<()=>void>();
 let version=0;
 const changed=()=>{version++;listeners.forEach(listener=>listener());};
@@ -34,6 +37,7 @@ function read<T>(entry:Entry<T>,get:()=>Promise<T>):Promise<void>{
  return entry.loading;
 }
 const readList=(project:string,entry:Entry<ObjectiveSummary[]>)=>read(entry,()=>ListObjectives(Number(project)).then(rows=>rows??[]));
+const readEvidence=(plan:number,entry:Entry<Evidence[]>)=>read(entry,()=>PlanEvidence(plan).then(rows=>rows??[]));
 const readDetail=(id:number,entry:Entry<Objective>)=>read(entry,()=>GetObjective(id));
 
 /** objectiveList is what is known of a project's objectives; the first call
@@ -55,11 +59,21 @@ export function objectiveDetail(id:number):Entry<Objective>{
  return entry;
 }
 
+/** planEvidence is what is known of the evidence recorded for a plan, oldest
+ * first. */
+export function planEvidence(plan:number):Entry<Evidence[]>{
+ let entry=evidence.get(plan);
+ if(!entry){entry=fresh();evidence.set(plan,entry);}
+ if(entry.stale&&!entry.loading&&plan&&hasBackend())void readEvidence(plan,entry);
+ return entry;
+}
+
 /** reloadObjectives reads everything shown so far again. */
 export function reloadObjectives(){
  if(!hasBackend())return;
  for(const [project,entry] of lists)void readList(project,entry);
  for(const [id,entry] of details)void readDetail(id,entry);
+ for(const [plan,entry] of evidence)void readEvidence(plan,entry);
 }
 
 let watching=false;

@@ -16,6 +16,7 @@ type recordedDocuments struct {
 	updated documentapi.Update
 	actor   models.Actor
 	query   documentapi.Query
+	plan    int64
 }
 
 func (r *recordedDocuments) Create(ctx context.Context, create documentapi.Create) (documentapi.Document, error) {
@@ -31,6 +32,11 @@ func (r *recordedDocuments) Update(ctx context.Context, update documentapi.Updat
 func (r *recordedDocuments) List(_ context.Context, query documentapi.Query) ([]documentapi.Summary, error) {
 	r.query = query
 	return nil, nil
+}
+
+func (r *recordedDocuments) Evidence(_ context.Context, plan int64, _ documentapi.EvidenceFilter) ([]documentapi.Evidence, error) {
+	r.plan = plan
+	return []documentapi.Evidence{{Key: "EV-1"}}, nil
 }
 
 func TestTheDesktopWritesDocumentsAsTheOwner(t *testing.T) {
@@ -59,5 +65,19 @@ func TestTheDesktopWritesDocumentsAsTheOwner(t *testing.T) {
 	notReady := NewProjectDocuments(session, func() (DocumentService, error) { return nil, erp.NotReady })
 	if _, err := notReady.GetDocument(1, 0); !errors.Is(err, erp.NotReady) {
 		t.Fatalf("before the runtime is ready err = %v", err)
+	}
+}
+
+func TestTheDesktopReadsTheEvidenceOfAPlan(t *testing.T) {
+	session := &Session{}
+	service := &recordedDocuments{}
+	documents := NewProjectDocuments(session, func() (DocumentService, error) { return service, nil })
+	if _, err := documents.PlanEvidence(9); err == nil {
+		t.Fatal("a call before the session started succeeded")
+	}
+	session.Set(context.Background())
+	evidence, err := documents.PlanEvidence(9)
+	if err != nil || service.plan != 9 || len(evidence) != 1 || evidence[0].Key != "EV-1" {
+		t.Fatalf("evidence of plan %d = %+v, %v", service.plan, evidence, err)
 	}
 }

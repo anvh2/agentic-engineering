@@ -49,7 +49,7 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .docs-byline{margin:0;color:var(--subtle);font-size:var(--type-control)}
 .docs-chip{display:inline-block;flex:none;font-size:var(--type-xs);line-height:16px;padding:0 7px;border-radius:9px;border:1px solid var(--edge);color:var(--subtle)}
 .docs-chip[data-state="APPROVED"]{color:var(--ink);background:var(--raised)}
-.docs-chip[data-state="PENDING"],.docs-chip[data-state="ORIGIN"]{color:var(--ink);border-color:#4a4a52}
+.docs-chip[data-state="FAILED"],.docs-chip[data-state="PENDING"],.docs-chip[data-state="ORIGIN"]{color:var(--ink);border-color:#4a4a52}
 .docs-tabs{display:flex;gap:2px;margin-top:10px;border-bottom:1px solid var(--edge)}
 .docs-tabs button{display:inline-flex;align-items:center;gap:6px;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;padding:7px 10px;color:var(--subtle);margin-bottom:-1px}
 .docs-tabs button:hover{color:var(--ink);background:none}
@@ -198,5 +198,10 @@ main:has(>.page-content>.docs-workspace)>footer{display:none}
 .objective-document:hover{background:var(--raised)}
 .objective-document>span:first-child{color:var(--subtle);font-size:var(--type-control)}
 .objective-document strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--weight-medium)}
+.objective-evidence-kind{flex:none;width:76px;color:var(--subtle);font-size:var(--type-control)}
+.objective-evidence strong{min-width:0;overflow-wrap:anywhere;font-weight:var(--weight-medium)}
+.objective-evidence small{padding-left:84px}
+.objective-evidence details>summary{display:grid;gap:2px;cursor:pointer;list-style:none}
+.objective-evidence pre{max-height:320px;margin:8px 0 0 84px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--type-xs)}
 .objective-text{min-height:120px;height:180px}
 .objective-label{display:grid;gap:4px;color:var(--subtle);font-size:var(--type-control);margin-top:10px}

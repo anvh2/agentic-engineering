@@ -7,7 +7,7 @@ import {escapeHTML as esc} from "../components/primitives";
 import {approveButton,type SendToLead} from "../components/objective-actions";
 import {controlButtons,followUpControl,issueRow,objectiveState,objectiveStateLabel,percent,progressText} from "../components/orchestration-card";
 import {renderMarkdown} from "../services/markdown";
-import {acceptObjective,acceptance,approvable,conversationOptions,createObjective,moveConversation,needsApproval,objectiveDetail,objectiveList,planOf,reasonOf,reportOf,stageLabel,updateObjective,type ConversationOptions,type Objective,type ObjectiveDocument,type ObjectiveSummary} from "../services/objectives";
+import {acceptObjective,acceptance,approvable,conversationOptions,createObjective,moveConversation,needsApproval,objectiveDetail,objectiveList,planEvidence,planOf,reasonOf,reportOf,stageLabel,updateObjective,type ConversationOptions,type Evidence,type Objective,type ObjectiveDocument,type ObjectiveSummary} from "../services/objectives";
 import {typeLabel} from "../services/documents";
 import {orchestrationView} from "../services/orchestration";
 import {dbId} from "../services/views";
@@ -108,6 +108,26 @@ function renderIssues(o:Objective,ctx:ViewContext):string{
   (issues.length?'<ul class="orchestration-list">'+issues.map(i=>issueRow(i,objective.project)).join("")+'</ul>':'<p class="docs-quiet">'+(o.approval_id?"The Lead creates them from the approved plan.":"After you approve, the Lead breaks the plan into issues.")+'</p>')+'</section>';
 }
 
+const evidenceKind:Record<string,string>={CI:"CI",CHECK:"Check",SCREENSHOT:"Screenshot",NOTE:"Note"};
+// The records shown; the acceptance rests on the latest ones.
+const evidenceShown=10;
+// Evidence says who observed it: Antra read it itself, or an agent reported it.
+function evidenceRow(e:Evidence):string{
+ const exit=e.detail?.exit_code,result=e.kind==="CHECK"&&exit!=null?chip(exit===0?"Passed":"Failed, exit "+exit,exit===0?"PASSED":"FAILED"):"";
+ const from=[e.key,e.provenance==="ANTRA"?"read by Antra":"reported by "+e.recorded_by+" ("+e.role+")",e.commit_sha?(e.repository?e.repository+" ":"")+e.commit_sha.slice(0,8)+(e.dirty?" with uncommitted changes":""):"",when(e.created_at)].filter(Boolean).join(" · ");
+ const more=[e.detail?.scenario?'<p class="docs-quiet">'+esc(e.detail.scenario)+'</p>':"",e.output?'<pre>'+esc(e.output)+'</pre>':""].join("");
+ const text='<span class="docs-revision-head"><span class="objective-evidence-kind">'+esc(evidenceKind[e.kind]??e.kind)+'</span><strong>'+esc(e.summary)+'</strong><span class="docs-grow"></span>'+result+'</span><small>'+esc(from)+(more?' · <u>'+(e.output?"output":"scenario")+'</u>':"")+'</small>';
+ return '<li class="docs-revision objective-evidence">'+(more?'<details><summary>'+text+'</summary>'+more+'</details>':text)+'</li>';
+}
+function renderEvidence(o:Objective):string{
+ const plan=planOf(o);
+ if(!plan)return "";
+ const entry=planEvidence(plan.id),rows=[...(entry.value??[])].reverse(),shown=rows.slice(0,evidenceShown);
+ const body=entry.error?'<p class="docs-notice" role="alert">Could not read the evidence. '+esc(entry.error)+'</p>':!entry.loaded?'<p class="docs-quiet">Loading…</p>':
+  rows.length?'<ol class="docs-history">'+shown.map(evidenceRow).join("")+'</ol>':'<p class="docs-quiet">None recorded. Agents record the checks they ran and Antra the CI results it read.</p>';
+ return '<section class="docs-section"><h3>Evidence'+(rows.length>shown.length?'<small>latest '+shown.length+' of '+rows.length+'</small>':"")+'</h3>'+body+'</section>';
+}
+
 // The primary conversation: the one its notes and follow-ups go to.
 function renderConversation(o:Objective,ctx:ViewContext):string{
  const c=o.conversation?.id?o.conversation:undefined,{objective}=orchestrationView(ctx.state,o);
@@ -144,7 +164,7 @@ function renderOverview(o:Objective,ctx:ViewContext):string{
  const actions=(o.conversation?.id?'<button type="button" data-objective-chat>Open conversation</button>':"")+controlButtons(objective)+(o.stage==="ACCEPTED"?"":'<button type="button" data-objective-edit>Edit</button>');
  return '<div class="docs-main-scroll"><div class="docs-sheet"><header class="docs-head"><div class="docs-meta"><span>'+esc(o.key)+'</span>'+chip(objectiveStateLabel(state),state)+'<span class="docs-grow"></span><span class="docs-actions">'+actions+'</span></div>'+
   '<h1 class="docs-title">'+esc(o.title)+'</h1><p class="docs-byline">'+esc([o.author,"updated "+ago(o.updated_at),o.approved_at?"approved "+ago(o.approved_at):"",o.accepted_at?"accepted "+ago(o.accepted_at):""].filter(Boolean).join(" · "))+'</p></header>'+
-  notice()+renderDecision(o)+'<div class="objective-overview">'+prose("Description",o.description)+prose("Scope",o.scope)+renderIssues(o,ctx)+renderDocuments(o)+renderConversation(o,ctx)+renderHistory(o)+'</div></div></div>';
+  notice()+renderDecision(o)+'<div class="objective-overview">'+prose("Description",o.description)+prose("Scope",o.scope)+renderIssues(o,ctx)+renderDocuments(o)+renderEvidence(o)+renderConversation(o,ctx)+renderHistory(o)+'</div></div></div>';
 }
 
 export function renderObjectives(ctx:ViewContext):string{

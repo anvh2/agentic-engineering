@@ -26,6 +26,10 @@ export function ListDocuments(arg1, arg2, arg3) {
   return window['go']['cmd']['ProjectDocuments']['ListDocuments'](arg1, arg2, arg3);
 }
 
+export function PlanEvidence(arg1) {
+  return window['go']['cmd']['ProjectDocuments']['PlanEvidence'](arg1);
+}
+
 export function UpdateDocument(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['cmd']['ProjectDocuments']['UpdateDocument'](arg1, arg2, arg3, arg4, arg5);
 }

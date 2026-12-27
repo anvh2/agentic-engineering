@@ -20,7 +20,8 @@ const store=new Map();
 const put=o=>{store.set(o.id,o);return o;};
 let refusal="",leads=[{id:3,name:"Alex",harness:"CLAUDE"}];
 const write=(name,change)=>async(...args)=>{calls.push([name,...plain(args)]);if(refusal)throw refusal;return change(...args);};
-w.go={cmd:{ProjectObjectives:{
+const evidence=new Map();
+w.go={cmd:{ProjectDocuments:{PlanEvidence:async plan=>{const rows=evidence.get(plan);if(rows instanceof Error)throw rows;return rows??null;}},ProjectObjectives:{
  ListObjectives:async project=>project===7?[...store.values()]:[],
  GetObjective:async id=>store.get(id),
  DueFollowUps:async()=>[],
@@ -170,4 +171,35 @@ test("another project shows only its own objectives",async()=>{
  ctx.nav.projectFilter="8";ctx.nav.detail="6";render();await settle();
  assert.equal(count("[data-objective-select]"),0);
  assert.match($(".docs-empty").textContent,/No objectives in Other/);
+});
+
+test("the evidence of the plan is shown with who observed it, latest first and as text",async()=>{
+ const section=()=>[...root.querySelectorAll(".docs-section")].find(s=>s.querySelector("h3")?.textContent.startsWith("Evidence"));
+ const plan=id=>({id,key:"AEP-PLAN-"+id,type:"PLAN",title:"Plan",revision:1,approved_revision:1});
+ const record=(number,over)=>({key:"EV-"+number,kind:"CHECK",provenance:"AGENT",recorded_by:"emma",role:"Developer",repository:"api",commit_sha:"0123456789abcdef0123456789abcdef01234567",dirty:false,summary:"go test",detail:{exit_code:0},output:"",created_at:"2026-12-25T10:00:00Z",...over});
+ ctx.nav.projectFilter="7";
+ await show(make(30));
+ assert.equal(section(),undefined,"evidence belongs to a plan");
+ await show(make(31,{plan:"AEP-PLAN-61",documents:[plan(61)]}));
+ assert.match(section().textContent,/None recorded/);
+
+ evidence.set(61,[record(1,{summary:"go test <b>",output:"FAIL <img src=x>",detail:{exit_code:2},dirty:true}),record(2),
+  record(3,{kind:"CI",provenance:"ANTRA",recorded_by:"antra",summary:"PR #7: 4 success, 1 failure, 0 cancelled, 0 skipped, 0 pending",detail:{pr_number:7}})]);
+ reloadObjectives();await settle();
+ const rows=[...section().querySelectorAll(".objective-evidence")].map(r=>r.textContent);
+ assert.equal(rows.length,3);
+ assert.match(rows[0],/^CIPR #7: 4 success, 1 failure.*EV-3 · read by Antra · api 01234567/);
+ assert.doesNotMatch(rows[0],/Passed|reported/,"the counts are the result of CI");
+ assert.match(rows[1],/Passed.*reported by emma \(Developer\)/);
+ assert.doesNotMatch(rows[1],/output/,"nothing to open");
+ assert.match(rows[2],/go test <b>.*Failed, exit 2.*with uncommitted changes.*output.*FAIL <img src=x>/s);
+ assert.equal(section().querySelectorAll("b,img").length,0);
+
+ evidence.set(61,Array.from({length:12},(_,i)=>record(i+1)));
+ reloadObjectives();await settle();
+ assert.equal(section().querySelectorAll(".objective-evidence").length,10);
+ assert.match(section().textContent,/latest 10 of 12.*EV-12/s);
+ evidence.set(61,new Error("internal: the evidence could not be read"));
+ reloadObjectives();await settle();
+ assert.match(section().querySelector("[role=alert]").textContent,/Could not read the evidence\. internal/);
 });

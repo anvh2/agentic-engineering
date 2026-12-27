@@ -14,4 +14,6 @@ export function GetDocument(arg1:number,arg2:number):Promise<document.Document>;
 
 export function ListDocuments(arg1:number,arg2:string,arg3:string):Promise<Array<document.Summary>>;
 
+export function PlanEvidence(arg1:number):Promise<Array<document.Evidence>>;
+
 export function UpdateDocument(arg1:number,arg2:number,arg3:string,arg4:string,arg5:string):Promise<document.Document>;

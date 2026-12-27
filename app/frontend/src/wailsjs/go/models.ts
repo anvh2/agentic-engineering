@@ -1563,6 +1563,80 @@ export namespace document {
 		    return a;
 		}
 	}
+	export class Evidence {
+	    id: number;
+	    uid: string;
+	    project_id: number;
+	    document_id: number;
+	    number: number;
+	    kind: string;
+	    provenance: string;
+	    recorded_by: string;
+	    role: string;
+	    repository_id?: number;
+	    commit_sha: string;
+	    dirty: boolean;
+	    summary: string;
+	    // Go type: models
+	    detail: any;
+	    output: string;
+	    image_mime: string;
+	    image_sha256: string;
+	    // Go type: time
+	    created_at: any;
+	    key: string;
+	    plan: string;
+	    repository?: string;
+	    has_image?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Evidence(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.uid = source["uid"];
+	        this.project_id = source["project_id"];
+	        this.document_id = source["document_id"];
+	        this.number = source["number"];
+	        this.kind = source["kind"];
+	        this.provenance = source["provenance"];
+	        this.recorded_by = source["recorded_by"];
+	        this.role = source["role"];
+	        this.repository_id = source["repository_id"];
+	        this.commit_sha = source["commit_sha"];
+	        this.dirty = source["dirty"];
+	        this.summary = source["summary"];
+	        this.detail = this.convertValues(source["detail"], null);
+	        this.output = source["output"];
+	        this.image_mime = source["image_mime"];
+	        this.image_sha256 = source["image_sha256"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.key = source["key"];
+	        this.plan = source["plan"];
+	        this.repository = source["repository"];
+	        this.has_image = source["has_image"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	
 	
 	export class Shown {

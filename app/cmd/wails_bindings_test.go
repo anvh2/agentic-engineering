@@ -18,7 +18,7 @@ func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 			"IssueDelivery", "IssueDeliveryHistory", "ProjectDeliveries", "PullRequestStatus", "RetryDelivery",
 		},
 		"*cmd.ExecutionTracer":  {"GetChatTrace", "GetExecutionTrace", "ListAttemptSummaries", "ListChatTraces"},
-		"*cmd.ProjectDocuments": {"ApproveDocument", "ConversationDocuments", "CreateDocument", "DocumentTemplates", "GetDocument", "ListDocuments", "UpdateDocument"},
+		"*cmd.ProjectDocuments": {"ApproveDocument", "ConversationDocuments", "CreateDocument", "DocumentTemplates", "GetDocument", "ListDocuments", "PlanEvidence", "UpdateDocument"},
 		"*cmd.ProjectObjectives": {
 			"AcceptObjective", "ApproveObjective", "CreateObjective", "DueFollowUps", "GetObjective", "ListObjectives", "ObjectiveConversationOptions", "ObjectiveFollowUp", "OrchestrateObjective",
 			"SetDocumentObjective", "SetIssueObjective", "SetObjectiveConversation", "SetObjectiveFollowUps", "UpdateObjective",

@@ -11,11 +11,11 @@ Make Antra simpler and dependable enough for real engineering work: Project -> O
 | Phase | State |
 |---|---|
 | 0-1 Inventory and recovery of agent outputs | Done. AEP-7 kept (`34911a4d`), AEP-12 repaired (`cb0db3bb`), then superseded by the objective model. Neither has a completed independent review of its final artifact |
-| 2-3 Objective model | Done in code: migration 063, models, store, service, CLI, desktop, frontend, Lead guides, ADR-027. The live database is migrated only when the Owner starts a new build |
-| 4 Context intelligence | AEP-1 to AEP-8 done; AEP-9 open |
+| 2-3 Objective model | Done in code: migration 063, models, store, service, CLI, desktop, frontend, Lead guides, ADR-027. The Owner's own build of 2026-12-27 migrated the live database at its normal start |
+| 4 Context intelligence | AEP-1 to AEP-9 done in code. One target of the plan is missed: bytes read are 64% of the baseline, not half ([benchmark](evidence/context-benchmark-after.md)) |
 | 5-6 Orchestration and governance | Done with the objective model: two Owner decisions, verified integration, automatic resume after interruptions, follow-ups on by default. Session audit done: no path clones a parent's history. Each execution and chat starts or resumes a native session of its own; `/btw` is a one-shot session with a recap of about 3 KB and at most 4 KB of the running turn's output |
 | 7 Reconciliation, traceability matrix | Open |
-| 8 UX | Objectives page, board filter and groups, one decision at a time. Open: evidence in the Overview |
+| 8 UX | Objectives page, board filter and groups, one decision at a time, evidence of the plan in the Overview |
 | 9 Cleanup | Baseline measured; nothing removed yet |
 | 10-12 Verification, CI, final report | In progress |
 
@@ -63,12 +63,19 @@ State of the tree on 2026-12-27, macOS, unless a row says otherwise.
 | Context manifest and tools (AEP-5, 6): all Go packages, `tests/execution` (210 tests), the store, the DuckDB and AgentMock suites; race detector on the changed packages | Pass. `TestNativeChatIsStoredAcrossRestarts` failed once when the machine was busy (its login probe has a fixed time limit) and passes 3 of 3 alone |
 | Codex chat tools (AEP-6): changed packages with the race detector, `tests/chat`, `tests/collaboration`, DuckDB context test, frontend | Pass |
 | Discovery stage and guide (AEP-8): all Go packages, `tests/execution` in four parts, DuckDB, frontend (144 tests, build) | Pass |
+| Role matrix, secret and access tests, benchmark (AEP-9): `tests/chat`, `tests/contextbench`, the role matrix, repository and handler packages | Pass; two benchmark runs agree |
+| Evidence in the Overview: frontend typecheck, 145 tests, build; handler and `cmd` packages; section looked at in Chrome with sample data | Pass |
 | Migration 063 on a private copy of a version 62 database | Applies; foreign key and integrity checks pass; dependencies, approvals and their dates unchanged |
-| Native run with real providers, Wails window, live migration | Not run; the Owner's acceptance |
+| Live database after the Owner's start (read-only copy) | Schema 64; integrity and foreign key checks pass; Antra made its own backup first |
+| Native run with real providers, Wails window | Not run; the Owner's acceptance |
 
 CI on `2e428811` failed on tests that only fail on Linux without a Git identity, on test data without the new column, and on the missed wake-up named above. All three are corrected. The macOS package job of that commit got no runner and was cancelled by GitHub after 15 minutes.
 
+## Before anyone integrates AEP-1 or AEP-2
+
+After the upgrade the first objective is running. `antra issue integrate` on AEP-1 or AEP-2 would release their dependents, and Antra would start paid agents on issues whose work is already on this branch. Pause that objective first, settle the implemented issues, then integrate and accept.
+
 ## Next step
 
-1. AEP-9 (after-benchmark, role matrix, security tests).
-2. Evidence in the Objective Overview, the traceability matrix, cleanup, the final report.
+1. Traceability matrix and reconciliation of the issues.
+2. Worktree and cache cleanup with measurements, the final report.

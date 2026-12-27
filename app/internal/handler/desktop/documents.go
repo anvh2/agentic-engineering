@@ -18,6 +18,7 @@ type DocumentService interface {
 	Approve(ctx context.Context, id, revision int64) (documentapi.Document, error)
 	Templates() []documentapi.Template
 	ConversationDocuments(ctx context.Context, conversationID int64) ([]documentapi.Shown, error)
+	Evidence(ctx context.Context, plan int64, filter documentapi.EvidenceFilter) ([]documentapi.Evidence, error)
 }
 
 // ProjectDocuments serves the Owner's document operations. Every write is
@@ -122,4 +123,14 @@ func (d *ProjectDocuments) ConversationDocuments(conversationID int64) ([]docume
 		return nil, err
 	}
 	return service.ConversationDocuments(ctx, conversationID)
+}
+
+// PlanEvidence lists what was recorded for a plan, oldest first and without
+// the images. The Owner reads it; agents and Antra record it.
+func (d *ProjectDocuments) PlanEvidence(planID int64) ([]documentapi.Evidence, error) {
+	service, ctx, err := d.current()
+	if err != nil {
+		return nil, err
+	}
+	return service.Evidence(ctx, planID, documentapi.EvidenceFilter{})
 }
