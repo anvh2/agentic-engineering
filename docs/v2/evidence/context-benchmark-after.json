@@ -1,0 +1,992 @@
+{
+  "measured_commit": "c89b41219c79b590b9315a85d373957d361b078c",
+  "go_version": "go1.26.12",
+  "platform": "darwin/arm64",
+  "documents_sha256": "b696b50459559b6308ea6ce4b1b90de6210d98a79604f8c123449901eff89fd8",
+  "queries_sha256": "8f843597e90e716158d116428417d511b304bd43969520a0dda0b147bd602bd3",
+  "totals": {
+    "queries": 30,
+    "relevant_in_top_five": 30,
+    "unrequested_draft_results": 0,
+    "foreign_project_results": 0,
+    "search_candidate_bodies": {
+      "documents": 0,
+      "bytes": 0
+    },
+    "search_matched_bodies": {
+      "documents": 47,
+      "bytes": 10913
+    },
+    "document_reads": {
+      "documents": 45,
+      "bytes": 8882
+    },
+    "get_loaded_revision_bodies": {
+      "documents": 0,
+      "bytes": 0
+    },
+    "prompt_bytes": 34704
+  },
+  "scenarios": {
+    "bug": {
+      "queries": 6,
+      "relevant_in_top_five": 6,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 13,
+        "bytes": 3283
+      },
+      "document_reads": {
+        "documents": 13,
+        "bytes": 2497
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 9248
+    },
+    "enhancement": {
+      "queries": 6,
+      "relevant_in_top_five": 6,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 14,
+        "bytes": 2841
+      },
+      "document_reads": {
+        "documents": 12,
+        "bytes": 2382
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 9404
+    },
+    "new feature": {
+      "queries": 6,
+      "relevant_in_top_five": 6,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 7,
+        "bytes": 1391
+      },
+      "document_reads": {
+        "documents": 7,
+        "bytes": 1391
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 5551
+    },
+    "resume": {
+      "queries": 6,
+      "relevant_in_top_five": 6,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 6,
+        "bytes": 2145
+      },
+      "document_reads": {
+        "documents": 6,
+        "bytes": 1359
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 5076
+    },
+    "review": {
+      "queries": 6,
+      "relevant_in_top_five": 6,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 7,
+        "bytes": 1253
+      },
+      "document_reads": {
+        "documents": 7,
+        "bytes": 1253
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 5425
+    }
+  },
+  "queries": [
+    {
+      "id": "NF-01",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 2,
+        "bytes": 417
+      },
+      "document_reads": {
+        "documents": 2,
+        "bytes": 417
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 1443
+    },
+    {
+      "id": "NF-02",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 179
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 179
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 840
+    },
+    {
+      "id": "NF-03",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 188
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 188
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 814
+    },
+    {
+      "id": "NF-04",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 199
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 199
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 803
+    },
+    {
+      "id": "NF-05",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 229
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 229
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 853
+    },
+    {
+      "id": "NF-06",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 179
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 179
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 798
+    },
+    {
+      "id": "EN-01",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 2,
+        "bytes": 322
+      },
+      "document_reads": {
+        "documents": 2,
+        "bytes": 322
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 1391
+    },
+    {
+      "id": "EN-02",
+      "first_relevant_rank": 2,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 7,
+        "bytes": 1509
+      },
+      "document_reads": {
+        "documents": 5,
+        "bytes": 1050
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 4151
+    },
+    {
+      "id": "EN-03",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 193
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 193
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 784
+    },
+    {
+      "id": "EN-04",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 212
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 212
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 819
+    },
+    {
+      "id": "EN-05",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 2,
+        "bytes": 401
+      },
+      "document_reads": {
+        "documents": 2,
+        "bytes": 401
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 1513
+    },
+    {
+      "id": "EN-06",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 204
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 204
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 746
+    },
+    {
+      "id": "BU-01",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 262
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 262
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 911
+    },
+    {
+      "id": "BU-02",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 226
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 226
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 843
+    },
+    {
+      "id": "BU-03",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 4,
+        "bytes": 798
+      },
+      "document_reads": {
+        "documents": 4,
+        "bytes": 798
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 2759
+    },
+    {
+      "id": "BU-04",
+      "first_relevant_rank": 3,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 3,
+        "bytes": 354
+      },
+      "document_reads": {
+        "documents": 3,
+        "bytes": 354
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 1844
+    },
+    {
+      "id": "BU-05",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 242
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 242
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 861
+    },
+    {
+      "id": "BU-06",
+      "first_relevant_rank": 3,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 3,
+        "bytes": 1401
+      },
+      "document_reads": {
+        "documents": 3,
+        "bytes": 615
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 2030
+    },
+    {
+      "id": "RV-01",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 211
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 211
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 847
+    },
+    {
+      "id": "RV-02",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 2,
+        "bytes": 329
+      },
+      "document_reads": {
+        "documents": 2,
+        "bytes": 329
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 1382
+    },
+    {
+      "id": "RV-03",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 193
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 193
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 822
+    },
+    {
+      "id": "RV-04",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 126
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 126
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 741
+    },
+    {
+      "id": "RV-05",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 132
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 132
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 712
+    },
+    {
+      "id": "RV-06",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 262
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 262
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 921
+    },
+    {
+      "id": "RE-01",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 204
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 204
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 833
+    },
+    {
+      "id": "RE-02",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 248
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 248
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 882
+    },
+    {
+      "id": "RE-03",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 204
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 204
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 836
+    },
+    {
+      "id": "RE-04",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 141
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 141
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 729
+    },
+    {
+      "id": "RE-05",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 1165
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 379
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 1005
+    },
+    {
+      "id": "RE-06",
+      "first_relevant_rank": 1,
+      "queries": 1,
+      "relevant_in_top_five": 1,
+      "unrequested_draft_results": 0,
+      "foreign_project_results": 0,
+      "search_candidate_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "search_matched_bodies": {
+        "documents": 1,
+        "bytes": 183
+      },
+      "document_reads": {
+        "documents": 1,
+        "bytes": 183
+      },
+      "get_loaded_revision_bodies": {
+        "documents": 0,
+        "bytes": 0
+      },
+      "prompt_bytes": 791
+    }
+  ],
+  "performance": {
+    "timed_passes": 100,
+    "overall": {
+      "search_latency": {
+        "median_us": 206,
+        "p95_us": 398
+      },
+      "search_and_get_latency": {
+        "median_us": 331,
+        "p95_us": 953
+      }
+    },
+    "scenarios": {
+      "bug": {
+        "search_latency": {
+          "median_us": 296,
+          "p95_us": 404
+        },
+        "search_and_get_latency": {
+          "median_us": 675,
+          "p95_us": 1030
+        }
+      },
+      "enhancement": {
+        "search_latency": {
+          "median_us": 210,
+          "p95_us": 433
+        },
+        "search_and_get_latency": {
+          "median_us": 414,
+          "p95_us": 972
+        }
+      },
+      "new feature": {
+        "search_latency": {
+          "median_us": 195,
+          "p95_us": 238
+        },
+        "search_and_get_latency": {
+          "median_us": 299,
+          "p95_us": 452
+        }
+      },
+      "resume": {
+        "search_latency": {
+          "median_us": 207,
+          "p95_us": 286
+        },
+        "search_and_get_latency": {
+          "median_us": 319,
+          "p95_us": 560
+        }
+      },
+      "review": {
+        "search_latency": {
+          "median_us": 207,
+          "p95_us": 237
+        },
+        "search_and_get_latency": {
+          "median_us": 372,
+          "p95_us": 519
+        }
+      }
+    },
+    "go_busy_cpu_seconds_estimate": 2.2379672440000005,
+    "go_heap_allocated_bytes": 230572624,
+    "max_sampled_go_heap_object_bytes": 5662072
+  },
+  "project_memory": {
+    "sections": 50,
+    "section_text_bytes": 8814,
+    "index_bytes": 65536,
+    "open_with_rebuild": {
+      "median_us": 7564,
+      "p95_us": 7887
+    },
+    "open_without_rebuild": {
+      "median_us": 2200,
+      "p95_us": 2705
+    },
+    "revise_and_index": {
+      "median_us": 822,
+      "p95_us": 1135
+    },
+    "turn_bytes_per_scenario": {
+      "bug": 8899,
+      "enhancement": 8380,
+      "new feature": 4763,
+      "resume": 4498,
+      "review": 4932
+    },
+    "turn_budget_bytes": 65536
+  }
+}

@@ -24,6 +24,7 @@ Dated audits, acceptance reports, build records and approved designs. Each descr
 | [m0.1-usage-reliability.md](m0.1-usage-reliability.md) | Usage measurement reliability (#125) |
 | [efficiency-reliability-observability.md](efficiency-reliability-observability.md), [m1-context-efficiency-and-tracer.md](m1-context-efficiency-and-tracer.md) | Context efficiency and the Execution Tracer |
 | [context-efficiency-audit.md](context-efficiency-audit.md) | Antra's share of an agent chat's initial context, before and after knowledge on demand (static; native runs pending, 2026-12-17) |
+| [context-benchmark-after.md](context-benchmark-after.md), [context-benchmark-after.json](context-benchmark-after.json) | AEP-9: the context benchmark after Project Memory and Repository Intelligence, compared with the AEP-2 baseline, targets missed included (2026-12-27) |
 | [m1-final-hardening-2026-12-18.md](m1-final-hardening-2026-12-18.md) | M1 final audit, fixes, demo script, pre-demo checklist, known limitations and M2 readiness (2026-12-18) |
 | [runtime-optimization-plan.md](runtime-optimization-plan.md), [m1-runtime-efficiency.md](m1-runtime-efficiency.md), [performance-engineering.md](performance-engineering.md) | Runtime optimization plan, results and performance report |
 | [aep-28-usage-accounting-2026-12-12.md](aep-28-usage-accounting-2026-12-12.md) | AEP-28 token totals reconciled with native evidence; per-request Claude output and Codex request evidence |
