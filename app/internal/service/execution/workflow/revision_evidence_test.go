@@ -129,3 +129,23 @@ func TestReviewEvidenceRequiresMatchingStartAndResultTrees(t *testing.T) {
 		}
 	}
 }
+
+func TestObservedGoCacheHits(t *testing.T) {
+	output := "ok  example/a  (cached)\nok  example/b  1.2s\nok  example/c  (cached)\n"
+	for _, tc := range []struct {
+		run  models.ExecutionObservation
+		want int
+	}{
+		{command("go test ./...", 0, output), 2},
+		{command("go test", 0, output), 2},
+		{command("cd app && go test ./...", 0, output), 2},
+		{command("go test ./...", 1, output), 0},
+		{command("go test ./... | tail", 0, output), 0},
+		{command("npm test", 0, output), 0},
+		{command("go test ./...", 0, "claimed: ok example/a (cached)"), 0},
+	} {
+		if got := observedGoCacheHits(tc.run); got != tc.want {
+			t.Errorf("%s: got %d cache-hit lines, want %d", tc.run.Command, got, tc.want)
+		}
+	}
+}

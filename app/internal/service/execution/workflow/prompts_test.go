@@ -26,3 +26,11 @@ func TestRevisionVerificationPreservesRequiredGates(t *testing.T) {
 		}
 	}
 }
+
+func TestVerificationPhasesPreserveNativeCache(t *testing.T) {
+	for _, phase := range []string{verifyStep, reviseVerifyStep, reviewVerifyStep} {
+		if !strings.Contains(phase, nativeCacheRule) || !strings.Contains(phase, "explicitly required fresh run") {
+			t.Errorf("phase missing native cache or freshness guidance: %s", phase)
+		}
+	}
+}

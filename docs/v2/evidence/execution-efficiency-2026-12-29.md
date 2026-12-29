@@ -114,3 +114,35 @@ filesystem). Findings prompted serialization and one verdict per turn,
 runtime-validated review checkpoints, conservative raw command identity,
 bounded sample work per turn, overlap invalidation, and denial cleanup.
 This is source review only. No native Antra two-agent execution was run.
+
+## Third increment: cache-aware verification and turn timing
+
+- Preserve native runner caches in implement, revise and review phases.
+  Require fresh runs where policy or test behavior requires them; never
+  substitute a cached result for an explicit fresh gate.
+- Count retained native Go package `(cached)` result lines and identify them
+  on matching check candidates. This is observed output, not an Antra cache
+  hit, and does not attest coverage or environment equivalence.
+- Report the current attempt's completed-turn envelope, union of turn
+  intervals, and unattributed between-turn gaps. Do not label those gaps
+  provider queue time; pre-first/post-last time is outside the metric.
+  Invalid or incomplete turn timestamps make the timing unavailable.
+- Regression cases cover overlapping and out-of-order turn intervals, missing
+  timestamps, cache output, and the phase cache guidance.
+
+A small isolated native Codex Developer trial was attempted with
+`codex exec --ephemeral --sandbox workspace-write`. Its app-server client
+failed to initialize because the Codex state directory was read-only; no
+developer code, commit, or test evidence was produced, so a reviewer did not
+receive a handoff. One independent fallback agent performed static QA of the
+runtime changes and identified the standalone `go test` metric case, which
+was added. Source whitespace checks passed; Go toolchain and native Antra
+execution are unavailable in this environment. No speedup is claimed.
+
+Owner pilot: select one small actual Antra issue with a clear targeted check,
+explicitly specify the mandatory integration/full gate, and assign Codex
+Developer plus Codex Reviewer. Capture checkpoint hash, developer checks,
+reviewer reuse or targeted reruns, one deliberate revision, per-duty timing,
+native cache output, and between-turn gaps. Run the required gate once at the
+appropriate integration boundary only if repository policy allows that
+placement. Measure against a matching cold/warm-cache baseline.

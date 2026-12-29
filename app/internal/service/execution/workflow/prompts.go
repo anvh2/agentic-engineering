@@ -100,13 +100,16 @@ func finishStep(e *execution) string {
 		handoffRule(e), blockerMarker)
 }
 
+// Native caches are scoped by the runner, not by Antra's evidence ledger.
+const nativeCacheRule = "Preserve the repository's native build and test caches. Do not routinely clean them or force uncached runs (for Go, -count=1, or go clean -testcache) unless required by policy, a diagnostic, or non-cacheable integration behavior. Report cached results as such; never treat a cache hit as an explicitly required fresh run."
+
 const verifyStep = "Run the required build, lint and tests (including the repository's race and integration requirements where applicable). " +
 	"Use the issue's verification scope and repository policy; avoid repeating identical commands within the same unchanged state unless needed. " +
-	"Finish edits before the final checks. Name the working directory, command, result and environment limitations. Where repository policy permits narrower checks, report what you did not run and why."
+	"Finish edits before the final checks. Name the working directory, command, result and environment limitations. Where repository policy permits narrower checks, report what you did not run and why. " + nativeCacheRule
 
 const reviseVerifyStep = "Verify the revised behavior and all checks required by the issue, repository and applicable standards. " +
 	"Target the changed scope first; rerun checks affected by the revision, missing or failed checks, and mandatory full gates. " +
-	"Do not rerun an unaffected check solely because this is another review round if its validity is established by attributable evidence and policy permits reuse; say what you did not run and why."
+	"Do not rerun an unaffected check solely because this is another review round if its validity is established by attributable evidence and policy permits reuse; say what you did not run and why. " + nativeCacheRule
 
 func implementPrompt(e *execution) string {
 	return fmt.Sprintf(`Implement the issue now. The objective and your unread messages are in your context.
@@ -172,7 +175,7 @@ func reReviewPrompt(e *execution, changes string) string {
 const reviewVerifyStep = "Independently assess the required checks and their evidence. Do not automatically rerun the entire suite simply because you are the reviewer. " +
 	"Only rely on a prior passing check from runtime-observed or otherwise trusted, attributable evidence (not agent claims) when you can establish its exact reviewed revision, command, repository, working directory, scope, toolchain and environment are applicable. " +
 	"Observed check candidates are not proof of all those conditions. If anything is missing, stale, failed, refused, ambiguous, or explicitly requires an independent run, run that check or report the blocker. " +
-	"Run targeted checks for risks the diff or previous results do not cover; never waive a mandatory gate. " +
+	"Run targeted checks for risks the diff or previous results do not cover; never waive a mandatory gate. " + nativeCacheRule + " " +
 	"Review the diff above, not an uncommitted `git diff`, which leaves out new files. Files that Git ignores are not part of the change: one that works only because of them is a defect."
 
 const unchangedReviewNote = "\n\nThe content is unchanged since your last request for changes: judge the assignee's new handoff first, " +

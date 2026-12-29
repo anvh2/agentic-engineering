@@ -185,6 +185,7 @@ func executionSummary(view executionapi.Execution, maxRounds int, in summaryInpu
 	b.WriteString(completedWork(view))
 	b.WriteString(observedTests(in.tests))
 	b.WriteString(in.checks)
+	b.WriteString(turnTiming(currentRuns(view)))
 	if view.Phase != models.ExecutionPhaseInReview && in.findings != "" {
 		fmt.Fprintf(&b, "Unresolved findings (latest review requesting changes): %s ", sentence(in.findings))
 	}

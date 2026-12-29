@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -155,7 +156,11 @@ func reviewEvidenceCandidates(h history, v executionapi.Verification, trees []st
 				}
 				found = true
 				if candidateObservation(o) && slices.Equal(o.CheckStartTrees, trees) && slices.Equal(o.CheckTrees, trees) {
-					lines = append(lines, fmt.Sprintf("- check %d (turn %d): observed pass, matching start and result event trees", i+1, check.TurnID))
+					line := fmt.Sprintf("- check %d (turn %d): observed pass, matching start and result event trees", i+1, check.TurnID)
+					if cached := observedGoCacheHits(o); cached > 0 {
+						line += fmt.Sprintf("; %d native Go package cache-hit lines observed (not a fresh run of those packages)", cached)
+					}
+					lines = append(lines, line)
 				}
 				break
 			}
@@ -173,6 +178,23 @@ func reviewEvidenceCandidates(h history, v executionapi.Verification, trees []st
 		"Independently establish equivalence before relying on a candidate; otherwise run the required check. Report any reuse with its original turn and revision, never as your own run."
 }
 
+// A native Go test result cache hit is reported per package. Count only
+// the retained runner output lines, not the packages inferred from the command
+// or a model's summary. Output may be partial or JSON, so this is a lower bound.
+var goCachedPackageLine = regexp.MustCompile(`(?m)^ok[ \t]+\S+[ \t]+\(cached\)[ \t]*\r?$`)
+
+func observedGoCacheHits(o models.ExecutionObservation) int {
+	if !candidateObservation(o) {
+		return 0
+	}
+	parts := segments(plainCommand(o.Command))
+	last := launcher.ReplaceAllString(parts[len(parts)-1].text, "")
+	if last != "go test" && !strings.HasPrefix(last, "go test ") {
+		return 0
+	}
+	return len(goCachedPackageLine.FindAllStringIndex(o.Output, -1))
+}
+
 // verificationActivity counts command observations, not cache hits or proven
 // duplicate execution. The same command text can run in distinct environments.
 func verificationActivity(h history) string {
@@ -182,6 +204,7 @@ func verificationActivity(h history) string {
 	}
 	assignee, reviewer, repeated, timed := 0, 0, 0, 0
 	var assigneeMillis, reviewerMillis int64
+	cachedPackages := 0
 	seen := make(map[string]bool)
 	for _, event := range h.events {
 		duty := duties[event.TurnID]
@@ -208,6 +231,7 @@ func verificationActivity(h history) string {
 					reviewerMillis += *o.DurationMillis
 				}
 			}
+			cachedPackages += observedGoCacheHits(o)
 			key := strings.TrimSpace(o.Command)
 			if seen[key] {
 				repeated++
@@ -216,6 +240,7 @@ func verificationActivity(h history) string {
 		}
 	}
 	return fmt.Sprintf("Verification command observations (retained work-lineage events): assignee %d, reviewer %d, repeated command text %d (not proven duplicate results). "+
-		"Observed check event latency sum: assignee %d ms, reviewer %d ms, timed %d of %d (overlap possible; not critical-path time). ",
-		assignee, reviewer, repeated, assigneeMillis, reviewerMillis, timed, assignee+reviewer)
+		"Observed check event latency sum: assignee %d ms, reviewer %d ms, timed %d of %d (overlap possible; not critical-path time). "+
+		"Observed Go package cache-hit output lines: %d (retained output only, not Antra evidence reuse). ",
+		assignee, reviewer, repeated, assigneeMillis, reviewerMillis, timed, assignee+reviewer, cachedPackages)
 }
