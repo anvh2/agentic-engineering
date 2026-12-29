@@ -42,9 +42,9 @@ Repositories of this objective. You and your teammate share these exact worktree
 Rules:
 - Work only inside these worktrees. Do not push, merge, rebase or switch branches. The commit policy is %s; leave HEAD unchanged under NO_COMMITS. The reviewer must leave the files, HEAD and branch unchanged: a change discards the review.
 - Your harness already loaded the AGENTS.md or CLAUDE.md of your working directory; do not read it again. Before working in another of these repositories, read its AGENTS.md or CLAUDE.md when present and not already in your context.
-- The issue's constraints take precedence over generic steps here and in your role guidance: when the issue limits which checks to run, follow the issue and report what you did not run and why.
+- The issue defines the verification scope within repository policy and approved engineering standards. When a check is excluded, report why; do not silently drop mandatory checks or explicit fresh-run requirements.
 - Never bypass native permissions or sandboxes. If a command is refused, use a simpler command (one command per call) or report the limitation.
-- Report only commands you actually ran, with their observed results.
+- Report your own runs separately from evidence produced by another agent. Name the original command, turn and result when relying on evidence; never describe reused evidence as a command you ran.
 %s`,
 		m.agent.Name, m.agent.Username, m.agent.Role.Name, duty,
 		peer.agent.Name, peer.agent.Username, peerDuty,
@@ -92,7 +92,7 @@ func recoveryPrompt(e *execution) string {
 }
 
 func handoffRule(e *execution) string {
-	return fmt.Sprintf("your final response is the handoff to %q, the runtime delivers it with the captured change: state what changed and where, the exact commands you ran with their results, and known gaps.", e.reviewer.agent.Username)
+	return fmt.Sprintf("your final response is the handoff to %q, the runtime delivers it with the captured Git snapshot commit: state what changed and where, the exact commands you ran with their results and working directories, and known gaps. Do not invent or claim a snapshot hash; Antra supplies it.", e.reviewer.agent.Username)
 }
 
 func finishStep(e *execution) string {
@@ -100,7 +100,13 @@ func finishStep(e *execution) string {
 		handoffRule(e), blockerMarker)
 }
 
-const verifyStep = "Verify it with the checks the issue description and the repository call for. When the issue restricts checks, follow the issue and say what you did not run."
+const verifyStep = "Run the required build, lint and tests (including the repository's race and integration requirements where applicable). " +
+	"Use the issue's verification scope and repository policy; avoid repeating identical commands within the same unchanged state unless needed. " +
+	"Finish edits before the final checks. Name the working directory, command, result and environment limitations. Where repository policy permits narrower checks, report what you did not run and why."
+
+const reviseVerifyStep = "Verify the revised behavior and all checks required by the issue, repository and applicable standards. " +
+	"Target the changed scope first; rerun checks affected by the revision, missing or failed checks, and mandatory full gates. " +
+	"Do not rerun an unaffected check solely because this is another review round if its validity is established by attributable evidence and policy permits reuse; say what you did not run and why."
 
 func implementPrompt(e *execution) string {
 	return fmt.Sprintf(`Implement the issue now. The objective and your unread messages are in your context.
@@ -112,7 +118,7 @@ func implementPrompt(e *execution) string {
 func revisePrompt(e *execution, findings string) string {
 	return actionableRevision(findings) + `The independent reviewer requested changes. Preserve existing workspace changes.
 1. Address each finding: fix it, or dispute it. ` + selfCheckRule + ` You need not change code only to satisfy a preference. To dispute a finding, add a line to your handoff that starts with "DISPUTE:", names the finding, and gives your reasoning and evidence (the commands you ran and their results).
-2. ` + verifyStep + `
+2. ` + reviseVerifyStep + `
 3. ` + finishStep(e)
 }
 
@@ -122,9 +128,9 @@ func reviewPrompt(e *execution, commits []string) string {
 		fmt.Fprintf(&changes, "- %s: in %s run `git diff %s %s`\n", c.Repository.Name, c.Dir, c.Base, commits[i])
 	}
 	return fmt.Sprintf(`Independently review the change submitted by "%s". The objective and the assignee's handoff are in your context.
-1. The exact submitted change is in the worktrees you share with the assignee, who does not work while you review. It can be uncommitted there, which is expected:
+1. The exact submitted change is in the worktrees you share with the assignee, who does not work while you review. The Git snapshot commits below are the authoritative review checkpoints captured by Antra; the worktree can be uncommitted under its commit policy:
 %s2. Check it against the issue description and look for defects. `+reviewVerifyStep+` Do not modify the implementation.
-3. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
+3. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results plus separately attributed reused evidence in verification. `+blockingRule,
 		e.assignee.agent.Username, changes.String())
 }
 
@@ -149,7 +155,7 @@ func reviewDelta(changes, findings string) string {
 	}
 	return "\n\nAn earlier snapshot of this change was reviewed. " + findings +
 		"What changed since that review:\n" + changes +
-		"Re-check those findings against that difference first, then review the whole change against the issue description."
+		"Resolve previous blocking findings against that difference first. Inspect affected surrounding code and newly introduced risks; confirm all acceptance criteria still hold. Do not reopen a resolved finding without new evidence or a relevant change."
 }
 
 func reReviewPrompt(e *execution, changes string) string {
@@ -158,12 +164,15 @@ func reReviewPrompt(e *execution, changes string) string {
 	}
 	return fmt.Sprintf(`"%s" revised the change you reviewed. The new handoff is in your context.
 1. What changed since your previous review:
-%s2. Re-check each finding you raised against that difference first, then confirm the issue requirements still hold. `+reviewVerifyStep+` Do not modify the implementation.
-3. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
+%s2. Re-check each finding you raised against that difference first, then check affected surrounding code and new risks, and confirm the issue requirements still hold. Do not reopen resolved findings without new evidence or a relevant change. `+reviewVerifyStep+` Do not modify the implementation.
+3. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results plus separately attributed reused evidence in verification. `+blockingRule,
 		e.assignee.agent.Username, changes)
 }
 
-const reviewVerifyStep = "Verify it yourself with the checks the issue description and the repository call for, within the issue's constraints. " +
+const reviewVerifyStep = "Independently assess the required checks and their evidence. Do not automatically rerun the entire suite simply because you are the reviewer. " +
+	"Only rely on a prior passing check from runtime-observed or otherwise trusted, attributable evidence (not agent claims) when you can establish its exact reviewed revision, command, repository, working directory, scope, toolchain and environment are applicable. " +
+	"Observed check candidates are not proof of all those conditions. If anything is missing, stale, failed, refused, ambiguous, or explicitly requires an independent run, run that check or report the blocker. " +
+	"Run targeted checks for risks the diff or previous results do not cover; never waive a mandatory gate. " +
 	"Review the diff above, not an uncommitted `git diff`, which leaves out new files. Files that Git ignores are not part of the change: one that works only because of them is a defect."
 
 const unchangedReviewNote = "\n\nThe content is unchanged since your last request for changes: judge the assignee's new handoff first, " +

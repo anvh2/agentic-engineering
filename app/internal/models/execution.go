@@ -368,4 +368,7 @@ type ExecutionObservation struct {
 	BatchCall      string          `json:"batch_call,omitempty"`
 	BatchIndex     int             `json:"batch_index,omitempty"`
 	BatchSize      int             `json:"batch_size,omitempty"`
+	// CheckTrees records the tracked worktree trees sampled at a successful
+	// check result. It is not proof of the command's start state or environment.
+	CheckTrees []string `json:"check_trees,omitempty"`
 }

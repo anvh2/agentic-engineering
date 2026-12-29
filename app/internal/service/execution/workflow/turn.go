@@ -185,7 +185,11 @@ func (s *service) nativeTurn(ctx context.Context, e *execution, m *member, detai
 		appendPart("context_manifest", "references to the context listed for the issue, which this session was not given yet", listed)
 	}
 	if purpose == purposeReview {
-		appendPart("observed_checks", "the runtime's own record of the checks, beside the assignee's claims", verificationText(recorded.checks(e.row.Metadata.Submission)))
+		checks := recorded.checks(e.row.Metadata.Submission)
+		appendPart("observed_checks", "the runtime's own record of the checks, beside the assignee's claims", verificationText(checks))
+		if text := reviewEvidenceCandidates(recorded, checks, e.row.Metadata.Trees, e.row.Metadata.Repositories); text != "" {
+			appendPart("revision_evidence", "check observations matching the current review checkpoint", text)
+		}
 	}
 	if len(comments) > 0 {
 		bodies := make([]string, len(comments))
@@ -280,6 +284,9 @@ func (s *service) nativeTurn(ctx context.Context, e *execution, m *member, detai
 			}
 			eventCtx, cancel := s.checkpointContext(ctx)
 			defer cancel()
+			if m.duty == models.DutyAssignee && !binary.Simulated() {
+				s.sampleCheckTrees(eventCtx, e, entry.Payload)
+			}
 			if err := s.events.Enqueue(eventCtx, entry); err != nil {
 				return err
 			}

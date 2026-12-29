@@ -5,14 +5,14 @@ For a Lead turning an approved objective into executed, reviewed work.
 ## Issues
 
 - **Size**: one reviewable change: one owner, one reviewer, roughly half a day to a day of agent work. Not one per file, not one per feature area.
-- **Brief** (the description is all the executing agents read): the goal; current code with file references; numbered scope; files that may change; acceptance criteria; the exact verification commands; what not to touch.
+- **Brief** (the description is all the executing agents read): the goal; current code with file references; numbered scope; files that may change; acceptance criteria; the exact verification commands and scope by phase (implementation, revision, independent review, integration and final objective gate); what not to touch. Keep mandatory repository and engineering-knowledge checks. Make explicit which checks require an independent fresh run and which may use applicable, attributable evidence.
 - `antra issue create --objective <key> --depends-on <issue> --title <t> --description <text>`, then `antra issue assign <issue> --assignee <dev> --reviewer <rev>`. The reviewer is a different agent; prefer another harness than the developer's. An existing issue joins with `antra objective link <objective> <issue>`.
 - **Parallel only on separate files.** Two issues that change the same files are sequenced with `--depends-on`; otherwise their patches conflict. A dependency may belong to another objective.
 
 ## Who does what
 
 - **Antra** starts each planned, assigned issue when its dependencies are done, or reviewed and integrated. It continues work that a restart or a provider's limit interrupted, waiting longer after each refusal, without using up an attempt. Do not start, poll or time these yourself.
-- **You** size, brief and assign issues, integrate reviewed changes, and handle what failed.
+- **You** size, brief and assign issues, authorize and integrate reviewed changes within your permissions, and handle actionable failures. Delegate implementation and independent review; do not redo either duty. Use the runtime's outcomes and exact reviewed snapshot rather than reconstructing the work from agent histories.
 - **The Owner** approves the objective and accepts its result. Reviewed issues do not wait for the Owner one by one.
 
 ## Following the work
@@ -30,7 +30,7 @@ For a Lead turning an approved objective into executed, reviewed work.
 
 ## Finishing
 
-When every planned issue is reviewed and integrated, verify the whole on the target branch, record it (`antra evidence --help`) and write the report: `antra documents create --type report --plan <plan> --verdict <READY|LIMITATIONS|NOT_READY> --commit <sha>`. The Owner accepts the objective against that report.
+When every planned issue is reviewed and integrated, verify the whole on the target branch according to the final quality gate; reuse already recorded checks only when the exact integrated revision, command, environment and policy are equivalent and no fresh run is explicitly required. Record actual results and gaps (`antra evidence --help`) and write the report: `antra documents create --type report --plan <plan> --verdict <READY|LIMITATIONS|NOT_READY> --commit <sha>`. The Owner accepts the objective against that report.
 
 ## Asking for an Owner action
 

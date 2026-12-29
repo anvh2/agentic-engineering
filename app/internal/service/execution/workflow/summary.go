@@ -34,6 +34,7 @@ type summaryInputs struct {
 	findings string
 	handoff  string
 	dispute  []string
+	checks   string
 }
 
 func repeatedRejection(disputed bool) string {
@@ -138,6 +139,7 @@ func (s *service) readSummaryInputs(ctx context.Context, e *execution) summaryIn
 	if lineage, err := s.lineage(readCtx, e.row); err == nil {
 		if recorded, err := s.history(readCtx, lineage); err == nil {
 			in.tests = recorded.checks("").Tests
+			in.checks = verificationActivity(recorded)
 		}
 	}
 	review, err := s.openReview(readCtx, e)
@@ -182,6 +184,7 @@ func executionSummary(view executionapi.Execution, maxRounds int, in summaryInpu
 	fmt.Fprintf(&b, "Review rounds: %d of %d. ", view.Metadata.ReviewRounds, maxRounds)
 	b.WriteString(completedWork(view))
 	b.WriteString(observedTests(in.tests))
+	b.WriteString(in.checks)
 	if view.Phase != models.ExecutionPhaseInReview && in.findings != "" {
 		fmt.Fprintf(&b, "Unresolved findings (latest review requesting changes): %s ", sentence(in.findings))
 	}
