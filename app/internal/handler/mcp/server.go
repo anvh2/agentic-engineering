@@ -187,9 +187,10 @@ type readInput struct {
 	Limit int    `json:"limit,omitempty" jsonschema:"Page size, default 50, maximum 200"`
 }
 type reviewInput struct {
-	Verdict      models.ReviewVerdict `json:"verdict" jsonschema:"APPROVED or CHANGES_REQUESTED (lower case is accepted); a verdict is never Director acceptance"`
-	Summary      string               `json:"summary" jsonschema:"Findings, at most 4 KiB"`
-	Verification string               `json:"verification" jsonschema:"Commands you ran and their observed results, at most 4 KiB"`
+	Verdict      models.ReviewVerdict   `json:"verdict" jsonschema:"APPROVED or CHANGES_REQUESTED (lower case is accepted); a verdict is never Director acceptance"`
+	Summary      string                 `json:"summary" jsonschema:"Findings, at most 4 KiB"`
+	Verification string                 `json:"verification" jsonschema:"Commands run and their observed results; distinguish reused evidence, at most 4 KiB"`
+	Findings     []models.ReviewFinding `json:"findings,omitempty" jsonschema:"Structured findings: stable id, severity BLOCKING or NON_BLOCKING, status OPEN RESOLVED or WITHDRAWN, location description evidence. Retain open blockers from the previous review; give evidence for closure."`
 }
 
 type objectiveInput struct{}
@@ -296,6 +297,7 @@ func registerTools(s *sdk.Server, turns Turns, mailbox Mailbox, log logr.Logger)
 			Verdict:      in.Verdict,
 			Summary:      in.Summary,
 			Verification: in.Verification,
+			Findings:     in.Findings,
 		}))
 	})
 }

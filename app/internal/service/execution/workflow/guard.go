@@ -96,6 +96,12 @@ func guardTurn(ctx context.Context, harness agent.Kind, limits TurnLimits) (cont
 	return ctx, g
 }
 
+func (g *turnGuard) runningTools() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.calls.Running()
+}
+
 func (g *turnGuard) silent() {
 	g.mu.Lock()
 	defer g.mu.Unlock()

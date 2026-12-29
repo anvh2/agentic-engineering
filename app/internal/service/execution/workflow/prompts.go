@@ -181,7 +181,9 @@ const unchangedReviewNote = "\n\nThe content is unchanged since your last reques
 const respondPrompt = `The Director sent you a message; it is in your context. Handle the request within your duty and the runtime rules, and reply with send_message to "human".`
 
 const (
-	blockingRule  = "Request changes only for blocking defects against the issue description or the applicable standards; label anything else as non-blocking and do not request changes for it."
+	blockingRule  = "Request changes only for blocking defects against the issue description or the applicable standards; label anything else as non-blocking and do not request changes for it. " +
+		"Use the submit_review findings array: stable id, severity BLOCKING or NON_BLOCKING, status OPEN, RESOLVED or WITHDRAWN, location, description and evidence. " +
+		"Carry over every prior open blocker by ID, keeping its severity; provide resolution or withdrawal evidence if closing it. Do not approve while an open blocker remains."
 	disputeRule   = `For each line starting with "DISPUTE:", weigh its reasoning and evidence: withdraw the finding and say so in your summary if the dispute holds, or keep it with your justification and evidence. ` + selfCheckRule
 	selfCheckRule = "Before you keep a disputed technical position, check the relevant issue description, the engineering knowledge that applies " +
 		"(open only the on-demand documents relevant to the finding; do not reread what is already in your context), the implementation and the available evidence. " +

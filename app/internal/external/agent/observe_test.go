@@ -320,3 +320,29 @@ func TestCodexStreamNeverInventsAModelWhenTheRolloutNamesNone(t *testing.T) {
 		t.Fatalf("usage = %+v, want the model left unknown", result.Usage)
 	}
 }
+
+func TestCheckEventDuration(t *testing.T) {
+	now := time.Unix(100, 0)
+	for _, tc := range []struct {
+		kind  Kind
+		start string
+		end   string
+	}{
+		{kind: Codex, start: `{"type":"item.started","item":{"id":"check","type":"command_execution","command":"go test ./..."}}`, end: `{"type":"item.completed","item":{"id":"check","type":"command_execution","command":"go test ./...","exit_code":0}}`},
+		{kind: Claude, start: `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"check","name":"Bash","input":{"command":"go test ./..."}}]}}`, end: `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"check","content":"ok"}]}}`},
+	} {
+		t.Run(string(tc.kind), func(t *testing.T) {
+			o := NewObserver(tc.kind)
+			current := now
+			o.now = func() time.Time { return current }
+			if got := observe(o, tc.start); len(got) != 0 {
+				t.Fatalf("start emitted result: %+v", got)
+			}
+			current = current.Add(10 * time.Second)
+			got := observe(o, tc.end)
+			if len(got) != 1 || got[0].DurationMillis == nil || *got[0].DurationMillis != 10000 {
+				t.Fatalf("duration = %+v", got)
+			}
+		})
+	}
+}

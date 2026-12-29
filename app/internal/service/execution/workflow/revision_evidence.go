@@ -12,24 +12,87 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
-const checkTreeTimeout = 3 * time.Second
+const (
+	checkTreeTimeout  = time.Second
+	checkSampleBudget = 3 * time.Second
+	maxCheckSamples   = 8
+)
 
-// sampleCheckTrees records a bounded, best-effort sample after a native check
-// returns. This uses the same Git tree mechanism as the handoff, without
-// modifying HEAD or the user's index. A sample cannot prove what was present
-// at command start or in ignored files, external services or the shell's
-// environment. It is therefore advisory and does not authorize skipping a gate.
-func (s *service) sampleCheckTrees(ctx context.Context, e *execution, payload []models.ExecutionObservation) {
-	if len(e.checkouts) != 1 || len(payload) != 1 || !candidateObservation(payload[0]) {
-		return
+type checkSampler struct {
+	pending map[string]checkStartSample
+	spent   time.Duration
+	samples int
+}
+
+func newCheckSampler() *checkSampler {
+	return &checkSampler{pending: map[string]checkStartSample{}}
+}
+
+// sampleCheckTree records the tracked Git tree without touching HEAD or the
+// user's index. Samples bracket observed native events, not the actual process;
+// they do not attest ignored files, toolchain, working directory or environment.
+func (s *service) sampleCheckTree(ctx context.Context, e *execution, sampler *checkSampler) []string {
+	if len(e.checkouts) != 1 || sampler.samples >= maxCheckSamples || sampler.spent >= checkSampleBudget {
+		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, checkTreeTimeout)
+	start := time.Now()
+	sampler.samples++
+	defer func() { sampler.spent += time.Since(start) }()
+	ctx, cancel := context.WithTimeout(ctx, min(checkTreeTimeout, checkSampleBudget-sampler.spent))
 	defer cancel()
 	tree, err := e.checkouts[0].Tree(ctx)
 	if err != nil || tree == "" {
+		return nil
+	}
+	return []string{tree}
+}
+
+type checkStartSample struct {
+	command string
+	trees   []string
+}
+
+// captureCheckStart keeps a bounded set of observed starts for one native turn.
+// Ambiguous parallel tool-use blocks, missing IDs and rollout-only records
+// cannot produce a matching pair.
+func (s *service) captureCheckStart(ctx context.Context, e *execution, sampler *checkSampler, event agent.Event, running int) {
+	if running > 1 {
+		clear(sampler.pending)
 		return
 	}
-	payload[0].CheckTrees = []string{tree}
+	id, command, ok := agent.CommandStart(event)
+	if !ok || running != 1 {
+		return
+	}
+	if _, exists := sampler.pending[id]; exists {
+		return
+	}
+	clear(sampler.pending)
+	if !candidateCommand(command) {
+		return
+	}
+	if trees := s.sampleCheckTree(ctx, e, sampler); len(trees) != 0 {
+		sampler.pending[id] = checkStartSample{command: command, trees: trees}
+	}
+}
+
+// captureCheckResult attaches samples only for a correlated successful
+// foreground command. Missing starts never silently become positive evidence.
+func (s *service) captureCheckResult(ctx context.Context, e *execution, sampler *checkSampler, observations []agent.Observation, payload []models.ExecutionObservation, running int) {
+	for i, o := range observations {
+		switch o.Kind {
+		case agent.ObservedCommand, agent.ObservedDenied, agent.ObservedEdit, agent.ObservedCollaboration:
+		default:
+			continue
+		}
+		start, exists := sampler.pending[o.CommandID]
+		clear(sampler.pending)
+		if !exists || running != 0 || len(payload) != 1 || o.Command != start.command || !candidateObservation(payload[i]) {
+			continue
+		}
+		payload[i].CheckStartTrees = start.trees
+		payload[i].CheckTrees = s.sampleCheckTree(ctx, e, sampler)
+	}
 }
 
 func candidateObservation(o models.ExecutionObservation) bool {
@@ -37,13 +100,26 @@ func candidateObservation(o models.ExecutionObservation) bool {
 		o.CommandUnknown || o.Source == agent.CommandSourceRollout || o.ExitCode != nil && *o.ExitCode != 0 {
 		return false
 	}
-	check, _, decisive := checkOf(o.Command)
-	if !check || !decisive || writesFiles(o.Command) || len(o.Command) > maxCheckBytes {
+	return candidateCommand(o.Command)
+}
+
+func candidateCommand(command string) bool {
+	// Reject raw redirections before plainCommand can strip a heredoc. Do
+	// not associate checks whose displayed/normalized command loses spaces.
+	if strings.ContainsAny(command, "<>\r\n") {
+		return false
+	}
+	plain := plainCommand(command)
+	if strings.Join(strings.Fields(plain), " ") != plain {
+		return false
+	}
+	check, _, decisive := checkOf(command)
+	if !check || !decisive || writesFiles(command) || len(command) > maxCheckBytes {
 		return false
 	}
 	// Do not treat a pipeline, compound shell program, or a command with a
 	// substituted argument as an exact check identity.
-	parts := segments(plainCommand(o.Command))
+	parts := segments(plainCommand(command))
 	if len(parts) != 1 && !(len(parts) == 2 && strings.HasPrefix(parts[0].text, "cd ") && parts[0].next == "&&") {
 		return false
 	}
@@ -78,8 +154,8 @@ func reviewEvidenceCandidates(h history, v executionapi.Verification, trees []st
 					continue
 				}
 				found = true
-				if candidateObservation(o) && slices.Equal(o.CheckTrees, trees) {
-					lines = append(lines, fmt.Sprintf("- check %d (turn %d): observed pass, matching completion tree", i+1, check.TurnID))
+				if candidateObservation(o) && slices.Equal(o.CheckStartTrees, trees) && slices.Equal(o.CheckTrees, trees) {
+					lines = append(lines, fmt.Sprintf("- check %d (turn %d): observed pass, matching start and result event trees", i+1, check.TurnID))
 				}
 				break
 			}
@@ -93,7 +169,7 @@ func reviewEvidenceCandidates(h history, v executionapi.Verification, trees []st
 	}
 	return "\n\nVerification candidates for reviewed snapshot " + repositories[0].SnapshotCommit +
 		" (tracked tree " + trees[0] + "; check numbers refer to the observed checks in order above):\n" + strings.Join(lines, "\n") +
-		"\nThese are runtime observations, not a certified cache hit. The command-start tree, working directory, ignored files, toolchain and external environment are not certified by this sample. " +
+		"\nThese are runtime observations, not a certified cache hit. The event-time samples are not synchronous process attestations; working directory, ignored files, toolchain and external environment are not certified. " +
 		"Independently establish equivalence before relying on a candidate; otherwise run the required check. Report any reuse with its original turn and revision, never as your own run."
 }
 
@@ -104,7 +180,8 @@ func verificationActivity(h history) string {
 	for _, turn := range h.turns {
 		duties[turn.ID] = turn.Participant.Duty
 	}
-	assignee, reviewer, repeated := 0, 0, 0
+	assignee, reviewer, repeated, timed := 0, 0, 0, 0
+	var assigneeMillis, reviewerMillis int64
 	seen := make(map[string]bool)
 	for _, event := range h.events {
 		duty := duties[event.TurnID]
@@ -123,6 +200,14 @@ func verificationActivity(h history) string {
 			} else {
 				reviewer++
 			}
+			if o.DurationMillis != nil && *o.DurationMillis >= 0 {
+				timed++
+				if duty == models.DutyAssignee {
+					assigneeMillis += *o.DurationMillis
+				} else {
+					reviewerMillis += *o.DurationMillis
+				}
+			}
 			key := strings.TrimSpace(o.Command)
 			if seen[key] {
 				repeated++
@@ -130,5 +215,7 @@ func verificationActivity(h history) string {
 			seen[key] = true
 		}
 	}
-	return fmt.Sprintf("Verification command observations (work lineage): assignee %d, reviewer %d, repeated command text %d (not proven duplicate results). ", assignee, reviewer, repeated)
+	return fmt.Sprintf("Verification command observations (retained work-lineage events): assignee %d, reviewer %d, repeated command text %d (not proven duplicate results). "+
+		"Observed check event latency sum: assignee %d ms, reviewer %d ms, timed %d of %d (overlap possible; not critical-path time). ",
+		assignee, reviewer, repeated, assigneeMillis, reviewerMillis, timed, assignee+reviewer)
 }

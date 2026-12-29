@@ -184,8 +184,38 @@ type MessageRun struct {
 }
 
 type MessageReview struct {
-	Summary      string `json:"summary"`
-	Verification string `json:"verification"`
+	Summary      string           `json:"summary"`
+	Verification string           `json:"verification"`
+	Findings     []ReviewFinding  `json:"findings,omitempty"`
+	Revisions    []ReviewRevision `json:"revisions,omitempty"`
+	// CheckpointRecord is set for messages governed by LastReviewID. Its
+	// presence does not mean the workflow has validated the review yet.
+	CheckpointRecord bool `json:"checkpoint_record,omitempty"`
+}
+
+// ReviewFinding is a stable, reviewer-reported finding across review rounds.
+// Its evidence is a claim to be independently assessed, not runtime test proof.
+type ReviewFinding struct {
+	ID          string `json:"id"`
+	Severity    string `json:"severity"`
+	Status      string `json:"status"`
+	Location    string `json:"location"`
+	Description string `json:"description"`
+	Evidence    string `json:"evidence"`
+}
+
+const (
+	FindingBlocking    = "BLOCKING"
+	FindingNonBlocking = "NON_BLOCKING"
+	FindingOpen        = "OPEN"
+	FindingResolved    = "RESOLVED"
+	FindingWithdrawn   = "WITHDRAWN"
+)
+
+// ReviewRevision is supplied by Antra, never by the reviewer.
+type ReviewRevision struct {
+	RepositoryID int64  `json:"repository_id"`
+	Commit       string `json:"commit"`
 }
 
 type MessageDelivery struct {

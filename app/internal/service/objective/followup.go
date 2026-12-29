@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,7 +36,7 @@ type event struct {
 func eventOf(objective api.Objective, issue api.Issue, current executionapi.Execution) (event, bool) {
 	base := fmt.Sprintf("%s:%d", objective.UID, issue.ID)
 	if issue.Status == models.IssueStatusDone {
-		return event{key: base + ":done", issue: issue.Key, kind: "accepted", text: issue.Key + " was accepted by the Director. Check what it unblocks."}, true
+		return event{key: base + ":done", issue: issue.Key, kind: "accepted", text: issue.Key + " was accepted by the Director. Antra reconciles dependencies automatically; no Lead action is required for this event alone."}, true
 	}
 	if current.ID == 0 || current.Active {
 		return event{}, false
@@ -216,8 +217,15 @@ func (s *Service) FollowUp(ctx context.Context, id int64) (api.FollowUp, error) 
 		}
 	}
 	out.Due = out.State == models.FollowUpsOn && out.Orchestration == models.OrchestrationRunning && out.AgentID != 0 && !conversation.Archived &&
-		len(out.Notes) > 0 && out.Today < out.Cap
+		slices.ContainsFunc(out.Notes, actionableLeadNote) && out.Today < out.Cap
 	return out, nil
+}
+
+// Accepted-issue notes remain visible and can travel with the next actionable
+// follow-up, but must not consume an automatic model turn by themselves.
+// Unknown note kinds stay actionable for compatibility with older records.
+func actionableLeadNote(note api.Note) bool {
+	return note.Kind != "accepted"
 }
 
 // DueFollowUps lists the running objectives whose Lead has a follow-up due.

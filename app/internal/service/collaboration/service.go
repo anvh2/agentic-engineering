@@ -39,6 +39,8 @@ type Store interface {
 	Inbox(ctx context.Context, executionID int64, username string, afterID int64, limit int) ([]models.Message, error)
 	HasHandoff(ctx context.Context, executionID int64) (bool, error)
 	Review(ctx context.Context, key string) (models.Message, error)
+	Reviews(ctx context.Context, executionID int64) ([]models.Message, error)
+	Execution(ctx context.Context, id int64) (models.Execution, error)
 	IssueMessages(ctx context.Context, query api.ConversationQuery) ([]api.Message, bool, error)
 	IssueAttempts(ctx context.Context, issueID int64) ([]api.Attempt, error)
 }
@@ -47,6 +49,7 @@ type service struct {
 	store      Store
 	log        logr.Logger
 	notifierMu sync.RWMutex
+	reviewMu   sync.Mutex
 	onMessage  func(executionID int64)
 }
 

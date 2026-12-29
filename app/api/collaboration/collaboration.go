@@ -78,9 +78,10 @@ type HandoffInput struct {
 }
 
 type SubmitReviewInput struct {
-	Verdict      models.ReviewVerdict `json:"verdict"`
-	Summary      string               `json:"summary"`
-	Verification string               `json:"verification"`
+	Verdict      models.ReviewVerdict   `json:"verdict"`
+	Summary      string                 `json:"summary"`
+	Verification string                 `json:"verification"`
+	Findings     []models.ReviewFinding `json:"findings,omitempty"`
 }
 
 type ChatUsageRow struct {

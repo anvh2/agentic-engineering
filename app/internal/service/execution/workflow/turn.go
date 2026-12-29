@@ -243,6 +243,7 @@ func (s *service) nativeTurn(ctx context.Context, e *execution, m *member, detai
 	})
 	turnCtx, guard := guardTurn(ctx, binary.Kind, s.limits)
 	var turnID int64
+	checkSamples := newCheckSampler()
 	turnRequest := exemodels.TurnRequest{
 		ParticipantID:  m.row.ID,
 		AttemptID:      e.attempt.ID,
@@ -285,7 +286,9 @@ func (s *service) nativeTurn(ctx context.Context, e *execution, m *member, detai
 			eventCtx, cancel := s.checkpointContext(ctx)
 			defer cancel()
 			if m.duty == models.DutyAssignee && !binary.Simulated() {
-				s.sampleCheckTrees(eventCtx, e, entry.Payload)
+				running := guard.runningTools()
+				s.captureCheckStart(eventCtx, e, checkSamples, event, running)
+				s.captureCheckResult(eventCtx, e, checkSamples, observations, entry.Payload, running)
 			}
 			if err := s.events.Enqueue(eventCtx, entry); err != nil {
 				return err
@@ -414,6 +417,7 @@ func observationsOf(observed []agent.Observation) []models.ExecutionObservation 
 			BatchCall:      o.BatchCall,
 			BatchIndex:     o.BatchIndex,
 			BatchSize:      o.BatchSize,
+			DurationMillis: o.DurationMillis,
 		})
 	}
 	return out

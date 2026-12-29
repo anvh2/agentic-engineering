@@ -74,6 +74,18 @@ func (s *service) review(ctx context.Context, e *execution) error {
 		purpose, detail, prompt, continued = purposeRespond, executionapi.DetailResponding, respondPrompt, ""
 	}
 	var note string
+	if !answering {
+		prior, err := s.openReview(ctx, e)
+		if err != nil {
+			return err
+		}
+		ledger := findingLedger(prior)
+		if changes == "" {
+			note += ledger
+		} else if continued != "" {
+			continued += ledger
+		}
+	}
 	if rejected != nil {
 		note += unchangedReviewNote
 	}
@@ -91,16 +103,16 @@ func (s *service) review(ctx context.Context, e *execution) error {
 	if verdict == nil && !answering {
 		return fmt.Errorf("%w: %s", erp.IssueReviewMissing, e.reviewer.agent.Name)
 	}
-	if !answering {
-		s.mu.Lock()
-		e.row.Metadata.LastReviewed = commits
-		s.mu.Unlock()
-	}
 	if err := s.verifyReviewed(ctx, e, trees, commits, heads); err != nil {
 		return err
 	}
 	if verdict == nil {
 		return nil
+	}
+	if !answering {
+		s.mu.Lock()
+		e.row.Metadata.LastReviewed = commits
+		s.mu.Unlock()
 	}
 	summary, verification := reviewText(verdict)
 	missing, err := s.missingContext(ctx, e, &e.reviewer, summary+"\n"+verification)
@@ -140,6 +152,7 @@ func (s *service) recordVerdict(ctx context.Context, e *execution, verdict *mode
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e.row.Metadata.ReviewRounds++
+	e.row.Metadata.LastReviewID = verdict.ID
 	e.row.Metadata.Verdict = verdict.Verdict
 	if verdict.Verdict == models.ReviewVerdictApproved {
 		e.row.Metadata.ApprovedReview = strconv.FormatInt(verdict.ID, 10)

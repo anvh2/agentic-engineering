@@ -340,3 +340,28 @@ func TestEventsTheLeadNeedsNoNoteFor(t *testing.T) {
 		t.Errorf("done issue: %+v, %v", happened, ok)
 	}
 }
+
+func TestActionableLeadNote(t *testing.T) {
+	for _, kind := range []string{"accepted", "reviewed", "failed", "stopped", "completed", "legacy"} {
+		if got := actionableLeadNote(api.Note{Kind: kind}); got != (kind != "accepted") {
+			t.Errorf("note %s actionable = %t", kind, got)
+		}
+	}
+}
+
+func TestAcceptedNoteAloneDoesNotWakeLead(t *testing.T) {
+	f := newFixture(t)
+	objective, issues := f.planned("Follow-up efficiency", f.conversation(f.lead), 2)
+	if !f.service.note(context.Background(), objective, event{
+		key: objective.UID + ":fixture:accepted", issue: "AEP-1", kind: "accepted", text: "Accepted",
+	}) {
+		t.Fatal("accepted note not recorded")
+	}
+	if got := f.wantNotes(objective.ID, 1); got.Due {
+		t.Fatalf("informational note woke Lead: %+v", got)
+	}
+	f.fail(issues[1])
+	if got := f.wantNotes(objective.ID, 2); !got.Due {
+		t.Fatalf("actionable note did not wake Lead: %+v", got)
+	}
+}

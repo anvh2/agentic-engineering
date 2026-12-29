@@ -84,3 +84,33 @@ measured rather than assumed.
 Revert the increment on the PR branch if needed. The optional observation JSON
 field is backward-compatible; there is no new table, migration, native
 permission, published branch, or mandatory change to existing runtime data.
+
+## Second increment
+
+- Persist server-supplied repository snapshot commit identities in review
+  metadata. Optional structured findings use stable IDs, severity, status,
+  location, description and evidence. A review cannot approve open blockers,
+  omit a previous structured open blocker or downgrade its severity; the
+  preceding review is recovered through continued executions. Old text-only
+  reviews remain supported when no structured blocker would disappear.
+- Match native command start/result IDs before sampling the tracked tree.
+  Both event-time samples must match the reviewed tree for a candidate.
+  These asynchronous observations still do not certify shell execution,
+  working directory, ignored files or external environment. No automatic
+  result cache, environment equivalence claim or quality-gate bypass.
+- Record native start-to-result event latency for checks where both events
+  were observed. Report per-duty totals and coverage in the existing
+  deterministic execution summary. Sum may overlap and is not critical path.
+- Accepted issue notes remain visible, but do not alone trigger a paid Lead
+  follow-up; reviewed, failed, stopped and objective-completion events remain
+  actionable. Dependency reconciliation continues in the current worker.
+- Unit cases cover finding continuity, blocker approval, check-event timing,
+  missing start tree and informational Lead notes. Actual native performance
+  and CI for this new increment remain to be verified.
+
+Independent static review: two fallback coding agents reviewed the change
+after two native Codex CLI attempts failed during initialization (read-only
+filesystem). Findings prompted serialization and one verdict per turn,
+runtime-validated review checkpoints, conservative raw command identity,
+bounded sample work per turn, overlap invalidation, and denial cleanup.
+This is source review only. No native Antra two-agent execution was run.

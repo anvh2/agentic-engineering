@@ -138,6 +138,9 @@ type ExecutionMetadata struct {
 	// LastReviewed holds the snapshot commit of every repository at the last
 	// recorded review, so the next review sees what changed since.
 	LastReviewed []string `json:"last_reviewed,omitempty"`
+	// LastReviewID identifies the review accepted by the workflow after its
+	// snapshot/HEAD checks, not an unvalidated collaboration message.
+	LastReviewID int64 `json:"last_review_id,omitempty"`
 	// ContinuedFrom is the execution whose worktrees and change this one took
 	// over.
 	ContinuedFrom int64 `json:"continued_from,omitempty"`
@@ -371,4 +374,9 @@ type ExecutionObservation struct {
 	// CheckTrees records the tracked worktree trees sampled at a successful
 	// check result. It is not proof of the command's start state or environment.
 	CheckTrees []string `json:"check_trees,omitempty"`
+	// CheckStartTrees is sampled at the correlated native start event. Neither
+	// event-time sample is a synchronous shell execution attestation.
+	CheckStartTrees []string `json:"check_start_trees,omitempty"`
+	// DurationMillis is absent when the native start or result was not observed.
+	DurationMillis *int64 `json:"duration_millis,omitempty"`
 }

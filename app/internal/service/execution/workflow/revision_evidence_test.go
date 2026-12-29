@@ -22,6 +22,8 @@ func TestCandidateObservation(t *testing.T) {
 		{name: "multiple checks", run: command("go vet ./... && go test ./...", 0, "ok")},
 		{name: "substitution", run: command("go test $(cat packages)", 0, "ok")},
 		{name: "write", run: command("go test ./... > log.txt", 0, "ok")},
+		{name: "heredoc", run: command("go test ./... <<EOF\ninput\nEOF", 0, "ok")},
+		{name: "quoted whitespace", run: command("go test -run 'A  B' ./...", 0, "ok")},
 		{name: "background", run: models.ExecutionObservation{Kind: models.ObservationKindCommand, Command: "go test ./...", Succeeded: true, Background: true}},
 		{name: "recovered", run: models.ExecutionObservation{Kind: models.ObservationKindCommand, Command: "go test ./...", Succeeded: true, Source: agent.CommandSourceRollout}},
 	} {
@@ -36,6 +38,7 @@ func TestCandidateObservation(t *testing.T) {
 func TestReviewEvidenceCandidates(t *testing.T) {
 	run := command("go test -race ./...", 0, "ok")
 	run.CheckTrees = []string{"tree-a"}
+	run.CheckStartTrees = []string{"tree-a"}
 	for _, tc := range []struct {
 		name       string
 		tree       string
@@ -80,6 +83,7 @@ func TestReviewEvidenceCandidates(t *testing.T) {
 func TestReviewEvidenceDoesNotReuseEarlierMatchingRun(t *testing.T) {
 	run := command("go test ./...", 0, "ok")
 	run.CheckTrees = []string{"tree-a"}
+	run.CheckStartTrees = []string{"tree-a"}
 	later := command("go test ./...", 0, "ok")
 	h := history{events: []models.ExecutionEvent{
 		{TurnID: 7, Payload: []models.ExecutionObservation{run}},
@@ -109,5 +113,19 @@ func TestVerificationActivityCountsRepeatedCommandText(t *testing.T) {
 	got := verificationActivity(h)
 	if !strings.Contains(got, "assignee 1, reviewer 1, repeated command text 1") || !strings.Contains(got, "not proven duplicate") {
 		t.Fatalf("unexpected activity: %s", got)
+	}
+}
+
+func TestReviewEvidenceRequiresMatchingStartAndResultTrees(t *testing.T) {
+	for _, start := range [][]string{nil, {"different-tree"}} {
+		run := command("go test ./...", 0, "ok")
+		run.CheckStartTrees, run.CheckTrees = start, []string{"tree-a"}
+		h := history{events: []models.ExecutionEvent{{TurnID: 7, Payload: []models.ExecutionObservation{run}}}}
+		v := executionapi.Verification{Checks: []executionapi.Check{{
+			Command: run.Command, Result: executionapi.CheckResultPassed, Duty: models.DutyAssignee, TurnID: 7,
+		}}}
+		if got := reviewEvidenceCandidates(h, v, []string{"tree-a"}, []models.ExecutionRepository{{SnapshotCommit: "commit-a"}}); got != "" {
+			t.Fatalf("mismatched or missing start became candidate: %q", got)
+		}
 	}
 }
