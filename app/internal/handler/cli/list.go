@@ -36,6 +36,9 @@ var listCommand = command{
 			req := ListRequest{ProjectID: *project}
 			for _, s := range strings.Split(*status, ",") {
 				if s = strings.TrimSpace(s); s != "" {
+					if _, failed := parseStatus(s); failed != nil {
+						return nil, nil, failed
+					}
 					req.Statuses = append(req.Statuses, s)
 				}
 			}

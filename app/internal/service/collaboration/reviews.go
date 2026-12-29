@@ -38,12 +38,15 @@ func (s *service) HandOff(ctx context.Context, input api.HandoffInput) error {
 		logger.Error(err, "Store.ExecutionConversation")
 		return erp.Internal
 	}
-	key := api.HandoffKeyPrefix + strconv.FormatInt(input.TurnID, 10)
+	key, turn := api.HandoffKeyPrefix+strconv.FormatInt(input.TurnID, 10), &input.TurnID
+	if input.TurnID == 0 {
+		key, turn = api.HandoffKeyPrefix+"carried-"+strconv.FormatInt(input.ExecutionID, 10), nil
+	}
 	message := models.Message{
 		ConversationID: conversation.ID,
 		ExecutionID:    &input.ExecutionID,
 		AttemptID:      &input.AttemptID,
-		TurnID:         &input.TurnID,
+		TurnID:         turn,
 		Key:            &key,
 		Checksum:       checksum(input.Reviewer, input.Body),
 		Type:           models.MessageTypeHandoff,
@@ -81,6 +84,11 @@ func (s *service) SubmitReview(ctx context.Context, principal executionapi.Princ
 	if principal.Duty != models.DutyReviewer {
 		return models.Message{}, erp.Forbidden
 	}
+	// A live reviewer turn can submit from concurrent native tool calls.
+	// Serialize validation and persistence so a second payload cannot erase
+	// the first verdict or race the finding continuity check.
+	s.reviewMu.Lock()
+	defer s.reviewMu.Unlock()
 	payload, err := json.Marshal(input)
 	if err != nil {
 		logger.Error(err, "json.Marshal")
@@ -102,6 +110,16 @@ func (s *service) SubmitReview(ctx context.Context, principal executionapi.Princ
 	if !errors.Is(err, store.ErrMissing) {
 		logger.Error(err, "Store.Review")
 		return models.Message{}, erp.Internal
+	}
+	reviews, err := s.store.Reviews(ctx, principal.ExecutionID)
+	if err != nil {
+		logger.Error(err, "Store.Reviews")
+		return models.Message{}, erp.Internal
+	}
+	for _, review := range reviews {
+		if review.TurnID != nil && *review.TurnID == principal.TurnID {
+			return models.Message{}, erp.Conflictf("one final review verdict is allowed per turn")
+		}
 	}
 	submitted, err := s.store.HasHandoff(ctx, principal.ExecutionID)
 	if err != nil {
@@ -125,7 +143,14 @@ func (s *service) SubmitReview(ctx context.Context, principal executionapi.Princ
 		logger.Error(err, "Store.ExecutionConversation")
 		return models.Message{}, erp.Internal
 	}
+	metadata, err := s.reviewMetadata(ctx, principal.ExecutionID, input)
+	if err != nil {
+		return models.Message{}, err
+	}
 	body := ReviewNotice(input.Verdict, input.Summary, input.Verification)
+	if len(metadata.Findings) > 0 {
+		body += "\n\nStructured findings:\n" + formatFindings(metadata.Findings)
+	}
 	message := models.Message{
 		ConversationID: conversation.ID,
 		ExecutionID:    &principal.ExecutionID,
@@ -139,7 +164,7 @@ func (s *service) SubmitReview(ctx context.Context, principal executionapi.Princ
 		Sender:         principal.Username,
 		Recipient:      assignee.Username,
 		Content:        body,
-		Metadata:       models.MessageMetadata{Review: &models.MessageReview{Summary: input.Summary, Verification: input.Verification}},
+		Metadata:       models.MessageMetadata{Review: metadata},
 	}
 	stored, created, err := s.store.SaveMessage(ctx, message)
 	if err != nil {

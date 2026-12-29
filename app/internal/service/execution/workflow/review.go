@@ -32,7 +32,7 @@ func (s *service) review(ctx context.Context, e *execution) error {
 	}
 	trees := slices.Clone(e.row.Metadata.Trees)
 	answering := e.row.Metadata.Verdict == models.ReviewVerdictApproved
-	previous := slices.Clone(e.lastReviewed)
+	previous := slices.Clone(e.row.Metadata.LastReviewed)
 	lastRejection := e.row.Metadata.Rejection
 	var rejected *models.ExecutionRejection
 	if lastRejection != nil && slices.Equal(lastRejection.Trees, trees) && !answering {
@@ -74,6 +74,18 @@ func (s *service) review(ctx context.Context, e *execution) error {
 		purpose, detail, prompt, continued = purposeRespond, executionapi.DetailResponding, respondPrompt, ""
 	}
 	var note string
+	if !answering {
+		prior, err := s.openReview(ctx, e)
+		if err != nil {
+			return err
+		}
+		ledger := findingLedger(prior)
+		if changes == "" {
+			note += ledger
+		} else if continued != "" {
+			continued += ledger
+		}
+	}
 	if rejected != nil {
 		note += unchangedReviewNote
 	}
@@ -88,11 +100,6 @@ func (s *service) review(ctx context.Context, e *execution) error {
 	if err != nil {
 		return err
 	}
-	if !answering {
-		s.mu.Lock()
-		e.lastReviewed = commits
-		s.mu.Unlock()
-	}
 	if verdict == nil && !answering {
 		return fmt.Errorf("%w: %s", erp.IssueReviewMissing, e.reviewer.agent.Name)
 	}
@@ -101,6 +108,19 @@ func (s *service) review(ctx context.Context, e *execution) error {
 	}
 	if verdict == nil {
 		return nil
+	}
+	if !answering {
+		s.mu.Lock()
+		e.row.Metadata.LastReviewed = commits
+		s.mu.Unlock()
+	}
+	summary, verification := reviewText(verdict)
+	missing, err := s.missingContext(ctx, e, &e.reviewer, summary+"\n"+verification)
+	if err != nil {
+		return err
+	}
+	if missing != "" {
+		s.notice(ctx, e, "review-context-"+strconv.FormatInt(verdict.ID, 10), "Required context the reviewer was not supplied:\n"+missing)
 	}
 	var lastMessage int64
 	var runs int
@@ -132,6 +152,7 @@ func (s *service) recordVerdict(ctx context.Context, e *execution, verdict *mode
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e.row.Metadata.ReviewRounds++
+	e.row.Metadata.LastReviewID = verdict.ID
 	e.row.Metadata.Verdict = verdict.Verdict
 	if verdict.Verdict == models.ReviewVerdictApproved {
 		e.row.Metadata.ApprovedReview = strconv.FormatInt(verdict.ID, 10)
@@ -287,7 +308,7 @@ func (s *service) capture(ctx context.Context, e *execution) error {
 				continue
 			}
 		}
-		snapshot, err := checkout.Capture(ctx, "Agentic Engineering snapshot: "+e.issue.Key+" "+e.row.Metadata.Request.Title)
+		snapshot, err := checkout.Capture(ctx, "Antra snapshot: "+e.issue.Key+" "+e.row.Metadata.Request.Title)
 		if err != nil {
 			logger.Error(err, "workspace.Capture", "repository", checkout.Repository.Name)
 			return fmt.Errorf("capture change in %s: %w", checkout.Repository.Name, err)

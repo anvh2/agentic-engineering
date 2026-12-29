@@ -13,6 +13,7 @@ import (
 var tools = map[string]string{
 	"internal/verification/executor.go":                       "reviewed verification commands and git",
 	"internal/external/workspace/workspace.go":                "git",
+	"internal/service/project/terminal/terminal.go":           "the Owner-opened interactive shell, never a harness",
 	"internal/external/github/git.go":                         "git",
 	"internal/external/registry/golang.go":                    "go",
 	"internal/external/remote/github.go":                      "gh, replaced by a refusing provider in mock builds",

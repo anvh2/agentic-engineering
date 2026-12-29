@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
@@ -40,6 +41,8 @@ type turnObservation struct {
 	preview   exemodels.ContextPreview
 	frozen    models.ParticipantContext
 	parts     []promptPart
+	// listed is the context manifest when the prompt named it.
+	listed []models.ContextEntry
 }
 
 func (t *turnObservation) prefill(instructions, prompt string) {
@@ -216,59 +219,68 @@ func (s *service) traceTurnOutcome(ctx context.Context, e *execution, t *turnObs
 	if t.simulated {
 		attrs["simulated"] = "true"
 	}
-	s.traceUsage(ctx, e, t, turnID)
 	for k, v := range t.requests.finish(m.Resumed) {
 		attrs[k] = v
 	}
+	traceListed(t)
+	turn, found := s.finishedTurn(ctx, e, turnID)
+	if found {
+		traceUsage(t, turn)
+	}
+	traceDiscovery(t, turnID, turn.Metadata.Context)
 	if t.meter.Dedup() == agent.DedupPartial {
 		attrs["native_id_dedup"] = agent.DedupPartial
 	}
 	t.span.End(spanState, attrs)
 }
 
-func (s *service) traceUsage(ctx context.Context, e *execution, t *turnObservation, turnID int64) {
-	logger := s.log.WithName("Workflow.traceUsage")
+// finishedTurn reads back what was stored with a turn.
+func (s *service) finishedTurn(ctx context.Context, e *execution, turnID int64) (executionapi.Turn, bool) {
+	logger := s.log.WithName("Workflow.finishedTurn")
 	if turnID == 0 {
-		return
+		return executionapi.Turn{}, false
 	}
 	readCtx, cancel := s.checkpointContext(ctx)
 	defer cancel()
 	turns, err := s.store.Turns(readCtx, e.row.ID, maxTracedTurns)
 	if err != nil {
 		logger.Error(err, "Store.Turns", "execution_id", e.row.ID)
-		return
+		return executionapi.Turn{}, false
 	}
-	for _, turn := range turns {
-		if turn.ID != turnID {
-			continue
+	at := slices.IndexFunc(turns, func(turn executionapi.Turn) bool { return turn.ID == turnID })
+	if at < 0 {
+		return executionapi.Turn{}, false
+	}
+	return turns[at], true
+}
+
+func traceUsage(t *turnObservation, turn executionapi.Turn) {
+	for _, u := range turn.Usage {
+		granularity := usageGranularityTurn
+		if u.Coverage == models.UsageCoveragePartial {
+			granularity = usageGranularityPartial
 		}
-		for _, u := range turn.Usage {
-			granularity := usageGranularityTurn
-			if u.Coverage == models.UsageCoveragePartial {
-				granularity = usageGranularityPartial
-			}
-			key := "model:" + strconv.FormatInt(turnID, 10) + ":" + u.Model
-			span := t.trace.Start(t.span, "MODEL", "model.usage", observability.SourceNativeHarness, key, map[string]string{
-				"harness": string(u.Harness), "model": modelKey(u.Model), "granularity": granularity,
-				"simulated": strconv.FormatBool(t.simulated),
-			})
-			usage := observability.SpanUsage{
-				Harness:             string(u.Harness),
-				Model:               modelKey(u.Model),
-				UncachedInputTokens: u.UncachedInput,
-				CacheReadTokens:     u.CacheRead,
-				CacheCreationTokens: u.CacheWrite,
-				OutputTokens:        u.Output,
-				ReasoningTokens:     u.Reasoning,
-			}
-			if t.simulated {
-				usage.Harness = observability.ProviderAgentMock
-			} else if u.CostMicroUSD != nil {
-				usage.CostMicroUSD, usage.CostKind = u.CostMicroUSD, observability.CostKind(u.CostKind)
-			}
-			t.trace.Usage(span, usage)
-			span.End(observability.SpanStatusSucceeded, nil)
+		key := "model:" + strconv.FormatInt(turn.ID, 10) + ":" + u.Model
+		span := t.trace.Start(t.span, "MODEL", "model.usage", observability.SourceNativeHarness, key, map[string]string{
+			"harness": string(u.Harness), "model": modelKey(u.Model), "granularity": granularity,
+			"simulated": strconv.FormatBool(t.simulated),
+		})
+		usage := observability.SpanUsage{
+			Harness:             string(u.Harness),
+			Model:               modelKey(u.Model),
+			UncachedInputTokens: u.UncachedInput,
+			CacheReadTokens:     u.CacheRead,
+			CacheCreationTokens: u.CacheWrite,
+			OutputTokens:        u.Output,
+			ReasoningTokens:     u.Reasoning,
 		}
+		if t.simulated {
+			usage.Harness = observability.ProviderAgentMock
+		} else if u.CostMicroUSD != nil {
+			usage.CostMicroUSD, usage.CostKind = u.CostMicroUSD, observability.CostKind(u.CostKind)
+		}
+		t.trace.Usage(span, usage)
+		span.End(observability.SpanStatusSucceeded, nil)
 	}
 }
 
@@ -285,6 +297,8 @@ type requestTracer struct {
 	toolEventCount int
 	compactions    int
 	partialUsage   bool
+	// repository holds the calls of antra repo, in the order they ended.
+	repository []agent.ToolRecord
 }
 
 func newRequestTracer(emit func(name, key string, attributes map[string]string), ledger *agent.RequestLedger) *requestTracer {
@@ -378,6 +392,9 @@ func toolCorrelation(tool agent.ToolRecord) string {
 
 func (t *requestTracer) emitTool(tool agent.ToolRecord) {
 	t.toolEventCount++
+	if tool.Repository != "" && len(t.repository) < maxTracedRepositoryCalls {
+		t.repository = append(t.repository, tool)
+	}
 	if tool.Large {
 		t.largeResults++
 	}
@@ -390,7 +407,7 @@ func (t *requestTracer) emitTool(tool agent.ToolRecord) {
 	if tool.ResultSHA256 != "" {
 		attrs["result_sha256_8"] = tool.ResultSHA256
 	}
-	if tool.RequestOrdinal > 0 || tool.StartObserved {
+	if tool.Timed() {
 		attrs["latency_ms"] = strconv.FormatInt(tool.Latency.Milliseconds(), 10)
 	}
 	t.emit("tool.call", tool.ID, attrs)

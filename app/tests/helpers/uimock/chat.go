@@ -39,7 +39,7 @@ func (c *Chat) Run(ctx context.Context, req acpclient.Prompt, emit func(acpclien
 		StopReason:     "end_turn",
 	}
 	if onStart != nil {
-		onStart(acpclient.Start{Reused: result.SessionReused, Resumed: result.SessionResumed})
+		onStart(acpclient.Start{Reused: result.SessionReused, Resumed: result.SessionResumed, SessionID: result.SessionID})
 	}
 	for i := 1; i <= c.Steps; i++ {
 		select {
@@ -57,6 +57,11 @@ func (c *Chat) Run(ctx context.Context, req acpclient.Prompt, emit func(acpclien
 // RespondPermission refuses every decision: the UI mock never raises approval
 // requests.
 func (*Chat) RespondPermission(string, string, string) error {
+	return acpclient.ErrApprovalNotPending
+}
+
+// RespondDecision refuses every answer: the UI mock never raises decisions.
+func (*Chat) RespondDecision(string, string, acpclient.DecisionAnswer) error {
 	return acpclient.ErrApprovalNotPending
 }
 

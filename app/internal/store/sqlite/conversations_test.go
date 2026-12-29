@@ -167,3 +167,36 @@ func TestIssueMessagesPageByAttemptAreAttributedAndKeepTheirDeliveryState(t *tes
 		t.Fatalf("a missing message = %v", err)
 	}
 }
+
+func TestDeleteAgentConversationRefusesIssueAndHarness(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	project := seedProject(t, db, "ONE")
+	agent := seedAgent(t, db, "dev")
+	issue, err := db.CreateIssue(ctx, newIssue(project, "work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range []models.Conversation{
+		{Type: models.ConversationTypeIssue, RefID: strconv.FormatInt(issue, 10)},
+		{Type: models.ConversationTypeHarness, RefID: "CODEX"},
+	} {
+		conversation, err := db.EnsureConversation(ctx, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.DeleteAgentConversation(ctx, conversation.ID); !errors.Is(err, store.ErrMissing) {
+			t.Fatalf("protected conversation deleted: %v", err)
+		}
+	}
+	direct, err := db.CreateConversation(ctx, models.Conversation{Type: models.ConversationTypeAgent, RefID: strconv.FormatInt(agent.ID, 10)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteAgentConversation(ctx, direct.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ConversationByID(ctx, direct.ID); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("deleted conversation still exists: %v", err)
+	}
+}

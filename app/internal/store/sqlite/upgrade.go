@@ -107,6 +107,60 @@ type legacyReport struct {
 	SetAsideAt  string `json:"setAsideAt"`
 	LegacyFile  string `json:"legacyFile"`
 	Reason      string `json:"reason"`
+	// NotifiedAt is when the Owner was told; empty until then.
+	NotifiedAt string `json:"notifiedAt,omitempty"`
+}
+
+// SetAside is a legacy database that could not be upgraded and was moved
+// beside the store, as its report describes it.
+type SetAside struct {
+	File        string
+	FromVersion int
+	SetAsideAt  string
+	Notified    bool
+	report      string
+}
+
+// SetAsideDatabases lists the legacy databases set aside beside the store at
+// path, oldest first.
+func SetAsideDatabases(path string) ([]SetAside, error) {
+	reports, err := filepath.Glob(path + ".legacy-v*.report.json")
+	if err != nil {
+		return nil, err
+	}
+	var found []SetAside
+	for _, name := range reports {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		var report legacyReport
+		if err := json.Unmarshal(raw, &report); err != nil {
+			return nil, fmt.Errorf("read %s: %w", filepath.Base(name), err)
+		}
+		found = append(found, SetAside{
+			File:        strings.TrimSuffix(name, ".report.json"),
+			FromVersion: report.FromVersion,
+			SetAsideAt:  report.SetAsideAt,
+			Notified:    report.NotifiedAt != "",
+			report:      name,
+		})
+	}
+	return found, nil
+}
+
+// MarkNotified records in the report that the Owner was told about it.
+func MarkNotified(aside SetAside) error {
+	raw, err := os.ReadFile(aside.report)
+	if err != nil {
+		return err
+	}
+	var report legacyReport
+	if err := json.Unmarshal(raw, &report); err != nil {
+		return err
+	}
+	report.NotifiedAt = utcNow()
+	return writeLegacyReport(aside.report, report)
 }
 
 // setLegacyAside moves a legacy database that cannot be upgraded, with its WAL

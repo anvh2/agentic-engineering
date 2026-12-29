@@ -102,6 +102,21 @@ func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 	if turns != 4 || len(agents) != 2 || len(detail.Context) == 0 {
 		t.Fatalf("evidence incomplete: turns=%d agents=%d context=%d", turns, len(agents), len(detail.Context))
 	}
+	// Every turn records the launch Antra applied; the evidence survives the
+	// store's metadata validation with the fingerprint's parts intact.
+	launches := 0
+	for _, event := range detail.Events {
+		if event.Name != "launch.effective" {
+			continue
+		}
+		launches++
+		if event.Attributes["launch_fingerprint"] == "" || event.Attributes["isolation"] == "" {
+			t.Errorf("launch.effective lacks its evidence: %+v", event.Attributes)
+		}
+	}
+	if launches != turns {
+		t.Fatalf("launch.effective events = %d, want one per turn (%d)", launches, turns)
+	}
 
 	var want, got int64
 	for _, run := range view.Runs {

@@ -38,8 +38,10 @@ try{
  assert.equal(renderMarkdown("1. one\n2) two"),"<ol><li>one</li><li>two</li></ol>");
  assert.equal(renderMarkdown("> quoted\n> more"),"<blockquote>quoted<br>more</blockquote>");
  assert.equal(renderMarkdown("## Title"),'<p class="md-heading"><strong>Title</strong></p>');
- assert.equal(renderMarkdown("```go\nif a < b {\n}\n```"),"<pre><code>if a &lt; b {\n}</code></pre>");
- assert.equal(renderMarkdown("```\nunterminated <b>"),"<pre><code>unterminated &lt;b&gt;</code></pre>");
+ const bar=lang=>'<div class="md-code-bar"><span>'+lang+'</span><button type="button" class="md-code-copy" data-copy-code aria-label="Copy code" title="Copy code">Copy</button></div>';
+ assert.equal(renderMarkdown("```go\nif a < b {\n}\n```"),'<div class="md-code">'+bar("go")+'<pre><code data-lang="go"><span class="tok-keyword">if</span> a &lt; b {\n}</code></pre></div>');
+ assert.equal(renderMarkdown("```\nunterminated <b>"),'<div class="md-code">'+bar("Code")+'<pre><code>unterminated &lt;b&gt;</code></pre></div>');
+ assert.equal(renderMarkdown("```<img src=x onerror=alert(1)>\nx\n```"),'<div class="md-code">'+bar("Code")+'<pre><code>x</code></pre></div>',"a fence label that is not a language name is dropped");
  assert.equal(renderMarkdown("snake_case_name and 2*3*4"),"<p>snake_case_name and 2*3*4</p>");
  assert.equal(renderMarkdown("`**not bold** <b>`"),"<p><code>**not bold** &lt;b&gt;</code></p>");
 
@@ -95,7 +97,7 @@ try{
  assert.equal(messageTimeTitle("bad","UTC"),"");
 
  const direct=renderMessage({author:"You",body:"**x** <b>"});
- assert.equal(direct,'<article class="group-message human"><span class="group-avatar">Y</span><div class="group-message-content"><header>You</header><div ><div class="group-body">**x** &lt;b&gt;</div></div></div></article>');
+ assert.equal(direct,'<article class="group-message human"><span class="group-avatar">Y</span><div class="group-message-content"><header>You<button type="button" class="message-copy" data-copy-message aria-label="Copy message" title="Copy message"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button></header><div ><div class="group-body">**x** &lt;b&gt;</div></div></div></article>');
  assert.ok(!direct.includes("<time")&&!direct.includes("markdown"));
  assert.match(renderMessage({author:"Claude",body:"hi"}),/class="group-message claude"/);
  assert.match(renderMessage({author:"Codex",body:"hi"}),/class="group-message codex"/);

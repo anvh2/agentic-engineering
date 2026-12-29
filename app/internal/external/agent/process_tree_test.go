@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -44,6 +45,7 @@ func wantGone(t *testing.T, dir string) {
 }
 
 func TestAFinishedRunLeavesNoDescendant(t *testing.T) {
+	needsProcessTable(t)
 	needPython(t)
 	dir := t.TempDir()
 	finished := false
@@ -72,6 +74,7 @@ func TestAFinishedRunLeavesNoDescendant(t *testing.T) {
 }
 
 func TestALeftoverMayFinishByItself(t *testing.T) {
+	needsProcessTable(t)
 	note := filepath.Join(t.TempDir(), "note")
 	spec := shell(`(trap '' TERM; sleep 0.2; echo saved > "` + note + `") >/dev/null 2>&1 & echo done`)
 	if _, err := RunProcess(t.Context(), spec); err != nil {
@@ -171,6 +174,7 @@ func crash(t *testing.T, dir string, env ...string) (harness, command int) {
 func running(pid int) bool { return !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) }
 
 func TestEndOrphansAfterACrash(t *testing.T) {
+	needsProcessTable(t)
 	needPython(t)
 	for name, harnessDies := range map[string]bool{"harness still runs": false, "only its command is left": true} {
 		t.Run(name, func(t *testing.T) {
@@ -224,6 +228,7 @@ func TestEndOrphansAfterACrash(t *testing.T) {
 }
 
 func TestEndOrphansRemovesAHalfWrittenRecord(t *testing.T) {
+	needsProcessTable(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "1-2.json")
 	gone := `{"app":{"pid":2,"startedUnixMicro":1},"processes":[]}`
@@ -241,6 +246,7 @@ func TestEndOrphansRemovesAHalfWrittenRecord(t *testing.T) {
 }
 
 func TestEndOrphansLeavesWhatItCannotIdentify(t *testing.T) {
+	needsProcessTable(t)
 	other := shellCommand("exec sleep 60")
 	if err := other.Start(); err != nil {
 		t.Fatal(err)
@@ -302,5 +308,15 @@ func TestEndOrphansLeavesWhatItCannotIdentify(t *testing.T) {
 	}
 	if ended, err := EndOrphans(filepath.Join(t.TempDir(), "missing")); ended != 0 || err != nil {
 		t.Fatalf("no records: %d, %v", ended, err)
+	}
+}
+
+// needsProcessTable skips a test that tracks native process trees. Antra reads
+// the process table only on macOS, its one supported platform; elsewhere the
+// table is unavailable and these tests cannot run.
+func needsProcessTable(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("needs the macOS process table")
 	}
 }

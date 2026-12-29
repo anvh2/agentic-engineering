@@ -11,6 +11,8 @@ import (
 
 	"gorm.io/gorm"
 
+	documentapi "github.com/anvh2/agentic-engineering/app/api/document"
+	objectiveapi "github.com/anvh2/agentic-engineering/app/api/objective"
 	api "github.com/anvh2/agentic-engineering/app/api/work"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -24,7 +26,7 @@ var issueTransitions = map[models.IssueStatus][]models.IssueStatus{
 	models.IssueStatusDone:       {models.IssueStatusTodo},
 }
 
-var issueColumns = []string{"project_id", "assignee_id", "reviewer_id", "title", "description", "priority", "status", "workspace_policy", "commit_policy", "version", "updated_at"}
+var issueColumns = []string{"project_id", "assignee_id", "reviewer_id", "title", "description", "priority", "status", "workspace_policy", "commit_policy", "scope", "version", "updated_at"}
 
 func (s *Store) Issue(ctx context.Context, id int64) (api.Issue, error) {
 	issues, err := s.issues(ctx, models.NewIssueQuerySet(ctx, s.orm).IDEq(id))
@@ -85,6 +87,9 @@ func (s *Store) CreateIssue(ctx context.Context, issue models.Issue) (int64, err
 		if err := requireAgents(ctx, db, issue.AssigneeID, issue.ReviewerID); err != nil {
 			return err
 		}
+		if err := requireScope(ctx, db, issue.ProjectID, issue.Scope); err != nil {
+			return err
+		}
 		var number int64
 		prefix := project.Key + "-"
 		err := tx.QueryRowContext(ctx, `SELECT coalesce(max(cast(substr(key, length(?) + 1) AS INTEGER)), 0) + 1
@@ -95,10 +100,20 @@ func (s *Store) CreateIssue(ctx context.Context, issue models.Issue) (int64, err
 		now := time.Now().UTC()
 		issue.ID, issue.Key, issue.Version = 0, fmt.Sprintf("%s%d", prefix, number), 1
 		issue.CreatedAt, issue.UpdatedAt = now, now
+		// Only PlanIssue authorizes an issue and gives it dependencies.
+		issue.ApprovalID, issue.DependsOn = nil, []int64{}
+		issue.Scope.Context = keptContext(issue.Scope.Context, nil)
 		if err := issue.Create(db.WithContext(ctx)); err != nil {
 			return err
 		}
 		created = issue.ID
+		if issue.ObjectiveID != nil {
+			by := objectiveapi.By{Name: documentapi.OwnerAuthor, Actor: models.ActorFrom(ctx)}
+			member := models.ObjectiveMember{IssueID: issue.ID, Key: issue.Key}
+			if err := moveMember(ctx, db, issue.ProjectID, 0, *issue.ObjectiveID, by, member, now); err != nil {
+				return err
+			}
+		}
 		return insertActivity(ctx, db, created, models.ActorFrom(ctx), models.IssueActivityKindCreated, models.IssueActivityMetadata{})
 	})
 	return created, err
@@ -131,6 +146,10 @@ func (s *Store) UpdateIssue(ctx context.Context, issue models.Issue) error {
 			return err
 		}
 		if issue.ProjectID != current.ProjectID {
+			// An objective belongs to one project; the issue leaves it first.
+			if current.ObjectiveID != nil {
+				return store.ErrObjectiveOwned
+			}
 			count, err := models.NewProjectQuerySet(ctx, db).IDEq(issue.ProjectID).Count()
 			if err != nil {
 				return err
@@ -139,9 +158,27 @@ func (s *Store) UpdateIssue(ctx context.Context, issue models.Issue) error {
 				return store.ErrMissing
 			}
 		}
+		moved := issue.ProjectID != current.ProjectID
 		current.ProjectID, current.AssigneeID, current.ReviewerID = issue.ProjectID, issue.AssigneeID, issue.ReviewerID
 		current.Title, current.Description, current.Priority = issue.Title, issue.Description, issue.Priority
-		current.WorkspacePolicy, current.CommitPolicy = issue.WorkspacePolicy, issue.CommitPolicy
+		check := issue.Scope
+		if !moved {
+			// A repository unlinked after it was chosen must not lock every
+			// later edit of the issue (a title, a status): only repositories
+			// newly chosen here are checked, and start names the stale one.
+			check.RepositoryIDs = slices.DeleteFunc(slices.Clone(issue.Scope.RepositoryIDs), func(id int64) bool {
+				return slices.Contains(current.Scope.RepositoryIDs, id)
+			})
+		}
+		if err := requireScope(ctx, db, current.ProjectID, check); err != nil {
+			return err
+		}
+		listed := current.Scope.Context
+		if moved {
+			listed = nil // its references are of the project the issue leaves
+		}
+		current.WorkspacePolicy, current.CommitPolicy, current.Scope = issue.WorkspacePolicy, issue.CommitPolicy, issue.Scope
+		current.Scope.Context = keptContext(issue.Scope.Context, listed)
 		previous := current.Status
 		current.Status, current.Version, current.UpdatedAt = issue.Status, current.Version+1, time.Now().UTC()
 		if err := writeIssue(ctx, db, current, issue.Version); err != nil {
@@ -228,8 +265,43 @@ func writeIssue(ctx context.Context, db *gorm.DB, issue models.Issue, version in
 }
 
 func insertActivity(ctx context.Context, db *gorm.DB, issueID int64, actor models.Actor, kind models.IssueActivityKind, metadata models.IssueActivityMetadata) error {
-	activity := models.IssueActivity{IssueID: issueID, Kind: kind, Actor: actor, Metadata: metadata, CreatedAt: time.Now().UTC()}
+	activity := models.IssueActivity{
+		IssueID:   issueID,
+		Kind:      kind,
+		Actor:     actor,
+		Metadata:  metadata,
+		CreatedAt: time.Now().UTC(),
+	}
 	return activity.Create(db.WithContext(ctx))
+}
+
+// requireScope refuses an issue scope that names a repository its project
+// does not link, so an execution never starts on a repository chosen for
+// another project.
+func requireScope(ctx context.Context, db *gorm.DB, projectID int64, scope models.IssueScope) error {
+	if len(scope.RepositoryIDs) == 0 {
+		return nil
+	}
+	count, err := models.NewProjectRepositoryQuerySet(ctx, db).ProjectIDEq(projectID).RepositoryIDIn(scope.RepositoryIDs...).Count()
+	if err != nil {
+		return err
+	}
+	if count != int64(len(slices.Compact(slices.Sorted(slices.Values(scope.RepositoryIDs))))) {
+		return store.ErrScopeRepository
+	}
+	return nil
+}
+
+// keptContext is the manifest an edit leaves: the stored one when the edit
+// brings none, and none when it brings an empty one.
+func keptContext(edit, stored *models.ContextManifest) *models.ContextManifest {
+	if edit == nil {
+		return stored
+	}
+	if len(edit.Entries) == 0 {
+		return nil
+	}
+	return edit
 }
 
 func requireAgents(ctx context.Context, db *gorm.DB, ids ...*int64) error {

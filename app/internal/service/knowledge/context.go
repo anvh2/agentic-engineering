@@ -50,9 +50,15 @@ func BuildKnowledgeContext(ctx context.Context, request knowledgeapi.KnowledgeCo
 		index     strings.Builder
 	)
 	onDemand := make([]selectedKnowledge, 0, len(docs))
-	inBootstrap, err := fitBootstrap(docs, request.ManifestFirst)
-	if err != nil {
-		return knowledgeapi.KnowledgeContext{}, err
+	if request.OnDemand && request.MaterializeDir == "" {
+		return knowledgeapi.KnowledgeContext{}, errors.New("on-demand knowledge needs a stable directory")
+	}
+	inBootstrap := map[string]bool{}
+	if !request.OnDemand || request.InlineMandatory {
+		inBootstrap, err = fitBootstrap(docs, request.ManifestFirst || request.InlineMandatory)
+		if err != nil {
+			return knowledgeapi.KnowledgeContext{}, err
+		}
 	}
 	for _, doc := range docs {
 		entry := doc.entry
@@ -72,9 +78,13 @@ func BuildKnowledgeContext(ctx context.Context, request knowledgeapi.KnowledgeCo
 			result.Available = append(result.Available, entry.ID)
 			event.Kind = "knowledge.available"
 			if entry.Load == "bootstrap" {
-				event.Reason = reasonBootstrapBudget
-				if request.ManifestFirst {
+				switch {
+				case request.OnDemand:
+					event.Reason = reasonRequired
+				case request.ManifestFirst:
 					event.Reason = reasonManifestFirst
+				default:
+					event.Reason = reasonBootstrapBudget
 				}
 				result.Deferred = append(result.Deferred, entry.ID)
 			}
@@ -105,6 +115,11 @@ func BuildKnowledgeContext(ctx context.Context, request knowledgeapi.KnowledgeCo
 		}
 	}
 	result.Index = index.String()
+	if request.OnDemand {
+		if err := writeKnowledgeIndex(result.Directory, result, request.Role, onDemand); err != nil {
+			return knowledgeapi.KnowledgeContext{}, err
+		}
+	}
 	result.EstimatedTokens = int64((len(result.Bootstrap) + len(result.Index) + 3) / 4)
 	return result, nil
 }
@@ -112,6 +127,7 @@ func BuildKnowledgeContext(ctx context.Context, request knowledgeapi.KnowledgeCo
 const (
 	reasonBootstrapBudget = "bootstrap budget: read this document on demand"
 	reasonManifestFirst   = "manifest-first: listed from the manifest, read this document on demand"
+	reasonRequired        = "on-demand: required before engineering work, read through antra knowledge"
 )
 
 func bootstrapPriority(entry knowledgeapi.KnowledgeEntry) int {

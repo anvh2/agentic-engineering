@@ -60,6 +60,19 @@ func ResolvedPATH() string {
 	return strings.Join(out, string(os.PathListSeparator))
 }
 
+// LookPath finds a tool the application runs itself (gh, git) in the
+// directories of ResolvedPATH. A macOS application opened from Finder starts
+// with launchd's short PATH, so exec.LookPath alone misses Homebrew tools.
+func LookPath(name string) (string, error) {
+	for _, dir := range filepath.SplitList(ResolvedPATH()) {
+		candidate := filepath.Join(dir, name)
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("%s was not found in %s", name, ResolvedPATH())
+}
+
 type ProcessSpec struct {
 	Path       string
 	Args       []string
@@ -72,6 +85,10 @@ type ProcessSpec struct {
 	Finished   func() bool
 	OnStart    func()
 	Grace      time.Duration
+	// SweepGroup kills what is left of the process group once the process has
+	// ended, without reading the process table. It is for one-shot tools, which
+	// have no reason to leave anything behind.
+	SweepGroup bool
 }
 
 type ProcessResult struct {
@@ -186,6 +203,11 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 	waitErr := process.wait()
 	<-stopped
 	<-inputDone
+	if spec.SweepGroup {
+		// An empty group answers ESRCH, or EPERM for one that only holds a
+		// process not reaped yet: there is nothing left to end either way.
+		_ = signalProcessGroup(cmd.Process.Pid, syscall.SIGKILL)
+	}
 	if inputErr != nil && !errors.Is(inputErr, syscall.EPIPE) {
 		readErr = errors.Join(readErr, inputErr)
 	}

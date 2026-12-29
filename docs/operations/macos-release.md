@@ -28,6 +28,59 @@ environment; do not expose them as pull request inputs, workflow output, or in G
 | `APPLE_ID` | Environment secret | Apple Account used for notarization |
 | `APPLE_APP_PASSWORD` | Environment secret | App-specific password for that Apple Account |
 
+### Creating the credentials
+
+Developer ID signing needs a paid Apple Developer Program membership.
+Do these steps on the owner's Mac; never paste a value into an issue, a chat or a file in this repository.
+
+1. **Team ID** (`APPLE_TEAM_ID`): developer.apple.com, Account, Membership details.
+2. **Certificate** (`MACOS_CERTIFICATE_BASE64`, `MACOS_CERTIFICATE_PASSWORD`,
+   `MACOS_SIGNING_IDENTITY`): in Xcode, Settings, Accounts, Manage Certificates,
+   add a **Developer ID Application** certificate (or create one at
+   developer.apple.com, Certificates). In Keychain Access, under My Certificates,
+   export the certificate together with its private key as a `.p12` and choose an
+   export password. `security find-identity -v -p codesigning` prints the full
+   identity name, `Developer ID Application: <Name> (<TEAMID>)`.
+3. **Notarization password** (`APPLE_ID`, `APPLE_APP_PASSWORD`): at
+   account.apple.com, Sign-In and Security, App-Specific Passwords, create one
+   for the Apple Account that belongs to the team.
+4. Create the `macos-signing` environment (repository Settings, Environments)
+   and store the values without echoing them:
+
+   ```sh
+   env=macos-signing
+   base64 -i developer-id.p12 | gh secret set MACOS_CERTIFICATE_BASE64 --env "$env"
+   gh secret set MACOS_CERTIFICATE_PASSWORD --env "$env"   # prompts
+   gh secret set APPLE_ID --env "$env"                     # prompts
+   gh secret set APPLE_APP_PASSWORD --env "$env"           # prompts
+   gh variable set MACOS_SIGNING_IDENTITY --env "$env" --body 'Developer ID Application: <Name> (<TEAMID>)'
+   gh variable set APPLE_TEAM_ID --env "$env" --body '<TEAMID>'
+   rm developer-id.p12
+   ```
+
+If any of these is missing, the signed job stops with an error that names the
+missing settings and produces no DMG; it never falls back to an unsigned one.
+
+### What the signed job checks
+
+1. Signs `Antra.app` with the Developer ID, the hardened runtime, a secure
+   timestamp and `app/build/darwin/entitlements.plist` (Apple Events only, for
+   Open in Terminal), and confirms the Team ID and the runtime flag.
+2. Launches the sealed app for 20 seconds with a scratch `AE_DATA_DIR`, so a
+   hardened-runtime crash fails the run before notarization. Internal builds
+   run the same launch with an ad hoc signature.
+3. Notarizes and staples the app itself, so the copy dragged to Applications
+   opens even if the Mac cannot reach Apple on first launch.
+4. Builds, signs, notarizes and staples the DMG, then runs
+   `codesign --verify`, `stapler validate` and
+   `spctl --assess --type open --context context:primary-signature` on it.
+5. Mounts the final DMG and checks the app inside it with
+   `codesign --verify --deep --strict`, `stapler validate`,
+   `spctl --assess --type execute` (must report `Notarized Developer ID`) and
+   `syspolicy_check distribution`.
+
+A rejected notarization prints Apple's notary log for that submission.
+
 See [GitHub's temporary keychain guidance](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)
 and [Apple's packaging guidance](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution).
 Run the workflow manually on `master` with **sign** checked for a signed test
@@ -42,8 +95,8 @@ git push origin v0.1.0-alpha.1
 ```
 
 The signed job only handles commits on `master`. It signs the app with the
-hardened runtime, then signs, notarizes, staples, and verifies the DMG before
-generating `SHA256SUMS.txt`. Missing settings or a failed check stop the run
+hardened runtime, notarizes and staples it, then signs, notarizes, staples, and
+verifies the DMG before generating `SHA256SUMS.txt`. Missing settings or a failed check stop the run
 without making a release draft. A successful tag run creates a **draft**
 prerelease with the notarized DMG and checksum. Publish only after review.
 

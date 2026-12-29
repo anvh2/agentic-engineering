@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 func TestModelRejected(t *testing.T) {
@@ -37,6 +39,8 @@ func TestProviderLimited(t *testing.T) {
 	}{
 		{text: "Codex turn failed: You’ve hit your usage limit. Upgrade to Pro or try again at 1:08 AM.", want: true},
 		{text: "Claude turn failed: 5-hour limit reached ∙ resets 3am", want: true},
+		{text: "Claude reported an error (code -32603): Internal error: You've hit your 5-hour limit · resets 4:50am (Asia/Saigon)", want: true},
+		{text: "Claude turn failed: You've hit your weekly limit · resets Mon 9am", want: true},
 		{text: `Claude turn failed: {"type":"rate_limit_error"}`, want: true},
 		{text: "Codex turn failed: 429 Too Many Requests", want: true},
 		{text: "Codex turn failed: insufficient_quota", want: true},
@@ -110,7 +114,7 @@ func TestNativeClaudeArgsGolden(t *testing.T) {
 	}
 	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", "/tmp/mcp.json", "--allowedTools",
 		"mcp__agentic_engineering__send_message", "mcp__agentic_engineering__read_messages", "mcp__agentic_engineering__get_objective",
-		"mcp__agentic_engineering__submit_review",
+		"mcp__agentic_engineering__submit_review", "mcp__agentic_engineering__search_context", "mcp__agentic_engineering__read_context",
 		"--settings", `{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false,"filesystem":{"allowWrite":["/tmp/ae-native-cache/ses_1"]}}}`,
 		"--permission-mode", "acceptEdits", "--add-dir", "/work/other", "--model", "sonnet", "--effort", "high",
 		"--max-budget-usd", "1.24", "--session-id", "11111111-2222-3333-4444-555555555555", "--append-system-prompt", "bootstrap"}
@@ -222,5 +226,113 @@ func TestValidClaudeTelemetryIsPassedAndNotReportedDegraded(t *testing.T) {
 	if !strings.Contains(string(env), "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318") ||
 		!strings.Contains(string(env), "OTEL_LOG_USER_PROMPTS=0") {
 		t.Fatalf("configured telemetry must reach the child with prompt logging off:\n%s", env)
+	}
+}
+
+func TestTurnEnvPutsTheHarnessDirectoryFirst(t *testing.T) {
+	spec := TurnSpec{Binary: Binary{Kind: Claude, Path: "/home/me/.nvm/versions/node/v22/bin/claude"}}
+	path := ""
+	for _, kv := range TurnEnv(spec, nil) {
+		if value, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path = value
+		}
+	}
+	if !strings.HasPrefix(path, "/home/me/.nvm/versions/node/v22/bin"+string(os.PathListSeparator)) {
+		t.Fatalf("PATH = %q; want the harness directory first", path)
+	}
+	for _, kv := range TurnEnv(TurnSpec{Binary: Binary{Path: "/mock/claude"}}, nil) {
+		if strings.HasPrefix(kv, "PATH=/mock") {
+			t.Fatalf("simulated binary leaked into PATH: %q", kv)
+		}
+	}
+}
+
+func TestTurnEnvAddsTheCLILastAndNamesTheWorktrees(t *testing.T) {
+	values := func(spec TurnSpec) map[string]string {
+		out := map[string]string{}
+		for _, kv := range TurnEnv(spec, nil) {
+			key, value, _ := strings.Cut(kv, "=")
+			out[key] = value
+		}
+		return out
+	}
+	separator := string(os.PathListSeparator)
+	got := values(TurnSpec{
+		Binary:       Binary{Kind: Claude, Path: "/home/me/bin/claude"},
+		CLIDirectory: "/data/bin",
+		Worktrees:    []string{"/work/app", "/work/docs"},
+	})
+	if path := got["PATH"]; !strings.HasPrefix(path, "/home/me/bin"+separator) || !strings.HasSuffix(path, separator+"/data/bin") {
+		t.Errorf("PATH = %q; want the harness first and the CLI last", path)
+	}
+	if got[models.WorktreesEnv] != "/work/app"+separator+"/work/docs" {
+		t.Errorf("worktrees = %q", got[models.WorktreesEnv])
+	}
+	// The simulated harness has no directory of its own.
+	if path := values(TurnSpec{CLIDirectory: "/data/bin"})["PATH"]; !strings.HasSuffix(path, separator+"/data/bin") {
+		t.Errorf("PATH without a harness = %q", path)
+	}
+	bare := values(TurnSpec{})
+	if _, set := bare[models.WorktreesEnv]; set || strings.HasSuffix(bare["PATH"], separator) {
+		t.Errorf("an empty spec changed the environment: %v", bare)
+	}
+	// The turn holds no credential for the CLI.
+	for key := range got {
+		if strings.HasPrefix(key, "ANTRA_") && key != models.WorktreesEnv {
+			t.Errorf("%s reached the turn", key)
+		}
+	}
+}
+
+func TestTurnEnvPointsGoAtTheIssueWorkspace(t *testing.T) {
+	has := func(spec TurnSpec) string {
+		for _, kv := range TurnEnv(spec, nil) {
+			if value, ok := strings.CutPrefix(kv, "GOWORK="); ok {
+				return value
+			}
+		}
+		return ""
+	}
+	if got := has(TurnSpec{GoWork: "/tmp/ae-native-cache/7/go.work"}); got != "/tmp/ae-native-cache/7/go.work" {
+		t.Fatalf("GOWORK = %q", got)
+	}
+	if got := has(TurnSpec{}); got != "" {
+		t.Fatalf("GOWORK without a workspace = %q", got)
+	}
+}
+
+func TestTurnEnvPointsGoAtTheSharedBuildCache(t *testing.T) {
+	for _, kv := range TurnEnv(TurnSpec{CacheDirectory: "/tmp/ae-native-cache"}, nil) {
+		if value, ok := strings.CutPrefix(kv, "GOCACHE="); ok {
+			if value != "/tmp/ae-native-cache/go-build" {
+				t.Fatalf("GOCACHE = %q", value)
+			}
+			return
+		}
+	}
+	t.Fatal("GOCACHE is not set")
+}
+
+func TestProviderUnavailable(t *testing.T) {
+	cases := []struct {
+		text string
+		want bool
+	}{
+		{text: `Claude turn failed: API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, want: true},
+		{text: "Claude turn failed: API Error: 500 Internal server error", want: true},
+		{text: "Claude turn failed: API Error: Connection error.", want: true},
+		{text: "Codex turn failed: stream disconnected before completion: error sending request", want: true},
+		{text: "Codex turn failed: unexpected status 503 Service Unavailable", want: true},
+		{text: "Codex turn failed: 429 Too Many Requests"},
+		{text: "Claude turn failed: 5-hour limit reached ∙ resets 3am"},
+		{text: "Claude turn failed: API Error: 400 invalid request"},
+		{text: "Codex turn failed: model_not_found"},
+		{text: "provider unavailable"},
+		{text: ""},
+	}
+	for _, tc := range cases {
+		if got := ProviderUnavailable(tc.text); got != tc.want {
+			t.Errorf("ProviderUnavailable(%q) = %t, want %t", tc.text, got, tc.want)
+		}
 	}
 }

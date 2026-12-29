@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -15,10 +16,13 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	"github.com/anvh2/agentic-engineering/app/internal/service/document"
 	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/anvh2/agentic-engineering/app/internal/service/memory"
+	"github.com/anvh2/agentic-engineering/app/internal/service/objective"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/service/work"
@@ -36,6 +40,9 @@ type issueRuntime struct {
 	previews      *runtime.Previews
 	launcher      *runtime.Launcher
 	collaboration *collaborationRuntime
+	documents     document.Service
+	memory        memory.Service
+	objectives    *objective.Service
 	notify        func(int64)
 	stopEvents    func()
 }
@@ -52,6 +59,16 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		notify, stopEvents = events.Notify, stop
 	} else {
 		notify = notification[0]
+	}
+	// A second consumer of issue changes: the objective orchestration, created
+	// once the workflow it starts executions with exists.
+	var objectiveConsumer atomic.Pointer[func(int64)]
+	notifyDesktop := notify
+	notify = func(issueID int64) {
+		notifyDesktop(issueID)
+		if consume := objectiveConsumer.Load(); consume != nil {
+			(*consume)(issueID)
+		}
 	}
 	abort := func(cause error) (*issueRuntime, error) {
 		stopEvents()
@@ -101,6 +118,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		Notify:      notify,
 		Log:         log,
 		Tracer:      engine.observability.tracer(),
+		Memory:      engine.memory,
 	}
 	service, err := workflow.New(ctx, serviceConfig)
 	if err != nil {
@@ -108,6 +126,36 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		return abort(fmt.Errorf("create issue service: %w", err))
 	}
 	engine.runner.OnMessage(service.ExecutionChanged)
+	documentChanged, stopDocumentEvents := func(int64) {}, func() {}
+	objectiveChanged, stopObjectiveEvents := func(int64) {}, func() {}
+	if len(notification) == 0 {
+		events, stop := desktop.StartDocumentEvents(ctx)
+		documentChanged, stopDocumentEvents = events.Notify, stop
+		events, stop = desktop.StartObjectiveEvents(ctx)
+		objectiveChanged, stopObjectiveEvents = events.Notify, stop
+	}
+	documents := document.New(document.Config{
+		Store:       engine.store,
+		TemplateDir: filepath.Join(cfg.DataDir, "document-templates"),
+		// git, with the workspace command timeout, verifies the commits of reports and evidence.
+		CommitExists: workspace.CommitExists,
+		Changed:      documentChanged,
+		Log:          log,
+	})
+	objectives := objective.New(ctx, objective.Config{
+		Store:      engine.store,
+		Executions: service,
+		Changed:    objectiveChanged,
+		Log:        log,
+	})
+	consume := objectives.IssueChanged
+	objectiveConsumer.Store(&consume)
+	stopAll := stopEvents
+	stopEvents = func() {
+		stopObjectiveEvents()
+		stopDocumentEvents()
+		stopAll()
+	}
 	if err := delivering.Start(); err != nil {
 		log.Error(err, "start delivery service")
 	}
@@ -128,6 +176,9 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		agents:        team.New(engine.store, log),
 		settings:      configuration.New(engine.store, log),
 		library:       knowledge.NewLibrary(engine.store, log),
+		documents:     documents,
+		memory:        engine.memory,
+		objectives:    objectives,
 		preferences:   preferences,
 		collaboration: engine,
 		previews:      runtime.NewPreviews(engine.store, builder, log),
@@ -155,6 +206,9 @@ func rolePreferences(roles func(context.Context) ([]models.Role, error)) exemode
 func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log logr.Logger) {
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
+	if r.objectives != nil {
+		r.objectives.Close()
+	}
 	if r.collaboration != nil {
 		r.collaboration.runner.Drain()
 	}

@@ -47,12 +47,32 @@ type Issue struct {
 	Status          IssueStatus     `json:"status" gorm:"column:status"`
 	WorkspacePolicy WorkspacePolicy `json:"workspace_policy" gorm:"column:workspace_policy"`
 	CommitPolicy    CommitPolicy    `json:"commit_policy" gorm:"column:commit_policy"`
-	Version         int64           `json:"version" gorm:"column:version"`
-	CreatedAt       time.Time       `json:"created_at" gorm:"column:created_at"`
-	UpdatedAt       time.Time       `json:"updated_at" gorm:"column:updated_at"`
+	Scope           IssueScope      `json:"scope" gorm:"column:scope;serializer:json"`
+	// ObjectiveID groups the issue under an objective; nil for a standalone
+	// issue. ApprovalID is the approval it was planned under: without one
+	// Antra never starts it on its own.
+	ObjectiveID *int64 `json:"objective_id" gorm:"column:objective_id"`
+	ApprovalID  *int64 `json:"approval_id" gorm:"column:approval_id"`
+	// DependsOn are the issues that must be done or integrated first.
+	DependsOn []int64   `json:"depends_on" gorm:"column:depends_on;serializer:json"`
+	Version   int64     `json:"version" gorm:"column:version"`
+	CreatedAt time.Time `json:"created_at" gorm:"column:created_at"`
+	UpdatedAt time.Time `json:"updated_at" gorm:"column:updated_at"`
 }
 
 func (Issue) TableName() string { return "issues" }
+
+// IssueScope narrows what an issue's execution works on. RepositoryIDs picks
+// some of the project's linked repositories; empty means all of them.
+// BaseBranch is the branch or commit every worktree starts from and delivery
+// targets; empty means each repository's current HEAD.
+type IssueScope struct {
+	RepositoryIDs []int64 `json:"repository_ids,omitempty"`
+	BaseBranch    string  `json:"base_branch,omitempty"`
+	// Context lists what the issue's agents should start from. An edit
+	// without one leaves the stored list as it is; an empty one removes it.
+	Context *ContextManifest `json:"context,omitempty"`
+}
 
 // gen:qs
 type IssueComment struct {

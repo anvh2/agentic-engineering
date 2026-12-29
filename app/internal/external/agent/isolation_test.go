@@ -55,6 +55,7 @@ func TestLeanPreservesNativeCapabilitiesOnBothHarnesses(t *testing.T) {
 	for _, access := range []Access{AccessImplement, AccessReview, AccessNative} {
 		native := goldenSpec(Claude)
 		native.Access = access
+		native.Launch = mustLaunch(t, Claude, false)
 		lean := native
 		lean.Launch = mustLaunch(t, Claude, true)
 		nativeArgs, err := ClaudeArgs(native, "/tmp/mcp.json")
@@ -68,14 +69,31 @@ func TestLeanPreservesNativeCapabilitiesOnBothHarnesses(t *testing.T) {
 		if !slices.Equal(nativeArgs, leanArgs) {
 			t.Fatalf("%s: LEAN must launch Claude exactly as NATIVE:\nnative %q\n  lean %q", access, nativeArgs, leanArgs)
 		}
-		for key := range settingsOf(t, leanArgs) {
-			if key != "sandbox" {
-				t.Fatalf("%s: LEAN set %s without an owner override", access, key)
+		strict := map[string]bool{"sandbox": access != AccessNative, "autoMemoryEnabled": true, "disableClaudeAiConnectors": true,
+			"skillListingMaxDescChars": true, "skillListingBudgetFraction": true}
+		settings := settingsOf(t, leanArgs)
+		for key, want := range strict {
+			if _, ok := settings[key]; ok != want {
+				t.Fatalf("%s: setting %s present=%v, want %v: %s", access, key, ok, want, settings)
 			}
 		}
-		for _, forbidden := range []string{"--strict-mcp-config", "--setting-sources", "--bare", "--tools", "--disable-slash-commands"} {
+		expected := 0
+		for _, want := range strict {
+			if want {
+				expected++
+			}
+		}
+		if len(settings) != expected {
+			t.Fatalf("%s: settings beyond the strict isolation set: %s", access, settings)
+		}
+		if i := slices.Index(leanArgs, "--disallowedTools"); i < 0 || leanArgs[i+1] != "Agent,ListAgents,ReportFindings,ScheduleWakeup" {
+			t.Fatalf("%s: the strict set must deny exactly its tools: %q", access, leanArgs)
+		}
+		// The isolation narrows context and tools. It must never drop the
+		// Owner's or the project's rules, MCP servers or instructions.
+		for _, forbidden := range []string{"--strict-mcp-config", "--setting-sources", "--bare", "--tools", "--disable-slash-commands", "--dangerously-skip-permissions"} {
 			if slices.Contains(leanArgs, forbidden) {
-				t.Fatalf("LEAN must not use %s: it would drop native capabilities or user rules", forbidden)
+				t.Fatalf("a Claude launch must not use %s: it would drop native rules, MCP servers or permissions", forbidden)
 			}
 		}
 	}
@@ -124,7 +142,7 @@ func TestLeanClaudeLoadsCollaborationSchemasUpFront(t *testing.T) {
 	}
 }
 
-func TestExplicitSkillExclusionsAreEnforcedOrRefused(t *testing.T) {
+func TestExplicitSkillExclusionsAreEnforcedOrReportedNotApplied(t *testing.T) {
 	input := []string{"ui-ux-pro-max", "comfy", "ui-ux-pro-max"}
 	backend := mustLaunch(t, Claude, false, input...)
 	if !slices.Equal(backend.ExcludedSkills, []string{"comfy", "ui-ux-pro-max"}) || !slices.Equal(input, []string{"ui-ux-pro-max", "comfy", "ui-ux-pro-max"}) {
@@ -149,8 +167,20 @@ func TestExplicitSkillExclusionsAreEnforcedOrRefused(t *testing.T) {
 		t.Fatal("a role without exclusions keeps every native skill")
 	}
 
-	if _, err := ResolveLaunch(Codex, true, LaunchPreferences{ExcludedSkills: []string{"comfy"}}); !errors.Is(err, ErrLaunchOverrideUnsupported) {
-		t.Fatalf("Codex has no verified skill exclusion and must refuse it: %v", err)
+	// An exclusion Codex cannot enforce is reported as not applied. It does
+	// not refuse the turn and it never reaches the Codex arguments.
+	unenforced, err := ResolveLaunch(Codex, true, LaunchPreferences{ExcludedSkills: []string{"pdf", "comfy", "pdf"}})
+	if err != nil {
+		t.Fatalf("an optional exclusion Codex cannot enforce must not refuse the launch: %v", err)
+	}
+	if len(unenforced.ExcludedSkills) != 0 || !slices.Equal(unenforced.UnenforcedSkills, []string{"comfy", "pdf"}) {
+		t.Fatalf("Codex exclusions must be recorded as unenforced: %+v", unenforced)
+	}
+	if unenforced.Fingerprint() != LaunchLean {
+		t.Fatalf("an unenforced exclusion changes nothing in the session, so the fingerprint stays %s: %s", LaunchLean, unenforced.Fingerprint())
+	}
+	if _, err := CodexArgs(codexSpecWith(unenforced)); err != nil {
+		t.Fatalf("Codex must launch with an unenforced exclusion recorded: %v", err)
 	}
 	codex := goldenSpec(Codex)
 	codex.Launch = LaunchConfig{Kind: Codex, Profile: LaunchNative, ExcludedSkills: []string{"comfy"}}
@@ -168,9 +198,13 @@ func TestExplicitSkillExclusionsAreEnforcedOrRefused(t *testing.T) {
 }
 
 func TestLaunchFingerprintCoversTheEffectiveConfiguration(t *testing.T) {
-	if (LaunchConfig{}).Fingerprint() != LaunchNative || mustLaunch(t, Claude, false).Fingerprint() != LaunchNative ||
-		mustLaunch(t, Claude, true).Fingerprint() != LaunchLean {
+	if (LaunchConfig{}).Fingerprint() != LaunchNative || mustLaunch(t, Codex, false).Fingerprint() != LaunchNative ||
+		mustLaunch(t, Codex, true).Fingerprint() != LaunchLean {
 		t.Fatal("profile-only fingerprints must stay the profile name")
+	}
+	if mustLaunch(t, Claude, false).Fingerprint() != "NATIVE+isolation:STRICT/1" ||
+		mustLaunch(t, Claude, true).Fingerprint() != "LEAN/2+isolation:STRICT/1" {
+		t.Fatal("a Claude fingerprint must name its isolation set, so a session started under another set is not resumed")
 	}
 	a, b := mustLaunch(t, Claude, false, "comfy", "pdf"), mustLaunch(t, Claude, false, "pdf", "comfy")
 	if a.Fingerprint() != b.Fingerprint() {
@@ -186,4 +220,10 @@ func TestLaunchFingerprintCoversTheEffectiveConfiguration(t *testing.T) {
 		}
 		seen[config.Fingerprint()] = config
 	}
+}
+
+func codexSpecWith(launch LaunchConfig) TurnSpec {
+	spec := goldenSpec(Codex)
+	spec.Launch = launch
+	return spec
 }

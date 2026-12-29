@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type ObservationKind string
@@ -32,6 +33,10 @@ type Observation struct {
 	BatchIndex     int
 	BatchSize      int
 	CommandUnknown bool
+	// DurationMillis is the observed start-to-result event latency, not a measured process CPU time.
+	DurationMillis *int64
+	// CommandID correlates an observed result with its native start event.
+	CommandID string
 }
 
 const maxObservedOutput = 2 << 10
@@ -39,10 +44,34 @@ const maxObservedOutput = 2 << 10
 type Observer struct {
 	kind    Kind
 	pending map[string]Observation
+	started map[string]time.Time
+	now     func() time.Time
 }
 
 func NewObserver(kind Kind) *Observer {
-	return &Observer{kind: kind, pending: map[string]Observation{}}
+	return &Observer{kind: kind, pending: map[string]Observation{}, started: map[string]time.Time{}, now: time.Now}
+}
+
+func (o *Observer) startCommand(id string) {
+	if id != "" && len(o.started) < nativeIDLimit {
+		if _, exists := o.started[id]; !exists {
+			o.started[id] = o.now()
+		}
+	}
+}
+
+func (o *Observer) commandDuration(id string) *int64 {
+	start, ok := o.started[id]
+	delete(o.started, id)
+	if !ok {
+		return nil
+	}
+	elapsed := o.now().Sub(start)
+	if elapsed < 0 {
+		return nil
+	}
+	ms := elapsed.Milliseconds()
+	return &ms
 }
 
 func (o *Observer) Observe(event Event) []Observation {
@@ -57,6 +86,10 @@ func (o *Observer) codex(event Event) []Observation {
 	if event.Type == EventCommandReconciled && event.reconciled != nil {
 		return []Observation{reconciledObservation(*event.reconciled)}
 	}
+	if event.Type == "item.started" && event.item != nil && event.item.Type == "command_execution" {
+		o.startCommand(event.item.ID)
+		return nil
+	}
 	if event.Type != "item.completed" || event.item == nil {
 		return nil
 	}
@@ -66,18 +99,21 @@ func (o *Observer) codex(event Event) []Observation {
 	}
 	failed := item.Status == "failed"
 	if item.Type == "command_execution" {
+		duration := o.commandDuration(item.ID)
 		if item.Status == "declined" {
-			return []Observation{{Kind: ObservedDenied, Tool: "shell", Command: item.Command, Failed: true}}
+			return []Observation{{Kind: ObservedDenied, Tool: "shell", Command: item.Command, Failed: true, CommandID: item.ID}}
 		}
 		failed = failed || (item.ExitCode != nil && *item.ExitCode != 0)
 		return []Observation{{
-			Kind:      ObservedCommand,
-			Tool:      "shell",
-			Command:   item.Command,
-			ExitCode:  item.ExitCode,
-			Failed:    failed,
-			Succeeded: !failed && item.ExitCode != nil,
-			Output:    tail(item.Output),
+			Kind:           ObservedCommand,
+			Tool:           "shell",
+			Command:        item.Command,
+			ExitCode:       item.ExitCode,
+			Failed:         failed,
+			Succeeded:      !failed && item.ExitCode != nil,
+			Output:         tail(item.Output),
+			DurationMillis: duration,
+			CommandID:      item.ID,
 		}}
 	}
 	if item.Type == "file_change" {
@@ -147,7 +183,15 @@ func (o *Observer) claude(event Event) []Observation {
 			continue
 		}
 		delete(o.pending, block.ToolUseID)
-		out = append(out, claudeFinish(observed, block))
+		finished := claudeFinish(observed, block)
+		if observed.Kind == ObservedCommand {
+			duration := o.commandDuration(block.ToolUseID)
+			finished.CommandID = block.ToolUseID
+			if finished.Kind == ObservedCommand && !finished.Background {
+				finished.DurationMillis = duration
+			}
+		}
+		out = append(out, finished)
 	}
 	return out
 }
@@ -162,6 +206,7 @@ func (o *Observer) claudeStart(block claudeBlock) {
 	_ = json.Unmarshal(block.Input, &input)
 	prefix := "mcp__" + MCPServerName + "__"
 	if block.Name == "Bash" {
+		o.startCommand(block.ID)
 		o.pending[block.ID] = Observation{
 			Kind:       ObservedCommand,
 			Tool:       block.Name,
@@ -236,4 +281,42 @@ func tail(s string) string {
 		return s
 	}
 	return "…" + strings.ToValidUTF8(s[len(s)-maxObservedOutput:], "")
+}
+
+// CommandStart reports a single foreground native shell invocation from its
+// start event, without inferring a start from a result or rollout replay.
+func CommandStart(event Event) (id, command string, ok bool) {
+	event = DecodeEvent(event)
+	if event.Type == "item.started" && event.item != nil && event.item.Type == "command_execution" {
+		return event.item.ID, event.item.Command, event.item.ID != "" && event.item.Command != ""
+	}
+	if event.Type != "assistant" {
+		return "", "", false
+	}
+	message := event.claudeMessage()
+	if message == nil {
+		return "", "", false
+	}
+	var tool *claudeBlock
+	for i := range message.Blocks {
+		block := &message.Blocks[i]
+		if block.Type != "tool_use" {
+			continue
+		}
+		if tool != nil {
+			return "", "", false
+		}
+		tool = block
+	}
+	if tool == nil || tool.Name != "Bash" || tool.ID == "" {
+		return "", "", false
+	}
+	var input struct {
+		Command    string `json:"command"`
+		Background bool   `json:"run_in_background"`
+	}
+	if err := json.Unmarshal(tool.Input, &input); err != nil || input.Background || input.Command == "" {
+		return "", "", false
+	}
+	return tool.ID, input.Command, true
 }

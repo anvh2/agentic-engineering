@@ -14,12 +14,21 @@ export interface Issue {
   assignee: string;
   reviewer: string;
   repository: string;
+  // The objective the issue belongs to, as a view id; empty when standalone.
+  objective?: string;
+  // Whether it is part of the work the Owner approved with that objective.
+  planned?: boolean;
   status: typeof statuses[number];
   priority: typeof priorities[number];
   createdAt: string;
   revision: number;
   workspacePolicy: string;
   commitPolicy: string;
+  // Repositories the execution works in, as view ids; empty means every
+  // repository linked to the project.
+  repositories?: string[];
+  // Branch each isolated worktree starts from; empty means the current HEAD.
+  baseBranch?: string;
   comments: {id?: string; body: string; at: string}[];
   history?: StatusChange[];
 }
@@ -49,12 +58,16 @@ function asIssue(record: work.Issue): Issue {
     assignee: viewId(record.assignee_id) || unassigned,
     reviewer: viewId(record.reviewer_id) || unassigned,
     repository: "",
+    objective: viewId(record.objective_id),
+    planned: Boolean(record.approval_id),
     status: statuses.find(status => status === record.status) ?? "BACKLOG",
     priority: priorities.find(priority => priority === record.priority) ?? "NO_PRIORITY",
     createdAt: record.created_at ?? "",
     revision: record.version,
     workspacePolicy: record.workspace_policy,
     commitPolicy: record.commit_policy,
+    repositories: (record.scope?.repository_ids ?? []).map(id => viewId(id)),
+    baseBranch: record.scope?.base_branch ?? "",
     comments: (record.comments ?? []).map(comment => ({id: viewId(comment.id), body: comment.content, at: comment.created_at ?? ""})),
     history: changes.map(activity => ({
       from: activity.metadata?.from ?? "",
@@ -74,12 +87,14 @@ function asRecord(issue: Issue): models.Issue {
     project_id: dbId(issue.project),
     assignee_id: dbId(issue.assignee) || null,
     reviewer_id: dbId(issue.reviewer) || null,
+    objective_id: dbId(issue.objective ?? "") || undefined,
     title: issue.title,
     description: issue.description,
     priority: issue.priority,
     status: issue.status,
     workspace_policy: issue.workspacePolicy,
     commit_policy: issue.commitPolicy,
+    scope: {repository_ids: (issue.repositories ?? []).map(id => dbId(id)).filter(id => id > 0), base_branch: (issue.baseBranch ?? "").trim()},
     version: issue.revision,
   });
 }

@@ -17,6 +17,7 @@ import (
 
 	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	memoryapi "github.com/anvh2/agentic-engineering/app/api/memory"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
@@ -24,6 +25,7 @@ import (
 type Turns interface {
 	Authenticate(context.Context, string) (executionapi.Principal, error)
 	Objective(context.Context, executionapi.Principal) (executionapi.ObjectiveView, error)
+	Context(context.Context, executionapi.Principal) (memoryapi.Access, error)
 }
 
 type Mailbox interface {
@@ -32,21 +34,44 @@ type Mailbox interface {
 	SubmitReview(context.Context, executionapi.Principal, collaborationapi.SubmitReviewInput) (models.Message, error)
 }
 
+// Chats authenticates the native sessions of direct conversations.
+type Chats interface {
+	Conversation(token string) (id int64, live bool)
+	// Turn is nil while no turn runs in the conversation.
+	Turn(conversationID int64) memoryapi.Access
+}
+
 const MaxRequestBytes = 64 << 10
 const maxConcurrentRequests = 32
 
-func NewHandler(turns Turns, mailbox Mailbox, host string, log logr.Logger) (http.Handler, error) {
+func NewHandler(turns Turns, mailbox Mailbox, chats Chats, host string, log logr.Logger) (http.Handler, error) {
 	ip, port, err := net.SplitHostPort(host)
 	n, portErr := strconv.Atoi(port)
-	if err != nil || portErr != nil || ip != "127.0.0.1" || n < 1 || n > 65535 || turns == nil || mailbox == nil {
+	if err != nil || portErr != nil || ip != "127.0.0.1" || n < 1 || n > 65535 || turns == nil || mailbox == nil || chats == nil {
 		return nil, errors.New("MCP requires a service and bound IPv4 loopback address")
 	}
 	server := sdk.NewServer(&sdk.Implementation{Name: "agentic-engineering", Version: "0.1.0"}, nil)
 	registerTools(server, turns, mailbox, log)
-	protocol := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	registerContextTools(server, log, func(ctx context.Context, req *sdk.CallToolRequest) (memoryapi.Access, error) {
+		p, err := principal(req)
+		if err != nil {
+			return nil, err
+		}
+		return turns.Context(ctx, p)
+	})
+	conversations := newChatServer(chats, log)
+	protocol := sdk.NewStreamableHTTPHandler(func(r *http.Request) *sdk.Server {
+		if _, chat := conversationOf(auth.TokenInfoFromContext(r.Context())); chat {
+			return conversations
+		}
+		return server
+	}, &sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	authenticated := auth.RequireBearerToken(func(ctx context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
 		if len(token) > 256 {
 			return nil, auth.ErrInvalidToken
+		}
+		if id, live := chats.Conversation(token); live {
+			return &auth.TokenInfo{UserID: "chat-" + strconv.FormatInt(id, 10), Extra: map[string]any{conversationClaim: id}}, nil
 		}
 		p, err := turns.Authenticate(ctx, token)
 		if err != nil || p.SessionID == 0 || p.TurnID == 0 || p.ParticipantID == 0 || p.ExecutionID == 0 {
@@ -162,9 +187,10 @@ type readInput struct {
 	Limit int    `json:"limit,omitempty" jsonschema:"Page size, default 50, maximum 200"`
 }
 type reviewInput struct {
-	Verdict      models.ReviewVerdict `json:"verdict" jsonschema:"APPROVED or CHANGES_REQUESTED (lower case is accepted); a verdict is never Director acceptance"`
-	Summary      string               `json:"summary" jsonschema:"Findings, at most 4 KiB"`
-	Verification string               `json:"verification" jsonschema:"Commands you ran and their observed results, at most 4 KiB"`
+	Verdict      models.ReviewVerdict   `json:"verdict" jsonschema:"APPROVED or CHANGES_REQUESTED (lower case is accepted); a verdict is never Director acceptance"`
+	Summary      string                 `json:"summary" jsonschema:"Findings, at most 4 KiB"`
+	Verification string                 `json:"verification" jsonschema:"Commands run and their observed results; distinguish reused evidence, at most 4 KiB"`
+	Findings     []models.ReviewFinding `json:"findings,omitempty" jsonschema:"Structured findings: stable id, severity BLOCKING or NON_BLOCKING, status OPEN RESOLVED or WITHDRAWN, location description evidence. Retain open blockers from the previous review; give evidence for closure."`
 }
 
 type objectiveInput struct{}
@@ -271,6 +297,7 @@ func registerTools(s *sdk.Server, turns Turns, mailbox Mailbox, log logr.Logger)
 			Verdict:      in.Verdict,
 			Summary:      in.Summary,
 			Verification: in.Verification,
+			Findings:     in.Findings,
 		}))
 	})
 }
@@ -283,13 +310,13 @@ type Endpoint struct {
 	serveErr  error
 }
 
-func Start(ctx context.Context, turns Turns, mailbox Mailbox, log logr.Logger) (*Endpoint, error) {
+func Start(ctx context.Context, turns Turns, mailbox Mailbox, chats Chats, log logr.Logger) (*Endpoint, error) {
 	var config net.ListenConfig
 	listener, err := config.Listen(ctx, "tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	handler, err := NewHandler(turns, mailbox, listener.Addr().String(), log)
+	handler, err := NewHandler(turns, mailbox, chats, listener.Addr().String(), log)
 	if err != nil {
 		closeErr := listener.Close()
 		return nil, errors.Join(err, closeErr)

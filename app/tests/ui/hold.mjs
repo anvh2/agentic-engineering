@@ -8,7 +8,7 @@ export default async ({ evaluate, sleep, waitFor }) => {
   const base = (await evaluate(`${IR}.ListWorkingIssues()`))[0];
   await evaluate(`${IR}.SaveWorkingIssue(${JSON.stringify({ ...base, id: ID, issueKey: "HLTH", title: "Drag me to Done [fail]", revision: 0, status: "TODO", comments: [] })})`);
   await evaluate("location.reload()"); await sleep(3500);
-  await evaluate(`document.querySelector('[data-page="Objectives"]')?.click()`); await sleep(1000);
+  await evaluate(`document.querySelector('[data-page="Working"]')?.click()`); await sleep(1000);
   await drag(evaluate, ID, "In Progress");
   const failed = await waitFor(`(async()=>(await ${IR}.GetIssueExecution("${ID}")).phase==="FAILED")()`, 120000);
   if (!failed) throw new Error("the scripted execution did not fail");

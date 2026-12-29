@@ -69,9 +69,30 @@ func (s *service) pendingCount(ctx context.Context, e *execution) (int, error) {
 }
 
 func undelivered(message models.Message, username string) bool {
-	return message.SenderType == models.SenderTypeHuman && slices.ContainsFunc(message.Metadata.Deliveries, func(d models.MessageDelivery) bool {
-		return d.Recipient == username && d.Status != models.MessageDeliveryDelivered
+	return deliverable(message) && slices.ContainsFunc(message.Metadata.Deliveries, func(d models.MessageDelivery) bool {
+		return d.Recipient == username && d.Status != models.MessageDeliveryDelivered && d.ForwardedTo == ""
 	})
+}
+
+// deliverable says whether a message is one the execution delivers to its
+// agents and that can relaunch a reviewed execution: a Director message, or a
+// message the Lead sent through the Lead channel. An ordinary agent message
+// is neither.
+func deliverable(message models.Message) bool {
+	return message.SenderType == models.SenderTypeHuman || leadMessage(message)
+}
+
+func leadMessage(message models.Message) bool {
+	return message.SenderType == models.SenderTypeAgent && message.Metadata.Lead
+}
+
+// leadLabel names the sender of a Lead message so that no agent mistakes it
+// for the Director. It is empty for a Director message.
+func leadLabel(message models.Message) string {
+	if !leadMessage(message) {
+		return ""
+	}
+	return "Message from the Lead (" + message.Sender + "), not the Director: "
 }
 
 func messageKey(executionID int64, key string) string {
@@ -79,7 +100,6 @@ func messageKey(executionID int64, key string) string {
 }
 
 func (s *service) post(ctx context.Context, e *execution, targets []*member, body, key string) error {
-	logger := s.log.WithName("Workflow.post")
 	to := ""
 	if len(targets) == 1 {
 		to = targets[0].agent.Username
@@ -88,6 +108,20 @@ func (s *service) post(ctx context.Context, e *execution, targets []*member, bod
 	if err != nil {
 		return fmt.Errorf("deliver Director comment: %w", err)
 	}
+	return s.queueDeliveries(ctx, message, targets)
+}
+
+// postLead stores a Lead message for one agent and queues its delivery.
+func (s *service) postLead(ctx context.Context, e *execution, lead string, target *member, body, key string) error {
+	message, err := s.mailbox.PostLeadMessage(ctx, e.row.IssueID, lead, target.agent.Username, body, key)
+	if err != nil {
+		return fmt.Errorf("deliver Lead message: %w", err)
+	}
+	return s.queueDeliveries(ctx, message, []*member{target})
+}
+
+func (s *service) queueDeliveries(ctx context.Context, message models.Message, targets []*member) error {
+	logger := s.log.WithName("Workflow.queueDeliveries")
 	var queued []models.MessageDelivery
 	for _, m := range targets {
 		known := slices.ContainsFunc(message.Metadata.Deliveries, func(d models.MessageDelivery) bool { return d.Recipient == m.agent.Username })

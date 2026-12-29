@@ -138,7 +138,14 @@ func TestRunningExecutionKeepsItsScopeWhenTheDirectorSwitches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	linked := repointed.Repositories
 	repointed.Repositories = []models.Repository{{Name: "other", LocalPath: b.Repos[0]}}
+	if _, err := f.Projects.Save(context.Background(), repointed); !errors.Is(err, erp.RepositoryInUse) || !strings.Contains(err.Error(), "FIX-1") {
+		t.Fatalf("unlinking the running execution's repositories = %v, want %v naming FIX-1", err, erp.RepositoryInUse)
+	}
+	// Linking one more repository is still allowed and leaves the running
+	// execution where it was bound.
+	repointed.Repositories = append(linked, models.Repository{Name: "other", LocalPath: b.Repos[0]})
 	if _, err := f.Projects.Save(context.Background(), repointed); err != nil {
 		t.Fatal(err)
 	}

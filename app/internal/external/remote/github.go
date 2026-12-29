@@ -2,6 +2,7 @@ package remote
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -40,7 +41,11 @@ func ghRunner(timeout time.Duration) Runner {
 	return func(ctx context.Context, args ...string) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "gh", args...)
+		gh, err := agent.LookPath("gh")
+		if err != nil {
+			return nil, fmt.Errorf("GitHub CLI is not installed: %w", err)
+		}
+		cmd := exec.CommandContext(ctx, gh, args...)
 		cmd.Env = agent.CleanEnv(map[string]string{"GH_PROMPT_DISABLED": "1", "NO_COLOR": "1", "GH_NO_UPDATE_NOTIFIER": "1"})
 		stdout, stderr := &limited{limit: maxOutputBytes}, &limited{limit: maxStderrBytes}
 		cmd.Stdout, cmd.Stderr = stdout, stderr
@@ -148,16 +153,53 @@ func (g *GitHub) CreateDraft(ctx context.Context, request CreateRequest) (PullRe
 	return record, nil
 }
 
+// checkJSON is one entry of statusCheckRollup: a check run (name,
+// workflowName, status, conclusion, detailsUrl) or a commit status (context,
+// state, targetUrl).
+type checkJSON struct {
+	Name         string `json:"name"`
+	WorkflowName string `json:"workflowName"`
+	Context      string `json:"context"`
+	Status       string `json:"status"`
+	Conclusion   string `json:"conclusion"`
+	State        string `json:"state"`
+	DetailsURL   string `json:"detailsUrl"`
+	TargetURL    string `json:"targetUrl"`
+}
+
 type statusJSON struct {
 	pullRequestJSON
-	ReviewDecision   string `json:"reviewDecision"`
-	MergeStateStatus string `json:"mergeStateStatus"`
-	Mergeable        string `json:"mergeable"`
-	Checks           []struct {
-		Status     string `json:"status"`
-		Conclusion string `json:"conclusion"`
-		State      string `json:"state"`
-	} `json:"statusCheckRollup"`
+	ReviewDecision   string      `json:"reviewDecision"`
+	MergeStateStatus string      `json:"mergeStateStatus"`
+	Mergeable        string      `json:"mergeable"`
+	Checks           []checkJSON `json:"statusCheckRollup"`
+}
+
+// Checks reads the head commit of a pull request and every check on it. It
+// only reads.
+func (g *GitHub) Checks(ctx context.Context, repository Repository, number int) (PullRequestChecks, error) {
+	if number <= 0 {
+		return PullRequestChecks{}, errors.New("a pull request number is required")
+	}
+	output, err := g.run(ctx, "pr", "view", strconv.Itoa(number), "--repo", repository.String(), "--json", pullRequestFields+",statusCheckRollup")
+	if err != nil {
+		return PullRequestChecks{}, err
+	}
+	var raw statusJSON
+	if err := json.Unmarshal(output, &raw); err != nil {
+		return PullRequestChecks{}, fmt.Errorf("decode the pull request checks: %w", err)
+	}
+	result := PullRequestChecks{PullRequest: raw.record(), Checks: make([]Check, 0, len(raw.Checks))}
+	for _, check := range raw.Checks {
+		result.Checks = append(result.Checks, Check{
+			Name:       cmp.Or(check.Name, check.Context),
+			Workflow:   check.WorkflowName,
+			Status:     strings.ToUpper(cmp.Or(check.Status, "COMPLETED")),
+			Conclusion: strings.ToUpper(cmp.Or(check.Conclusion, check.State)),
+			URL:        cmp.Or(check.DetailsURL, check.TargetURL),
+		})
+	}
+	return result, nil
 }
 
 // Status reads CI, review and merge state for the pull request's current

@@ -35,6 +35,9 @@ type Agent struct {
 
 func (Agent) TableName() string { return "agents" }
 
+// LeadRole is the name of the role that leads plans, matched without case.
+const LeadRole = "Lead"
+
 type AgentMetadata struct {
 	KnowledgeRoot  string   `json:"knowledge_root,omitempty"`
 	Languages      []string `json:"languages,omitempty"`

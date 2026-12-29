@@ -10,7 +10,7 @@ export const completionDriver = ({ evaluate, send, sleep, click }) => {
   };
   const press = (selector) => evaluate(`(()=>{const e=document.querySelector(${js(selector)});if(!e)return false;e.click();return true})()`);
   const board = async () => {
-    await press('[data-page="Objectives"]'); await press("[data-board-close]"); await sleep(500);
+    await press('[data-page="Working"]'); await press("[data-board-close]"); await sleep(500);
   };
   const open = async (id) => { await board(); await press(`[data-board-id="${id}"]`); await sleep(900); };
   const dialog = () => evaluate(`document.querySelector("[data-completion-dialog]")?.innerText??""`);

@@ -89,11 +89,12 @@ func (h *service) RenameConversation(ctx context.Context, key api.ChatKey, title
 	return h.changeLifecycle(ctx, key, func(metadata *models.ConversationMetadata) error {
 		metadata.Title, metadata.TitleSource = title, models.TitleSourceManual
 		return nil
-	})
+	}, Store.SaveConversationMetadata)
 }
 
 // ArchiveConversation makes a conversation read-only and takes it out of the
-// active list. A conversation with a turn in flight cannot be archived.
+// active list. A conversation with a turn in flight cannot be archived, nor can
+// the primary one of an unfinished objective.
 func (h *service) ArchiveConversation(ctx context.Context, key api.ChatKey) error {
 	return h.changeLifecycle(ctx, key, func(metadata *models.ConversationMetadata) error {
 		if metadata.ArchivedAt == nil {
@@ -101,7 +102,7 @@ func (h *service) ArchiveConversation(ctx context.Context, key api.ChatKey) erro
 			metadata.ArchivedAt = &now
 		}
 		return nil
-	})
+	}, Store.ArchiveConversation)
 }
 
 // RestoreConversation makes an archived conversation active again.
@@ -109,10 +110,52 @@ func (h *service) RestoreConversation(ctx context.Context, key api.ChatKey) erro
 	return h.changeLifecycle(ctx, key, func(metadata *models.ConversationMetadata) error {
 		metadata.ArchivedAt = nil
 		return nil
-	})
+	}, Store.SaveConversationMetadata)
 }
 
-func (h *service) changeLifecycle(ctx context.Context, key api.ChatKey, change func(*models.ConversationMetadata) error) error {
+// DeleteConversation permanently removes an idle direct conversation and its
+// local history. An explicit ID and matching agent/project are required.
+func (h *service) DeleteConversation(ctx context.Context, key api.ChatKey) error {
+	if key.ConversationID <= 0 {
+		return erp.Invalidf("choose a conversation")
+	}
+	history, err := h.agentStore(key)
+	if err != nil {
+		return err
+	}
+	h.metadataMu.Lock()
+	defer h.metadataMu.Unlock()
+	conversation, err := h.resolve(ctx, history, key, false)
+	if err != nil {
+		return err
+	}
+	// Reserve the ID, rather than only checking busy, to prevent a turn
+	// from beginning between the check and the database delete.
+	if !h.markBusy(conversation.ID) {
+		return erp.Conflictf("a turn is running in this conversation; stop it first")
+	}
+	defer h.releaseBusy(conversation.ID)
+	logger := h.log.WithName("Chat.DeleteConversation")
+	err = history.DeleteAgentConversation(ctx, conversation.ID)
+	var primary store.PrimaryConversationError
+	if errors.As(err, &primary) {
+		return errPrimary(primary)
+	}
+	if err != nil {
+		logger.Error(err, "Store.DeleteAgentConversation", "conversation_id", conversation.ID)
+		return erp.Internal
+	}
+	return nil
+}
+
+// errPrimary names the objectives that keep a conversation and what to do
+// first.
+func errPrimary(primary store.PrimaryConversationError) error {
+	return erp.Conflictf("this is the primary conversation of %s, which is not finished; give it another conversation first, in its Overview", strings.Join(primary.Objectives, ", "))
+}
+
+func (h *service) changeLifecycle(ctx context.Context, key api.ChatKey, change func(*models.ConversationMetadata) error,
+	save func(Store, context.Context, int64, models.ConversationMetadata) error) error {
 	logger := h.log.WithName("Chat.changeLifecycle")
 	if key.ConversationID <= 0 {
 		return erp.Invalidf("choose a conversation")
@@ -133,7 +176,12 @@ func (h *service) changeLifecycle(ctx context.Context, key api.ChatKey, change f
 	if err := change(&conversation.Metadata); err != nil {
 		return err
 	}
-	if err := history.SaveConversationMetadata(ctx, conversation.ID, conversation.Metadata); err != nil {
+	err = save(history, ctx, conversation.ID, conversation.Metadata)
+	var primary store.PrimaryConversationError
+	if errors.As(err, &primary) {
+		return errPrimary(primary)
+	}
+	if err != nil {
 		logger.Error(err, "Store.SaveConversationMetadata", "conversation_id", conversation.ID)
 		return erp.Internal
 	}
@@ -202,9 +250,14 @@ func summarize(key api.ChatKey, row api.ConversationRow) api.ConversationSummary
 		title = titleOf(row.FirstPrompt)
 	}
 	return api.ConversationSummary{
-		ID: row.ID, AgentID: key.AgentID, ProjectID: key.ProjectID, Title: title,
-		Archived: row.Metadata.ArchivedAt != nil, Messages: row.Messages,
-		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		ID:        row.ID,
+		AgentID:   key.AgentID,
+		ProjectID: key.ProjectID,
+		Title:     title,
+		Archived:  row.Metadata.ArchivedAt != nil,
+		Messages:  row.Messages,
+		CreatedAt: row.CreatedAt,
+		UpdatedAt: row.UpdatedAt,
 	}
 }
 

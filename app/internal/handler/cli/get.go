@@ -61,6 +61,7 @@ func printIssue(w io.Writer, issue IssueView) {
 	if issue.Description != "" {
 		fmt.Fprintf(w, "\n%s\n", issue.Description)
 	}
+	printManifest(w, issue.Scope.Context)
 	if len(issue.Comments) > 0 {
 		fmt.Fprintf(w, "\nComments:\n")
 		for _, comment := range issue.Comments {

@@ -265,3 +265,23 @@ func TestScanRolloutUsesTheCommandAScriptPrintedBesideItsResult(t *testing.T) {
 		}
 	}
 }
+
+func TestScanRolloutKeepsTheReportedContextWindowOfTheLatestTurn(t *testing.T) {
+	started := func(turn string) string {
+		return `{"type":"event_msg","payload":{"type":"task_started","turn_id":"` + turn + `"}}` + "\n"
+	}
+	count := func(window string) string {
+		return `{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":1,"reasoning_output_tokens":0,"total_tokens":11}` + window + `}}}` + "\n"
+	}
+	scan := scanRollout(strings.NewReader(started("t1") + count(`,"model_context_window":258400`)))
+	if scan.ContextWindow == nil || *scan.ContextWindow != 258400 {
+		t.Fatalf("window = %v, want the reported 258400", scan.ContextWindow)
+	}
+	scan = scanRollout(strings.NewReader(started("t1") + count(`,"model_context_window":258400`) + started("t2") + count(``)))
+	if scan.ContextWindow != nil {
+		t.Fatalf("a turn that reported no window must not inherit one: %v", *scan.ContextWindow)
+	}
+	if usage := interruptedUsage(scanRollout(strings.NewReader(started("t1") + count(`,"model_context_window":258400`)))); usage == nil || usage.ContextWindow == nil || *usage.ContextWindow != 258400 {
+		t.Fatalf("interrupted usage = %+v", usage)
+	}
+}

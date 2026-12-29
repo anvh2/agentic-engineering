@@ -15,6 +15,7 @@ import (
 type Service interface {
 	SendMessage(ctx context.Context, principal executionapi.Principal, input api.SendMessageInput) (models.Message, error)
 	PostHumanMessage(ctx context.Context, issueID int64, to, body, key string) (models.Message, error)
+	PostLeadMessage(ctx context.Context, issueID int64, lead, to, body, key string) (models.Message, error)
 	PostNotice(ctx context.Context, executionID, attemptID int64, key, body string) error
 	ReadMessages(ctx context.Context, principal executionapi.Principal, afterID int64, limit int) (api.MessagePage, error)
 	UnreadMessages(ctx context.Context, participantID int64, maxBytes int) (api.MessagePage, error)
@@ -38,6 +39,8 @@ type Store interface {
 	Inbox(ctx context.Context, executionID int64, username string, afterID int64, limit int) ([]models.Message, error)
 	HasHandoff(ctx context.Context, executionID int64) (bool, error)
 	Review(ctx context.Context, key string) (models.Message, error)
+	Reviews(ctx context.Context, executionID int64) ([]models.Message, error)
+	Execution(ctx context.Context, id int64) (models.Execution, error)
 	IssueMessages(ctx context.Context, query api.ConversationQuery) ([]api.Message, bool, error)
 	IssueAttempts(ctx context.Context, issueID int64) ([]api.Attempt, error)
 }
@@ -46,6 +49,7 @@ type service struct {
 	store      Store
 	log        logr.Logger
 	notifierMu sync.RWMutex
+	reviewMu   sync.Mutex
 	onMessage  func(executionID int64)
 }
 

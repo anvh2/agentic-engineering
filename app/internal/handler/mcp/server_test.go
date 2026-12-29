@@ -27,6 +27,7 @@ type fakeCore struct {
 	err     error
 	last    executionapi.Principal
 	calls   int
+	memory  fakeMemory
 }
 
 func (f *fakeCore) Authenticate(_ context.Context, token string) (executionapi.Principal, error) {
@@ -90,7 +91,11 @@ func (f *fakeCore) SubmitReview(_ context.Context, p executionapi.Principal, in 
 }
 func handler(t *testing.T, f *fakeCore) http.Handler {
 	t.Helper()
-	h, err := NewHandler(f, f, "127.0.0.1:43999", logr.Discard())
+	return chatHandler(t, f, &fakeChats{})
+}
+func chatHandler(t *testing.T, f *fakeCore, chats Chats) http.Handler {
+	t.Helper()
+	h, err := NewHandler(f, f, chats, "127.0.0.1:43999", logr.Discard())
 	if err != nil {
 		t.Fatal(err)
 	}

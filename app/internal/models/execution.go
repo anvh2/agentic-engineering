@@ -17,6 +17,11 @@ const (
 	ExecutionPhaseCancelled   ExecutionPhase = "CANCELLED"
 )
 
+// WorktreesEnv is the environment variable that lists the worktrees of an
+// issue as a path list. Antra sets it for an execution, so the map of antra
+// repo covers exactly those.
+const WorktreesEnv = "ANTRA_WORKTREES"
+
 type AttemptStatus string
 
 const (
@@ -101,29 +106,54 @@ const (
 	ExecutionCauseBudget     ExecutionCause = "BUDGET"
 	ExecutionCauseCheckpoint ExecutionCause = "CHECKPOINT_FAILURE"
 	ExecutionCauseEscalation ExecutionCause = "ESCALATION"
+	// ExecutionCauseProviderLimit is a usage or rate limit of the model
+	// provider; ExecutionCauseProviderError is an outage on its side.
+	ExecutionCauseProviderLimit ExecutionCause = "PROVIDER_LIMIT"
+	ExecutionCauseProviderError ExecutionCause = "PROVIDER_ERROR"
 )
 
 type ExecutionMetadata struct {
-	Request                 ExecutionRequest          `json:"request"`
-	Project                 *ProjectMetadata          `json:"project,omitempty"`
-	Repositories            []ExecutionRepository     `json:"repositories,omitempty"`
-	Detail                  string                    `json:"detail,omitempty"`
-	Error                   string                    `json:"error,omitempty"`
-	Cause                   ExecutionCause            `json:"cause,omitempty"`
-	SettlementPending       bool                      `json:"settlement_pending,omitempty"`
-	FirstAttemptNumber      int                       `json:"first_attempt_number,omitempty"`
-	EscalatedAttemptNumbers []int                     `json:"escalated_attempt_numbers,omitempty"`
-	ReviewRounds            int                       `json:"review_rounds,omitempty"`
-	Submitted               bool                      `json:"submitted,omitempty"`
-	Verdict                 ReviewVerdict             `json:"verdict,omitempty"`
-	ApprovedReview          string                    `json:"approved_review,omitempty"`
-	Submission              string                    `json:"submission,omitempty"`
-	AcceptNote              string                    `json:"accept_note,omitempty"`
-	Trees                   []string                  `json:"trees,omitempty"`
-	Rejection               *ExecutionRejection       `json:"rejection,omitempty"`
-	QueuedComments          []ExecutionQueuedComment  `json:"queued_comments,omitempty"`
-	CommentReceipts         map[string]CommentReceipt `json:"comment_receipts,omitempty"`
-	SummaryKey              string                    `json:"summary_key,omitempty"`
+	Request                 ExecutionRequest      `json:"request"`
+	Project                 *ProjectMetadata      `json:"project,omitempty"`
+	Repositories            []ExecutionRepository `json:"repositories,omitempty"`
+	Detail                  string                `json:"detail,omitempty"`
+	Error                   string                `json:"error,omitempty"`
+	Cause                   ExecutionCause        `json:"cause,omitempty"`
+	SettlementPending       bool                  `json:"settlement_pending,omitempty"`
+	FirstAttemptNumber      int                   `json:"first_attempt_number,omitempty"`
+	EscalatedAttemptNumbers []int                 `json:"escalated_attempt_numbers,omitempty"`
+	// UncountedAttemptNumbers are the attempts that ended for a reason
+	// outside the work: the Owner stopped them, the application ended, the
+	// provider refused, or no agent turn ever started. They never use up the
+	// retry limit.
+	UncountedAttemptNumbers []int               `json:"uncounted_attempt_numbers,omitempty"`
+	ReviewRounds            int                 `json:"review_rounds,omitempty"`
+	Submitted               bool                `json:"submitted,omitempty"`
+	Verdict                 ReviewVerdict       `json:"verdict,omitempty"`
+	ApprovedReview          string              `json:"approved_review,omitempty"`
+	Submission              string              `json:"submission,omitempty"`
+	AcceptNote              string              `json:"accept_note,omitempty"`
+	Trees                   []string            `json:"trees,omitempty"`
+	Rejection               *ExecutionRejection `json:"rejection,omitempty"`
+	// LastReviewed holds the snapshot commit of every repository at the last
+	// recorded review, so the next review sees what changed since.
+	LastReviewed []string `json:"last_reviewed,omitempty"`
+	// LastReviewID identifies the review accepted by the workflow after its
+	// snapshot/HEAD checks, not an unvalidated collaboration message.
+	LastReviewID int64 `json:"last_review_id,omitempty"`
+	// ContinuedFrom is the execution whose worktrees and change this one took
+	// over.
+	ContinuedFrom int64 `json:"continued_from,omitempty"`
+	// SessionFrom maps a duty to the participant of that execution whose
+	// native session its agent goes on with. An entry is dropped once the
+	// agent has read that the work was continued.
+	SessionFrom map[Duty]int64 `json:"session_from,omitempty"`
+	// ObjectiveChangedFor names the duties whose session still holds an
+	// earlier title or description, because the Director edited the issue.
+	ObjectiveChangedFor []Duty                    `json:"objective_changed_for,omitempty"`
+	QueuedComments      []ExecutionQueuedComment  `json:"queued_comments,omitempty"`
+	CommentReceipts     map[string]CommentReceipt `json:"comment_receipts,omitempty"`
+	SummaryKey          string                    `json:"summary_key,omitempty"`
 }
 
 type ExecutionRequest struct {
@@ -133,7 +163,10 @@ type ExecutionRequest struct {
 	ReviewerID      int64           `json:"reviewer_id"`
 	WorkspacePolicy WorkspacePolicy `json:"workspace_policy"`
 	CommitPolicy    CommitPolicy    `json:"commit_policy"`
+	BaseBranch      string          `json:"base_branch,omitempty"`
 	Comments        []string        `json:"comments,omitempty"`
+	// Context is the issue's manifest as it was when the execution started.
+	Context *ContextManifest `json:"context,omitempty"`
 }
 
 type ParticipantContext struct {
@@ -152,11 +185,29 @@ type ExecutionRepository struct {
 	Dir            string          `json:"dir"`
 	GitDir         string          `json:"git_dir"`
 	Branch         string          `json:"branch"`
+	StartBranch    string          `json:"start_branch,omitempty"`
 	SnapshotCommit string          `json:"snapshot_commit,omitempty"`
 	PatchPath      string          `json:"patch_path,omitempty"`
 	PatchChecksum  string          `json:"patch_checksum,omitempty"`
 	PatchTruncated bool            `json:"patch_truncated,omitempty"`
 	Files          []ExecutionFile `json:"files,omitempty"`
+	// Integration is set once the whole reviewed change was found in a branch.
+	Integration *RepositoryIntegration `json:"integration,omitempty"`
+}
+
+// RepositoryIntegration records where a reviewed change was found. It holds
+// only for the snapshot it names, so changed work needs a new check.
+type RepositoryIntegration struct {
+	SnapshotCommit string    `json:"snapshot_commit"`
+	Branch         string    `json:"branch"`
+	Commit         string    `json:"commit"`
+	CheckedAt      time.Time `json:"checked_at"`
+}
+
+// Integrated reports whether the repository's current snapshot was found in a
+// branch. A repository the work did not change has nothing to integrate.
+func (r ExecutionRepository) Integrated() bool {
+	return len(r.Files) == 0 || r.Integration != nil && r.Integration.SnapshotCommit == r.SnapshotCommit
 }
 
 type ExecutionFile struct {
@@ -245,6 +296,10 @@ func (ExecutionSession) TableName() string { return "execution_sessions" }
 type SessionMetadata struct {
 	BinaryPath    string `json:"binary_path,omitempty"`
 	BinaryVersion string `json:"binary_version,omitempty"`
+	// AdoptedFrom is the session of an earlier execution whose native session
+	// this one goes on with, and LaunchProfile the launch it last ran under.
+	AdoptedFrom   int64  `json:"adopted_from,omitempty"`
+	LaunchProfile string `json:"launch_profile,omitempty"`
 }
 
 // gen:qs
@@ -271,6 +326,12 @@ type TurnMetadata struct {
 	LogPath      string     `json:"log_path,omitempty"`
 	LogChecksum  string     `json:"log_checksum,omitempty"`
 	NativeError  string     `json:"native_error,omitempty"`
+	// CommandTelemetry says whether every command of the turn was accounted
+	// for; empty for a turn recorded before it was kept.
+	CommandTelemetry string `json:"command_telemetry,omitempty"`
+	// Context is what the turn searched and read in Project Memory; nil when
+	// it did neither.
+	Context *TurnContext `json:"context,omitempty"`
 }
 
 type TurnLaunch struct {
@@ -278,6 +339,9 @@ type TurnLaunch struct {
 	Effort         string   `json:"effort,omitempty"`
 	AssignedGroups []string `json:"assigned_groups,omitempty"`
 	LaunchProfile  string   `json:"launch_profile,omitempty"`
+	// BinaryVersion is the harness release that ran the turn, and so the last
+	// one that wrote its session.
+	BinaryVersion string `json:"binary_version,omitempty"`
 }
 
 // gen:qs
@@ -307,4 +371,12 @@ type ExecutionObservation struct {
 	BatchCall      string          `json:"batch_call,omitempty"`
 	BatchIndex     int             `json:"batch_index,omitempty"`
 	BatchSize      int             `json:"batch_size,omitempty"`
+	// CheckTrees records the tracked worktree trees sampled at a successful
+	// check result. It is not proof of the command's start state or environment.
+	CheckTrees []string `json:"check_trees,omitempty"`
+	// CheckStartTrees is sampled at the correlated native start event. Neither
+	// event-time sample is a synchronous shell execution attestation.
+	CheckStartTrees []string `json:"check_start_trees,omitempty"`
+	// DurationMillis is absent when the native start or result was not observed.
+	DurationMillis *int64 `json:"duration_millis,omitempty"`
 }

@@ -9,7 +9,11 @@ import (
 	"strings"
 	"syscall"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/cli"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 )
 
 // isCLI reports whether the process was started as the Antra CLI: through
@@ -19,7 +23,8 @@ func isCLI(args []string) bool {
 		return false
 	}
 	name := strings.TrimSuffix(filepath.Base(args[0]), ".exe")
-	return name == cli.BinaryName || len(args) > 1 && slices.Contains(cli.Commands, args[1])
+	// --help prints the CLI usage instead of opening the desktop app.
+	return name == cli.BinaryName || len(args) > 1 && (slices.Contains(cli.Commands, args[1]) || slices.Contains([]string{"help", "--help", "-h"}, args[1]))
 }
 
 // runCLI runs one CLI command without opening the store or starting Wails.
@@ -109,14 +114,24 @@ func (a *application) cliReady() bool {
 // agentAccess issues CLI credentials for one native agent session. The agent
 // identity comes from the runtime, never from command arguments; the grant is
 // revoked when the adapter process that received it shuts down.
-func (a *application) agentAccess(agentID, projectID int64, label string) (map[string]string, func()) {
+func (a *application) agentAccess(agentID, projectID, conversationID int64, label string) (map[string]string, func()) {
 	if !a.cliReady() || agentID <= 0 {
 		return nil, func() {}
 	}
-	credentials, revoke := a.grants.Issue(cli.Scope{AgentID: agentID, ProjectID: projectID, Label: label}, 0)
+	credentials, revoke := a.grants.Issue(cli.Scope{AgentID: agentID, ProjectID: projectID, ConversationID: conversationID, Label: label}, 0)
 	env := credentials.Env()
 	env["PATH"] = a.CLIBinDir()
 	return env, revoke
+}
+
+// chatMemory is how a chat session whose sandbox blocks the CLI reads the
+// Project Memory; false until the runtime has started.
+func (a *application) chatMemory() (chat.MemoryAccess, bool) {
+	started, err := a.current()
+	if err != nil {
+		return chat.MemoryAccess{}, false
+	}
+	return chat.MemoryAccess{URL: started.collaboration.endpoint.URL, Chats: started.collaboration.chats}, true
 }
 
 func (a *application) cliSources() cli.Sources {
@@ -142,8 +157,70 @@ func (a *application) cliSources() cli.Sources {
 			}
 			return issues, nil
 		},
+		Executions: func() (cli.Executions, error) {
+			started, err := a.current()
+			if err != nil {
+				return nil, err
+			}
+			return started.service, nil
+		},
+		Conversations: func() (cli.Conversations, error) {
+			conversations, err := a.readyConversations()
+			if err != nil {
+				return nil, err
+			}
+			return conversations, nil
+		},
+		Documents: func() (cli.Documents, error) {
+			started, err := a.current()
+			if err != nil {
+				return nil, err
+			}
+			return started.documents, nil
+		},
+		Memory: func() (cli.Memory, error) {
+			started, err := a.current()
+			if err != nil {
+				return nil, err
+			}
+			return started.memory, nil
+		},
+		Objectives: func() (cli.Objectives, error) {
+			started, err := a.current()
+			if err != nil {
+				return nil, err
+			}
+			return started.objectives, nil
+		},
+		CI: func() (cli.CI, error) { return ciReader(), nil },
+		Confirm: func(ctx context.Context, scope cli.Scope, title, message string) (collaborationapi.Confirmation, error) {
+			key := collaborationapi.ChatKey{AgentID: scope.AgentID, ProjectID: scope.ProjectID, ConversationID: scope.ConversationID}
+			return a.chat.Confirm(ctx, key, title, message)
+		},
 		Notify: a.notifyIssue,
 	}
+}
+
+// githubCI reads a pull request's checks with gh and names the GitHub
+// repository of a checkout by its git remote.
+type githubCI struct {
+	github *remote.GitHub
+}
+
+func (c githubCI) Remote(ctx context.Context, dir string) (remote.Repository, error) {
+	branch, err := workspace.TargetBranch(ctx, dir)
+	if err != nil {
+		branch = "main"
+	}
+	origin, err := workspace.ResolveRemote(ctx, dir, branch)
+	if err != nil {
+		return remote.Repository{}, err
+	}
+	return remote.ParseRepository(origin.URL)
+}
+
+func (c githubCI) Checks(ctx context.Context, repository remote.Repository, number int) (remote.PullRequestChecks, error) {
+	return c.github.Checks(ctx, repository, number)
 }
 
 // notifyIssue tells the desktop that an issue changed, as the runtime does.

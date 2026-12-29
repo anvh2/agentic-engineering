@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-logr/logr"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
 	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
@@ -34,6 +35,7 @@ type backend struct {
 	agents   []teamapi.Agent
 	notified []int64
 	actors   []models.Actor
+	closed   []string
 	delay    atomic.Int64
 }
 
@@ -144,6 +146,18 @@ func (b *backend) Save(ctx context.Context, issue models.Issue) (workapi.Issue, 
 	return workapi.Issue{}, erp.NotFound
 }
 
+func (b *backend) CompleteManually(ctx context.Context, id, version int64, reason string) (workapi.Issue, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	issue := &b.issues[id-1]
+	if issue.Version != version {
+		return workapi.Issue{}, erp.Conflict
+	}
+	issue.Status, issue.Version = models.IssueStatusDone, version+1
+	b.closed = append(b.closed, issue.Key+" "+string(models.ActorFrom(ctx))+" "+reason)
+	return *issue, nil
+}
+
 func (b *backend) Comment(ctx context.Context, issueID int64, key, body string) (executionapi.CommentResult, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -159,7 +173,11 @@ func (b *backend) Comment(ctx context.Context, issueID int64, key, body string) 
 		}
 		k := key
 		b.issues[i].Comments = append(b.issues[i].Comments, models.IssueComment{
-			ID: int64(len(b.issues[i].Comments) + 1), IssueID: issueID, Key: &k, Actor: models.ActorFrom(ctx), Content: body,
+			ID:      int64(len(b.issues[i].Comments) + 1),
+			IssueID: issueID,
+			Key:     &k,
+			Actor:   models.ActorFrom(ctx),
+			Content: body,
 		})
 		return executionapi.CommentResult{Disposition: "recorded", Recipients: []string{}}, nil
 	}
@@ -181,6 +199,13 @@ func (b *backend) snapshot() (notified []int64, actors []models.Actor) {
 // harness runs a real Server on a temporary unix socket.
 type harness struct {
 	backend *backend
+	runs    *runs
+	pages   *pages
+	docs    *docs
+	recall  *recall
+	goals   *goals
+	ci      CI
+	confirm Confirm
 	grants  *Grants
 	server  *Server
 	socket  string
@@ -199,7 +224,16 @@ func shortDir(t *testing.T) string {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{backend: newBackend(), socket: filepath.Join(shortDir(t), "data", SocketName)}
+	goals := &goals{}
+	h := &harness{
+		backend: newBackend(),
+		runs:    newRuns(),
+		pages:   &pages{},
+		docs:    newDocs(goals),
+		recall:  &recall{},
+		goals:   goals,
+		socket:  filepath.Join(shortDir(t), "data", SocketName),
+	}
 	h.ready.Store(true)
 	h.grants = NewGrants(h.socket)
 	server, err := Listen(h.socket, h.grants, h.sources(), logr.Discard())
@@ -226,7 +260,34 @@ func (h *harness) sources() Sources {
 		Records:  func() (Records, error) { return h.backend, ready() },
 		Work:     func() (Work, error) { return h.backend, ready() },
 		Comments: func() (Comments, error) { return h.backend, ready() },
-		Notify:   h.backend.notify,
+		Executions: func() (Executions, error) {
+			return h.runs, ready()
+		},
+		Conversations: func() (Conversations, error) {
+			return h.pages, ready()
+		},
+		Documents: func() (Documents, error) {
+			return h.docs, ready()
+		},
+		Memory: func() (Memory, error) {
+			return h.recall, ready()
+		},
+		Objectives: func() (Objectives, error) {
+			return h.goals, ready()
+		},
+		CI: func() (CI, error) {
+			if h.ci == nil {
+				return nil, erp.NotReady
+			}
+			return h.ci, ready()
+		},
+		Confirm: func(ctx context.Context, scope Scope, title, message string) (collaborationapi.Confirmation, error) {
+			if h.confirm == nil {
+				return collaborationapi.Confirmation{}, errors.New("no turn is running in this conversation")
+			}
+			return h.confirm(ctx, scope, title, message)
+		},
+		Notify: h.backend.notify,
 	}
 }
 
@@ -447,4 +508,34 @@ func TestAServerTimeoutAndAClientCancellationEndTheRequest(t *testing.T) {
 	if exit != ExitFailure || !strings.Contains(stdout, `"timeout"`) {
 		t.Fatalf("--timeout = %d %s", exit, stdout)
 	}
+}
+
+// leadMessage is one call that reached the workflow's Lead channel.
+type leadMessage struct {
+	issueID             int64
+	lead, to, key, body string
+}
+
+func (r *runs) LeadMessage(_ context.Context, issueID int64, lead, to, key, body string) (executionapi.CommentResult, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if to == "" {
+		to = "dev"
+	}
+	if to != "dev" && to != "rev" {
+		return executionapi.CommentResult{}, erp.Invalid(erp.CommentTargetInvalid)
+	}
+	for _, seen := range r.messages {
+		if seen.key == key {
+			return executionapi.CommentResult{Disposition: "queued", Recipients: []string{to}}, nil
+		}
+	}
+	r.messages = append(r.messages, leadMessage{
+		issueID: issueID,
+		lead:    lead,
+		to:      to,
+		key:     key,
+		body:    body,
+	})
+	return executionapi.CommentResult{Disposition: "queued", Recipients: []string{to}}, nil
 }

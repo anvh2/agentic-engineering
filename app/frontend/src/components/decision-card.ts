@@ -36,12 +36,12 @@ function answerSummary(b:DecisionBlock){
 export function decisionOutcome(b:DecisionBlock){
  switch(b.status){
   case "pending":return b.error||"";
-  case "answering":return "Sending your answer…";
-  case "selected":return b.action==="decline"?"Skipped · the agent continues without an answer":"Answered";
-  case "timed_out":return "No answer in time · the agent stopped this turn";
+  case "answering":return b.confirm?"Sending your decision…":"Sending your answer…";
+  case "selected":if(b.confirm)return b.action==="decline"?"Rejected · nothing was changed":"Approved";return b.action==="decline"?"Skipped · the agent continues without an answer":"Answered";
+  case "timed_out":return b.confirm?"No decision in time · nothing was approved":"No answer in time · the agent stopped this turn";
   case "disconnected":return "The agent disconnected before an answer";
   case "failed":return b.error||"Your answer could not be delivered";
-  default:return "Stopped · no answer was sent";
+  default:return b.confirm?"Stopped · nothing was approved":"Stopped · no answer was sent";
  }
 }
 
@@ -54,8 +54,8 @@ export function renderDecision(b:DecisionBlock){
   // A settled form folds into one line; its answers open on demand.
   const answers=b.status==="selected"&&b.action!=="decline"?answerSummary(b):[];
   const brief=answers.length?answers.join(" · "):outcome;
-  return '<details class="chat-permission chat-decision done" data-decision-id="'+id+'" aria-label="Decision request"><summary><span aria-hidden="true">◇</span> <strong>'+(answers.length?"Answered":"Decision")+'</strong> <small title="'+escapeHTML(brief)+'">'+escapeHTML(brief)+'</small></summary>'+(b.message?'<p>'+escapeHTML(b.message)+'</p>':"")+answers.map(l=>'<p class="chat-decision-answer">'+escapeHTML(l)+'</p>').join("")+(answers.length&&outcome!=="Answered"?'<small class="chat-permission-outcome">'+escapeHTML(outcome)+'</small>':"")+'</details>';
+  return '<details class="chat-permission chat-decision done" data-decision-id="'+id+'" aria-label="Decision request"><summary><span aria-hidden="true">◇</span> <strong>'+(b.confirm?escapeHTML(b.title||"Approval"):answers.length?"Answered":"Decision")+'</strong> <small title="'+escapeHTML(brief)+'">'+escapeHTML(brief)+'</small></summary>'+(b.message?'<p'+(b.confirm?' class="chat-decision-scope"':"")+'>'+escapeHTML(b.message)+'</p>':"")+answers.map(l=>'<p class="chat-decision-answer">'+escapeHTML(l)+'</p>').join("")+(answers.length&&outcome!=="Answered"?'<small class="chat-permission-outcome">'+escapeHTML(outcome)+'</small>':"")+'</details>';
  }
- const actions='<div class="chat-permission-actions"><button type="button" class="primary" data-decision-submit="'+id+'"'+(locked||!decisionAnswerable(b)?" disabled":"")+'>Send answer</button><button type="button" class="secondary" data-decision-skip="'+id+'"'+(locked?" disabled":"")+'>Skip</button></div>';
- return '<section class="chat-permission chat-decision'+(b.status==="pending"?" waiting":"")+'" data-decision-id="'+id+'" role="group" aria-label="Decision request"><header><span aria-hidden="true">◇</span> <strong>Decision needed</strong>'+(b.title?'<small>'+escapeHTML(b.title)+'</small>':"")+'</header>'+(b.message?'<p>'+escapeHTML(b.message)+'</p>':"")+b.fields.map(f=>renderField(b,f,locked)).join("")+actions+(outcome?'<small class="chat-permission-outcome" role="status">'+escapeHTML(outcome)+'</small>':"")+'</section>';
+ const actions='<div class="chat-permission-actions"><button type="button" class="primary" data-decision-submit="'+id+'"'+(locked||!decisionAnswerable(b)?" disabled":"")+'>'+(b.confirm?"Approve":"Send answer")+'</button><button type="button" class="secondary" data-decision-skip="'+id+'"'+(locked?" disabled":"")+'>'+(b.confirm?"Reject":"Skip")+'</button></div>';
+ return '<section class="chat-permission chat-decision'+(b.status==="pending"?" waiting":"")+'" data-decision-id="'+id+'" role="group" aria-label="Decision request"><header><span aria-hidden="true">◇</span> <strong>'+(b.confirm?"Your approval is needed":"Decision needed")+'</strong>'+(b.title?'<small>'+escapeHTML(b.title)+'</small>':"")+'</header>'+(b.message?'<p'+(b.confirm?' class="chat-decision-scope"':"")+'>'+escapeHTML(b.message)+'</p>':"")+b.fields.map(f=>renderField(b,f,locked)).join("")+actions+(outcome?'<small class="chat-permission-outcome" role="status">'+escapeHTML(outcome)+'</small>':"")+'</section>';
 }

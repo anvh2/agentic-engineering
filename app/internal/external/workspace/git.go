@@ -29,6 +29,10 @@ func (Git) TargetBranch(ctx context.Context, dir string) (string, error) {
 	return TargetBranch(ctx, dir)
 }
 
+func (Git) Contains(ctx context.Context, dir, commit, branch string) (bool, error) {
+	return Contains(ctx, dir, commit, branch)
+}
+
 func (Git) Push(ctx context.Context, dir string, remote Remote, commit, branch string) error {
 	return Push(ctx, dir, remote, commit, branch)
 }

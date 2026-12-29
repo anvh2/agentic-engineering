@@ -7,6 +7,7 @@ import (
 	"github.com/go-logr/logr"
 
 	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	memoryapi "github.com/anvh2/agentic-engineering/app/api/memory"
 	workapi "github.com/anvh2/agentic-engineering/app/api/work"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
@@ -18,15 +19,21 @@ type Service interface {
 	FinishTurn(ctx context.Context, turnID int64, outcome exemodels.TurnOutcome) error
 	RecordNativeSession(ctx context.Context, turnID int64, nativeID string) error
 	ResumesSession(ctx context.Context, participantID int64, launch exemodels.SessionLaunch) (bool, error)
+	SessionContinues(ctx context.Context, participantID int64, launch exemodels.SessionLaunch) (bool, error)
+	AdoptSession(ctx context.Context, from, to int64) error
 	RecordLostTurnUsage(ctx context.Context, turnID int64, report []agent.Usage) error
 	RecoverInterrupted(ctx context.Context) (int, error)
 	Authenticate(ctx context.Context, token string) (executionapi.Principal, error)
 	Objective(ctx context.Context, principal executionapi.Principal) (executionapi.ObjectiveView, error)
+	// Context is the running turn's access to the Project Memory of its
+	// project. What it does there is kept with the turn.
+	Context(ctx context.Context, principal executionapi.Principal) (memoryapi.Access, error)
 }
 
 type Store interface {
 	Participant(ctx context.Context, id int64) (models.ExecutionParticipant, error)
 	ActiveSession(ctx context.Context, participantID int64) (models.ExecutionSession, error)
+	LatestSession(ctx context.Context, participantID int64) (models.ExecutionSession, error)
 	LatestTurn(ctx context.Context, sessionID int64) (models.ExecutionTurn, error)
 	CreateSession(ctx context.Context, session models.ExecutionSession) (int64, error)
 	RetireIdleSession(ctx context.Context, id int64) error
@@ -49,6 +56,7 @@ type Usage interface {
 type service struct {
 	store       Store
 	usage       Usage
+	memory      memoryapi.Turns
 	log         logr.Logger
 	credentials *credentialRegistry
 	// committed holds turns whose terminal state is stored but whose later
@@ -72,6 +80,12 @@ type committedTurn struct {
 // budget refuses, instead of failing a turn whose work is stored.
 const maxUsageRetries = 2
 
-func New(store Store, usage Usage, log logr.Logger) Service {
-	return &service{store: store, usage: usage, log: log, credentials: newCredentialRegistry()}
+func New(store Store, usage Usage, memory memoryapi.Turns, log logr.Logger) Service {
+	return &service{
+		store:       store,
+		usage:       usage,
+		memory:      memory,
+		log:         log,
+		credentials: newCredentialRegistry(),
+	}
 }

@@ -7,7 +7,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -133,7 +136,7 @@ func TestFakeACPAdapter(t *testing.T) {
 	if os.Getenv(fakeAdapterEnv) != "1" {
 		return
 	}
-	adapter := &fakeAdapter{mode: os.Getenv(resumeSupport)}
+	adapter := &fakeAdapter{mode: os.Getenv(resumeSupport), steered: make(chan string, 1)}
 	adapter.conn = acp.NewAgentSideConnection(adapter, os.Stdout, os.Stdin)
 	<-adapter.conn.Done()
 	os.Exit(0)
@@ -145,12 +148,28 @@ type fakeAdapter struct {
 	mode  string
 	model string
 	meta  string
+	// servers are the MCP servers of the session request.
+	servers []acp.McpServer
+	// waiting is set while a "wait for more" prompt runs; a prompt sent
+	// meanwhile is handed to it through steered, as an adapter that steers
+	// its running turn would.
+	waiting atomic.Bool
+	steered chan string
 }
 
 func (a *fakeAdapter) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
 	response := acp.InitializeResponse{ProtocolVersion: acp.ProtocolVersionNumber}
 	if a.mode != "absent" {
 		response.AgentCapabilities.SessionCapabilities.Resume = &acp.SessionResumeCapabilities{}
+	}
+	switch os.Getenv(layoutEnv) {
+	case "mcp":
+		response.AgentCapabilities.McpCapabilities.Http = true
+	case "steering":
+		response.Meta = map[string]any{"steering": map[string]any{"supported": true}}
+	case "queueing":
+		response.AgentCapabilities.Meta = map[string]any{"claudeCode": map[string]any{"promptQueueing": true}}
+		response.AgentCapabilities.PromptCapabilities = acp.PromptCapabilities{Image: true, EmbeddedContext: true}
 	}
 	return response, nil
 }
@@ -171,12 +190,46 @@ func (a *fakeAdapter) Prompt(ctx context.Context, request acp.PromptRequest) (ac
 		}
 		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
 	}
+	if a.waiting.Load() {
+		a.steered <- request.Prompt[0].Text.Text
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+	}
 	echo := string(request.SessionId) + "|" + request.Prompt[0].Text.Text
+	if request.Prompt[0].Text.Text == "wait for more" {
+		a.waiting.Store(true)
+		// The SDK cancels a session's running prompt when another arrives.
+		// The real adapters queue or steer instead, so this one waits on.
+		stopped := ctx.Done()
+		if layout := os.Getenv(layoutEnv); layout == "steering" || layout == "queueing" {
+			stopped, ctx = nil, context.WithoutCancel(ctx)
+		}
+		select {
+		case more := <-a.steered:
+			echo += "+" + more
+		case <-stopped:
+			return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
+		case <-time.After(10 * time.Second):
+			return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
+		}
+	}
+	for _, block := range request.Prompt[1:] {
+		switch {
+		case block.Image != nil:
+			echo += "|image:" + block.Image.MimeType
+		case block.Resource != nil:
+			echo += "|resource"
+		case block.ResourceLink != nil:
+			echo += "|link:" + block.ResourceLink.Name
+		}
+	}
 	if a.model != "" {
 		echo += "|model=" + a.model
 	}
 	if a.meta != "" {
 		echo += "|meta=" + a.meta
+	}
+	for _, server := range a.servers {
+		echo += "|mcp=" + server.Http.Name + " " + server.Http.Url + " " + server.Http.Headers[0].Value
 	}
 	notification := acp.SessionNotification{
 		SessionId: request.SessionId,
@@ -189,6 +242,7 @@ func (a *fakeAdapter) Prompt(ctx context.Context, request acp.PromptRequest) (ac
 }
 
 func TestACPSessionResume(t *testing.T) {
+	needsProcessTable(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +306,7 @@ func TestACPSessionResume(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if text != tc.want || result.SessionResumed != tc.resumed || started.Resumed != tc.resumed || started.Reused {
+			if text != tc.want || result.SessionResumed != tc.resumed || started.Resumed != tc.resumed || started.Reused || started.SessionID == "" || started.SessionID != result.SessionID {
 				t.Fatalf("sent %q, resumed=%t, start=%+v", text, result.SessionResumed, started)
 			}
 			text = ""
@@ -278,7 +332,7 @@ func TestCancelledPromptReturnsWhenTheAdapterIgnoresItsInput(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		_, err := session.prompt(ctx, strings.Repeat("x", 1<<10))
+		_, err := session.prompt(ctx, []acp.ContentBlock{acp.TextBlock(strings.Repeat("x", 1<<10))})
 		done <- err
 	}()
 	time.Sleep(50 * time.Millisecond)
@@ -303,7 +357,12 @@ func TestCancelledPromptReturnsWhenTheAdapterIgnoresItsInput(t *testing.T) {
 	}
 }
 
-const excludedMeta = `|meta={"claudeCode":{"options":{"settings":{"skillOverrides":{"comfy":"off"}}}}}`
+const (
+	strictOptions = `"disallowedTools":["Agent","ListAgents","ReportFindings","ScheduleWakeup"],` +
+		`"settings":{"autoMemoryEnabled":false,"disableClaudeAiConnectors":true,"skillListingBudgetFraction":0.0001,"skillListingMaxDescChars":120`
+	strictMeta   = `|meta={"claudeCode":{"options":{` + strictOptions + `}}}}`
+	excludedMeta = `|meta={"claudeCode":{"options":{` + strictOptions + `,"skillOverrides":{"comfy":"off"}}}}}`
+)
 
 func runLaunch(t *testing.T, pool *Pool, dir, harness, resume string, launch agent.LaunchConfig) (string, error) {
 	t.Helper()
@@ -334,6 +393,7 @@ func excluding(t *testing.T, skills ...string) agent.LaunchConfig {
 }
 
 func TestACPLaunchCarriesSkillOverrides(t *testing.T) {
+	needsProcessTable(t)
 	dir := fakeAdapterDir(t, "CLAUDE", "")
 	text, err := runLaunch(t, newTestPool(t), dir, "CLAUDE", "", excluding(t, "comfy"))
 	if err != nil || text != "fresh|go"+excludedMeta {
@@ -343,13 +403,18 @@ func TestACPLaunchCarriesSkillOverrides(t *testing.T) {
 	if err != nil || text != "old|again"+excludedMeta {
 		t.Fatalf("resumed session: %q, %v", text, err)
 	}
+	text, err = runLaunch(t, newTestPool(t), dir, "CLAUDE", "", excluding(t))
+	if err != nil || text != "fresh|go"+strictMeta {
+		t.Fatalf("a role without exclusions still gets the strict isolation: %q, %v", text, err)
+	}
 	text, err = runLaunch(t, newTestPool(t), dir, "CLAUDE", "", agent.LaunchConfig{})
 	if err != nil || text != "fresh|go" {
-		t.Fatalf("native defaults must send no overrides: %q, %v", text, err)
+		t.Fatalf("an unresolved launch must send no overrides: %q, %v", text, err)
 	}
 }
 
 func TestACPLaunchChangeStartsANewSession(t *testing.T) {
+	needsProcessTable(t)
 	dir := fakeAdapterDir(t, "CLAUDE", "")
 	pool := newTestPool(t)
 	if text, err := runLaunch(t, pool, dir, "CLAUDE", "", agent.LaunchConfig{}); err != nil || text != "fresh|go" {
@@ -378,6 +443,67 @@ func TestACPLaunchRefusesUnenforceableOverrides(t *testing.T) {
 	defer pool.mu.Unlock()
 	if len(pool.owned) != 0 {
 		t.Fatal("an adapter started for a refused launch")
+	}
+}
+
+// A session gets the MCP server when it starts or resumes, keeps it while it
+// is reused, and gives its credential back when its process ends.
+func TestAnMCPServerLivesAsLongAsItsSession(t *testing.T) {
+	needsProcessTable(t)
+	for _, tc := range []struct {
+		name, layout, resume, want string
+		opened                     int
+	}{
+		{name: "new", layout: "mcp", want: "fresh|go|mcp=antra http://127.0.0.1:1/mcp Bearer secret", opened: 1},
+		{
+			name:   "resumed",
+			layout: "mcp",
+			resume: "old",
+			want:   "old|again|mcp=antra http://127.0.0.1:1/mcp Bearer secret",
+			opened: 1,
+		},
+		{name: "adapter without HTTP servers", want: "fresh|go"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := fakeAdapterDir(t, "CODEX", tc.layout)
+			pool := New(time.Minute, logr.Discard())
+			var opened, released, environments atomic.Int32
+			var text string
+			prompt := Prompt{
+				Harness:         "CODEX",
+				NativePath:      filepath.Join(dir, "codex"),
+				Directory:       dir,
+				Text:            "go",
+				FollowUp:        "again",
+				Conversation:    "chat",
+				ResumeSessionID: tc.resume,
+				Environment:     func() (map[string]string, func()) { return nil, func() { environments.Add(1) } },
+				Tools: func() (MCPServer, func()) {
+					opened.Add(1)
+					return MCPServer{Name: "antra", URL: "http://127.0.0.1:1/mcp", Token: "secret"}, func() { released.Add(1) }
+				},
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			for turn := range 2 {
+				text = ""
+				if _, err := pool.Run(ctx, prompt, func(update Update) { text += update.Text }, nil); err != nil {
+					t.Fatal(err)
+				}
+				if turn == 0 && text != tc.want {
+					t.Errorf("the session got %q, want %q", text, tc.want)
+				}
+			}
+			if int(opened.Load()) != tc.opened || released.Load() != 0 {
+				t.Errorf("%d opened, %d released while the session lives", opened.Load(), released.Load())
+			}
+			if err := pool.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if int(released.Load()) != tc.opened || environments.Load() != 1 {
+				t.Errorf("%d servers and %d environments released", released.Load(), environments.Load())
+			}
+		})
 	}
 }
 
@@ -419,5 +545,220 @@ func TestACPPermissionDenialIsScopedToThePrompt(t *testing.T) {
 	next, err := pool.Run(ctx, prompt, nil, nil)
 	if err != nil || !next.SessionReused || next.Approval.Requested != 0 || next.StopReason != "end_turn" {
 		t.Fatalf("blocked permission carried over to the next turn: %+v, %v", next, err)
+	}
+}
+
+// needsProcessTable skips a test that tracks native process trees. Antra reads
+// the process table only on macOS, its one supported platform; elsewhere the
+// table is unavailable and these tests cannot run.
+func needsProcessTable(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("needs the macOS process table")
+	}
+}
+
+// What reaches claude-agent-acp is what the Owner's choice resolves to: the
+// last hop between the Settings page and a native Claude session.
+func TestSessionMetaCarriesTheOwnersIsolationToTheAdapter(t *testing.T) {
+	resolve := func(choice agent.IsolationChoice) agent.LaunchConfig {
+		t.Helper()
+		launch, err := agent.ResolveLaunch(agent.Claude, false, agent.LaunchPreferences{Isolation: choice})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return launch
+	}
+	options := func(meta map[string]any) map[string]any {
+		t.Helper()
+		code, _ := meta["claudeCode"].(map[string]any)
+		out, _ := code["options"].(map[string]any)
+		return out
+	}
+
+	meta, err := sessionMeta("CLAUDE", resolve(agent.IsolationChoice{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	optimized := options(meta)
+	if _, ok := optimized["settings"]; !ok || len(optimized["disallowedTools"].([]string)) != 4 {
+		t.Fatalf("Optimized must send the strict settings and denied tools: %+v", optimized)
+	}
+
+	meta, err = sessionMeta("CLAUDE", resolve(agent.IsolationChoice{Mode: agent.IsolationNativeDefaults}))
+	if err != nil || meta != nil {
+		t.Fatalf("Native defaults must send the adapter nothing: %+v %v", meta, err)
+	}
+
+	meta, err = sessionMeta("CLAUDE", resolve(agent.IsolationChoice{Mode: agent.IsolationCustom, Levers: []agent.Lever{agent.LeverSubagents}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom := options(meta)
+	if _, ok := custom["settings"]; ok || len(custom["disallowedTools"].([]string)) != 1 {
+		t.Fatalf("Custom with one lever must send that lever only: %+v", custom)
+	}
+
+	codex, err := agent.ResolveLaunch(agent.Codex, false, agent.LaunchPreferences{Isolation: agent.IsolationChoice{Mode: agent.IsolationOptimized}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta, err := sessionMeta("CODEX", codex); err != nil || meta != nil {
+		t.Fatalf("Codex has no isolation levers: %+v %v", meta, err)
+	}
+}
+
+// A message the Owner sends while a turn runs goes into that turn when the
+// adapter steers or queues prompts, and is refused when it does not or when
+// no turn runs.
+func TestSteerSendsAMessageIntoTheRunningTurn(t *testing.T) {
+	needsProcessTable(t)
+	for _, layout := range []string{"steering", "queueing"} {
+		t.Run(layout, func(t *testing.T) {
+			dir := fakeAdapterDir(t, "CODEX", layout)
+			pool := newTestPool(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			if err := pool.Steer("scope", "too early", nil); !errors.Is(err, ErrNoLiveTurn) {
+				t.Fatalf("steer without a turn: %v", err)
+			}
+			var mu sync.Mutex
+			var text string
+			done := make(chan error, 1)
+			go func() {
+				_, err := pool.Run(ctx, Prompt{
+					Harness:       "CODEX",
+					NativePath:    filepath.Join(dir, "codex"),
+					Directory:     dir,
+					Text:          "wait for more",
+					Conversation:  "chat",
+					ApprovalScope: "scope",
+				}, func(update Update) {
+					mu.Lock()
+					text += update.Text
+					mu.Unlock()
+				}, nil)
+				done <- err
+			}()
+			for {
+				err := pool.Steer("scope", "more", nil)
+				if err == nil {
+					break
+				}
+				if !errors.Is(err, ErrNoLiveTurn) || ctx.Err() != nil {
+					t.Fatalf("steer: %v", err)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if text != "fresh|wait for more+more" {
+				t.Fatalf("turn streamed %q", text)
+			}
+			if err := pool.Steer("scope", "too late", nil); !errors.Is(err, ErrNoLiveTurn) {
+				t.Fatalf("steer after the turn: %v", err)
+			}
+		})
+	}
+}
+
+func TestSteerIsRefusedWhenTheAdapterCannotTakeIt(t *testing.T) {
+	needsProcessTable(t)
+	dir := fakeAdapterDir(t, "CODEX", "")
+	pool := newTestPool(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := pool.Run(ctx, Prompt{
+			Harness:       "CODEX",
+			NativePath:    filepath.Join(dir, "codex"),
+			Directory:     dir,
+			Text:          "wait for more",
+			Conversation:  "chat",
+			ApprovalScope: "scope",
+		}, func(Update) {}, nil)
+		done <- err
+	}()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		err := pool.Steer("scope", "more", nil)
+		if errors.Is(err, ErrSteeringUnsupported) {
+			break
+		}
+		if !errors.Is(err, ErrNoLiveTurn) || time.Now().After(deadline) {
+			t.Fatalf("steer: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("the cancelled turn reported no error")
+	}
+}
+
+// Attachments follow the text as the blocks the adapter said it takes.
+func TestRunSendsAttachmentsAsPromptBlocks(t *testing.T) {
+	needsProcessTable(t)
+	dir := fakeAdapterDir(t, "CLAUDE", "queueing")
+	pool := newTestPool(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var text string
+	attachments := []Attachment{
+		{Name: "shot.png", MimeType: "image/png", Path: filepath.Join(dir, "shot.png"), Data: []byte("png")},
+		{Name: "notes.md", Path: filepath.Join(dir, "notes.md"), Data: []byte("# notes")},
+		{Name: "demo.mp4", MimeType: "video/mp4", Path: filepath.Join(dir, "demo.mp4"), Data: []byte("mp4")},
+	}
+	_, err := pool.Run(ctx, Prompt{
+		Harness:      "CLAUDE",
+		NativePath:   filepath.Join(dir, "claude"),
+		Directory:    dir,
+		Text:         "look",
+		Conversation: "chat",
+		Attachments:  attachments,
+	}, func(update Update) { text += update.Text }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text != "fresh|look|image:image/png|resource|link:demo.mp4" {
+		t.Fatalf("adapter received %q", text)
+	}
+}
+
+// A slash command starts or resumes the conversation's session when none is
+// live, and the opening context then goes with the next message.
+func TestCommandRunsInANewSessionBeforeTheOpeningContext(t *testing.T) {
+	needsProcessTable(t)
+	dir := fakeAdapterDir(t, "CLAUDE", "")
+	pool := newTestPool(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	run := func(followUp string) string {
+		t.Helper()
+		var text string
+		_, err := pool.Run(ctx, Prompt{
+			Harness:      "CLAUDE",
+			NativePath:   filepath.Join(dir, "claude"),
+			Directory:    dir,
+			Text:         "full context",
+			FollowUp:     followUp,
+			Conversation: "chat",
+		}, func(update Update) { text += update.Text }, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	if got := run("/context"); got != "fresh|/context" {
+		t.Fatalf("command sent %q", got)
+	}
+	if got := run("hello"); got != "fresh|full context" {
+		t.Fatalf("first message after a command sent %q", got)
+	}
+	if got := run("again"); got != "fresh|again" {
+		t.Fatalf("later message sent %q", got)
 	}
 }

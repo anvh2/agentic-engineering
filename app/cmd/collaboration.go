@@ -13,9 +13,11 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/config"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/handler/cli"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/service/memory"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
@@ -24,6 +26,8 @@ import (
 type collaborationRuntime struct {
 	runner        *execruntime.Runner
 	turns         execruntime.Service
+	memory        memory.Service
+	chats         *memory.Chats
 	mailbox       collaboration.Service
 	endpoint      *mcp.Endpoint
 	store         *sqlite.Store
@@ -32,6 +36,10 @@ type collaborationRuntime struct {
 	events        *store.EventWriter
 	observability *observabilityRuntime
 }
+
+// errRuntimeOwned is returned when another Antra, or a native turn left by an
+// earlier run, holds the runtime lease.
+var errRuntimeOwned = errors.New("another instance or an earlier native turn owns the runtime")
 
 func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger) (_ *collaborationRuntime, err error) {
 	if err := privateDirectory(cfg.DataDir); err != nil {
@@ -51,7 +59,7 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	}
 	lease, err := agent.OpenLease(filepath.Join(cfg.DataDir, "runtime.lock"))
 	if err != nil {
-		return nil, fmt.Errorf("another instance or an earlier native turn owns the runtime: %w", err)
+		return nil, fmt.Errorf("%w: %w", errRuntimeOwned, err)
 	}
 	defer func() {
 		if err != nil {
@@ -60,7 +68,7 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	}()
 	pool := sqlite.DefaultConfig()
 	pool.MaxOpenConns, pool.MaxIdleConns, pool.MaxConnLifetime = cfg.SQLiteMaxOpenConns, cfg.SQLiteMaxIdleConns, cfg.SQLiteConnLifetime
-	database, err := sqlite.OpenStore(ctx, filepath.Join(cfg.DataDir, "collaboration.sqlite"), pool)
+	database, err := sqlite.OpenStore(ctx, filepath.Join(cfg.DataDir, collaborationDatabase), pool)
 	if err != nil {
 		return nil, fmt.Errorf("open collaboration store: %w", err)
 	}
@@ -80,12 +88,15 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 			err = errors.Join(err, telemetry.close(cleanup))
 		}
 	}()
-	runtime := execruntime.New(database, observability.New(database, log), log)
+	recall := memory.New(database, log)
+	turns := memory.NewTurns(recall, cfg.ContextTurnBytes)
+	chats := memory.NewChats(turns)
+	runtime := execruntime.New(database, observability.New(database, log), turns, log)
 	mailbox := collaboration.New(database, log)
 	if _, err := runtime.RecoverInterrupted(ctx); err != nil {
 		return nil, fmt.Errorf("recover collaboration store: %w", err)
 	}
-	endpoint, err := mcp.Start(ctx, runtime, mailbox, log)
+	endpoint, err := mcp.Start(ctx, runtime, mailbox, chats, log)
 	if err != nil {
 		return nil, fmt.Errorf("start embedded MCP: %w", err)
 	}
@@ -116,6 +127,7 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 		NativeTurnLimit:     cfg.NativeTurnLimit,
 		MCPURL:              endpoint.URL,
 		EvidenceDir:         filepath.Join(cfg.DataDir, "evidence"),
+		CLIDir:              cli.BinDir(cfg.DataDir),
 		Adapters:            nativeAdapters(),
 		Log:                 log,
 		Telemetry:           telemetry.targets,
@@ -129,6 +141,8 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	return &collaborationRuntime{
 		runner:        runner,
 		turns:         runtime,
+		memory:        recall,
+		chats:         chats,
 		mailbox:       mailbox,
 		endpoint:      endpoint,
 		store:         database,

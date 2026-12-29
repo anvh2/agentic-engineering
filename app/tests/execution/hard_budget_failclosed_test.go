@@ -54,8 +54,12 @@ func TestHardBudgetRejectsHarnessWithoutCostOrNativeCapBeforeFirstTurn(t *testin
 	}
 }
 
+// The store fails after the sixth settings read: the budget is known by then.
+// Six is the four reads the budget needed plus the two the launch resolution
+// makes (the preflight and the turn), which also fall back to the last known
+// choices instead of failing the run.
 func TestUnreadableSettingsKeepRunningUnderAKnownWarnOnlyBudget(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Settings: failingAfter(4)})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Settings: failingAfter(6)})
 	f.SetBudget(t, 4000, models.BudgetEnforcementWarn)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(execfixture.KindOf(f.Harnesses.ReviewerHarness))))

@@ -145,11 +145,13 @@ func (s *service) snapshot(e *execution) executionapi.Execution {
 		Attempt:         e.attempt.Number,
 		Active:          e.running,
 		MaxReviewRounds: s.maxRounds,
+		AttemptsLeft:    max(maxAttempts-e.failedAttempts(), 0),
 		Assignee:        agentRef(&e.assignee),
 		Reviewer:        agentRef(&e.reviewer),
 		Repositories:    []executionapi.RepositoryState{},
 		Runs:            []executionapi.Turn{},
 		Commands:        []executionapi.Command{},
+		Verification:    executionapi.Verification{Tests: executionapi.TestStateMissing, Checks: []executionapi.Check{}},
 	}
 	view.Metadata = cloneMetadata(e.row.Metadata)
 	for _, r := range view.Metadata.Repositories {
@@ -172,6 +174,14 @@ func (s *service) view(ctx context.Context, e *execution) (executionapi.Executio
 		logger.Error(err, "Store.IssueExecutions")
 		return view, erp.IssueExecutionFailed
 	}
+	lineage, err := s.lineage(ctx, e.row)
+	if err != nil {
+		return view, erp.IssueExecutionFailed
+	}
+	var (
+		observed []models.ExecutionEvent
+		worked   []executionapi.Turn
+	)
 	for _, row := range rows {
 		turns, err := s.store.Turns(ctx, row.ID, maxHistoryTurns)
 		if err != nil {
@@ -185,7 +195,12 @@ func (s *service) view(ctx context.Context, e *execution) (executionapi.Executio
 			return view, erp.IssueExecutionFailed
 		}
 		view.Commands = append(view.Commands, commandsOf(events, turns)...)
+		if slices.ContainsFunc(lineage, func(r models.Execution) bool { return r.ID == row.ID }) {
+			observed, worked = append(observed, events...), append(worked, turns...)
+		}
 	}
+	view.Verification = verify(observed, worked)
+	view.Verification.Unobserved = unobserved(view.Metadata.Submission, view.Verification.Checks)
 	view.Commands = view.Commands[max(len(view.Commands)-maxCommands, 0):]
 	var historical []executionapi.Turn
 	for _, run := range view.Runs {
@@ -325,7 +340,7 @@ func agentRef(m *member) executionapi.AgentRef {
 		Name:     m.agent.Name,
 		Username: m.agent.Username,
 		Role:     m.agent.Role.Name,
-		Harness:  m.agent.Harness,
+		Harness:  cmp.Or(m.row.Harness, m.agent.Harness),
 		Model:    m.agent.Model,
 		Duty:     m.duty,
 	}

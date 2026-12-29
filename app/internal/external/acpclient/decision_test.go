@@ -264,3 +264,76 @@ func TestAFormThatCannotBeShownOrAskedIsCancelledWithoutWaiting(t *testing.T) {
 		}
 	})
 }
+
+// confirm asks in scope while a turn waits there on another request, the way
+// a command the agent runs does.
+func confirm(pool *Pool, scope string) <-chan DecisionResolution {
+	done := make(chan DecisionResolution, 1)
+	go func() {
+		resolution, err := pool.Confirm(context.Background(), scope, "Close 1 issue", "AEP-1 moves to Done.")
+		if err != nil {
+			resolution.Outcome = err.Error()
+		}
+		done <- resolution
+	}()
+	return done
+}
+
+func TestAConfirmationIsAnsweredOnceByItsOwnConversation(t *testing.T) {
+	for action, approved := range map[string]bool{DecisionAccept: true, DecisionDecline: false} {
+		pool := newApprovalPool(t)
+		h := newApprovalHarness(t, pool, "chat:1")
+		turn := h.start(context.Background(), "edit")
+		held := h.next(t)
+		answer := confirm(pool, "chat:1")
+		form := h.nextForm(t)
+		if !form.Confirm || form.Title != "Close 1 issue" || form.Message != "AEP-1 moves to Done." || len(form.Fields) != 0 {
+			t.Fatalf("card = %+v", form)
+		}
+		reply := DecisionAnswer{Action: action}
+		if err := pool.RespondDecision("chat:2", form.ID, reply); !errors.Is(err, ErrApprovalNotPending) {
+			t.Fatalf("another conversation = %v", err)
+		}
+		if err := pool.RespondDecision("chat:1", form.ID, DecisionAnswer{Action: action, Values: map[string][]string{"scope": {"all"}}}); action == DecisionAccept && !errors.Is(err, ErrDecisionAnswer) {
+			t.Fatalf("an answer with values = %v", err)
+		}
+		if action == DecisionAccept {
+			if err := pool.RespondDecision("chat:1", form.ID, reply); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := <-answer; got.Approved() != approved || got.ID != form.ID || !got.Confirm {
+			t.Fatalf("%s = %+v", action, got)
+		}
+		if err := pool.RespondDecision("chat:1", form.ID, reply); !errors.Is(err, ErrApprovalNotPending) {
+			t.Fatalf("a second answer = %v", err)
+		}
+		if err := pool.RespondPermission("chat:1", held.ID, held.Options[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		if outcome := wait(t, turn); outcome.err != nil {
+			t.Fatal(outcome.err)
+		}
+	}
+}
+
+func TestAConfirmationNeedsALiveTurnAndEndsUnapprovedWithIt(t *testing.T) {
+	pool := newApprovalPool(t)
+	if _, err := pool.Confirm(context.Background(), "chat:1", "t", "m"); !errors.Is(err, ErrNoLiveTurn) {
+		t.Fatalf("without a turn = %v", err)
+	}
+	h := newApprovalHarness(t, pool, "chat:1")
+	ctx, stop := context.WithCancel(context.Background())
+	turn := h.start(ctx, "edit")
+	h.next(t)
+	answer := confirm(pool, "chat:1")
+	form := h.nextForm(t)
+	stop()
+	if got := <-answer; got.Approved() || got.Outcome != ApprovalStopped {
+		t.Fatalf("a stopped turn = %+v", got)
+	}
+	wait(t, turn)
+	if err := pool.RespondDecision("chat:1", form.ID, DecisionAnswer{Action: DecisionAccept}); !errors.Is(err, ErrApprovalNotPending) {
+		t.Fatalf("an answer after the turn = %v", err)
+	}
+}

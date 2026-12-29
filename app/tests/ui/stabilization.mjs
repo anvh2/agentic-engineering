@@ -26,7 +26,7 @@ export default async ({ evaluate, screenshot, sleep, send: cdp, errors, click, t
   const type = (selector, value) => evaluate(`(()=>{const e=document.querySelector(${js(selector)});if(!e)return false;const p=e instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(p,"value").set.call(e,${js(value)});e.dispatchEvent(new Event("input",{bubbles:true}));return true})()`);
   const alerts = () => evaluate("window.__alerts.splice(0)");
   const hookAlerts = () => evaluate("window.__alerts=[];window.alert=m=>window.__alerts.push(String(m));true");
-  const board = async () => { await press('[data-page="Objectives"]'); await press("[data-board-close]"); await sleep(600); };
+  const board = async () => { await press('[data-page="Working"]'); await press("[data-board-close]"); await sleep(600); };
   const openIssue = async (id) => { await board(); await press(`[data-board-id="${id}"]`); await sleep(900); };
 
   await waitFor("document.body.innerText.length>50"); await sleep(2000);
@@ -47,7 +47,7 @@ export default async ({ evaluate, screenshot, sleep, send: cdp, errors, click, t
     check("SETUP", `issue "${title}" is created`, created.ok?.status === "TODO", created.err);
   }
   await evaluate("location.reload()"); await sleep(3500); await waitFor("document.body.innerText.length>50"); await hookAlerts();
-  if (!(await click("Work"))) await press('[data-page="Objectives"]');
+  if (!(await click("Work"))) await press('[data-page="Working"]');
   await sleep(1000);
 
   await drag(evaluate, ACTIVE, "In Progress"); await sleep(1200);

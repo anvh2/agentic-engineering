@@ -23,7 +23,13 @@ type desktopACPClient struct {
 	updates       func(Update)
 	promptSession acp.SessionId
 	commands      []acp.AvailableCommand
-	usage         *acp.SessionUsageUpdate
+	// usage is the session's latest context report, merged across updates
+	// (see mergeUsage). session is the adapter session this client serves,
+	// known from its first prompt; costFresh tells whether the cost in usage
+	// was reported during the current prompt.
+	usage     *acp.SessionUsageUpdate
+	session   acp.SessionId
+	costFresh bool
 
 	// Interactive approval: approvals routes Owner decisions, scope names the
 	// conversation allowed to answer, and turn closes when the prompt ends or
@@ -95,6 +101,11 @@ func (c *desktopACPClient) await(ctx context.Context, ex *exchange) (outcome str
 	case <-ex.turn:
 		return ApprovalStopped, nil
 	case <-ctx.Done():
+		select {
+		case <-ex.turn:
+			return ApprovalStopped, nil
+		default:
+		}
 		return ApprovalDisconnected, nil
 	case <-timer.C:
 		return ApprovalTimedOut, nil
@@ -181,8 +192,8 @@ func (c *desktopACPClient) SessionUpdate(_ context.Context, n acp.SessionNotific
 	if n.Update.AvailableCommandsUpdate != nil {
 		c.commands = n.Update.AvailableCommandsUpdate.AvailableCommands
 	}
-	if n.Update.UsageUpdate != nil {
-		c.usage = n.Update.UsageUpdate
+	if n.Update.UsageUpdate != nil && (c.session == "" || n.SessionId == c.session) {
+		c.mergeUsage(*n.Update.UsageUpdate)
 		c.emitUsage()
 	}
 	if c.updates == nil {
@@ -239,7 +250,9 @@ func toolOutput(content []acp.ToolCallContent, raw any) string {
 }
 
 type Update struct {
-	Text               string
+	Text string
+	// Activity is a status line for the Owner, not agent output.
+	Activity           string
 	ToolID             string
 	Label              string
 	Status             string
@@ -249,6 +262,20 @@ type Update struct {
 	PermissionResolved *PermissionResolution
 	Decision           *DecisionRequest
 	DecisionResolved   *DecisionResolution
+}
+
+// mergeUsage keeps the newest context report. Used and Size are the
+// occupancy and window as of this update. Cost is the session's cumulative
+// cost and is optional: Claude's adapter sends it only with the update at a
+// turn's result, and Codex's never, so an update without it keeps the last
+// reported cost instead of erasing it.
+func (c *desktopACPClient) mergeUsage(update acp.SessionUsageUpdate) {
+	if update.Cost != nil {
+		c.costFresh = c.promptSession != ""
+	} else if c.usage != nil {
+		update.Cost = c.usage.Cost
+	}
+	c.usage = &update
 }
 
 func (c *desktopACPClient) emitUsage() {
@@ -262,6 +289,8 @@ func (c *desktopACPClient) beginPrompt(session acp.SessionId, emit func(Update),
 	defer c.mu.Unlock()
 	c.updates = emit
 	c.promptSession = session
+	c.session = session
+	c.costFresh = false
 	c.scope = scope
 	c.turn = make(chan struct{})
 	c.turnOnce = &sync.Once{}
@@ -307,21 +336,61 @@ func (c *desktopACPClient) endPrompt() ApprovalSummary {
 	return summary
 }
 
-func (c *desktopACPClient) supports(name string) bool {
+// notify streams a status line to the live turn, if there is one.
+func (c *desktopACPClient) notify(activity string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.updates != nil {
+		c.updates(Update{Activity: activity})
+	}
+}
+
+// awaitCommand reports whether the session offers the command. A session
+// lists its commands shortly after it starts or resumes, so one that has
+// listed none yet is given up to wait; if it still lists none, the command
+// is sent and the adapter decides.
+func (c *desktopACPClient) awaitCommand(ctx context.Context, name string, wait time.Duration) bool {
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if listed, offered := c.offers(name); listed {
+			return offered
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-deadline.C:
+			return true
+		case <-tick.C:
+		}
+	}
+}
+
+// offers reports whether any command is listed, and whether name is one.
+func (c *desktopACPClient) offers(name string) (listed, offered bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, command := range c.commands {
 		if command.Name == name {
-			return true
+			return true, true
 		}
 	}
-	return false
+	return len(c.commands) > 0, false
 }
 
-func (c *desktopACPClient) metadata() ([]acp.AvailableCommand, *acp.SessionUsageUpdate) {
+// metadata returns the session's commands, its latest context report and
+// whether that report's cost was reported during the last prompt.
+func (c *desktopACPClient) metadata() ([]acp.AvailableCommand, *acp.SessionUsageUpdate, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return append([]acp.AvailableCommand{}, c.commands...), c.usage
+	var usage *acp.SessionUsageUpdate
+	if c.usage != nil {
+		copied := *c.usage
+		usage = &copied
+	}
+	return append([]acp.AvailableCommand{}, c.commands...), usage, c.costFresh
 }
 
 func (c *desktopACPClient) WriteTextFile(_ context.Context, _ acp.WriteTextFileRequest) (acp.WriteTextFileResponse, error) {

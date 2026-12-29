@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 func TestCommentIsRecordedAsTheRuntimeActorAndIsIdempotent(t *testing.T) {
@@ -61,5 +63,14 @@ func TestCommentCommand(t *testing.T) {
 	exit, _, _ = h.run(t, projectAgent, "issue", "get", "AEP-1")
 	if exit != ExitOK {
 		t.Fatalf("get after comment = %d", exit)
+	}
+}
+
+func TestCommentCommandOnDoneIssue(t *testing.T) {
+	h := newHarness(t)
+	done := h.backend.seed(1, "Accepted", models.IssueStatusDone)
+	exit, stdout, stderr := h.run(t, projectAgent, "issue", "comment", done.Key, "--body", "Verified integration")
+	if exit != ExitOK || !strings.Contains(stdout, "Comment recorded on "+done.Key) || !strings.Contains(stdout, "issue stays Done") {
+		t.Fatalf("comment: %d %q %q", exit, stdout, stderr)
 	}
 }

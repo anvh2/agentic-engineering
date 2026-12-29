@@ -16,6 +16,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/service/memory"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability"
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
@@ -31,7 +32,7 @@ type Services struct {
 }
 
 func NewServices(db *storage.Store, log logr.Logger) Services {
-	return Services{Runtime: execruntime.New(db, observability.New(db, log), log), Mailbox: collaboration.New(db, log)}
+	return Services{Runtime: execruntime.New(db, observability.New(db, log), memory.NewTurns(memory.New(db, log), 0), log), Mailbox: collaboration.New(db, log)}
 }
 
 type Member struct {
@@ -84,10 +85,28 @@ func New(t testing.TB) *Fixture {
 	store := storage.NewStore(db)
 	wd := t.TempDir()
 	main := SeedExecution(t, store,
-		Member{Username: ClaudeHandle, Role: "Reviewer", Harness: models.HarnessClaude, Duty: models.DutyReviewer, Workdir: wd},
-		Member{Username: CodexHandle, Role: "Developer", Harness: models.HarnessCodex, Duty: models.DutyAssignee, Workdir: wd})
+		Member{
+			Username: ClaudeHandle,
+			Role:     "Reviewer",
+			Harness:  models.HarnessClaude,
+			Duty:     models.DutyReviewer,
+			Workdir:  wd,
+		},
+		Member{
+			Username: CodexHandle,
+			Role:     "Developer",
+			Harness:  models.HarnessCodex,
+			Duty:     models.DutyAssignee,
+			Workdir:  wd,
+		})
 	other := SeedExecution(t, store,
-		Member{Username: "claude-developer", Role: "Developer", Harness: models.HarnessClaude, Duty: models.DutyAssignee, Workdir: wd})
+		Member{
+			Username: "claude-developer",
+			Role:     "Developer",
+			Harness:  models.HarnessClaude,
+			Duty:     models.DutyAssignee,
+			Workdir:  wd,
+		})
 	return &Fixture{
 		Service:  NewServices(store, logr.Discard()),
 		Store:    store,
@@ -129,7 +148,14 @@ func SeedAgent(t testing.TB, store *storage.Store, username, role string, harnes
 			return existing.ID
 		}
 	}
-	id, err := store.SaveAgent(ctx, models.Agent{Username: username, Name: username, RoleID: roleID, Status: models.AgentStatusActive, Harness: harness, Model: "Default"})
+	id, err := store.SaveAgent(ctx, models.Agent{
+		Username: username,
+		Name:     username,
+		RoleID:   roleID,
+		Status:   models.AgentStatusActive,
+		Harness:  harness,
+		Model:    "Default",
+	})
 	if err != nil {
 		t.Fatalf("seed agent: %v", err)
 	}
@@ -145,8 +171,14 @@ func SeedExecution(t testing.TB, store *storage.Store, members ...Member) Execut
 	if err != nil {
 		t.Fatalf("seed project: %v", err)
 	}
-	issueID, err := store.CreateIssue(ctx, models.Issue{ProjectID: projectID, Title: "fixture issue", Priority: models.IssuePriorityNoPriority,
-		Status: models.IssueStatusTodo, WorkspacePolicy: models.WorkspacePolicyIsolated, CommitPolicy: models.CommitPolicyNoCommits})
+	issueID, err := store.CreateIssue(ctx, models.Issue{
+		ProjectID:       projectID,
+		Title:           "fixture issue",
+		Priority:        models.IssuePriorityNoPriority,
+		Status:          models.IssueStatusTodo,
+		WorkspacePolicy: models.WorkspacePolicyIsolated,
+		CommitPolicy:    models.CommitPolicyNoCommits,
+	})
 	if err != nil {
 		t.Fatalf("seed issue: %v", err)
 	}
@@ -154,8 +186,14 @@ func SeedExecution(t testing.TB, store *storage.Store, members ...Member) Execut
 	if err != nil {
 		t.Fatalf("seed execution: %v", err)
 	}
-	out := Execution{ID: execution.ID, AttemptID: attempt.ID, IssueID: issueID, ProjectID: projectID,
-		Participants: map[string]int64{}, Usernames: map[models.Duty]string{}}
+	out := Execution{
+		ID:           execution.ID,
+		AttemptID:    attempt.ID,
+		IssueID:      issueID,
+		ProjectID:    projectID,
+		Participants: map[string]int64{},
+		Usernames:    map[models.Duty]string{},
+	}
 	rows := make([]models.ExecutionParticipant, 0, len(members))
 	for _, member := range members {
 		rows = append(rows, models.ExecutionParticipant{

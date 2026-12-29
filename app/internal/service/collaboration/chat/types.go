@@ -9,4 +9,5 @@ type runResult struct {
 	api.ChatResult
 	scope   string
 	harness models.Harness
+	memory  *models.TurnContext
 }

@@ -511,3 +511,59 @@ func TestClaudeStreamNeverCallsACutOffRequestFinal(t *testing.T) {
 		t.Fatalf("requests = %+v", got)
 	}
 }
+
+func TestRepositoryOperationIsNamedWithoutItsArguments(t *testing.T) {
+	for command, want := range map[string]string{
+		"antra repo map": "map",
+		"antra repo map --dir /secret/place --json":           "map",
+		"cd web && antra repo nav references main.go:3:7":     "nav.references",
+		"/opt/antra/bin/antra  repo  nav symbols --query Foo": "nav.symbols",
+		"/bin/zsh -lc 'antra repo map'":                       "map",
+		`bash -c "antra repo nav definition a.go:1:1"`:        "nav.definition",
+		"git status; antra repo map | head":                   "map",
+		"echo antra repo map":                                 "",
+		"grep -rn 'antra repo map' docs":                      "",
+		"antra repo mapping":                                  "",
+		"antra repo nav everything":                           "",
+		"antra guide context-discovery":                       "",
+		"":                                                    "",
+	} {
+		if got := repositoryOperation(command); got != want {
+			t.Errorf("%q = %q, want %q", command, got, want)
+		}
+	}
+}
+
+func TestRequestLedgerNamesTheRepositoryCommandsOfBothHarnesses(t *testing.T) {
+	now := time.Unix(100, 0)
+	l := NewRequestLedger()
+	l.now = func() time.Time { return now }
+	call := func(id, tool, command string) {
+		raw, _ := json.Marshal(map[string]any{"type": "assistant", "message": map[string]any{
+			"id": "m_" + id, "model": "claude-haiku-4-5-20251001",
+			"content": []map[string]any{{"type": "tool_use", "id": id, "name": tool, "input": map[string]any{"command": command}}},
+		}})
+		l.Observe(Event{Type: "assistant", Raw: raw})
+	}
+	call("map", "Bash", "antra repo map")
+	call("other", "Write", "antra repo map")
+	l.CompactPending(0)
+	now = now.Add(time.Second)
+	l.Observe(resultEvent("map", "worktree", false))
+	l.Observe(resultEvent("other", "ok", false))
+	l.Observe(Event{Type: "item.completed", Raw: json.RawMessage(`{"type":"item.completed","item":{"id":"i1","type":"command_execution","command":"/bin/zsh -lc 'antra repo nav symbols a.go'","exit_code":0,"status":"completed"}}`)})
+	got := map[string]ToolRecord{}
+	for _, tool := range l.Tools() {
+		got[tool.ID] = tool
+	}
+	if tool := got["map"]; tool.Repository != "map" || !tool.Timed() || tool.Latency != time.Second || !tool.CalledAt.Equal(time.Unix(100, 0)) {
+		t.Errorf("Claude command = %+v", tool)
+	}
+	if tool := got["other"]; tool.Repository != "" {
+		t.Errorf("another tool = %+v", tool)
+	}
+	// Codex reported only the end, so the time it took is unknown.
+	if tool := got["i1"]; tool.Repository != "nav.symbols" || tool.Timed() || !tool.CalledAt.Equal(now) {
+		t.Errorf("Codex command = %+v", tool)
+	}
+}

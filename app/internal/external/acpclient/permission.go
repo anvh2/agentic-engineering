@@ -54,6 +54,15 @@ type PermissionRequest struct {
 	ExpiresAt  time.Time          `json:"expires_at"`
 }
 
+// The kinds of permission option the Owner can choose, for callers outside
+// this package that must not import the ACP SDK.
+const (
+	OptionAllowOnce    = string(acp.PermissionOptionKindAllowOnce)
+	OptionAllowAlways  = string(acp.PermissionOptionKindAllowAlways)
+	OptionRejectOnce   = string(acp.PermissionOptionKindRejectOnce)
+	OptionRejectAlways = string(acp.PermissionOptionKindRejectAlways)
+)
+
 // PermissionResolution reports how a request ended.
 type PermissionResolution struct {
 	ID         string `json:"id"`

@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import {boot,cleanup,defaultBackend,settle} from "./harness/app-harness.mjs";
+
+const first={id:41,key:"ANT-41",project_id:1,title:"Fix import reliability",description:"Reproduce the failure",status:"IN_PROGRESS",priority:"NO_PRIORITY",version:1,workspace_policy:"ISOLATED",commit_policy:"NO_COMMITS",assignee_id:7,reviewer_id:8};
+const other={...first,id:42,key:"OPS-42",project_id:2,title:"Review database change",status:"IN_REVIEW"};
+const patch="diff --git a/src/import.ts b/src/import.ts\n@@ -1,1 +1,1 @@\n-old\n+fixed";
+const run={issue_id:41,issue_key:"ANT-41",project_id:1,title:first.title,phase:"IMPLEMENTING",active:true,attempt:2,metadata:{},metrics:{current:{},historical:{}},assignee:{id:7,name:"Emma"},reviewer:{id:8,name:"Rex"},repositories:[{name:"api",path:"/private/dev/api",assignee_dir:"/private/dev/api/.worktrees/ANT-41",checkout:{repository_id:5,base:"abc123",snapshot_commit:"def456",files:[{path:"src/import.ts",status:"M",added:1,deleted:1}]},patch}],runs:[],commands:[],updated_at:"2026-12-22T10:00:00Z"};
+let saved,confirmAnswer=false,copied="";
+const fileCalls=[],terminalCalls=[];
+let terminalSequence=0;
+let deferPreview=false,finishPreview;
+const backend=defaultBackend({IssueRuntime:{
+ ListProjects:async()=>[{id:1,name:"Antra",key:"ANT",metadata:{profile:{application:"Desktop",architecture:"Modular monolith",instructions:"Internal instructions"}},repositories:[{id:5,name:"api",local_path:"/private/dev/api"},{id:7,name:"client",local_path:"/private/dev/client"}]},{id:2,name:"Operations",key:"OPS",metadata:{},repositories:[{id:6,name:"ops-api",local_path:"/private/ops"}]}],
+ ListWorkspaceFiles:async(project,repo,path)=>{fileCalls.push(["list",project,repo,path]);assert.ok((project===1&&(repo===5||repo===7))||(project===2&&repo===6));return {path,entries:repo===5?(path==="src"?[{name:"import.ts",path:"src/import.ts",directory:false,size:18}]:[{name:"src",path:"src",directory:true,size:0}]):[{name:repo===7?"client.md":"operations.md",path:repo===7?"client.md":"operations.md",directory:false,size:10}],truncated:false}},
+ ReadWorkspaceFile:async(project,repo,path)=>{fileCalls.push(["read",project,repo,path]);assert.deepEqual([project,repo,path],[1,5,"src/import.ts"]);if(deferPreview)return new Promise(resolve=>{finishPreview=()=>resolve({path,content:"stale preview",size:13})});return {path,content:"export const fixed = true;",size:26}},
+ IndexWorkspaceFiles:async(project,repo)=>{fileCalls.push(["index",project,repo]);return {paths:repo===5?["README.md","src/import.ts","src/other.ts"]:["client.md"],truncated:false}},
+ StartWorkspaceTerminal:async(project,repo,issue,attempt,cols,rows)=>{const id="pty-"+(++terminalSequence);terminalCalls.push(["start",id,project,repo,issue,attempt,cols,rows]);return id},
+ ReadWorkspaceTerminal:async()=>({data:"",truncated:false,ended:false,exit_code:-1}),
+ WriteWorkspaceTerminal:async(id,input)=>{terminalCalls.push(["write",id,input])},
+ ResizeWorkspaceTerminal:async(id,cols,rows)=>{terminalCalls.push(["resize",id,cols,rows])},
+ StopWorkspaceTerminal:async(id)=>{terminalCalls.push(["stop",id])},
+ ListWorkingIssues:async()=>[first,other,...(saved?[{...saved,id:43,key:"OPS-43",version:1}]:[])],
+ ListIssueExecutions:async()=>[run],GetIssueExecution:async()=>run,IssueConversation:async()=>({messages:[],attempts:[],has_more:false}),
+ SaveWorkingIssue:async(record)=>{saved=record;return {...record,id:43,key:"OPS-43",version:1}},
+},HarnessConsole:{Confirm:async()=>confirmAnswer}});
+try{
+ const app=await boot(backend);
+ Object.defineProperty(app.w.navigator,"clipboard",{configurable:true,value:{writeText:async(value)=>{copied=value}}});
+ const view=()=>app.doc.querySelector("#daily-root");
+ const button=(label,root=view())=>[...root.querySelectorAll("button")].find(b=>b.textContent.trim()===label);
+ const click=async(el)=>{assert.ok(el);el.click();await settle(20)};
+ const change=async(el,value)=>{assert.ok(el);const ctor=el instanceof app.w.HTMLTextAreaElement?app.w.HTMLTextAreaElement:el instanceof app.w.HTMLSelectElement?app.w.HTMLSelectElement:app.w.HTMLInputElement;Object.getOwnPropertyDescriptor(ctor.prototype,"value").set.call(el,value);el.dispatchEvent(new app.w.Event(ctor===app.w.HTMLSelectElement?"change":"input",{bubbles:true}));await settle(10)};
+ const shortcut=async()=>{app.w.dispatchEvent(new app.w.KeyboardEvent("keydown",{key:"k",metaKey:true,bubbles:true,cancelable:true}));await settle(10)};
+ const search=()=>app.doc.querySelector('[aria-label="Search quick actions"]');
+ const enter=async()=>{search().dispatchEvent(new app.w.KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));await settle(30)};
+ const palette=async(query)=>{await shortcut();await change(search(),query);await enter()};
+ // The sole search control lives in the native top bar and opens the same
+ // palette as the keyboard shortcut; the drag region itself remains intact.
+ const topSearch=app.doc.querySelector(".native-dragbar [data-quick-actions]");
+ assert.ok(topSearch,"top bar search is present");
+ assert.match(topSearch.querySelector(".native-command-label").textContent,/Search anything/);
+ assert.ok(topSearch.querySelector(".native-command-shortcut"));
+ assert.equal(app.doc.querySelectorAll("[data-quick-actions]").length,1);
+ assert.equal(app.doc.querySelector(".app-rail [data-quick-actions]"),null);
+ assert.equal(topSearch.closest('[aria-hidden="true"]'),null);
+ await click(topSearch);assert.ok(search());
+ search().dispatchEvent(new app.w.KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));await settle(10);
+ assert.equal(search(),null);
+ // Opening the global palette does not re-render or execute anything.
+ await shortcut();assert.ok(search());assert.equal(app.doc.activeElement,search());
+ await change(search(),"OPS-42");assert.match(app.doc.querySelector("#quick-results").textContent,/Review database change/);
+ await enter();assert.equal(search(),null);assert.match(app.doc.querySelector("#work-root").textContent,/OPS-42/);
+ assert.equal(app.doc.querySelector(".project-switcher-name").textContent,"Operations","sidebar project selector reflects project context");
+ // Capture into the original Manual composer rather than a duplicate page.
+ assert.equal(app.doc.querySelector('[data-page="Quick Task"]'),null);
+ await palette("Create issue");
+ const dialog=()=>app.doc.querySelector('[role="dialog"][aria-label="Create issue"]');
+ assert.ok(dialog(),"palette opens the existing issue composer");
+ assert.match(dialog().textContent,/Operations.*Create issue/s);
+ const title=dialog().querySelector("#issue-title");
+ assert.equal(app.doc.activeElement,title);
+ assert.equal(dialog().querySelector("#issue-status").value,"TODO");
+ await change(title,"Add regression case");
+ assert.equal(saved,undefined,"opening the composer does not persist an issue");
+ // Do not interrupt an unsaved composer with another palette.
+ await shortcut();assert.equal(search(),null);assert.equal(title.value,"Add regression case");
+ await click(dialog().querySelector('[data-board-close]'));
+ assert.ok(dialog(),"declining the existing draft discard preserves it");
+ title.dispatchEvent(new app.w.KeyboardEvent("keydown",{key:"Enter",metaKey:true,bubbles:true,cancelable:true}));await settle(30);
+ assert.equal(dialog(),null);
+ assert.equal(saved.project_id,2);assert.equal(saved.title,"Add regression case");assert.equal(saved.status,"TODO");assert.equal(saved.assignee_id,null);
+ assert.match(app.doc.querySelector("#work-root").textContent,/Add regression case/);
+ // All-projects scope provides explicit project choices, not an arbitrary
+ // default that could accidentally create an issue in the wrong project.
+ await click(app.doc.querySelector('[data-switch-project="all"]'));
+ await shortcut();await change(search(),"Create issue");
+ const choices=[...app.doc.querySelectorAll("#quick-results [role=option]")];
+ assert.equal(choices.length,2);
+ const antra=choices.find(el=>el.textContent.includes("Antra"));assert.ok(antra);await click(antra);
+ assert.ok(dialog());assert.match(dialog().textContent,/Antra.*Create issue/s);
+ assert.equal(app.doc.activeElement,dialog().querySelector("#issue-title"));
+ await click(dialog().querySelector('[data-board-close]'));assert.equal(dialog(),null);
+ // Context handoff is scoped, truthful, and explicit; no chat or filesystem
+ // output is included, and drafts don't leak to another project.
+ await shortcut();await change(search(),"Context Handoff");
+ assert.equal(app.doc.querySelectorAll("#quick-results [role=option]").length,0);
+ app.doc.dispatchEvent(new app.w.KeyboardEvent("keydown",{key:"Escape",bubbles:true}));await settle(20);
+ app.w.dispatchEvent(new app.w.CustomEvent("ae:productivity-navigate",{detail:{kind:"page",page:"Context Handoff"}}));await settle(40);await change(view().querySelector('[aria-label="Select project"]'),"1");await change(view().querySelector('[aria-label="Select issue"]'),"41");
+ const notes=view().querySelectorAll("textarea");
+ await change(notes[0],"Reproduced the failure");await change(notes[2],"Verify tests after review");
+ const preview=()=>view().querySelector('[aria-label="Handoff preview"]').textContent;
+ assert.match(preview(),/ANT-41/);assert.match(preview(),/def456/);assert.match(preview(),/Verify tests after review/);
+ assert.doesNotMatch(preview(),/\/private\/dev\/api|Internal instructions|\+fixed/);
+ await click(button("Copy handoff"));assert.equal(copied,preview());
+ await change(view().querySelector('[aria-label="Select project"]'),"2");assert.doesNotMatch(preview(),/ANT-41|Reproduced the failure|def456/);
+ await change(view().querySelector('[aria-label="Select project"]'),"1");await change(view().querySelector('[aria-label="Select issue"]'),"41");assert.match(preview(),/Reproduced the failure/);
+ await click(button("Clear draft"));assert.doesNotMatch(preview(),/Reproduced the failure/);
+ assert.equal(backend.calls["IssueRuntime.StartIssue"]??0,0);
+ assert.equal(backend.calls["HarnessConsole.RunAgentContextChat"]??0,0);
+ console.log("Productivity UI: global navigation, shared issue composer and isolated handoff passed");
+}finally{await cleanup()}
+

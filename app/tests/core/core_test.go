@@ -580,3 +580,39 @@ func TestMutationsRevalidateTheLiveTurn(t *testing.T) {
 		t.Fatal("stale write persisted")
 	}
 }
+
+// A launch that names a harness resumes only a session of that harness; a
+// launch that names no binary keeps resuming, as it did before kinds were
+// compared.
+func TestSessionResumesOnlyUnderTheParticipantsHarness(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		binary agent.Binary
+		resume bool
+	}{
+		{name: "unnamed binary", resume: true},
+		{name: "same harness", binary: agent.Binary{Kind: agent.Codex}, resume: true},
+		{name: "other harness", binary: agent.Binary{Kind: agent.Claude}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			ctx := context.Background()
+			_, l := f.principal(f.codex)
+			if err := f.svc.RecordNativeSession(ctx, l.TurnID, "thread-1"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.svc.RecoverInterrupted(ctx); err != nil {
+				t.Fatal(err)
+			}
+			input := f.input(f.codex, models.TurnTriggerHuman, "continue")
+			input.Binary = tc.binary
+			next, err := f.svc.BeginTurn(ctx, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resumed := !next.NewSession && next.NativeSessionID == "thread-1"; resumed != tc.resume {
+				t.Fatalf("resumed = %t, want %t: %+v", resumed, tc.resume, next)
+			}
+		})
+	}
+}

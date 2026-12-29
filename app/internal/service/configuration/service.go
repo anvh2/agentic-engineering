@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/go-logr/logr"
 
 	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -18,6 +20,16 @@ const maxExecutablePath = 4096
 
 type Service interface {
 	SaveDesktop(ctx context.Context, desktop models.DesktopSettings) (models.Settings, error)
+	// SaveClaudeIsolation stores the Owner's choice for how far Antra narrows
+	// a Claude session. It applies to sessions started afterwards; a live
+	// session keeps the set it started under.
+	SaveClaudeIsolation(ctx context.Context, mode models.ClaudeIsolation, levers []string) (models.Settings, error)
+	// SaveLaunchPolicy stores two Owner policies. requireExclusions makes a
+	// role's saved skill exclusions requirements (a turn on a harness that
+	// cannot enforce them is refused) instead of preferences (reported as not
+	// applied). inlineChatKnowledge puts the mandatory knowledge in a chat
+	// session's first message instead of leaving the agent to read it.
+	SaveLaunchPolicy(ctx context.Context, requireExclusions, inlineChatKnowledge bool) (models.Settings, error)
 	SaveHarnessPaths(ctx context.Context, paths map[models.Harness]string) (models.Settings, error)
 	SelectProject(ctx context.Context, projectID int64) (models.Settings, error)
 }
@@ -67,7 +79,50 @@ func (s *service) SaveDesktop(ctx context.Context, desktop models.DesktopSetting
 		return models.Settings{}, erp.Invalid(erp.BudgetInvalid)
 	}
 	saved, err := s.store.UpdateSettings(ctx, func(settings *models.Settings) error {
+		// The budget form does not carry the isolation choice; keep it.
+		desktop.ClaudeIsolation = settings.Metadata.Desktop.ClaudeIsolation
+		desktop.ClaudeIsolationLevers = settings.Metadata.Desktop.ClaudeIsolationLevers
+		desktop.RequireSkillExclusions = settings.Metadata.Desktop.RequireSkillExclusions
+		desktop.InlineChatKnowledge = settings.Metadata.Desktop.InlineChatKnowledge
 		settings.Metadata.Desktop = desktop
+		return nil
+	})
+	if err != nil {
+		logger.Error(err, "Store.UpdateSettings")
+		return models.Settings{}, erp.Internal
+	}
+	return saved, nil
+}
+
+func (s *service) SaveClaudeIsolation(ctx context.Context, mode models.ClaudeIsolation, levers []string) (models.Settings, error) {
+	logger := s.log.WithName("Configuration.SaveClaudeIsolation")
+	if mode == "" {
+		mode = models.ClaudeIsolationOptimized
+	}
+	if mode != models.ClaudeIsolationCustom {
+		levers = nil
+	}
+	choice := agent.SettingsOf(models.DesktopSettings{ClaudeIsolation: mode, ClaudeIsolationLevers: levers}).Isolation
+	if err := choice.Validate(); err != nil {
+		return models.Settings{}, erp.Invalid(erp.SettingInvalid)
+	}
+	saved, err := s.store.UpdateSettings(ctx, func(settings *models.Settings) error {
+		settings.Metadata.Desktop.ClaudeIsolation = mode
+		settings.Metadata.Desktop.ClaudeIsolationLevers = slices.Compact(slices.Sorted(slices.Values(levers)))
+		return nil
+	})
+	if err != nil {
+		logger.Error(err, "Store.UpdateSettings")
+		return models.Settings{}, erp.Internal
+	}
+	return saved, nil
+}
+
+func (s *service) SaveLaunchPolicy(ctx context.Context, requireExclusions, inlineChatKnowledge bool) (models.Settings, error) {
+	logger := s.log.WithName("Configuration.SaveLaunchPolicy")
+	saved, err := s.store.UpdateSettings(ctx, func(settings *models.Settings) error {
+		settings.Metadata.Desktop.RequireSkillExclusions = requireExclusions
+		settings.Metadata.Desktop.InlineChatKnowledge = inlineChatKnowledge
 		return nil
 	})
 	if err != nil {

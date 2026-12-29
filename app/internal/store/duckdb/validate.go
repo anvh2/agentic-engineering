@@ -53,6 +53,7 @@ var allowedAttributeKeys = map[string]struct{}{
 	"spend_micro_usd": {}, "reported_records": {}, "unreported_records": {}, "turns_without_usage": {},
 	"assignee_model": {}, "assignee_effort": {}, "reviewer_harness": {}, "reviewer_model": {}, "reviewer_effort": {},
 	"app_revision": {}, "app_dirty": {}, "app_vcs_known": {}, "native_profile": {},
+	"launch_fingerprint": {}, "isolation": {}, "unenforced_skill_exclusions": {},
 }
 
 func safeAttributes(attributes map[string]string) (string, error) {

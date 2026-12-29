@@ -85,7 +85,7 @@ func (s *service) execute(ctx context.Context, e *execution) (resultErr error) {
 			logger.Error(err, "Store.Turns", "execution_id", e.row.ID)
 			return err
 		}
-		if len(turns) == 0 {
+		if len(turns) == 0 && e.row.Metadata.ContinuedFrom == 0 {
 			for _, checkout := range e.checkouts {
 				if err := checkout.VerifyClean(ctx); err != nil {
 					return fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)

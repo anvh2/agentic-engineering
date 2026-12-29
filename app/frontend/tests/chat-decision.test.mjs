@@ -120,6 +120,29 @@ try{
  assert.equal(sent.length,before);
  decisionEvent(c,"decision","not json");
  console.log("chat decision ok");
+
+ // Antra's own card: it lists what an approval does and has nothing to fill.
+ c.running=true;c.chatKey={agent_id:7,harness:"",project_id:3};c.blocks=[];
+ const earlier=sent.length,ask=(id)=>decisionEvent(c,"decision",JSON.stringify({id,confirm:true,title:"Close 2 issues",message:"Move to Done:\n• AEP-3 <i>Index</i>",fields:null}));
+ ask("ok");html=card();
+ assert.match(html,/Your approval is needed/);
+ assert.match(html,/class="chat-decision-scope">Move to Done:\n• AEP-3 &lt;i&gt;Index/,"the scope keeps its lines and is escaped");
+ assert.match(html,/data-decision-submit="ok">Approve</,"an approval needs no input");
+ assert.match(html,/data-decision-skip="ok">Reject</);
+ assert.equal(sent.length,earlier,"showing the card approves nothing");
+ await respondDecision("CLAUDE","ok","accept",()=>{});
+ await respondDecision("CLAUDE","ok","accept",()=>{});
+ assert.equal(sent.length,earlier+1,"one approval is sent once");
+ assert.deepEqual(sent[earlier].answer,{action:"accept",values:{}});
+ decisionEvent(c,"decision-resolved",JSON.stringify({id:"ok",outcome:"selected",action:"accept",confirm:true}));
+ assert.match(card(),/Close 2 issues<\/strong> <small title="Approved">/);
+ ask("no");
+ await respondDecision("CLAUDE","no","decline",()=>{});
+ decisionEvent(c,"decision-resolved",JSON.stringify({id:"no",outcome:"selected",action:"decline",confirm:true}));
+ assert.match(card(),/Rejected · nothing was changed/);
+ ask("late");
+ decisionEvent(c,"decision-resolved",JSON.stringify({id:"late",outcome:"timed_out",confirm:true}));
+ assert.match(card(),/No decision in time · nothing was approved/);
 }finally{
  await rm(dir,{recursive:true,force:true});
 }

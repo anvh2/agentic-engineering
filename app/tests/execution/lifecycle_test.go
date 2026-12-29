@@ -46,6 +46,10 @@ func passingTests(kind agent.Kind) []agent.Event {
 	return agentmock.CommandEvents(kind, 1, "go test ./...", true)
 }
 
+func failingTests(kind agent.Kind) []agent.Event {
+	return agentmock.CommandEvents(kind, 1, "go test ./...", false)
+}
+
 func verification() string { return execfixture.Passed("", "go test ./...") }
 
 func runToReview(t *testing.T, f *execfixture.Fixture) executionapi.Execution {
@@ -322,15 +326,14 @@ func TestRetryKeepsScopeAndIsBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	original := issue.Description
-	issue.Description = "A different scope."
+	issue.Scope.BaseBranch = "main"
 	if issue, err = f.Work.Save(ctx, issue.Issue); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.Service.Start(ctx, executionapi.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueRetryChanged) {
 		t.Fatalf("changed scope: %v", err)
 	}
-	issue.Description = original
+	issue.Scope.BaseBranch = ""
 	if _, err = f.Work.Save(ctx, issue.Issue); err != nil {
 		t.Fatal(err)
 	}

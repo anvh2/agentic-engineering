@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -168,4 +169,89 @@ func TestCompleteManuallyWaitsForTheIssueToBeIdleAndBoundsTheReason(t *testing.T
 	if _, err := svc.CompleteManually(ctx, 404, 1, "x"); !errors.Is(err, erp.NotFound) {
 		t.Fatalf("a missing issue = %v", err)
 	}
+}
+
+func TestSaveKeepsAnIssueScopeOnTheProjectsRepositories(t *testing.T) {
+	ctx := context.Background()
+	svc, db, _, project := newService(t)
+	linked, err := db.Project(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked.Repositories = []models.Repository{{Name: "api", LocalPath: "/work/api"}, {Name: "web", LocalPath: "/work/web"}}
+	if _, err := db.SaveProject(ctx, linked); err != nil {
+		t.Fatal(err)
+	}
+	if linked, err = db.Project(ctx, project); err != nil {
+		t.Fatal(err)
+	}
+	otherID, err := db.SaveProject(ctx, projectapi.Project{Project: models.Project{Name: "Other", Key: "OTH", DeliveryPolicy: models.DeliveryPolicyKeepIsolated},
+		Repositories: []models.Repository{{Name: "ops", LocalPath: "/work/ops"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := db.Project(ctx, otherID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, web, ops := linked.Repositories[0].ID, linked.Repositories[1].ID, other.Repositories[0].ID
+
+	issue := draft(project)
+	issue.Scope = models.IssueScope{RepositoryIDs: []int64{web, api, web}, BaseBranch: "  release/1.4 "}
+	created, err := svc.Save(ctx, issue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := models.IssueScope{RepositoryIDs: []int64{min(api, web), max(api, web)}, BaseBranch: "release/1.4"}
+	if !equalScope(created.Scope, want) {
+		t.Fatalf("stored scope = %+v, want %+v", created.Scope, want)
+	}
+
+	edit := created.Issue
+	edit.Scope = models.IssueScope{RepositoryIDs: []int64{ops}}
+	if _, err := svc.Save(ctx, edit); !errors.Is(err, erp.IssueScopeInvalid) || !errors.Is(err, erp.IssueInvalid) {
+		t.Fatalf("a repository of another project = %v, want %v", err, erp.IssueScopeInvalid)
+	}
+	edit.Scope = models.IssueScope{}
+	cleared, err := svc.Save(ctx, edit)
+	if err != nil || len(cleared.Scope.RepositoryIDs) != 0 || cleared.Scope.BaseBranch != "" {
+		t.Fatalf("clearing the scope = %+v, %v", cleared.Scope, err)
+	}
+	stored, err := db.Issue(ctx, created.ID)
+	if err != nil || !equalScope(stored.Scope, models.IssueScope{}) {
+		t.Fatalf("reloaded scope = %+v, %v", stored.Scope, err)
+	}
+}
+
+func TestSaveRefusesABaseBranchGitWouldNotAcceptOrThatNeedsTheCurrentCheckout(t *testing.T) {
+	svc, db, _, project := newService(t)
+	cases := map[string]func(*models.Issue){
+		"spaces":             func(i *models.Issue) { i.Scope.BaseBranch = "release 1.4" },
+		"dot dot":            func(i *models.Issue) { i.Scope.BaseBranch = "main..dev" },
+		"option":             func(i *models.Issue) { i.Scope.BaseBranch = "-main" },
+		"too long":           func(i *models.Issue) { i.Scope.BaseBranch = strings.Repeat("b", 121) },
+		"lock suffix":        func(i *models.Issue) { i.Scope.BaseBranch = "main.lock" },
+		"current checkout":   func(i *models.Issue) { i.WorkspacePolicy, i.Scope.BaseBranch = models.WorkspacePolicyCurrent, "main" },
+		"repository id zero": func(i *models.Issue) { i.Scope.RepositoryIDs = []int64{0} },
+		"more than any project has": func(i *models.Issue) {
+			for id := range int64(projectapi.MaxRepositories + 1) {
+				i.Scope.RepositoryIDs = append(i.Scope.RepositoryIDs, id+1)
+			}
+		},
+	}
+	for name, change := range cases {
+		issue := draft(project)
+		change(&issue)
+		if _, err := svc.Save(context.Background(), issue); !errors.Is(err, erp.IssueScopeInvalid) {
+			t.Errorf("%s = %v, want %v", name, err, erp.IssueScopeInvalid)
+		}
+	}
+	issues, err := db.Issues(context.Background())
+	if err != nil || len(issues) != 0 {
+		t.Fatalf("a refused issue was stored: %v, %v", issues, err)
+	}
+}
+
+func equalScope(a, b models.IssueScope) bool {
+	return a.BaseBranch == b.BaseBranch && slices.Equal(a.RepositoryIDs, b.RepositoryIDs)
 }

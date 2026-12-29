@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"hash/fnv"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -51,8 +52,17 @@ type ToolRecord struct {
 	Latency           time.Duration
 	StartedPreviously bool
 	StartObserved     bool
-	calledAt          time.Time
+	// CalledAt is when the runtime first saw the call. Without an observed
+	// start it is the time of the result, and Latency is unknown.
+	CalledAt time.Time
+	// Repository is the antra repo operation a shell command ran, such as
+	// "map" or "nav.references"; empty for every other tool. The command
+	// itself is never kept.
+	Repository string
 }
+
+// Timed says whether Latency was measured.
+func (t ToolRecord) Timed() bool { return t.RequestOrdinal > 0 || t.StartObserved }
 
 type RequestLedger struct {
 	now            func() time.Time
@@ -100,9 +110,10 @@ func (s *idSet) add(k nativeKey) bool {
 }
 
 type dormantTool struct {
-	name     string
-	ordinal  int
-	calledAt time.Time
+	name       string
+	repository string
+	ordinal    int
+	calledAt   time.Time
 }
 
 const (
@@ -297,7 +308,8 @@ func (l *RequestLedger) Observe(event Event) {
 					Name:              d.name,
 					RequestOrdinal:    d.ordinal,
 					StartedPreviously: true,
-					calledAt:          d.calledAt,
+					CalledAt:          d.calledAt,
+					Repository:        d.repository,
 				}
 			} else {
 				tool = &ToolRecord{ID: b.ToolUseID}
@@ -311,8 +323,8 @@ func (l *RequestLedger) Observe(event Event) {
 		tool.Completed, tool.IsError = true, b.IsError
 		tool.ResultBytes, tool.ResultSHA256 = int64(len(b.Content)), hex.EncodeToString(sum[:8])
 		tool.Large = tool.ResultBytes > LargeToolResultBytes
-		if !tool.calledAt.IsZero() {
-			tool.Latency = l.now().Sub(tool.calledAt)
+		if !tool.CalledAt.IsZero() {
+			tool.Latency = l.now().Sub(tool.CalledAt)
 		}
 	}
 }
@@ -328,7 +340,12 @@ func (l *RequestLedger) CompactPending(limit int) []string {
 			evicted = append(evicted, tool.ID)
 			delete(l.byTool, tool.ID)
 			if len(l.dormant) < nativeIDLimit {
-				l.dormant[keyOf(tool.ID)] = dormantTool{name: tool.Name, ordinal: tool.RequestOrdinal, calledAt: tool.calledAt}
+				l.dormant[keyOf(tool.ID)] = dormantTool{
+					name:       tool.Name,
+					repository: tool.Repository,
+					ordinal:    tool.RequestOrdinal,
+					calledAt:   tool.CalledAt,
+				}
 			} else {
 				l.partial = true
 			}
@@ -362,10 +379,43 @@ func (l *RequestLedger) assistant(id, model string, usage streamUsage, blocks []
 		if _, dormant := l.dormant[key]; dormant || l.settledTools.has(key) {
 			continue
 		}
-		l.byTool[b.ID] = &ToolRecord{ID: b.ID, Name: b.Name, RequestOrdinal: r.Ordinal, calledAt: l.now()}
+		l.byTool[b.ID] = &ToolRecord{
+			ID:             b.ID,
+			Name:           b.Name,
+			RequestOrdinal: r.Ordinal,
+			CalledAt:       l.now(),
+			Repository:     claudeRepositoryOperation(b),
+		}
 		l.tools = append(l.tools, l.byTool[b.ID])
 		r.ToolCalls++
 	}
+}
+
+// repositoryCommand finds a call of antra repo where a shell runs a command:
+// at the start, after an operator, or as the script of sh -c.
+var repositoryCommand = regexp.MustCompile(`(?:^|[;&|(\n]|\s-l?c\s+['"]?)\s*(?:\S*/)?antra\s+repo\s+(map|nav\s+(?:definition|references|implementations|symbols))(?:$|[\s'";&|)])`)
+
+// repositoryOperation names the antra repo operation of a shell command, or
+// returns "".
+func repositoryOperation(command string) string {
+	match := repositoryCommand.FindStringSubmatch(command)
+	if match == nil {
+		return ""
+	}
+	return strings.Join(strings.Fields(match[1]), ".")
+}
+
+func claudeRepositoryOperation(b claudeBlock) string {
+	if b.Name != "Bash" {
+		return ""
+	}
+	var input struct {
+		Command string `json:"command"`
+	}
+	if err := json.Unmarshal(b.Input, &input); err != nil {
+		return ""
+	}
+	return repositoryOperation(input.Command)
 }
 
 func codexToolName(item *codexItem) string {
@@ -394,12 +444,12 @@ func (l *RequestLedger) codexTool(event Event) {
 	}
 	tool := l.byTool[item.ID]
 	if tool == nil {
-		tool = &ToolRecord{ID: item.ID, Name: codexToolName(item)}
+		tool = &ToolRecord{ID: item.ID, Name: codexToolName(item), Repository: repositoryOperation(item.Command)}
 		l.byTool[item.ID], l.tools = tool, append(l.tools, tool)
 	}
 	if event.Type == "item.started" {
-		if tool.calledAt.IsZero() {
-			tool.calledAt, tool.StartObserved = l.now(), true
+		if tool.CalledAt.IsZero() {
+			tool.CalledAt, tool.StartObserved = l.now(), true
 		}
 		return
 	}
@@ -412,8 +462,10 @@ func (l *RequestLedger) codexTool(event Event) {
 	sum := sha256.Sum256([]byte(item.Output + string(item.Result)))
 	tool.ResultSHA256 = hex.EncodeToString(sum[:8])
 	tool.Large = tool.ResultBytes > LargeToolResultBytes
-	if !tool.calledAt.IsZero() {
-		tool.Latency = l.now().Sub(tool.calledAt)
+	if tool.CalledAt.IsZero() {
+		tool.CalledAt = l.now()
+	} else {
+		tool.Latency = l.now().Sub(tool.CalledAt)
 	}
 	l.unassigned++
 }

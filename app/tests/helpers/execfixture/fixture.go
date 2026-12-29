@@ -25,11 +25,13 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
 	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/anvh2/agentic-engineering/app/internal/service/memory"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -63,6 +65,9 @@ type Options struct {
 	Records            func(workflow.Store) workflow.Store
 	Delivery           *Delivery
 	RolePreferences    exemodels.RolePreferences
+	// Notify is told when an issue changes, as the composition root tells
+	// the plan orchestration.
+	Notify func(issueID int64)
 }
 
 type Delivery struct {
@@ -102,6 +107,7 @@ type Fixture struct {
 	Work          work.Service
 	Deliveries    delivery.Service
 	Agents        team.Service
+	Memory        memory.Service
 	Claude        *agentmock.Adapter
 	Codex         *agentmock.Adapter
 
@@ -113,6 +119,7 @@ type Fixture struct {
 
 	mu      sync.Mutex
 	resolve func(harness models.Harness, model string) (string, error)
+	version string
 }
 
 type settingsStore struct {
@@ -231,7 +238,7 @@ func (f *Fixture) start(t *testing.T) {
 	must(t, "recover interrupted turns", err)
 	url := "http://127.0.0.1:1/mcp"
 	if f.options.MCP {
-		f.endpoint, err = mcp.Start(ctx, f.Core.Runtime, f.Core.Mailbox, log)
+		f.endpoint, err = mcp.Start(ctx, f.Core.Runtime, f.Core.Mailbox, memory.NewChats(memory.NewTurns(memory.New(f.DB, log), 0)), log)
 		must(t, "start MCP endpoint", err)
 		url = f.endpoint.URL
 	}
@@ -246,6 +253,7 @@ func (f *Fixture) start(t *testing.T) {
 		Participants: f.DB,
 		MCPURL:       url,
 		EvidenceDir:  filepath.Join(f.Dir, "evidence"),
+		CLIDir:       filepath.Join(f.Dir, "bin"),
 		Adapters:     []runtime.Adapter{f.Claude, f.Codex},
 		Log:          log,
 	})
@@ -276,6 +284,7 @@ func (f *Fixture) start(t *testing.T) {
 		must(t, "create delivery service", err)
 		delivering = f.Deliveries
 	}
+	f.Memory = memory.New(f.DB, log)
 	f.Service, err = workflow.New(ctx, workflow.Config{
 		Deliveries: delivering,
 		Turns:      f.runner,
@@ -287,16 +296,18 @@ func (f *Fixture) start(t *testing.T) {
 		Launcher:   runtime.NewLauncher(records.Settings, f.options.RolePreferences),
 		Harness: func(_ context.Context, harness models.Harness, model string) (agent.Binary, string, error) {
 			f.mu.Lock()
-			resolve := f.resolve
+			resolve, version := f.resolve, cmp.Or(f.version, "mock-1")
 			f.mu.Unlock()
 			resolved, err := resolve(harness, model)
 			kind := KindOf(harness)
-			return agent.Binary{Kind: kind, Path: "/mock/" + string(kind), Version: "mock-1"}, resolved, err
+			return agent.Binary{Kind: kind, Path: "/mock/" + version + "/" + string(kind), Version: version}, resolved, err
 		},
 		EvidenceDir: filepath.Join(f.Dir, "evidence"),
+		Notify:      f.options.Notify,
 		Limits:      f.options.Limits,
 		Log:         log,
 		Tracer:      f.options.Tracer,
+		Memory:      f.Memory,
 	})
 	must(t, "start issue service", err)
 	f.Conversations = f.Core.Mailbox
@@ -336,6 +347,21 @@ func (f *Fixture) SetNativeProfile(t *testing.T, profile models.NativeProfile) {
 	f.saveDesktop(t, func(desktop *models.DesktopSettings) { desktop.NativeProfile = profile })
 }
 
+// SetClaudeIsolation stores the Owner's native harness choice through the
+// configuration service, the same path the Settings page uses.
+func (f *Fixture) SetClaudeIsolation(t *testing.T, mode models.ClaudeIsolation, levers ...string) {
+	t.Helper()
+	_, err := configuration.New(f.DB, testr.New(t)).SaveClaudeIsolation(context.Background(), mode, levers)
+	must(t, "save native harness choice", err)
+}
+
+// SetLaunchPolicy stores the Owner's launch policies through the configuration service.
+func (f *Fixture) SetLaunchPolicy(t *testing.T, requireExclusions, inlineChatKnowledge bool) {
+	t.Helper()
+	_, err := configuration.New(f.DB, testr.New(t)).SaveLaunchPolicy(context.Background(), requireExclusions, inlineChatKnowledge)
+	must(t, "save launch policy", err)
+}
+
 func (f *Fixture) saveDesktop(t *testing.T, change func(*models.DesktopSettings)) {
 	t.Helper()
 	_, err := f.DB.UpdateSettings(context.Background(), func(settings *models.Settings) error {
@@ -346,6 +372,13 @@ func (f *Fixture) saveDesktop(t *testing.T, change func(*models.DesktopSettings)
 		return nil
 	})
 	must(t, "save desktop settings", err)
+}
+
+// SetVersion updates the installed harnesses, which also moves their binaries.
+func (f *Fixture) SetVersion(version string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.version = version
 }
 
 func (f *Fixture) SetResolver(resolve func(harness models.Harness, model string) (string, error)) {

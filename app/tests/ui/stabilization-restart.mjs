@@ -14,7 +14,7 @@ export default async ({ evaluate, screenshot, sleep, send, click, waitFor }) => 
   const now = await evaluate(`window.go.cmd.IssueRuntime.GetIssueExecution(${js(expected.issue)})`);
   const then = JSON.parse(execution);
   check("F08", "the execution is still failed with the same runs and usage", now.phase === "FAILED" && js(now.runs.map((r) => [r.turnId, r.state, r.usage])) === js(then.runs.map((r) => [r.turnId, r.state, r.usage])), now.phase);
-  await evaluate(`document.querySelector('[data-page="Objectives"]')?.click()`); await sleep(1500);
+  await evaluate(`document.querySelector('[data-page="Working"]')?.click()`); await sleep(1500);
   await screenshot(`${dir}/stab-f08-after-restart.png`);
   check("F08", "the board shows it in Done after the restart", await evaluate(`[...document.querySelectorAll(".wk-column")].some(c=>c.querySelector("header strong")?.textContent.trim()==="Done"&&!!c.querySelector('[data-board-id="${expected.issue}"]'))`));
   const record = async (id) => (await evaluate("window.go.cmd.IssueRuntime.ListWorkingIssues()")).find((i) => i.id === id);

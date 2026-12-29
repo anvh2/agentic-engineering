@@ -4,6 +4,7 @@ import "github.com/anvh2/agentic-engineering/app/internal/models"
 
 type Principal struct {
 	ExecutionID   int64          `json:"execution_id"`
+	ProjectID     int64          `json:"project_id"`
 	AttemptID     int64          `json:"attempt_id"`
 	TurnID        int64          `json:"turn_id"`
 	SessionID     int64          `json:"session_id"`

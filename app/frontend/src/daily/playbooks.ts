@@ -1,0 +1,16 @@
+export interface Playbook {
+ id:string; title:string; summary:string; steps:string[]; output:string;
+}
+export const playbooks:readonly Playbook[]=[
+ {id:"bug",title:"Bug investigation & fix",summary:"Reproduce a defect and deliver a minimal, verified fix.",steps:["Reproduce and capture evidence","Identify root cause and affected scope","Implement the smallest correct fix","Run regression tests and request review"],output:"Root cause, patch, test evidence and remaining risks"},
+ {id:"pr-review",title:"Pull request review",summary:"Review the exact revision without changing code.",steps:["Inspect requirements and exact diff","Check correctness, security and compatibility","Verify test evidence","Report prioritized findings and verdict"],output:"Findings with file references and review verdict"},
+ {id:"ci",title:"CI failure investigation",summary:"Diagnose a failed check at the correct commit.",steps:["Identify failing job and exact SHA","Reproduce using deterministic tests","Propose or implement a focused fix","Verify exact-head checks"],output:"Failure diagnosis, reproduction and verification evidence"},
+ {id:"qa",title:"QA regression & hardening",summary:"Validate acceptance criteria and prevent regressions.",steps:["Map acceptance criteria to tests","Run targeted deterministic scenarios","Record failures and verify fixes","Produce an evidence-based readiness verdict"],output:"Test matrix, open findings and GO / NO-GO verdict"},
+ {id:"architecture",title:"Architecture & system design",summary:"Evaluate trade-offs and document a technical decision.",steps:["Clarify requirements and constraints","Map existing architecture","Compare options and trade-offs","Propose decision and validation plan"],output:"Architecture proposal, ADR and risks"},
+ {id:"incident",title:"Incident analysis & RCA",summary:"Build a factual timeline and identify prevention measures.",steps:["Collect relevant logs and timestamps","Establish impact and timeline","Identify contributing factors","Recommend remediation and prevention"],output:"Timeline, root cause and prioritized follow-ups"},
+ {id:"migration",title:"Database migration review",summary:"Assess data safety and deployment compatibility.",steps:["Inspect schema and migration intent","Assess locking, data loss and compatibility","Check rollback and backup strategy","Define verification and deployment gates"],output:"Migration risk assessment and rollback checklist"},
+ {id:"feature",title:"Feature implementation",summary:"Turn a scoped requirement into reviewed engineering work.",steps:["Clarify scope and acceptance criteria","Identify affected modules","Implement with focused tests","Prepare review and delivery evidence"],output:"Implementation, tests and acceptance evidence"},
+];
+export function playbookDescription(p:Playbook,scope:string,repository:string):string{
+ return ["Playbook: "+p.title+" (v1)", "Objective", scope.trim(), "Repository scope", repository, "Workflow", ...p.steps.map((s,i)=> (i+1)+". "+s), "Expected outputs", p.output, "Constraints", "Follow repository instructions and existing approval, permission, sandbox and budget policies. Do not start additional model sessions or publish changes without Owner authorization. Distinguish verified evidence from unverified claims."].join("\n\n");
+}

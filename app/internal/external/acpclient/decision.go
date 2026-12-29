@@ -73,6 +73,9 @@ type DecisionRequest struct {
 	Message   string          `json:"message"`
 	Fields    []DecisionField `json:"fields"`
 	ExpiresAt time.Time       `json:"expires_at"`
+	// Confirm says that accepting approves what Message describes: Antra
+	// asks, not the agent, and there is nothing to fill (see Pool.Confirm).
+	Confirm bool `json:"confirm,omitempty"`
 }
 
 // DecisionResolution reports how a form ended. Action is set only when the
@@ -81,6 +84,13 @@ type DecisionResolution struct {
 	ID      string `json:"id"`
 	Outcome string `json:"outcome"`
 	Action  string `json:"action,omitempty"`
+	Confirm bool   `json:"confirm,omitempty"`
+}
+
+// Approved reports whether the Owner answered with accept. Every other end,
+// such as a timeout or a stopped turn, approves nothing.
+func (r DecisionResolution) Approved() bool {
+	return r.Outcome == ApprovalSelected && r.Action == DecisionAccept
 }
 
 // DecisionAnswer is the Owner's reply: accept with the values of the fields
@@ -95,6 +105,7 @@ type DecisionAnswer struct {
 // questions in display order; allowed holds every key an answer may name.
 type decisionForm struct {
 	title   string
+	confirm bool
 	fields  []DecisionField
 	allowed map[string]bool
 }
@@ -300,7 +311,14 @@ func leadingNumber(s string) (int, string) {
 }
 
 func (f *decisionForm) request(id, message string, expires time.Time) *DecisionRequest {
-	return &DecisionRequest{ID: id, Title: f.title, Message: message, Fields: f.fields, ExpiresAt: expires}
+	return &DecisionRequest{
+		ID:        id,
+		Title:     f.title,
+		Message:   message,
+		Fields:    f.fields,
+		ExpiresAt: expires,
+		Confirm:   f.confirm,
+	}
 }
 
 // check refuses an answer the adapter could not use: another kind of answer,
@@ -464,26 +482,50 @@ func (c *desktopACPClient) UnstableCreateElicitation(ctx context.Context, req ac
 	if err != nil {
 		return cancelled, nil
 	}
+	resolution, reply := c.ask(ctx, form, req.Form.Message)
+	if resolution.Approved() {
+		return acp.UnstableCreateElicitationResponse{Accept: &acp.UnstableCreateElicitationAccept{Action: "accept", Content: form.content(reply)}}, nil
+	}
+	if resolution.Action == DecisionDecline {
+		return acp.UnstableCreateElicitationResponse{Decline: &acp.UnstableCreateElicitationDecline{Action: "decline"}}, nil
+	}
+	return cancelled, nil
+}
+
+// ask shows a form in the live turn and waits until it is answered or ends
+// another way. A turn that cannot ask the Owner ends it as unattended.
+func (c *desktopACPClient) ask(ctx context.Context, form *decisionForm, message string) (DecisionResolution, DecisionAnswer) {
 	ex, ok := c.open("", form.check, func(id string, expires time.Time) Update {
-		return Update{Decision: form.request(id, req.Form.Message, expires)}
+		return Update{Decision: form.request(id, message, expires)}
 	})
 	if !ok {
-		return cancelled, nil
+		return DecisionResolution{Outcome: ApprovalUnattended, Confirm: form.confirm}, DecisionAnswer{}
 	}
 	outcome, answer := c.await(ctx, ex)
-	resolution := DecisionResolution{ID: ex.id, Outcome: outcome}
+	resolution := DecisionResolution{ID: ex.id, Outcome: outcome, Confirm: form.confirm}
 	reply, answered := answer.(DecisionAnswer)
 	if outcome == ApprovalSelected && answered {
 		resolution.Action = reply.Action
 	}
 	c.settle(ex, PermissionResolution{ID: ex.id, Outcome: outcome, OptionKind: resolution.Action}, Update{DecisionResolved: &resolution})
-	switch {
-	case outcome != ApprovalSelected || !answered:
-		return cancelled, nil
-	case reply.Action == DecisionDecline:
-		return acp.UnstableCreateElicitationResponse{Decline: &acp.UnstableCreateElicitationDecline{Action: "decline"}}, nil
+	return resolution, reply
+}
+
+// Confirm asks the Owner to approve what message describes, as a Decision
+// form without fields in the turn running in scope. It follows the rules of
+// every form: only that conversation answers, once, and a stop, timeout or
+// disconnect approves nothing.
+func (p *Pool) Confirm(ctx context.Context, scope, title, message string) (DecisionResolution, error) {
+	p.mu.Lock()
+	turn := p.live[scope]
+	if scope == "" || turn == nil || turn.closed {
+		p.mu.Unlock()
+		return DecisionResolution{}, ErrNoLiveTurn
 	}
-	return acp.UnstableCreateElicitationResponse{Accept: &acp.UnstableCreateElicitationAccept{Action: "accept", Content: form.content(reply)}}, nil
+	client := turn.session.client
+	p.mu.Unlock()
+	resolution, _ := client.ask(ctx, &decisionForm{title: title, confirm: true}, message)
+	return resolution, nil
 }
 
 // UnstableCompleteElicitation ignores URL-flow completions: this desktop only

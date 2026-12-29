@@ -23,6 +23,7 @@ type CommentRequest struct {
 // CommentResult is the response of issue comment.
 type CommentResult struct {
 	Issue       string      `json:"issue"`
+	Status      string      `json:"status"`
 	Comment     CommentView `json:"comment"`
 	Disposition string      `json:"disposition"`
 }
@@ -47,7 +48,13 @@ var commentCommand = command{
 			if err != nil {
 				return nil, nil, err
 			}
-			return result, func(w io.Writer) { fmt.Fprintf(w, "Commented on %s (comment %d)\n", result.Issue, result.Comment.ID) }, nil
+			return result, func(w io.Writer) {
+				if result.Status == "DONE" {
+					fmt.Fprintf(w, "Comment recorded on %s (comment %d); issue stays Done\n", result.Issue, result.Comment.ID)
+					return
+				}
+				fmt.Fprintf(w, "Commented on %s (comment %d)\n", result.Issue, result.Comment.ID)
+			}, nil
 		}
 	},
 }
@@ -95,7 +102,7 @@ func (s *Server) commentIssue(ctx context.Context, c *call) (any, *Error) {
 	if failed != nil {
 		return nil, failed
 	}
-	out := CommentResult{Issue: saved.Key, Disposition: result.Disposition}
+	out := CommentResult{Issue: saved.Key, Status: string(saved.Status), Disposition: result.Disposition}
 	for _, comment := range saved.Comments {
 		if comment.Key != nil && *comment.Key == req.Key {
 			out.Comment = commentView(comment)

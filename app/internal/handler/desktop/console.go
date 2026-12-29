@@ -18,19 +18,28 @@ type HarnessConsole struct {
 	service           chat.Service
 	currentRepository func(context.Context) (string, error)
 	resolveRepository func(context.Context, string) (string, error)
+	git               FolderGit
 }
 
-func NewHarnessConsole(
-	session *Session,
-	service chat.Service,
-	currentRepository func(context.Context) (string, error),
-	resolveRepository func(context.Context, string) (string, error),
-) *HarnessConsole {
+// FolderGit is the Git work the desktop does on a folder the Owner links.
+// The composition root supplies it, so this handler stays off the Git layer.
+type FolderGit struct {
+	Current       func(context.Context) (string, error)
+	Resolve       func(context.Context, string) (string, error)
+	Initialize    func(context.Context, string) (string, int, []string, error)
+	CommitInitial func(context.Context, string, string) (string, error)
+	// FirstCommit reports whether a repository still needs its first commit:
+	// the files it would record, the secret-looking ones it would leave out.
+	FirstCommit func(context.Context, string) (int, []string, bool, error)
+}
+
+func NewHarnessConsole(session *Session, service chat.Service, git FolderGit) *HarnessConsole {
 	return &HarnessConsole{
 		session:           session,
 		service:           service,
-		currentRepository: currentRepository,
-		resolveRepository: resolveRepository,
+		currentRepository: git.Current,
+		resolveRepository: git.Resolve,
+		git:               git,
 	}
 }
 
@@ -91,6 +100,16 @@ func (h *HarnessConsole) StopPrompt(name string) {
 	h.service.StopPrompt(models.Harness(name))
 }
 
+// StopChat stops the turn running in the conversation key names, and no other.
+func (h *HarnessConsole) StopChat(key collaborationapi.ChatKey) {
+	h.service.StopChat(key)
+}
+
+// ChatCapacity is the number of chat turns that may run at once.
+func (h *HarnessConsole) ChatCapacity() int {
+	return h.service.Capacity()
+}
+
 func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
 	ctx, err := h.session.get()
 	if err != nil {
@@ -106,7 +125,7 @@ func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
 	return erp.TerminalFailed
 }
 
-func (h *HarnessConsole) RunAgentContextChat(name, path, model string, agentID, projectID, conversationID int64, author string, request knowledgeapi.KnowledgeContextRequest, prompt string) collaborationapi.ChatResult {
+func (h *HarnessConsole) RunAgentContextChat(name, path, model string, agentID, projectID, conversationID int64, author string, request knowledgeapi.KnowledgeContextRequest, prompt string, attachments []collaborationapi.ChatAttachment, followUp *models.MessageFollowUp) collaborationapi.ChatResult {
 	ctx, err := h.session.get()
 	if err != nil {
 		return collaborationapi.ChatResult{Error: err.Error()}
@@ -122,8 +141,43 @@ func (h *HarnessConsole) RunAgentContextChat(name, path, model string, agentID, 
 		ConversationID: conversationID,
 		Knowledge:      request,
 		Text:           prompt,
+		Attachments:    attachments,
+		FollowUp:       followUp,
 	}
 	return h.service.RunAgentPrompt(ctx, input, chatEvents(ctx))
+}
+
+// AskAgentSide answers a side question (/btw) about a direct conversation
+// in a one-shot session; inProgress is the running turn's output so far.
+// Nothing is stored and the conversation's session is not touched.
+func (h *HarnessConsole) AskAgentSide(name, path, model string, agentID, projectID, conversationID int64, author string, request knowledgeapi.KnowledgeContextRequest, question, inProgress string) collaborationapi.ChatResult {
+	ctx, err := h.session.get()
+	if err != nil {
+		return collaborationapi.ChatResult{Error: err.Error()}
+	}
+	input := collaborationapi.ChatAgentPrompt{
+		Harness:        models.Harness(name),
+		BinaryPath:     path,
+		Model:          model,
+		AgentID:        agentID,
+		ProjectID:      projectID,
+		ConversationID: conversationID,
+		Author:         author,
+		Knowledge:      request,
+		Text:           question,
+	}
+	return h.service.AskSide(ctx, input, inProgress)
+}
+
+// SteerAgentChat sends a message into the turn running in a direct
+// conversation. It fails when no turn runs there or the agent cannot take
+// it, and the composer then sends the message when the turn ends.
+func (h *HarnessConsole) SteerAgentChat(key collaborationapi.ChatKey, prompt string, attachments []collaborationapi.ChatAttachment, followUp *models.MessageFollowUp) error {
+	ctx, err := h.session.get()
+	if err != nil {
+		return err
+	}
+	return h.service.SteerAgentPrompt(ctx, key, prompt, attachments, followUp)
 }
 
 func (h *HarnessConsole) ChatHistory(key collaborationapi.ChatKey) (collaborationapi.ChatConversation, error) {
@@ -177,6 +231,14 @@ func (h *HarnessConsole) RestoreChatConversation(key collaborationapi.ChatKey) e
 	return h.service.RestoreConversation(ctx, key)
 }
 
+func (h *HarnessConsole) DeleteChatConversation(key collaborationapi.ChatKey) error {
+	ctx, err := h.session.get()
+	if err != nil {
+		return err
+	}
+	return h.service.DeleteConversation(ctx, key)
+}
+
 func (h *HarnessConsole) ChatUsage() (collaborationapi.ChatUsageSummary, error) {
 	ctx, err := h.session.get()
 	if err != nil {
@@ -203,8 +265,8 @@ func (h *HarnessConsole) SaveChatRepository(key collaborationapi.ChatKey, direct
 
 func chatEvents(ctx context.Context) collaborationapi.ChatEvents {
 	return collaborationapi.ChatEvents{
-		Chat: func(name, kind, body string) {
-			runtime.EventsEmit(ctx, "native-chat", map[string]string{"name": name, "kind": kind, "body": body})
+		Turn: func(key collaborationapi.ChatKey, name, kind, body string) {
+			runtime.EventsEmit(ctx, "native-chat", map[string]any{"name": name, "kind": kind, "body": body, "key": key})
 		},
 		Knowledge: func(event knowledgeapi.KnowledgeTraceEvent) {
 			runtime.EventsEmit(ctx, "native-knowledge", event)
